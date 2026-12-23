@@ -1,0 +1,23 @@
+'use client'
+import { Eye, EyeOff } from 'lucide-react'
+import Link from 'next/link'
+import { useState, type ComponentProps, type FormEvent, type ReactNode } from 'react'
+import { ApiError } from '@/lib/api'
+import { Button, Input } from '@/components/ui'
+import { cn } from '@/lib/format'
+
+export function AuthForm({ title, body, action, loading, error, fields, onSubmit, children, foot }: { title: string; body?: ReactNode; action: string; loading: boolean; error: unknown; fields: string[]; onSubmit: () => void; children: ReactNode; foot?: ReactNode }) {
+  const e = error instanceof Error ? error : null; const beside = e instanceof ApiError && e.field && fields.includes(e.field)
+  return <form noValidate onSubmit={(ev: FormEvent) => { ev.preventDefault(); onSubmit() }} className="grid gap-4">
+    <div><h1 className="text-2xl">{title}</h1>{body && <p className="mt-1.5 text-ink-2">{body}</p>}</div>
+    {e && !beside && <p role="alert" className="rounded-md bg-danger-soft px-3 py-2 text-sm text-danger">{e.message}</p>}
+    {children}<Button type="submit" variant="primary" size="lg" loading={loading}>{action}</Button>{foot && <div className="text-sm text-ink-2">{foot}</div>}
+  </form>
+}
+/** Message for one field, when the server blamed that field. */
+export const fieldError = (error: unknown, name: string) => (error instanceof ApiError && error.field === name ? error.message : undefined)
+export function PasswordInput({ className, ...p }: ComponentProps<'input'>) {
+  const [show, setShow] = useState(false)
+  return <div className="relative"><Input {...p} type={show ? 'text' : 'password'} className={cn('pr-9', className)} /><button type="button" onClick={() => setShow(!show)} aria-pressed={show} aria-label={show ? 'Hide password' : 'Show password'} className="absolute inset-y-0 right-0 grid w-9 place-items-center text-ink-3 hover:text-ink">{show ? <EyeOff className="size-4" /> : <Eye className="size-4" />}</button></div>
+}
+export const TextLink = ({ href, children }: { href: string; children: ReactNode }) => <Link href={href} className="font-medium text-accent hover:underline">{children}</Link>

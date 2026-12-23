@@ -1,0 +1,17 @@
+'use client'
+import { Pencil } from 'lucide-react'
+import { useState } from 'react'
+import type { Row } from '@/lib/api'
+import { useCan, useList, useMembers, useMe } from '@/lib/data'
+import { useFormat } from '@/components/charts'
+import { num } from '@/lib/format'
+import { RecordDialog, RecordTable } from '@/components/records'
+import { Avatar, ErrorState, IconButton, Pill, Skeleton } from '@/components/ui'
+import { Panel } from './parts'
+const FORM = ['job_role_id', 'department', 'manager_id', 'weekly_hours', 'billable_target', 'bill_rate', 'cost_rate', 'skills', 'location', 'start_date', 'bio']
+/** Everyone has a line here, with or without a profile, so gaps in rates are visible. */
+export function People() {
+  const q = useList('people_profiles', { limit: 1000 }), members = (useMembers().data ?? []).filter((m) => m.active), org = useMe().data?.org, can = useCan()('finance', true), fmt = useFormat(), [edit, setEdit] = useState<{ row: Row | null; user: string; name: string } | null>(null), of = new Map((q.data?.data ?? []).map((p) => [p.user_id, p])), std = (org?.hours_per_day ?? 8) * (org?.workdays.length ?? 5)
+  return <><Panel title="People" body="Rates turn time into revenue and cost. Hours and skills drive planning.">{q.error ? <ErrorState error={q.error} retry={() => q.refetch()} /> : !q.data ? <Skeleton className="h-48" /> : <div className="relative overflow-x-auto"><table className="w-full min-w-[42rem] text-sm"><thead className="text-left text-xs text-ink-3"><tr className="border-b border-line"><th className="h-9 font-medium">Person</th><th className="px-3 font-medium">Role</th><th className="px-3 text-right font-medium">Hours a week</th><th className="px-3 text-right font-medium">Bills at</th><th className="px-3 text-right font-medium">Costs</th><th className="px-3 font-medium">Skills</th><th><span className="sr-only">Edit</span></th></tr></thead><tbody>{members.map((m) => { const p = of.get(m.user_id); return <tr key={m.user_id} className="h-11 border-b border-line"><td><span className="flex items-center gap-2 font-medium"><Avatar name={m.name} src={m.avatar_url} color={m.color} size={24} />{m.name}</span></td><td className="px-3 text-ink-2">{p?._labels?.job_role_id ?? ''}{p?.department && <span className="block text-xs text-ink-3">{p.department}</span>}</td><td className="px-3 text-right">{p?.weekly_hours ? num(p.weekly_hours) : <span className="text-ink-3">{num(std)}</span>}</td><td className="px-3 text-right">{Number(p?.bill_rate) > 0 ? fmt(p!.bill_rate, 'money') : <span className="text-ink-3">Role rate</span>}</td><td className="px-3 text-right">{Number(p?.cost_rate) > 0 ? fmt(p!.cost_rate, 'money') : <span className="text-ink-3">Role rate</span>}</td><td className="max-w-52 px-3"><span className="flex gap-1 overflow-hidden">{(p?.skills ?? []).slice(0, 3).map((s: string) => <Pill key={s}>{s}</Pill>)}</span></td><td className="w-10">{can && <IconButton label={`Edit ${m.name}`} icon={Pencil} onClick={() => setEdit({ row: p ?? null, user: m.user_id, name: m.name })} />}</td></tr> })}</tbody></table></div>}</Panel>
+    <Panel title="Job roles" body="Rates for a role apply to everyone in it who has no rate of their own."><RecordTable resource="job_roles" columns={['name', 'bill_rate', 'cost_rate']} empty={{ title: 'No roles yet', body: 'For example designer, developer or consultant.' }} /></Panel>{edit && <RecordDialog resource="people_profiles" title={edit.name} open onOpenChange={() => setEdit(null)} row={edit.row} defaults={{ user_id: edit.user }} fields={FORM} />}</>
+}

@@ -16,7 +16,13 @@ const engineSession: AuthStrategy = {
     const found = await payload.find({ collection: 'users', where: { and: [{ coreId: { equals: data.coreId } }, { orgId: { equals: data.orgId } }] }, limit: 1, overrideAccess: true })
     const old = found.docs[0]
     const same = old && old.email === data.email && old.name === data.name && old.role === data.role
-    const user = !old ? await payload.create({ collection: 'users', data, overrideAccess: true }) : same ? old : await payload.update({ collection: 'users', id: old.id, data, overrideAccess: true })
+    // Two first requests can race to create the mirror; the unique index lets one win and the other read it back.
+    const make = () => payload.create({ collection: 'users', data, overrideAccess: true }).catch(async (e) => {
+      const again = await payload.find({ collection: 'users', where: { and: [{ coreId: { equals: data.coreId } }, { orgId: { equals: data.orgId } }] }, limit: 1, overrideAccess: true })
+      if (again.docs[0]) return again.docs[0]
+      throw e
+    })
+    const user = !old ? await make() : same ? old : await payload.update({ collection: 'users', id: old.id, data, overrideAccess: true })
     return { user: { ...user, collection: 'users' } as never }
   },
 }
@@ -40,15 +46,24 @@ export const Users: CollectionConfig = {
   auth: { disableLocalStrategy: true, strategies: [engineSession] },
   admin: { useAsTitle: 'name', description: 'Mirrored from Keystead when someone signs in. Manage people in Settings.' },
   access: { admin: ({ req }) => isAdmin(req.user as U), read: ownOrg, create: () => false, update: () => false, delete: () => false },
+  indexes: [{ fields: ['coreId', 'orgId'], unique: true }],
   fields: [
     { name: 'coreId', type: 'text', required: true, index: true, admin: { readOnly: true } },
     { name: 'orgId', type: 'text', required: true, index: true, admin: { hidden: true } },
     { name: 'email', type: 'text', required: true }, { name: 'name', type: 'text' }, { name: 'role', type: 'text' },
   ],
 }
+/** Files stay inside their organisation, except the logo, which the sign-in page shows to everyone. */
+const mediaRead: Access = async (args) => {
+  const own = await ownOrg(args)
+  const { logo } = await args.req.payload.findGlobal({ slug: 'branding', depth: 0, overrideAccess: true })
+  if (!logo) return own
+  const isLogo = { id: { equals: typeof logo === 'object' ? logo.id : logo } }
+  return own && own !== true ? { or: [own, isLogo] } : isLogo
+}
 export const Media: CollectionConfig = {
   slug: 'media',
-  access: { ...contentAccess, create: ({ req }) => !!req.user },
+  access: { ...contentAccess, read: mediaRead, create: ({ req }) => !!req.user },
   // SVG is excluded: it can carry script and is served from our own origin.
   upload: { staticDir: process.env.MEDIA_DIR ?? 'data/media', mimeTypes: ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/avif'], imageSizes: [{ name: 'thumb', width: 320 }, { name: 'cover', width: 1600 }] },
   fields: [{ name: 'alt', type: 'text', required: true }, orgField],

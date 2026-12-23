@@ -1,5 +1,6 @@
 import { withPayload } from '@payloadcms/next/withPayload'
 import type { NextConfig } from 'next'
+import { cpSync, existsSync } from 'node:fs'
 
 const api = process.env.API_URL ?? 'http://127.0.0.1:8080'
 const csp = (frame: string) => [
@@ -7,6 +8,10 @@ const csp = (frame: string) => [
   `script-src 'self' 'unsafe-inline'${process.env.NODE_ENV === 'development' ? " 'unsafe-eval'" : ''}`,
   "connect-src 'self' ws: wss:", "worker-src 'self' blob:", 'frame-src https: blob:', "object-src 'none'", "base-uri 'self'", "form-action 'self'", `frame-ancestors ${frame}`,
 ].join('; ')
+
+// The canvas loads its fonts at run time; serve them ourselves so nothing is fetched from a third party.
+const fonts = 'node_modules/@excalidraw/excalidraw/dist/prod/fonts'
+if (existsSync(fonts) && !existsSync('public/excalidraw/fonts')) cpSync(fonts, 'public/excalidraw/fonts', { recursive: true })
 
 const config: NextConfig = {
   output: 'standalone',

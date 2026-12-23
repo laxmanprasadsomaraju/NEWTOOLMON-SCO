@@ -6,6 +6,7 @@ import { buildConfig } from 'payload'
 import sharp from 'sharp'
 import { Announcements, Articles, Media, TemplateGallery, Users } from './payload/collections'
 import { Branding } from './payload/branding'
+import { migrations } from './payload/migrations'
 
 const dir = path.dirname(fileURLToPath(import.meta.url))
 if (!process.env.PAYLOAD_SECRET && process.env.NEXT_PHASE !== 'phase-production-build') throw new Error('PAYLOAD_SECRET is required')
@@ -19,7 +20,7 @@ export default buildConfig({
   collections: [Users, Media, Articles, TemplateGallery, Announcements],
   globals: [Branding],
   editor: lexicalEditor(),
-  db: postgresAdapter({ schemaName: 'payload', migrationDir: path.resolve(dir, 'payload/migrations'), pool: { connectionString: process.env.DATABASE_URL } }),
+  db: postgresAdapter({ schemaName: 'payload', migrationDir: path.resolve(dir, 'payload/migrations'), prodMigrations: migrations, push: false, pool: { connectionString: process.env.DATABASE_URL } }),
   typescript: { outputFile: path.resolve(dir, 'payload-types.ts') },
   sharp,
 })

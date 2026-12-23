@@ -1,0 +1,40 @@
+'use client'
+import { Check, X } from 'lucide-react'
+import { type Row } from '@/lib/api'
+import { useApprovals } from '@/lib/approvals'
+import { useList, useMe } from '@/lib/data'
+import { ago, compactMoney, money, shortDate } from '@/lib/format'
+import { useRows } from '@/lib/rows'
+import { Icon } from '@/components/icon'
+import { useBoards } from '@/components/shell'
+import { IconButton, StatusPill, UserAvatar } from '@/components/ui'
+import { RowLink, Rows, Section } from './section'
+import type { Note } from '@/components/inbox/types'
+
+const isWarn = { and: [{ field: 'status', op: 'in' as const, value: ['active', 'planned'] }, { field: 'health', op: 'in' as const, value: ['at_risk', 'off_track'] }] }
+export function Notes() {
+  const q = useRows<Note>(['notifications', 'home'], '/notifications?unread=true&limit=5')
+  return <Section title="Unread" href="/inbox" more="Inbox"><Rows q={q} empty="You're all caught up.">{(n) => <li key={n.id}><RowLink href={n.url || '/inbox'}><span className="size-1.5 shrink-0 rounded-full bg-signal" /><span className="min-w-0 flex-1 truncate">{n.title}</span><span className="shrink-0 text-xs text-ink-3">{ago(n.created_at)}</span></RowLink></li>}</Rows></Section>
+}
+export function Favourites() {
+  const q = useList('favorites', { limit: 20 }); return <Section title="Favourites"><Rows q={{ ...q, data: q.data?.data }} empty="Star a board, doc or record and it stays within reach here." count={2}>{(f) => <li key={f.id}><RowLink href={f.url || '/home'}><Icon name="star" className="size-4 text-ink-3" /><span className="truncate">{f.label || 'Untitled'}</span></RowLink></li>}</Rows></Section>
+}
+export function Recent() {
+  const boards = useBoards(), docs = useList('docs', { sort: '-updated_at', limit: 8, filter: { field: 'kind', op: 'in', value: ['doc', 'canvas'] } })
+  type Hit = { id: string; name: string; icon: string; color?: string; at: string; href: string }
+  const rows: Hit[] = [...(boards.data ?? []).map((b): Hit => ({ id: b.id, name: b.name, icon: b.icon || 'table', color: b.color, at: b.updated_at ?? '', href: `/boards/${b.id}` })), ...(docs.data?.data ?? []).map((d): Hit => ({ id: d.id, name: d.title || 'Untitled', icon: d.kind === 'canvas' ? 'pen-tool' : 'file-text', at: d.updated_at ?? '', href: d.kind === 'canvas' ? `/canvas/${d.id}` : `/docs/${d.id}` }))].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 8)
+  return <Section title="Recently updated" href="/boards" more="All boards"><Rows q={{ data: boards.data && docs.data ? rows : undefined, error: boards.error ?? docs.error, isPending: boards.isPending || docs.isPending, refetch: () => { void boards.refetch(); void docs.refetch() } }} empty="Boards and docs you work on will show up here.">{(r) => <li key={r.id}><RowLink href={r.href}><Icon name={r.icon} color={r.color} className="size-4 shrink-0" /><span className="min-w-0 flex-1 truncate">{r.name}</span><span className="shrink-0 text-xs text-ink-3">{ago(r.at)}</span></RowLink></li>}</Rows></Section>
+}
+export function Approvals() {
+  const a = useApprovals(); if (!a.allowed) return null
+  return <Section title="Waiting for your approval" href="/inbox?tab=approvals" end={a.rows.length > 0 && <span className="text-xs text-ink-3">{a.rows.length}</span>}><Rows q={{ data: a.loading ? undefined : a.rows.slice(0, 5), isPending: a.loading, error: a.error, refetch: a.retry }} empty="Nothing needs your sign-off." count={2}>{(r) => <li key={r.key} className="flex items-center pr-1.5"><div className="min-w-0 flex-1"><RowLink href={r.url}><UserAvatar id={r.who} size={20} /><span className="min-w-0 truncate">{r.title}</span><span className="truncate text-xs text-ink-3">{r.detail}</span></RowLink></div><IconButton label="Approve" icon={Check} disabled={a.decide.isPending} onClick={() => a.decide.mutate({ a: r, ok: true })} /><IconButton label="Reject" icon={X} disabled={a.decide.isPending} onClick={() => a.decide.mutate({ a: r, ok: false })} /></li>}</Rows></Section>
+}
+export function Overdue() {
+  const cur = useMe().data?.org.base_currency, q = useList('documents', { filter: { and: [{ field: 'kind', op: 'in', value: ['invoice', 'prepayment_invoice'] }, { field: 'status', op: 'eq', value: 'overdue' }] }, sort: 'due_date', limit: 200 }); const rows = q.data?.data ?? []
+  const byCurrency = rows.reduce<Record<string, number>>((s, r) => { const c = r.currency ?? cur ?? 'USD'; s[c] = (s[c] ?? 0) + Number(r.balance ?? 0); return s }, {})
+  return <Section title="Overdue invoices" href="/invoices" end={rows.length > 0 && <span className="text-xs text-danger">{Object.entries(byCurrency).map(([c, v]) => compactMoney(v, c)).join(' + ')}</span>}><Rows q={{ ...q, data: q.data && rows.slice(0, 5) }} empty="No invoice is past its due date." count={3}>{(r: Row) => <li key={r.id}><RowLink href={`/documents/${r.id}`}><span className="shrink-0 font-medium">{r.number}</span><span className="min-w-0 flex-1 truncate text-ink-2">{r._labels?.company_id}</span><span className="text-xs text-ink-3">{shortDate(r.due_date)}</span><span>{money(r.balance, r.currency ?? cur)}</span></RowLink></li>}</Rows></Section>
+}
+export function AtRisk() {
+  const q = useList('projects', { filter: isWarn, sort: 'due_date', limit: 6 })
+  return <Section title="Projects to watch" href="/projects"><Rows q={{ ...q, data: q.data?.data }} empty="Every running project is on track." count={3}>{(r) => <li key={r.id}><RowLink href={`/projects/${r.id}`}><span className="min-w-0 flex-1 truncate font-medium">{r.name}</span><span className="text-xs text-ink-3">{shortDate(r.due_date)}</span><StatusPill status={r.health} /></RowLink></li>}</Rows></Section>
+}

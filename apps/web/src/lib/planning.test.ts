@@ -1,6 +1,7 @@
 import { describe as group, expect, it } from 'vitest'
 import { cleanRule, describe } from './recurrence'
 import { burn, phasesFrom, toTemplate } from './project-template'
+import { money, parseDuration } from './format'
 import { groupLabel, REPORTS, rowTarget } from './reports'
 
 group('repeat rules', () => {
@@ -17,3 +18,4 @@ group('reports', () => {
   it('links rows only to records with a page', () => { const id = '0190a000-0000-7000-8000-000000000001'; expect(rowTarget('project', id)).toBe(`/projects/${id}`); expect(rowTarget('month', '2026-01')).toBeNull(); expect(rowTarget('user', id)).toBeNull() })
   it('has unique names and a default grouping', () => { expect(new Set(REPORTS.map((r) => r.name)).size).toBe(REPORTS.length); expect(REPORTS.every((r) => r.by.length)).toBe(true); expect(groupLabel('user')).toBe('Person') })
 })
+group('typed values', () => { it('reads hours the way people write them', () => { expect(['1h30', '1h 30m', '1:30', '1.5', '90m'].map(parseDuration)).toEqual([90, 90, 90, 90, 90]); expect(parseDuration('1h75')).toBeNull() }); it('never shows minus zero', () => expect(money(-0, 'EUR')).not.toContain('-')) })

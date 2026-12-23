@@ -50,3 +50,6 @@
 @media print { .no-print { display: none !important } body { background: #fff } }
 /* Borderless input inside an editable grid; the grid lines are the borders. */
 @utility cell { width: 100%; height: 34px; padding: 0 8px; background: transparent; color: var(--ink); border-radius: 4px; &::placeholder { color: var(--ink-3); font-weight: 400 } &:hover:not(:disabled) { background: var(--hover) } &:focus { outline: 2px solid var(--accent); outline-offset: -2px; background: var(--surface) } &[aria-invalid=true] { box-shadow: inset 0 0 0 1.5px var(--danger) } &:disabled { opacity: 1 } }
+
+/* Hides the arrow a browser draws in inputs with suggestions; it covers short values. */
+.no-picker::-webkit-calendar-picker-indicator { display: none !important; }

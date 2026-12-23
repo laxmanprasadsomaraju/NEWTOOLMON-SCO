@@ -248,6 +248,8 @@ async fn accept(State(app): State<App>, client: Client, Path(token): Path<String
     let mut tx = Tx::begin(&app.pool, Who { org, user: Some(user), role: role.clone(), grants: vec![], source: "user", depth: 0, system: false, reach: Default::default() }).await?;
     sqlx::query("insert into people_profiles (user_id) values ($1) on conflict do nothing").bind(user).execute(&mut *tx.c).await?;
     sqlx::query("insert into bundle_holders (bundle_id, user_id) select b.id, $2 from invites i join access_bundles b on b.id = any(i.bundle_ids) and b.deleted_at is null where i.id = $1 on conflict do nothing").bind(id).bind(user).execute(&mut *tx.c).await?;
+    sqlx::query("insert into portal_people (user_id, company_id, finance, decide, project_ids, invited_by) select $2, c.id, coalesce((i.portal->>'finance')::boolean, false), coalesce((i.portal->>'decide')::boolean, false), case when jsonb_typeof(i.portal->'project_ids') = 'array' then array(select jsonb_array_elements_text(i.portal->'project_ids')::uuid) end, i.invited_by
+        from invites i join companies c on c.id::text = i.portal->>'company_id' where i.id = $1 on conflict (org_id, user_id, company_id) do nothing").bind(id).bind(user).execute(&mut *tx.c).await?;
     super::audit(&mut tx, "joined", "member", user, &email, json!({"role": role})).await?;
     tx.commit().await?;
     app.limits.refund("login", &client.ip);

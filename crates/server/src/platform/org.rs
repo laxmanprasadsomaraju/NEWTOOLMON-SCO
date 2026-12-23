@@ -69,7 +69,9 @@ async fn members(ctx: Ctx) -> Result<Json<Value>> {
     let v: Value = sqlx::query_scalar("select coalesce(jsonb_agg(jsonb_build_object('user_id', u.id, 'name', u.name, 'email', case when $1 then null else u.email end, 'color', u.color, 'avatar_url', u.avatar_url, 'title', u.title, 'role', m.role,
         'grants', case when $1 then '{}' else m.grants end, 'reach', case when $1 then null else m.reach end, 'bundle_ids', case when $1 then '{}' else array(select h.bundle_id from bundle_holders h join access_bundles b on b.id = h.bundle_id and b.deleted_at is null where h.user_id = u.id) end, 'active', m.active, 'totp_enabled', case when $2 then u.totp_enabled end, 'last_seen_at', case when $2 then u.last_seen_at end, 'created_at', m.created_at,
         'team_ids', array(select tm.team_id from team_members tm join teams t on t.id = tm.team_id and t.deleted_at is null where tm.user_id = u.id), 'lead_team_ids', array(select team_id from team_members where user_id = u.id and lead)) order by u.name), '[]')
-        from memberships m join users u on u.id = m.user_id where m.org_id = cur_org()").bind(ctx.who.role == "guest").bind(ctx.who.admin().is_ok()).fetch_one(&mut *tx.c).await?;
+        from memberships m join users u on u.id = m.user_id where m.org_id = cur_org()
+        -- One client must not learn who the others are.
+        and (not $1 or m.role <> 'guest' or m.user_id = cur_user() or exists (select 1 from board_members a join board_members b on b.board_id = a.board_id where a.user_id = cur_user() and b.user_id = m.user_id))").bind(ctx.who.role == "guest").bind(ctx.who.admin().is_ok()).fetch_one(&mut *tx.c).await?;
     Ok(Json(v))
 }
 
@@ -115,7 +117,7 @@ async fn remove_member(ctx: Ctx, Path(user): Path<Uuid>) -> Result<StatusCode> {
     may_manage(&ctx.who.role, &role)?;
     if role == "owner" && active { keep_an_owner(&mut tx, user).await?; }
     cut_access(&mut tx, user).await?;
-    for t in ["team_members", "board_members", "workspace_members", "subscriptions", "bundle_holders"] { sqlx::query(&format!("delete from {t} where user_id = $1")).bind(user).execute(&mut *tx.c).await?; }
+    for t in ["team_members", "board_members", "workspace_members", "subscriptions", "bundle_holders", "portal_people"] { sqlx::query(&format!("delete from {t} where user_id = $1")).bind(user).execute(&mut *tx.c).await?; }
     sqlx::query("delete from memberships where org_id = cur_org() and user_id = $1").bind(user).execute(&mut *tx.c).await?;
     let name: String = sqlx::query_scalar("select name from users where id = $1").bind(user).fetch_one(&mut *tx.c).await?;
     super::audit(&mut tx, "deleted", "member", user, &name, json!({"role": role})).await?;
@@ -152,25 +154,31 @@ async fn invite(ctx: Ctx, Json(mut b): Json<NewInvite>) -> Result<impl IntoRespo
     ctx.who.admin()?;
     let email = b.email.trim().to_lowercase();
     if !valid_email(&email) { return field("email", "Enter a valid email address"); }
-    let role = b.role.take().unwrap_or_else(|| "member".into());
+    let role = b.role.unwrap_or_else(|| "member".into());
     may_manage(&ctx.who.role, &role)?;
-    ctx.app.limits.take("invites", &ctx.who.org.to_string(), 200, 3600)?;
     let mut tx = ctx.tx().await?;
     b.bundle_ids.sort(); b.bundle_ids.dedup(); super::access::known(&mut tx, &b.bundle_ids).await?;
-    let already: bool = sqlx::query_scalar("select exists(select 1 from memberships m join users u on u.id = m.user_id where m.org_id = cur_org() and lower(u.email) = $1 and (m.active or m.role = 'owner'))").bind(&email).fetch_one(&mut *tx.c).await?;
+    let v = send_invite(&mut tx, &ctx, &email, &role, &b.bundle_ids, None, None).await?;
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, Json(v)))
+}
+/// Creates and mails an invitation. Whether the caller may invite someone like this must already be checked.
+pub async fn send_invite(tx: &mut Tx, ctx: &Ctx, email: &str, role: &str, bundles: &[Uuid], portal: Option<Value>, client: Option<&str>) -> Result<Value> {
+    ctx.app.limits.take("invites", &ctx.who.org.to_string(), 200, 3600)?;
+    let already: bool = sqlx::query_scalar("select exists(select 1 from memberships m join users u on u.id = m.user_id where m.org_id = cur_org() and lower(u.email) = $1 and (m.active or m.role = 'owner'))").bind(email).fetch_one(&mut *tx.c).await?;
     if already { return field("email", "That person is already a member"); }
-    // An invitation this admin couldn't have issued isn't theirs to replace.
-    let pending: Option<String> = sqlx::query_scalar("select role from invites where org_id = cur_org() and email = $1 and accepted_at is null").bind(&email).fetch_optional(&mut *tx.c).await?;
-    if let Some(r) = pending { may_manage(&ctx.who.role, &r)?; }
-    sqlx::query("delete from invites where org_id = cur_org() and email = $1 and accepted_at is null").bind(&email).execute(&mut *tx.c).await?;
+    // An invitation this person couldn't have issued isn't theirs to replace.
+    let pending: Option<String> = sqlx::query_scalar("select role from invites where org_id = cur_org() and email = $1 and accepted_at is null").bind(email).fetch_optional(&mut *tx.c).await?;
+    if let Some(r) = pending { may_manage(&ctx.who.role, &r)?; if r != "guest" { ctx.who.admin()?; } }
+    sqlx::query("delete from invites where org_id = cur_org() and email = $1 and accepted_at is null").bind(email).execute(&mut *tx.c).await?;
     let token = new_token("");
-    let id: Uuid = sqlx::query_scalar("insert into invites (org_id, email, role, token_hash, invited_by, bundle_ids) values (cur_org(), $1, $2, $3, $4, $5) returning id").bind(&email).bind(&role).bind(hash_token(&token)).bind(ctx.user).bind(&b.bundle_ids).fetch_one(&mut *tx.c).await?;
+    let id: Uuid = sqlx::query_scalar("insert into invites (org_id, email, role, token_hash, invited_by, bundle_ids, portal) values (cur_org(), $1, $2, $3, $4, $5, $6) returning id").bind(email).bind(role).bind(hash_token(&token)).bind(ctx.user).bind(bundles).bind(&portal).fetch_one(&mut *tx.c).await?;
     let url = format!("{}/invite/{token}", ctx.app.cfg.public_url);
     let (org, by): (String, String) = sqlx::query_as("select o.name, u.name from orgs o, users u where o.id = cur_org() and u.id = $1").bind(ctx.user).fetch_one(&mut *tx.c).await?;
-    mail::queue(&mut tx, Mail { to: &email, subject: &format!("{by} invited you to {org}"), heading: &format!("Join {org}"), body: &format!("{by} invited you to work together in {org}. The invitation is valid for 14 days."), button: Some(("Accept invitation", &url)), sensitive: true, related: Some(("invite", id)) }).await?;
-    super::audit(&mut tx, "created", "invite", id, &email, json!({"role": role, "bundle_ids": b.bundle_ids})).await?;
-    tx.commit().await?;
-    Ok((StatusCode::CREATED, Json(json!({"id": id, "url": url, "email": email, "role": role}))))
+    let (heading, body) = match client { Some(c) => (format!("Your projects with {org}"), format!("{by} set up a page where you can follow {c}'s projects with {org}, send files and messages, and see what is waiting for you. The invitation is valid for 14 days.")), None => (format!("Join {org}"), format!("{by} invited you to work together in {org}. The invitation is valid for 14 days.")) };
+    mail::queue(tx, Mail { to: email, subject: &format!("{by} invited you to {org}"), heading: &heading, body: &body, button: Some(("Accept invitation", &url)), sensitive: true, related: Some(("invite", id)) }).await?;
+    super::audit(tx, "created", "invite", id, email, json!({"role": role, "bundle_ids": bundles, "portal": portal})).await?;
+    Ok(json!({"id": id, "url": url, "email": email, "role": role}))
 }
 async fn revoke_invite(ctx: Ctx, Path(id): Path<Uuid>) -> Result<StatusCode> {
     ctx.who.admin()?;

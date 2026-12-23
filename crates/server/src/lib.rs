@@ -13,6 +13,7 @@ pub mod insight;
 pub mod mcp;
 pub mod migrate;
 pub mod platform;
+pub mod portal;
 pub mod seed;
 pub mod sqlfilter;
 
@@ -69,7 +70,8 @@ pub fn router(app: App) -> Router {
         .merge(crud::routes())
         .merge(migrate::routes())
         .merge(business::routes())
-        .merge(insight::routes());
+        .merge(insight::routes())
+        .merge(portal::routes());
     // Last: MCP tools call back into every route merged above.
     let api = mcp::attach(app.clone(), api.with_state(app));
     Router::new().nest("/api/v1", api)

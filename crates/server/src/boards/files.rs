@@ -128,6 +128,11 @@ fn hidden_keys(b: &Board) -> Vec<String> { b.cols.iter().filter(|c| !c.visible).
 
 #[derive(Deserialize)] pub struct ContentQ { download: Option<String> }
 pub async fn content_h(ctx: Ctx, Path(id): Path<Uuid>, Query(q): Query<ContentQ>, req: Request) -> Result<Response> { let mut tx = ctx.tx().await?; let (f, _) = open(&mut tx, id, false).await?; drop(tx); serve(&ctx.app, &f, q.download.is_some_and(|d| d != "0" && d != "false"), req).await }
+/// Sends a file whose reader has been checked by the caller.
+pub async fn serve_as(tx: &mut Tx, app: &App, id: Uuid, download: bool, req: Request) -> Result<Response> {
+    let f: File = sqlx::query_as("select id, object_type, object_id, column_key, name, mime, storage_key, created_by from files where id = $1 and deleted_at is null").bind(id).fetch_optional(&mut *tx.c).await?.ok_or_else(|| not_found("file"))?;
+    serve(app, &f, download, req).await
+}
 async fn serve(app: &App, f: &File, download: bool, req: Request) -> Result<Response> {
     let path = FsPath::new(&app.cfg.data_dir).join("files").join(&f.storage_key);
     if !tokio::fs::try_exists(&path).await.map_err(io)? { return Err(not_found("file")); }

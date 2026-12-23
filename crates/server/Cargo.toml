@@ -1,0 +1,32 @@
+[package]
+name = "keystead-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+keystead-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+uuid.workspace = true
+rust_decimal.workspace = true
+anyhow.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+reqwest.workspace = true
+axum = { version = "0.8", features = ["multipart", "macros"] }
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.6", features = ["trace", "limit", "set-header", "compression-gzip", "request-id"] }
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-native-roots", "postgres", "uuid", "chrono", "json", "rust_decimal", "migrate", "macros"] }
+argon2 = "0.5"
+sha2 = "0.10"
+hmac = "0.12"
+rand = "0.8"
+base64 = "0.22"
+hex = "0.4"
+totp-rs = { version = "5", features = ["gen_secret", "otpauth"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+futures = "0.3"
+tokio-stream = { version = "0.1", features = ["sync"] }

@@ -1,0 +1,30 @@
+//! Environment configuration. Secrets have no defaults outside development.
+use anyhow::{Context, Result};
+
+#[derive(Clone)]
+pub struct Config {
+    pub database_url: String, pub bind: String, pub public_url: String, pub data_dir: String,
+    pub secure_cookies: bool, pub open_signup: bool, pub smtp_url: Option<String>, pub mail_from: String,
+    /// Shared with the web app so it may forward the real client IP.
+    pub proxy_secret: Option<String>,
+    /// Lets webhooks and importers reach private addresses. Development and tests only.
+    pub allow_private_egress: bool,
+}
+impl Config {
+    pub fn from_env() -> Result<Self> {
+        let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+        let flag = |k: &str, d: bool| var(k).map(|v| v == "1" || v == "true").unwrap_or(d);
+        let public_url = var("PUBLIC_URL").unwrap_or_else(|| "http://localhost:3000".into());
+        Ok(Self {
+            database_url: var("DATABASE_URL").context("DATABASE_URL is required")?,
+            bind: var("BIND").unwrap_or_else(|| "127.0.0.1:8080".into()),
+            data_dir: var("DATA_DIR").unwrap_or_else(|| "./data".into()),
+            secure_cookies: flag("SECURE_COOKIES", public_url.starts_with("https://")),
+            open_signup: flag("OPEN_SIGNUP", false),
+            smtp_url: var("SMTP_URL"), mail_from: var("MAIL_FROM").unwrap_or_else(|| "keystead@localhost".into()),
+            proxy_secret: var("PROXY_SECRET"),
+            allow_private_egress: flag("ALLOW_PRIVATE_EGRESS", false),
+            public_url,
+        })
+    }
+}

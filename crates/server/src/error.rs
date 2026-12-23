@@ -1,0 +1,52 @@
+use axum::{Json, http::StatusCode, response::{IntoResponse, Response}};
+use serde_json::json;
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("{0}")] Bad(String),
+    #[error("{message}")] Field { field: String, message: String },
+    #[error("Sign in to continue")] Unauthorized,
+    #[error("{0}")] Forbidden(String),
+    #[error("{0} not found")] NotFound(String),
+    #[error("{0}")] Conflict(String),
+    #[error("Too many attempts. Try again later.")] TooMany,
+    #[error(transparent)] Db(#[from] sqlx::Error),
+    #[error(transparent)] Internal(#[from] anyhow::Error),
+}
+pub type Result<T, E = Error> = std::result::Result<T, E>;
+pub fn bad<T>(m: impl Into<String>) -> Result<T> { Err(Error::Bad(m.into())) }
+pub fn field<T>(f: &str, m: impl Into<String>) -> Result<T> { Err(Error::Field { field: f.into(), message: m.into() }) }
+pub fn not_found(what: &str) -> Error { Error::NotFound(what.into()) }
+
+impl Error {
+    /// Status, machine code, safe message, offending field.
+    pub fn parts(&self) -> (StatusCode, &'static str, String, Option<String>) {
+        use StatusCode as S;
+        match self {
+            Error::Bad(m) => (S::BAD_REQUEST, "bad_request", m.clone(), None),
+            Error::Field { field, message } => (S::UNPROCESSABLE_ENTITY, "invalid_field", message.clone(), Some(field.clone())),
+            Error::Unauthorized => (S::UNAUTHORIZED, "unauthorized", self.to_string(), None),
+            Error::Forbidden(m) => (S::FORBIDDEN, "forbidden", m.clone(), None),
+            Error::NotFound(_) => (S::NOT_FOUND, "not_found", self.to_string(), None),
+            Error::Conflict(m) => (S::CONFLICT, "conflict", m.clone(), None),
+            Error::TooMany => (S::TOO_MANY_REQUESTS, "rate_limited", self.to_string(), None),
+            Error::Db(sqlx::Error::RowNotFound) => (S::NOT_FOUND, "not_found", "Not found".into(), None),
+            Error::Db(sqlx::Error::Database(d)) => match d.code().as_deref() {
+                Some("23505") => (S::CONFLICT, "conflict", "That already exists".into(), d.constraint().map(Into::into)),
+                Some("23503") => (S::CONFLICT, "in_use", "This record is linked to others, or a linked record is missing".into(), None),
+                Some("23514") => (S::UNPROCESSABLE_ENTITY, "invalid_field", "A value is outside what is allowed".into(), d.constraint().map(Into::into)),
+                Some("23502") => (S::UNPROCESSABLE_ENTITY, "invalid_field", "A required value is missing".into(), None),
+                Some(c) if c.starts_with("22") => (S::BAD_REQUEST, "bad_request", d.message().to_string(), None),
+                _ => (S::INTERNAL_SERVER_ERROR, "internal", "Something went wrong on our side".into(), None),
+            },
+            _ => (S::INTERNAL_SERVER_ERROR, "internal", "Something went wrong on our side".into(), None),
+        }
+    }
+}
+impl IntoResponse for Error {
+    fn into_response(self) -> Response {
+        let (status, code, message, field) = self.parts();
+        if status.is_server_error() { tracing::error!(error = ?self, "request failed"); }
+        (status, Json(json!({"error": {"code": code, "message": message, "field": field}}))).into_response()
+    }
+}

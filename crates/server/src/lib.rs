@@ -1,0 +1,51 @@
+pub mod auth; pub mod config; pub mod crud; pub mod ctx; pub mod error; pub mod events; pub mod hooks; pub mod seed; pub mod sqlfilter;
+
+use anyhow::{Context, Result, bail};
+use axum::{Json, Router, extract::DefaultBodyLimit, http::{HeaderValue, header}, routing::get};
+use ctx::App;
+use serde_json::json;
+use sqlx::postgres::{PgConnectOptions, PgListener, PgPoolOptions};
+use std::{str::FromStr, sync::Arc};
+use tower_http::{compression::CompressionLayer, set_header::SetResponseHeaderLayer, trace::TraceLayer};
+
+pub async fn connect(cfg: config::Config) -> Result<App> {
+    let base = PgConnectOptions::from_str(&cfg.database_url)?;
+    let boot = PgPoolOptions::new().max_connections(1).connect_with(base.clone()).await.context("connecting to Postgres")?;
+    sqlx::query("create schema if not exists core").execute(&boot).await?;
+    // Superusers silently bypass row-level security, which would disable tenant isolation.
+    let bypass: bool = sqlx::query_scalar("select rolsuper or rolbypassrls from pg_roles where rolname = current_user").fetch_one(&boot).await?;
+    if bypass { bail!("DATABASE_URL uses a role that bypasses row-level security. Use a non-superuser role."); }
+    boot.close().await;
+    let pool = PgPoolOptions::new().max_connections(20).connect_with(base.options([("search_path", "core,public")])).await?;
+    sqlx::migrate!("./migrations").run(&pool).await?;
+    let (live, _) = tokio::sync::broadcast::channel(4096);
+    let http = reqwest::Client::builder().timeout(std::time::Duration::from_secs(30)).redirect(reqwest::redirect::Policy::none()).user_agent("Keystead").build()?;
+    Ok(App { pool, cfg: Arc::new(cfg), http, live })
+}
+
+/// Fans Postgres notifications out to in-process subscribers. Works across several server instances.
+pub async fn listen(app: App) {
+    loop {
+        if let Ok(mut l) = PgListener::connect_with(&app.pool).await && l.listen("events").await.is_ok() {
+            while let Ok(n) = l.recv().await { if let Ok(v) = serde_json::from_str(n.payload()) { let _ = app.live.send(Arc::new(v)); } }
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    }
+}
+
+/// Background loops. Each claims work with `for update skip locked`, so running several servers is safe.
+pub fn spawn_workers(app: &App) { tokio::spawn(listen(app.clone())); }
+
+pub fn router(app: App) -> Router {
+    let api = Router::new()
+        .route("/health", get(|| async { Json(json!({"ok": true, "version": env!("CARGO_PKG_VERSION")})) }))
+        .route("/schema", get(crud::schema_h))
+        .merge(auth::routes())
+        .merge(crud::routes());
+    Router::new().nest("/api/v1", api)
+        .layer(DefaultBodyLimit::max(10 * 1024 * 1024))
+        .layer(SetResponseHeaderLayer::if_not_present(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff")))
+        .layer(SetResponseHeaderLayer::if_not_present(header::CACHE_CONTROL, HeaderValue::from_static("no-store")))
+        .layer(CompressionLayer::new()).layer(TraceLayer::new_for_http())
+        .with_state(app)
+}

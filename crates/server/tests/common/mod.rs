@@ -1,0 +1,49 @@
+//! Each test gets its own database and talks to the real router, so tests run in parallel.
+#![allow(dead_code)]
+use axum::{Router, body::Body, http::{Method, Request, StatusCode}};
+use keystead_server::{config::Config, ctx::App};
+use serde_json::{Value, json};
+use sqlx::Executor;
+use tower::ServiceExt;
+
+pub struct T { pub app: App, pub router: Router, pub cookie: String, pub org: String, pub user: String }
+
+pub async fn boot() -> T {
+    let base = std::env::var("TEST_DATABASE_URL").unwrap_or_else(|_| "postgres://keystead:keystead@localhost/postgres".into());
+    let name = format!("ks_test_{}", uuid::Uuid::new_v4().simple());
+    let admin = sqlx::PgPool::connect(&base).await.expect("test Postgres");
+    admin.execute(format!("create database {name}").as_str()).await.unwrap(); admin.close().await;
+    let url = format!("{}/{name}", base.rsplit_once('/').unwrap().0);
+    let cfg = Config { database_url: url, bind: String::new(), public_url: "http://localhost:3000".into(), data_dir: std::env::temp_dir().join(&name).display().to_string(), secure_cookies: false, open_signup: true, smtp_url: None, mail_from: "t@example.com".into(), proxy_secret: None, allow_private_egress: true };
+    let app = keystead_server::connect(cfg).await.unwrap();
+    let router = keystead_server::router(app.clone());
+    let mut t = T { app, router, cookie: String::new(), org: String::new(), user: String::new() };
+    t.signup("owner@example.com", "Acme").await; t
+}
+impl T {
+    /// Registers a new org and makes this client its owner.
+    pub async fn signup(&mut self, email: &str, org: &str) {
+        let req = Request::post("/api/v1/auth/register").header("content-type", "application/json").body(Body::from(json!({"name": "Owner", "email": email, "password": "correct horse battery", "org_name": org}).to_string())).unwrap();
+        let res = self.router.clone().oneshot(req).await.unwrap(); assert_eq!(res.status(), StatusCode::CREATED);
+        self.cookie = res.headers()["set-cookie"].to_str().unwrap().split(';').next().unwrap().to_string();
+        let v: Value = serde_json::from_slice(&axum::body::to_bytes(res.into_body(), 1 << 20).await.unwrap()).unwrap();
+        self.org = v["org_id"].as_str().unwrap().into(); self.user = v["user_id"].as_str().unwrap().into();
+    }
+    pub fn fork(&self) -> T { T { app: self.app.clone(), router: self.router.clone(), cookie: self.cookie.clone(), org: self.org.clone(), user: self.user.clone() } }
+    /// Path is relative to /api/v1. Returns (status, body or null).
+    pub async fn req(&self, m: Method, path: &str, body: Value) -> (StatusCode, Value) {
+        let mut r = Request::builder().method(m).uri(format!("/api/v1{path}")).header("cookie", &self.cookie).header("x-keystead", "1");
+        let b = if body.is_null() { Body::empty() } else { r = r.header("content-type", "application/json"); Body::from(body.to_string()) };
+        let res = self.router.clone().oneshot(r.body(b).unwrap()).await.unwrap();
+        let s = res.status(); let bytes = axum::body::to_bytes(res.into_body(), 1 << 26).await.unwrap();
+        (s, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+    }
+    async fn ok(&self, m: Method, p: &str, b: Value) -> Value { let (s, v) = self.req(m.clone(), p, b).await; assert!(s.is_success(), "{m} {p} → {s} {v}"); v }
+    pub async fn get(&self, p: &str) -> Value { self.ok(Method::GET, p, Value::Null).await }
+    pub async fn post(&self, p: &str, b: Value) -> Value { self.ok(Method::POST, p, b).await }
+    pub async fn patch(&self, p: &str, b: Value) -> Value { self.ok(Method::PATCH, p, b).await }
+    pub async fn put(&self, p: &str, b: Value) -> Value { self.ok(Method::PUT, p, b).await }
+    pub async fn del(&self, p: &str) -> Value { self.ok(Method::DELETE, p, Value::Null).await }
+}
+/// Percent-encodes a JSON filter for a query string.
+pub fn enc(v: Value) -> String { v.to_string().bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect() }

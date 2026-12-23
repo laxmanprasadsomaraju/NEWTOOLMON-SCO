@@ -1,0 +1,17 @@
+[package]
+name = "keystead-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "keystead"
+path = "src/main.rs"
+
+[dependencies]
+keystead-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+tokio.workspace = true
+reqwest.workspace = true

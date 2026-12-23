@@ -83,7 +83,9 @@ impl<S> FromRequestParts<S> for Ctx where App: FromRef<S>, S: Send + Sync {
                 .bind(hash_token(&t)).fetch_optional(&app.pool).await?;
             let (u, o, r, g, scope) = row.ok_or(Error::Unauthorized)?;
             // MCP is always POSTed; its tools re-enter the router with the real method, which is checked there.
-            if scope == "read" && !safe && !parts.uri.path().ends_with("/mcp") { return Err(Error::Forbidden("This token is read-only".into())); }
+            // The queries are reads that need a body.
+            let reads = safe || (parts.method == Method::POST && ["/mcp", "/query", "/items/query"].iter().any(|p| parts.uri.path().ends_with(p)));
+            if scope == "read" && !reads { return Err(Error::Forbidden("This token is read-only".into())); }
             (u, o, r, g, "api", None)
         } else {
             let t = cookie(parts, "ks_session").ok_or(Error::Unauthorized)?;

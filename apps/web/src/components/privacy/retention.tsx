@@ -8,7 +8,7 @@ import { recordFromLink } from '@/lib/privacy'
 import { Button, Dialog, Empty, ErrorState, FormField, Input, Menu, Select, Skeleton, Switch, Textarea } from '@/components/ui'
 import { Panel } from '../settings/parts'
 import { useOptions } from './requests'
-const FROM: Record<string, string> = { created: 'they were made', last_activity: 'the last activity', issued: 'they were issued', completed: 'they were answered', ended: 'they ended' }
+const FROM: Record<string, string> = { created: 'they were made', last_activity: 'the last activity', issued: 'they were issued', completed: 'they were finished', ended: 'they ended' }
 const kept = (n: number) => (n % 12 ? `${n} month${n === 1 ? '' : 's'}` : `${n / 12} year${n === 12 ? '' : 's'}`)
 type Preview = { count: number; action: string; sample: string[]; held: number }
 export function Retention() {

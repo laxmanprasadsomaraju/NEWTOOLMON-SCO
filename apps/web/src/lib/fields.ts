@@ -5,7 +5,7 @@ import { useSchema, type Resource } from './data'
 import { human, STATUS } from './format'
 export type FieldKind = 'text' | 'number' | 'date' | 'bool' | 'option' | 'user' | 'ref' | 'list'
 export type FieldDef = { key: string; label: string; kind: FieldKind; options?: { value: string; label: string; color?: string }[]; of?: string; format?: string }
-export type BoardDef = { board: Row; columns: { id: string; key: string; name: string; type: string; settings: Record<string, any> }[]; groups: Row[] } // eslint-disable-line @typescript-eslint/no-explicit-any
+export type BoardDef = { board: Row; columns: { id: string; key: string; name: string; type: string; scope?: string; settings: Record<string, any> }[]; groups: Row[] } // eslint-disable-line @typescript-eslint/no-explicit-any
 
 export const resourceFields = (r: Resource): FieldDef[] => [...r.fields.flatMap((f): FieldDef[] => {
   const o = { key: f.name, label: human(f.name) }

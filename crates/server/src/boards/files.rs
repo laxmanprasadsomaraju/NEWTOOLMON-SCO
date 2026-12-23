@@ -73,8 +73,6 @@ pub async fn access(tx: &mut Tx, ty: &str, id: Uuid, column: Option<&str>, write
         _ => { let r = registry::REGISTRY.iter().find(|r| r.singular == ty || r.key == ty).ok_or_else(gone)?; let t = titles(tx, r.key, &[id]).await?.remove(&id).ok_or_else(gone)?; if write { tx.who.need(r.module, Access::Write)?; } Ok((None, t)) }
     }
 }
-/// Whether the caller may open this file.
-pub async fn may_open(tx: &mut Tx, id: Uuid) -> Result<bool> { match open(tx, id, false).await { Ok(_) => Ok(true), Err(Error::NotFound(_) | Error::Forbidden(_)) => Ok(false), Err(e) => Err(e) } }
 /// Stores bytes made or already checked by the server. Access must already be checked.
 pub async fn store(tx: &mut Tx, app: &App, bytes: &[u8], name: &str, mime: &str, on: On<'_>) -> Result<Uuid> {
     let sha = hex::encode(Sha256::digest(bytes)); let dir = FsPath::new(&app.cfg.data_dir).join("files").join("tmp"); tokio::fs::create_dir_all(&dir).await.map_err(io)?;

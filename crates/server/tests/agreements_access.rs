@@ -148,3 +148,10 @@ async fn secrets_never_come_back() {
     let mut tx = t.system().await; let raw: String = sqlx::query_scalar("select client_secret || (select sms_secret || identity from signing_settings) from signing_secrets").fetch_one(&mut *tx.c).await.unwrap(); assert!(!raw.contains("hush") && !raw.contains("quiet")); let _ = uid(&t.org);
     let m = t.member("max", "member", &[]).await; m.fails(Method::GET, "/org/signing", Value::Null, 403).await; m.fails(Method::PUT, &format!("/signing-providers/{}/secret", id(&p)), json!({"client_secret": "x"}), 403).await;
 }
+
+#[tokio::test]
+async fn pictures_need_to_be_yours_to_show() {
+    let t = boot().await; let m = t.member("max", "member", &[]).await; let up = async |w: &T| { let (ty, b) = sign::form(&[], "x.png", &base64::Engine::decode(&base64::engine::general_purpose::STANDARD, sign::PIXEL.split(',').nth(1).unwrap()).unwrap()); let r = Request::post("/api/v1/files").header("cookie", &w.cookie).header("x-keystead", "1").header("content-type", ty).body(Body::from(b)).unwrap(); let r = w.router.clone().oneshot(r).await.unwrap(); let v: Value = serde_json::from_slice(&axum::body::to_bytes(r.into_body(), 1 << 24).await.unwrap()).unwrap(); id(&v).to_string() };
+    let (hers, his) = (up(&t).await, up(&m).await); let with = |f: &str| json!({"title": "x", "content": {"type": "doc", "content": [{"type": "image", "attrs": {"src": format!("/api/v1/files/{f}/content")}}]}});
+    m.post("/r/agreements", with(&his)).await; m.fails(Method::POST, "/r/agreements", with(&hers), 422).await; m.fails(Method::POST, "/r/agreement_templates", json!({"name": "x", "content": with(&hers)["content"]}), 422).await;
+}

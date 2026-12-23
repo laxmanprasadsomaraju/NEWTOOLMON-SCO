@@ -19,7 +19,7 @@ pub async fn before_write(tx: &mut Tx, r: &Resource, b: &mut Body, old: Option<&
         "agreement_templates" => template(tx, b, old).await,
         "clauses" => {
             if old.is_some_and(|o| o["locked"] == true) && !tx.who.manages() { return Err(Error::Forbidden("Only managers can change a locked clause".into())); }
-            if let Some(c) = b.get("content") { let c = content::clean(c)?; b.insert("content_text".into(), richtext::to_text(&c).into()); b.insert("content".into(), c); }
+            if let Some(c) = b.get("content") { let c = content::clean(c)?; content::check_pictures(tx, &c).await?; b.insert("content_text".into(), richtext::to_text(&c).into()); b.insert("content".into(), c); }
             Ok(())
         }
         "rooms" => room(tx, b, old),
@@ -95,7 +95,7 @@ async fn agreement(tx: &mut Tx, b: &mut Body, old: Option<&Value>) -> Result<()>
             if b.keys().any(|k| changes(b, old, k) && !OPEN.contains(&k.as_str())) { access::need_draft(&a)?; }
         }
     }
-    if let Some(c) = b.get("content") { let mut c = content::clean(c)?; content::restore_locked(tx, &mut c).await?; b.insert("content".into(), c); }
+    if let Some(c) = b.get("content") { let mut c = content::clean(c)?; content::restore_locked(tx, &mut c).await?; content::check_pictures(tx, &c).await?; b.insert("content".into(), c); }
     if let Some(v) = b.get("variables") { let ok = v.as_object().is_some_and(|m| m.len() <= 500 && m.iter().all(|(k, v)| k.len() <= 60 && !v.is_object() && v.to_string().len() <= 20_000)); if !ok { return field("variables", "Send {name: value} with plain values"); } }
     country(b, "governing_law")?; language(b, "language")?;
     if let Some(u) = text(b, "redirect_url").filter(|u| !u.is_empty()) { web_address("redirect_url", u)?; }
@@ -130,7 +130,7 @@ async fn own_file(tx: &mut Tx, f: Uuid, ty: &str, old: Option<&Value>) -> Result
 
 async fn template(tx: &mut Tx, b: &mut Body, old: Option<&Value>) -> Result<()> {
     if old.is_some_and(|o| o["builtin"] == true) && b.keys().any(|k| k != "archived" && changes(b, old, k)) { return Err(Error::Conflict("Ready-made templates can't be changed. Duplicate it and change the copy.".into())); }
-    if let Some(c) = b.get("content") { let mut c = content::clean(c)?; content::restore_locked(tx, &mut c).await?; b.insert("content".into(), c); }
+    if let Some(c) = b.get("content") { let mut c = content::clean(c)?; content::restore_locked(tx, &mut c).await?; content::check_pictures(tx, &c).await?; b.insert("content".into(), c); }
     if changes(b, old, "file_id") && let Some(f) = b.get("file_id").and_then(id) { own_file(tx, f, "agreement_template", old).await?; }
     super::templates::check_shape(after(b, old, "roles"), after(b, old, "fields"))
 }

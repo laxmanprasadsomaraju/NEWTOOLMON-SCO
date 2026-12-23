@@ -1,7 +1,7 @@
 //! Stronger signatures against a pretend provider that speaks the signing API over HTTP and checks what it's sent.
 mod common;
 #[path = "common/biz.rs"] mod biz;
-#[path = "../../paper/tests/common/mod.rs"] #[allow(dead_code, unused_imports)] mod kit;
+#[path = "../../paper/tests/common/dir.rs"] #[allow(dead_code)] mod kit;
 #[path = "common/sign.rs"] mod sign;
 use axum::{Json, Router, body::{Body, Bytes}, extract::{Path, State}, http::{HeaderMap, Method, Request, StatusCode, header}, routing::post};
 use base64::{Engine, engine::general_purpose::{STANDARD as B64, URL_SAFE_NO_PAD as B64URL}};

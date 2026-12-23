@@ -3,7 +3,7 @@ import { ArrowDownRight, ArrowUpRight } from 'lucide-react'
 import { useMembers } from '@/lib/data'
 import type { FieldDef } from '@/lib/fields'
 import { cn, human, pct } from '@/lib/format'
-import { bucketLabel, measureKey, toChart, total, type LabelOf, type Result, type Settings, type WidgetType } from '@/lib/widgets'
+import { bucketLabel, measureKey, toChart, total, type Bucket, type LabelOf, type Result, type Settings, type WidgetType } from '@/lib/widgets'
 import { Chart, useFormat, type ChartType } from '@/components/charts'
 import { Pill } from '@/components/ui'
 
@@ -13,16 +13,17 @@ type P = { type: WidgetType; title: string; settings: Settings; data: Result | {
 function useLabel(fields: FieldDef[] = [], s: Settings): { label: LabelOf; color: (field: string, v: unknown) => string | undefined } {
   const members = useMembers().data ?? []
   return {
-    label: (field, v, row) => { const f = fields.find((x) => x.key === field), b = s.query?.group_by?.find((g) => g.field === field)?.bucket; if (row[`${field}_label`]) return String(row[`${field}_label`]); if (v === null || v === undefined || v === '') return `No ${f?.label.toLowerCase() ?? human(field).toLowerCase()}`; if (b) return bucketLabel(v, b); return f?.options?.find((o) => o.value === v)?.label ?? (f?.kind === 'user' ? members.find((m) => m.user_id === v)?.name : undefined) ?? (typeof v === 'boolean' ? (v ? 'Yes' : 'No') : String(v)) },
+    label: (field, v, row) => { const f = fields.find((x) => x.key === field), b = s.metric ? (['day', 'week', 'month', 'quarter', 'year'] as Bucket[]).find((x) => x === s.metric_group) : s.query?.group_by?.find((g) => g.field === field)?.bucket; if (row[`${field}_label`]) return String(row[`${field}_label`]); if (v === null || v === undefined || v === '') return `No ${f?.label.toLowerCase() ?? human(field).toLowerCase()}`; if (b) return bucketLabel(v, b); return f?.options?.find((o) => o.value === v)?.label ?? (f?.kind === 'user' ? members.find((m) => m.user_id === v)?.name : undefined) ?? (typeof v === 'boolean' ? (v ? 'Yes' : 'No') : String(v)) },
     color: (field, v) => fields.find((x) => x.key === field)?.options?.find((o) => o.value === v)?.color,
   }
 }
-const groupsOf = (s: Settings) => (s.metric ? (s.metric_group ? [s.metric_group] : []) : (s.query?.group_by ?? []).map((g) => g.field))
+/** A metric grouped `by month` answers with its date field as the column, so its groups are read from the answer. */
+const groupsOf = (s: Settings, data: unknown) => (s.metric ? (s.metric_group ? ((data as Result).columns ?? []).map((c) => c.key).filter((k) => k !== 'value' && !k.endsWith('_label') && !k.endsWith('_color')).slice(0, 1) : []) : (s.query?.group_by ?? []).map((g) => g.field))
 /** Money, percent… The widget's own choice wins, then the field's, then the server's. */
 export function formatOf(s: Settings, data: Result | { value?: unknown; format?: string }, fields: FieldDef[] = []) { if (s.format) return s.format; const q = s.query; if (q && (q.measure.agg === 'count' || q.measure.agg === 'count_distinct')) return 'number'; const f = fields.find((x) => x.key === q?.measure.field)?.format; return f ?? ('columns' in data ? data.columns.find((c) => c.key === measureKey(data as Result))?.format : (data as { format?: string }).format) ?? 'number' }
 
 export function MeasureView({ type, title, settings: s, data, prev, fields, onDrill }: P) {
-  const { label, color } = useLabel(fields, s), fmt = useFormat(), f = formatOf(s, data, fields), groups = groupsOf(s)
+  const { label, color } = useLabel(fields, s), fmt = useFormat(), f = formatOf(s, data, fields), groups = groupsOf(s, data)
   if (type === 'number') { const v = total(data), before = prev ? total(prev) : null, delta = before ? ((v - before) / Math.abs(before)) * 100 : null
     return <button disabled={!onDrill} onClick={() => onDrill?.(undefined, title)} className="flex h-full w-full flex-col justify-center px-1 text-left disabled:cursor-default"><span className="@container block w-full"><span className="block truncate text-[clamp(22px,17cqw,40px)] leading-tight font-semibold tracking-tight">{fmt(v, f)}</span></span>{prev && <span className="mt-1 flex items-center gap-1 text-xs text-ink-2">{delta === null ? 'Nothing in the period before' : <>{delta !== 0 && (delta > 0 ? <ArrowUpRight className="size-3.5" /> : <ArrowDownRight className="size-3.5" />)}<span className="font-medium text-ink">{pct(Math.abs(delta), 0)} {delta < 0 ? 'less' : delta > 0 ? 'more' : 'change'}</span> than {fmt(before, f)} before</>}</span>}</button> }
   if (type === 'progress') { const v = total(data), t = s.target ?? 100, p = t ? (v / t) * 100 : 0; return <div className="flex h-full flex-col justify-center gap-2 px-1"><p className="flex items-baseline gap-1.5"><span className="text-2xl font-semibold">{fmt(v, f)}</span><span className="text-sm text-ink-2">of {fmt(t, f)}</span><span className="ml-auto text-sm font-medium">{pct(p, 0)}</span></p><div role="meter" aria-label={title} aria-valuenow={Math.round(p)} aria-valuemin={0} aria-valuemax={100} className="h-2.5 overflow-hidden rounded-full bg-sunken"><div className="h-full rounded-full bg-accent" style={{ width: `${Math.max(0, Math.min(100, p))}%` }} /></div></div> }

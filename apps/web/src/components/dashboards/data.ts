@@ -2,7 +2,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { addDays, endOfMonth, startOfMonth, startOfWeek } from 'date-fns'
 import { api, qs, type Page, type Row } from '@/lib/api'
-import { useMe, useResource } from '@/lib/data'
+import { useList, useMe, useResource } from '@/lib/data'
 import { boardIdOf, useFields } from '@/lib/fields'
 import { both } from '@/lib/filters'
 import { iso } from '@/lib/format'
@@ -20,12 +20,13 @@ export function useWidgetData(w: Draft, filters: DashFilters, month: Date) {
   const s = w.settings, shape = WIDGETS[w.type]?.shape, source = shape === 'records' ? s.source : shape === 'measure' && !s.metric ? s.query?.source : undefined
   const fields = useFields(source), res = useResource(source && !source.startsWith('board:') ? source : ''), org = useMe().data?.org, week = (org?.week_start ?? 1) as 1
   const range = rangeOf(filters, new Date(), week), need = missing(w.type, s); const { filter, skipped } = dashFilter(filters, range, fields, s, source)
-  const reads = !['text', 'url', 'date'].includes(shape); const ready = !need && reads && (!source || fields.length > 0); const mKey = w.type === 'calendar' ? iso(startOfMonth(month)) : null
+  // A metric without a date can't be limited to a period; the tile then says so instead of failing.
+  const metric = useList('metrics', { limit: 500 }, !!s.metric).data?.data.find((m) => m.key === s.metric), undated = !!s.metric && !!metric && !metric.measure?.date_field; const reads = !['text', 'url', 'date'].includes(shape); const ready = !need && reads && (!source || fields.length > 0); const mKey = w.type === 'calendar' ? iso(startOfMonth(month)) : null
   const span: Range = range ?? { from: iso(startOfWeek(new Date(), { weekStartsOn: week })), to: iso(addDays(startOfWeek(new Date(), { weekStartsOn: week }), 13)) }
-  const measure = (r: Range | null): Promise<unknown> => s.metric ? api.get(`/metrics/${encodeURIComponent(s.metric)}/value${qs({ group_by: s.metric_group, ...r })}`) : api.post<Result>('/query', { ...s.query, filter: both(s.query!.filter, dashFilter(filters, r, fields, s, source).filter) })
+  const measure = (r: Range | null): Promise<unknown> => s.metric ? api.get(`/metrics/${encodeURIComponent(s.metric)}/value${qs({ group_by: s.metric_group, ...(undated ? {} : r) })}`) : api.post<Result>('/query', { ...s.query, filter: both(s.query!.filter, dashFilter(filters, r, fields, s, source).filter) })
   const head = source ? (boardIdOf(source) ? ['board', boardIdOf(source)] : [source]) : shape === 'board' || shape === 'board?' ? ['board', s.board_id ?? 'all'] : [shape === 'goal' ? 'goals' : shape === 'planner' ? 'bookings' : shape === 'report' ? 'reports' : 'metrics']
   const q = useQuery({
-    queryKey: [...head, 'widget', w.type, s, filters, mKey], enabled: ready, placeholderData: keepPreviousData, staleTime: 60_000,
+    queryKey: [...head, 'widget', w.type, s, filters, mKey, undated], enabled: ready, placeholderData: keepPreviousData, staleTime: 60_000,
     queryFn: async (): Promise<{ data: unknown; prev?: unknown }> => {
       switch (shape) {
         case 'measure': { const [data, prev] = await Promise.all([measure(range), s.compare && range && w.type === 'number' ? measure(previous(range)) : undefined]); return { data, prev } }
@@ -38,5 +39,5 @@ export function useWidgetData(w: Draft, filters: DashFilters, month: Date) {
       }
     },
   })
-  return { ...q, need, reads, fields, titleKey: res?.title, skipped: s.metric ? [...(filters.users?.length ? ['person'] : []), ...(filters.project_id ? ['project'] : [])] : source ? skipped : shape === 'report' && (filters.users?.length ?? 0) > 1 ? ['person'] : [] }
+  return { ...q, need, reads, fields, titleKey: res?.title, skipped: s.metric ? [...(undated && range ? ['period'] : []), ...(filters.users?.length ? ['person'] : []), ...(filters.project_id ? ['project'] : [])] : source ? skipped : shape === 'report' && (filters.users?.length ?? 0) > 1 ? ['person'] : [] }
 }

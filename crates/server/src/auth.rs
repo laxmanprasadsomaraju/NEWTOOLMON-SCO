@@ -63,7 +63,7 @@ async fn register(State(app): State<App>, client: Client, Json(b): Json<Register
     let org: Uuid = sqlx::query_scalar("insert into orgs (name, slug, base_currency, timezone) values ($1,$2,$3,$4) returning id").bind(b.org_name.trim()).bind(slug).bind(currency).bind(timezone).fetch_one(&mut *c).await?;
     sqlx::query("insert into memberships (org_id, user_id, role) values ($1,$2,'owner')").bind(org).bind(user).execute(&mut *c).await?;
     c.commit().await?;
-    let mut tx = Tx::begin(&app.pool, Who { org, user: Some(user), role: "owner".into(), grants: vec![], source: "system", depth: 0, system: false }).await?;
+    let mut tx = Tx::begin(&app.pool, Who { org, user: Some(user), role: "owner".into(), grants: vec![], source: "system", depth: 0, system: false, reach: Default::default() }).await?;
     seed::org_defaults(&mut tx).await?;
     tx.commit().await?;
     let cookie = start_session(&app, user, org, &client).await?;
@@ -103,7 +103,7 @@ async fn logout(ctx: Ctx) -> Result<impl IntoResponse> {
 }
 pub async fn me(ctx: Ctx) -> Result<Json<Value>> {
     let v: Value = sqlx::query_scalar("select jsonb_build_object(
-        'user', to_jsonb(u) - 'password_hash' - 'totp_secret' - 'totp_last_step' - 'recovery_codes' - 'failed_logins' - 'locked_until', 'org', to_jsonb(o), 'role', m.role, 'grants', m.grants, 'must_setup_2fa', o.require_2fa and not u.totp_enabled,
+        'user', to_jsonb(u) - 'password_hash' - 'totp_secret' - 'totp_last_step' - 'recovery_codes' - 'failed_logins' - 'locked_until', 'org', to_jsonb(o), 'role', m.role, 'grants', m.grants || m.bundle_grants, 'reach', m.reach, 'must_setup_2fa', o.require_2fa and not u.totp_enabled,
         'orgs', (select jsonb_agg(jsonb_build_object('id', o2.id, 'name', o2.name, 'role', m2.role)) from memberships m2 join orgs o2 on o2.id = m2.org_id where m2.user_id = u.id and m2.active))
         from users u, orgs o, memberships m where u.id = $1 and o.id = $2 and m.org_id = o.id and m.user_id = u.id").bind(ctx.user).bind(ctx.who.org).fetch_one(&ctx.app.pool).await?;
     let mut v = v; v["modules"] = crate::crud::schema_h(ctx).await.0["modules"].take();

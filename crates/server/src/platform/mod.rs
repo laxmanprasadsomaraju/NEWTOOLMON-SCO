@@ -1,5 +1,5 @@
 //! People, collaboration and everything objects have in common: visibility, comments, notifications, sharing.
-pub mod account; pub mod custom; pub mod docs; pub mod feed; pub mod limits; pub mod mail; pub mod notify; pub mod openapi; pub mod org; pub mod richtext; pub mod share; pub mod updates;
+pub mod access; pub mod account; pub mod custom; pub mod docs; pub mod feed; pub mod limits; pub mod mail; pub mod notify; pub mod openapi; pub mod org; pub mod richtext; pub mod share; pub mod updates;
 
 use crate::{crud, ctx::{App, Tx, Who}, error::{Error, Result, not_found}, events::{self, Ev}};
 use axum::Router;
@@ -11,7 +11,7 @@ use sqlx::QueryBuilder;
 use uuid::Uuid;
 
 pub fn routes() -> Router<App> {
-    Router::new().merge(account::routes()).merge(org::routes()).merge(updates::routes()).merge(notify::routes()).merge(feed::routes()).merge(docs::routes()).merge(share::routes()).merge(openapi::routes())
+    Router::new().merge(account::routes()).merge(access::routes()).merge(org::routes()).merge(updates::routes()).merge(notify::routes()).merge(feed::routes()).merge(docs::routes()).merge(share::routes()).merge(openapi::routes())
 }
 pub fn spawn(app: &App) { tokio::spawn(mail::run_loop(app.clone())); }
 
@@ -79,7 +79,7 @@ pub async fn need_visible(tx: &mut Tx, object_type: &str, id: Uuid) -> Result<()
 /// May the caller take part in the conversation on this object?
 pub async fn can_comment(tx: &mut Tx, object_type: &str, id: Uuid) -> Result<()> {
     need_visible(tx, object_type, id).await?;
-    let viewer = tx.who.role == "viewer" || match board_of(tx, object_type, id).await? { Some(b) => board_access(tx, b).await? == "viewer", None => false };
+    let viewer = tx.who.views_only() || match board_of(tx, object_type, id).await? { Some(b) => board_access(tx, b).await? == "viewer", None => false };
     if viewer && !tx.who.system { Err(Error::Forbidden("You have view-only access here".into())) } else { Ok(()) }
 }
 /// May the caller change this object, and so hand out links to it?
@@ -94,8 +94,8 @@ pub async fn need_board_editor(tx: &mut Tx, board: Uuid) -> Result<()> {
 
 /// Another active member, with the rights they hold right now. `None` once they have left.
 pub async fn member(tx: &mut Tx, user: Uuid) -> Result<Option<Who>> {
-    let row: Option<(String, Vec<String>)> = sqlx::query_as("select role, grants from memberships where user_id = $1 and org_id = cur_org() and active").bind(user).fetch_optional(&mut *tx.c).await?;
-    Ok(row.map(|(role, grants)| Who { org: tx.who.org, user: Some(user), role, grants, source: tx.who.source, depth: tx.who.depth, system: false }))
+    let row: Option<(String, Vec<String>, String, Vec<Uuid>, Vec<Uuid>)> = sqlx::query_as("select role, grants || bundle_grants, reach, reach_companies, reach_projects from memberships where user_id = $1 and org_id = cur_org() and active").bind(user).fetch_optional(&mut *tx.c).await?;
+    Ok(row.map(|(role, grants, kind, companies, projects)| Who { org: tx.who.org, user: Some(user), role, grants, source: tx.who.source, depth: tx.who.depth, system: false, reach: crate::ctx::Reach { kind, companies, projects } }))
 }
 /// As [`visible_in_history`], asked on behalf of someone else in the same organisation.
 pub async fn visible_to(tx: &mut Tx, user: Uuid, object_type: &str, id: Uuid) -> Result<bool> {
@@ -108,8 +108,7 @@ pub async fn visible_to(tx: &mut Tx, user: Uuid, object_type: &str, id: Uuid) ->
 /// Swaps the transaction's identity and returns the previous one.
 pub async fn become_who(tx: &mut Tx, who: Who) -> Result<Who> {
     if who.org != tx.who.org { return Err(anyhow::anyhow!("identity swap across organisations").into()); }
-    sqlx::query("select set_config('app.user_id',$1,true), set_config('app.role',$2,true), set_config('app.trusted',$3,true)")
-        .bind(who.user.map(|u| u.to_string()).unwrap_or_default()).bind(&who.role).bind(if who.system { "on" } else { "" }).execute(&mut *tx.c).await?;
+    who.enter(&mut tx.c).await?;
     Ok(std::mem::replace(&mut tx.who, who))
 }
 

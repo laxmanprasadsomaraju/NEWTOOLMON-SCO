@@ -245,8 +245,9 @@ async fn accept(State(app): State<App>, client: Client, Path(token): Path<String
     };
     sqlx::query("insert into memberships (org_id, user_id, role) values ($1,$2,$3) on conflict (org_id, user_id) do update set role = excluded.role, active = true").bind(org).bind(user).bind(&role).execute(&mut *c).await?;
     c.commit().await?;
-    let mut tx = Tx::begin(&app.pool, Who { org, user: Some(user), role: role.clone(), grants: vec![], source: "user", depth: 0, system: false }).await?;
+    let mut tx = Tx::begin(&app.pool, Who { org, user: Some(user), role: role.clone(), grants: vec![], source: "user", depth: 0, system: false, reach: Default::default() }).await?;
     sqlx::query("insert into people_profiles (user_id) values ($1) on conflict do nothing").bind(user).execute(&mut *tx.c).await?;
+    sqlx::query("insert into bundle_holders (bundle_id, user_id) select b.id, $2 from invites i join access_bundles b on b.id = any(i.bundle_ids) and b.deleted_at is null where i.id = $1 on conflict do nothing").bind(id).bind(user).execute(&mut *tx.c).await?;
     super::audit(&mut tx, "joined", "member", user, &email, json!({"role": role})).await?;
     tx.commit().await?;
     app.limits.refund("login", &client.ip);

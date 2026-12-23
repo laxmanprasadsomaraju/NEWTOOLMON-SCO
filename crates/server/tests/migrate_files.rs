@@ -62,7 +62,7 @@ async fn csv_becomes_a_typed_board_reruns_cleanly_and_rolls_back() {
 async fn rollback_keeps_what_others_added() {
     let t = boot().await;
     let d = run(&t, &analyze(&t, "x.csv", b"Name,Note\nOne,hello there\nTwo,bye now\n", None).await, json!({})).await;
-    let mut tx = keystead_server::ctx::Tx::begin(&t.app.pool, keystead_server::ctx::Who { org: t.org.parse().unwrap(), user: Some(t.user.parse().unwrap()), role: "owner".into(), grants: vec![], source: "user", depth: 0, system: false }).await.unwrap();
+    let mut tx = keystead_server::ctx::Tx::begin(&t.app.pool, keystead_server::ctx::Who { org: t.org.parse().unwrap(), user: Some(t.user.parse().unwrap()), role: "owner".into(), grants: vec![], source: "user", depth: 0, system: false, reach: Default::default() }).await.unwrap();
     sqlx::query("insert into items (board_id, name, parent_id) select board_id, 'Mine', id from items where name = 'One'").execute(&mut *tx.c).await.unwrap(); tx.commit().await.unwrap();
     let r = t.post(&format!("/import/{}/rollback", d["id"].as_str().unwrap()), json!({})).await;
     assert_eq!(r["deleted"]["item"], 1, "{r}"); assert!(r["deleted"]["board"].is_null());

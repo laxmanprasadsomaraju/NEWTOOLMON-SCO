@@ -128,7 +128,7 @@ async fn request_approval_h(ctx: Ctx, Path(doc): Path<Uuid>, Maybe(a): Maybe<Ask
     if d.status != "draft" { return Err(Error::Conflict("Only drafts can be sent for approval".into())); }
     let mut ids = a.approver_ids; ids.sort(); ids.dedup();
     for u in &ids {
-        let ok: bool = sqlx::query_scalar("select exists (select 1 from memberships where org_id = cur_org() and user_id = $1 and active and (role in ('owner','admin','manager') or grants && '{finance:read,finance:write}'))").bind(u).fetch_one(&mut *tx.c).await?;
+        let ok: bool = sqlx::query_scalar("select exists (select 1 from memberships where org_id = cur_org() and user_id = $1 and active and (role in ('owner','admin','manager') or (grants || bundle_grants) && '{finance:read,finance:write}'))").bind(u).fetch_one(&mut *tx.c).await?;
         if !ok { return field("approver_ids", "Approvers need access to finance"); }
     }
     if !ids.is_empty() { ask(&mut tx, &d, &ids, a.note.as_deref()).await?; }

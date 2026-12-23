@@ -25,7 +25,7 @@ pub async fn run_due(app: &App) -> Result<()> { schedules(app).await?; dates(app
 
 /// Narrows a cross-tenant claim down to the organisation it belongs to.
 pub async fn enter(mut c: Transaction<'static, Postgres>, who: Who) -> Result<Tx> {
-    sqlx::query("select set_config('app.system','',true), set_config('app.org_id',$1,true), set_config('app.user_id','',true), set_config('app.role',$2,true), set_config('app.trusted','on',true)").bind(who.org.to_string()).bind(&who.role).execute(&mut *c).await?;
+    who.enter(&mut c).await?;
     Ok(Tx { c, who })
 }
 

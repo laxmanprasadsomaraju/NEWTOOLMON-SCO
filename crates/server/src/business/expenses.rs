@@ -11,7 +11,8 @@ pub async fn before_write(tx: &mut Tx, b: &mut Body, old: Option<&Value>) -> Res
     currency(b, "currency")?; range(b, "markup_pct", 0, 999)?;
     if let Some(o) = old && ["amount", "tax_amount", "currency", "fx_rate", "date", "project_id", "billable", "markup_pct"].iter().any(|k| changes(b, old, k)) { unbilled(o)?; }
     let org = org(tx).await?;
-    if old.is_none() { if !b.contains_key("currency") { b.insert("currency".into(), org.base.clone().into()); } if !b.contains_key("date") { b.insert("date".into(), json!(org.today)); } }
+    if old.is_none() { if !b.contains_key("currency") { b.insert("currency".into(), org.base.clone().into()); }
+        if !b.contains_key("date") { b.insert("date".into(), json!(org.today)); } }
     let from = old.map_or("draft", |o| o["status"].as_str().unwrap_or("draft")).to_string();
     let to = after(b, old, "status").as_str().unwrap_or("draft").to_string();
     if from != to {

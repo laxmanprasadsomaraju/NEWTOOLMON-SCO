@@ -47,7 +47,8 @@ pub async fn from_work(tx: &mut Tx, b: &Work) -> Result<Value> {
     let tax: Decimal = sqlx::query_scalar("select rate from taxes where is_default and deleted_at is null order by created_at limit 1").fetch_optional(&mut *tx.c).await?.unwrap_or_default();
 
     // One line per group and rate, so quantity × price is exactly the work done.
-    let mut groups: BTreeMap<(Option<String>, Option<Uuid>, Decimal), Vec<&Entry>> = BTreeMap::new();
+    type Key = (Option<String>, Option<Uuid>, Decimal);
+    let mut groups: BTreeMap<Key, Vec<&Entry>> = BTreeMap::new();
     for e in &entries { groups.entry((e.group_name.clone(), e.group_key, e.bill_rate)).or_default().push(e); }
     let mut position = 0;
     for ((name, _, rate), es) in groups {

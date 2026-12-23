@@ -47,7 +47,8 @@ pub fn hides(who: &Who, r: &Resource, name: &str) -> bool { !who.manages() && !w
 pub fn visible_target(who: &Who, r: &Resource, name: &str) -> Option<Target> { if hides(who, r, name) { None } else { target(r, name) } }
 /// Events are read by people with different access than whoever caused them, so they never carry commercial fields.
 pub(crate) fn public(r: &Resource, mut row: Value) -> Value {
-    for f in registry::commercial(r.key) { if let Some(m) = row.as_object_mut() { m.shift_remove(*f); } if let Some(m) = row.get_mut("_labels").and_then(Value::as_object_mut) { m.shift_remove(*f); } }
+    for f in registry::commercial(r.key) { if let Some(m) = row.as_object_mut() { m.shift_remove(*f); }
+        if let Some(m) = row.get_mut("_labels").and_then(Value::as_object_mut) { m.shift_remove(*f); } }
     row
 }
 
@@ -81,7 +82,7 @@ pub(crate) fn push_visible(q: &mut QueryBuilder<'_, Postgres>, tx: &Tx, r: &Reso
     if let Some((_, p, c)) = PARENTS.iter().find(|p| p.0 == r.key) { q.push(format!(" and exists (select 1 from {p} p where p.id = t.{c} and p.deleted_at is null)")); }
     if tx.who.system { return; }
     let finance = tx.who.can(Module::Finance, Access::Read);
-    if let (Some(o), true) = (r.owner, r.private_rows) { if r.key == "favorites" || !(tx.who.manages() || r.key == "time_entries" && finance) { q.push(format!(" and t.{o} = cur_user()")); } }
+    if let (Some(o), true) = (r.owner, r.private_rows) && (r.key == "favorites" || !(tx.who.manages() || r.key == "time_entries" && finance)) { q.push(format!(" and t.{o} = cur_user()")); }
     if matches!(r.field("visibility").map(|f| &f.kind), Some(Kind::Enum(v)) if v.contains(&"private")) { q.push(" and (t.visibility <> 'private' or t.created_by = cur_user())"); }
     if r.key == "widgets" { q.push(" and exists (select 1 from dashboards d where d.id = t.dashboard_id and (d.visibility <> 'private' or d.created_by = cur_user()))"); }
     if matches!(r.key, "recurring_rules" | "templates") && !finance { q.push(" and t.kind <> 'document'"); }

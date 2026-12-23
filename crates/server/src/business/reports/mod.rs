@@ -67,7 +67,7 @@ async fn report_h(ctx: Ctx, Path(name): Path<String>, Query(q): Query<Q>) -> Res
     let mut tx = ctx.tx().await?;
     let csv = match q.format.as_deref() { None | Some("json") => false, Some("csv") => true, _ => return field("format", "Use json or csv") };
     let v = build(&mut tx, &name, q).await?;
-    if !csv { return Ok(Json(v)).map(IntoResponse::into_response); }
+    if !csv { return Ok(Json(v).into_response()); }
     Ok(([(header::CONTENT_TYPE, "text/csv; charset=utf-8".to_string()), (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{name}.csv\""))], to_csv(&v)).into_response())
 }
 
@@ -87,7 +87,8 @@ pub async fn build(tx: &mut Tx, name: &str, q: Q) -> Result<Value> {
     let (from, to) = (q.from.or(from.filter(|f| q.to.is_none_or(|t| t >= *f))), q.to.or(to.filter(|t| q.from.is_none_or(|f| *t >= f))));
     // A start after the default end (or the reverse) leaves the other side open; close it at a year.
     let (from, to) = match (from, to, d.span) { (_, _, Span::Any) => (from, to), (Some(f), None, _) => (from, f.checked_add_days(Days::new(365))), (None, Some(t), _) => (t.checked_sub_days(Days::new(365)), to), _ => (from, to) };
-    if let (Some(f), Some(t)) = (from, to) { if t < f { return field("to", "The end can't be before the start"); } if (t - f).num_days() > 3700 { return bad("Choose a period of up to ten years"); } }
+    if let (Some(f), Some(t)) = (from, to) { if t < f { return field("to", "The end can't be before the start"); }
+        if (t - f).num_days() > 3700 { return bad("Choose a period of up to ten years"); } }
     let p = Params { from, to, week_start: o.week_start, group, project: q.project_id, company: q.company_id, user, money };
     let r = match name {
         "utilization" => work::utilization(tx, &p).await, "team-performance" => work::team(tx, &p).await, "time" => work::time(tx, &p).await, "billable" => work::billable(tx, &p).await,

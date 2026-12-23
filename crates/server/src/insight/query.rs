@@ -37,7 +37,7 @@ pub async fn run(tx: &mut Tx, q: &Query) -> Result<Value> {
 
     let (mut groups, mut joins): (Vec<(String, Field, String)>, String) = Default::default();
     for (i, g) in q.group_by.iter().enumerate() {
-        let (name, bucket) = match g { Group::Full { field, bucket } => (field, bucket.as_deref()), Group::Name(n) => match n.split_once(':') { Some((f, b)) if b != "" => { let f = f.to_string(); groups.push(group(&src, tx, &f, Some(b), i, &mut joins, week_start)?); continue; } _ => (n, None) } };
+        let (name, bucket) = match g { Group::Full { field, bucket } => (field, bucket.as_deref()), Group::Name(n) => match n.split_once(':') { Some((f, b)) if !b.is_empty() => { let f = f.to_string(); groups.push(group(&src, tx, &f, Some(b), i, &mut joins, week_start)?); continue; } _ => (n, None) } };
         groups.push(group(&src, tx, name, bucket, i, &mut joins, week_start)?);
     }
     if groups.iter().enumerate().any(|(i, g)| g.0 == "value" || groups[..i].iter().any(|h| h.0 == g.0)) { return bad("Group by each field once"); }

@@ -62,12 +62,15 @@ async fn board_fields(tx: &mut Tx, board: Uuid) -> Result<HashMap<String, Field>
         if !safe(&key) || matches!(ty.as_str(), "formula" | "mirror" | "rollup" | "button" | "file") { continue; }
         for (suffix, part) in if matches!(ty.as_str(), "timeline" | "week") { vec![("", "start"), (".start", "start"), (".end", "end")] } else { vec![("", "")] } {
             let mut fd = column("t.cells", &key, &name, &ty, &settings);
-            if !part.is_empty() { fd.target.expr = format!("(t.cells->'{key}'->>'{part}')::date"); }
+            if !part.is_empty() { fd.target.expr = as_date(&format!("t.cells->'{key}'->>'{part}'")); }
             m.entry(format!("{key}{suffix}")).or_insert_with(|| fd.clone()); m.insert(format!("cells.{key}{suffix}"), fd);
         }
     }
     Ok(m)
 }
+
+/// Text that isn't a date counts as empty rather than failing the whole query.
+fn as_date(e: &str) -> String { format!("(case when pg_input_is_valid({e}, 'date') then ({e})::date end)") }
 
 /// One typed value inside a jsonb column. `key` has been checked with [`safe`].
 fn column(json: &str, key: &str, name: &str, ty: &str, settings: &Value) -> Field {
@@ -79,7 +82,7 @@ fn column(json: &str, key: &str, name: &str, ty: &str, settings: &Value) -> Fiel
     match ty {
         "number" | "rating" | "progress" | "money" | "num" | "int" | "pct" | "currency" => plain(format!("(case when jsonb_typeof({v}) = 'number' then ({json}->>'{key}')::numeric end)"), Ty::Num, Label::None, Some(if matches!(ty, "money" | "currency") { "money" } else if matches!(ty, "progress" | "pct") { "percent" } else { "number" })),
         "checkbox" | "bool" => plain(format!("coalesce({v} = 'true'::jsonb, false)"), Ty::Bool, Label::YesNo, None),
-        "date" | "timeline" | "week" => plain(format!("(case jsonb_typeof({v}) when 'object' then {v}->>'date' when 'string' then {json}->>'{key}' end)::date"), Ty::Date, Label::None, Some("date")),
+        "date" | "timeline" | "week" => plain(as_date(&format!("case jsonb_typeof({v}) when 'object' then {v}->>'date' when 'string' then {json}->>'{key}' end")), Ty::Date, Label::None, Some("date")),
         "status" => plain(format!("({json}->>'{key}')"), Ty::Text, options(), None),
         "dropdown" if multiple => plain(format!("(case when jsonb_typeof({v}) = 'array' then {v} else '[]' end)"), Ty::List, options(), None),
         "dropdown" => plain(format!("(case jsonb_typeof({v}) when 'array' then {v}->>0 else {json}->>'{key}' end)"), Ty::Text, options(), None),

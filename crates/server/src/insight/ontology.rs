@@ -62,7 +62,8 @@ pub async fn build(tx: &mut Tx) -> Result<Value> {
         objects.push(json!({"key": t.key, "name": t.name, "plural": t.plural.clone().unwrap_or_else(|| t.name.clone()), "icon": t.icon, "color": t.color, "description": t.description, "synonyms": t.synonyms, "certified": t.certified, "parent": t.parent, "source": "custom", "id": t.id,
             "boards": mine.iter().map(|b| json!({"id": b.0, "name": b.2})).collect::<Vec<_>>(), "properties": props, "count": mine.iter().map(|b| b.3).sum::<i64>()}));
     }
-    let own: Vec<(String, String, String, String, String, String, Option<String>)> = sqlx::query_as("select key, name, inverse_name, from_type, to_type, cardinality, description from link_types where deleted_at is null order by name").fetch_all(&mut *tx.c).await?;
+    type Own = (String, String, String, String, String, String, Option<String>);
+    let own: Vec<Own> = sqlx::query_as("select key, name, inverse_name, from_type, to_type, cardinality, description from link_types where deleted_at is null order by name").fetch_all(&mut *tx.c).await?;
     for (key, name, inverse, from, to, card, description) in own { let mut l = link(key, name, inverse, &from, &to, &card, false, Value::Null); l["description"] = json!(description); links.push(l); }
     Ok(json!({"objects": objects, "links": links}))
 }

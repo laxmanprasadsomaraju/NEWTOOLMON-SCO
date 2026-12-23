@@ -17,7 +17,8 @@ pub async fn object_type(tx: &mut Tx, b: &mut Body, old: Option<&Value>) -> Resu
     if changes(b, old, "properties") && !b["properties"].as_array().is_some_and(|p| p.iter().all(|x| x["key"].as_str().is_some_and(|k| !k.is_empty()) && x["name"].is_string() && x["type"].is_string())) { return field("properties", "Each property needs key, name and type"); }
     if changes(b, old, "parent_key") && let Some(p) = text(b, "parent_key").filter(|p| !p.is_empty()).map(str::to_string) {
         let own = after(b, old, "key").as_str().unwrap_or_default().to_string();
-        if table(&p).is_none() { let up = ancestry(tx, &p).await?; if up.is_empty() { return field("parent_key", "Choose an existing type"); } if p == own || up.contains(&own) { return field("parent_key", "A type can't be its own parent"); } }
+        if table(&p).is_none() { let up = ancestry(tx, &p).await?; if up.is_empty() { return field("parent_key", "Choose an existing type"); }
+            if p == own || up.contains(&own) { return field("parent_key", "A type can't be its own parent"); } }
     }
     Ok(())
 }

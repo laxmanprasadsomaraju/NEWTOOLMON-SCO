@@ -57,7 +57,8 @@ async fn prepare(tx: &mut Tx, d: &Doc, b: &mut Body, old: Option<&Value>) -> Res
         // Catalogue prices are in the organisation's currency.
         let there = |x: Decimal| json!(money::round2(x / d.fx_rate).to_string());
         if let Some(p) = b.get("product_id").and_then(id) {
-            let (unit, price, cost, tax, role, account, description): (String, Decimal, Decimal, Option<Decimal>, Option<Uuid>, Option<Uuid>, Option<String>) =
+            type Product = (String, Decimal, Decimal, Option<Decimal>, Option<Uuid>, Option<Uuid>, Option<String>);
+            let (unit, price, cost, tax, role, account, description): Product =
                 sqlx::query_as("select p.unit, p.price, p.cost, t.rate, p.job_role_id, p.ledger_account_id, p.description from products p left join taxes t on t.id = p.tax_id where p.id = $1").bind(p).fetch_one(&mut *tx.c).await?;
             let buying = matches!(d.kind.as_str(), "purchase_order" | "bill");
             fill(b, "unit", unit.into()); fill(b, "unit_price", there(if buying { cost } else { price })); if !buying { fill(b, "unit_cost", there(cost)); }
@@ -119,7 +120,8 @@ pub async fn replace(tx: &mut Tx, doc: Uuid, rows: Vec<Value>) -> Result<()> {
         crud::validate(tx, r, &mut b, old.is_none()).await.map_err(named)?;
         prepare(tx, &d, &mut b, old).await.map_err(named)?;
         match old {
-            Some(o) => { let x = id(&o["id"]).ok_or(Error::Db(sqlx::Error::RowNotFound))?; if !kept.insert(x) { return field(&format!("lines.{i}.id"), "This line is listed twice"); } if b.keys().any(|k| changes(&b, Some(o), k)) { changed += 1; crud::write_raw(tx, r, Some(x), &b).await?; } }
+            Some(o) => { let x = id(&o["id"]).ok_or(Error::Db(sqlx::Error::RowNotFound))?; if !kept.insert(x) { return field(&format!("lines.{i}.id"), "This line is listed twice"); }
+                if b.keys().any(|k| changes(&b, Some(o), k)) { changed += 1; crud::write_raw(tx, r, Some(x), &b).await?; } }
             None => { added += 1; crud::write_raw(tx, r, None, &b).await?; }
         }
     }

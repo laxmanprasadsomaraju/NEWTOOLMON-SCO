@@ -8,6 +8,11 @@ use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
+/// Whether everyone who will see `t` could already see `f`. Restricted is not enough: a mover could restrict the target to themselves.
+fn no_wider(f: &Column, t: &Column) -> bool {
+    let Some(may) = f.restricted.as_ref().filter(|r| !r.is_empty()) else { return true };
+    t.restricted.as_ref().is_some_and(|r| !r.is_empty() && r.iter().all(|u| may.contains(u)))
+}
 /// Fits cells to another set of columns: by `map` (from key → to key), else same key, else same name.
 /// Options are matched by label, since two boards' ids for "Done" need not agree.
 pub fn carry(from: &Board, fsub: bool, cells: &Map<String, Value>, to: &Board, tsub: bool, map: &Map<String, Value>, names: &HashMap<Uuid, String>) -> Map<String, Value> {
@@ -17,7 +22,7 @@ pub fn carry(from: &Board, fsub: bool, cells: &Map<String, Value>, to: &Board, t
         let Some(f) = from.col(fsub, k) else { continue };
         let t = match map.get(k) { Some(Value::String(t)) => to.col(tsub, t), Some(_) => None, None => to.scope(tsub).find(|c| c.key == *k && c.ty == f.ty).or_else(|| to.scope(tsub).find(|c| c.name.eq_ignore_ascii_case(&f.name) && c.ty == f.ty)).or_else(|| to.scope(tsub).find(|c| c.name.eq_ignore_ascii_case(&f.name))) };
         // Dependencies stay within a board, and a restricted value must not surface in an open column.
-        let Some(t) = t.filter(|t| !(t.ty == T::Dependency && from.id != to.id) && (!f.is_restricted() || t.is_restricted())) else { continue };
+        let Some(t) = t.filter(|t| !(t.ty == T::Dependency && from.id != to.id) && no_wider(f, t)) else { continue };
         let v = if f.ty.has_options() && t.ty.has_options() { let l = columns::labels(f.ty, v, &f.settings, &name); let l: Vec<String> = l.iter().filter_map(|l| columns::option_id(&t.settings, l)).collect(); if l.is_empty() { None } else if t.ty == T::Status || (t.ty == T::Dropdown && t.settings["multiple"] != true) { Some(l[0].clone().into()) } else { Some(json!(l)) } } else { columns::convert(f.ty, v, &f.settings, t.ty, &t.settings, &name) };
         if let Some(v) = v { out.insert(t.key.clone(), v); }
     }
@@ -33,6 +38,13 @@ pub async fn to_board(tx: &mut Tx, from: &Board, id: Uuid, to: &Board, group: Op
     let archived: Vec<Row> = sqlx::query_as(&format!("with recursive d as (select id from items where parent_id = $1 union select i.id from items i join d on i.parent_id = d.id) select {ROW} from items t join d on d.id = t.id where t.archived_at is not null or t.deleted_at is not null")).bind(id).fetch_all(&mut *tx.c).await?;
     kids.extend(archived);
     let all: Vec<Uuid> = std::iter::once(id).chain(kids.iter().map(|k| k.id)).collect();
+    // Files follow their column. Without one on the other side they stay on the item, unless that would show them to more people.
+    let held: Vec<(Uuid, String, bool)> = sqlx::query_as("select f.id, f.column_key, i.parent_id is not null from files f join items i on i.id = f.object_id where f.object_type = 'item' and f.object_id = any($1) and f.column_key is not null").bind(&all).fetch_all(&mut *tx.c).await?;
+    for (file, key, sub) in held {
+        let (f, t) = (from.col(sub, &key), to.col(sub, &key).filter(|t| t.ty == T::File));
+        if f.is_some_and(|f| f.is_restricted() && !t.is_some_and(|t| no_wider(f, t))) { return Err(Error::Conflict("This item holds files that only some people may see, and the other board has no matching column for them".into())); }
+        if t.is_none() { sqlx::query("update files set column_key = null where id = $1").bind(file).execute(&mut *tx.c).await?; }
+    }
     // Items left behind can't depend on ones that have gone.
     let stay: Vec<Row> = sqlx::query_as(&format!("select {ROW} from items t where t.board_id = $1 and t.deleted_at is null and t.id in (select from_id from links where to_id = any($2) and type_key = 'dependency') and not (t.id = any($2))")).bind(from.id).bind(&all).fetch_all(&mut *tx.c).await?;
     for r in stay { let cells = from.scope(r.parent_id.is_some()).filter(|c| c.ty == T::Dependency).filter_map(|c| { let l: Vec<&Value> = r.cell(&c.key).as_array()?.iter().filter(|d| !uid(&d["id"]).is_some_and(|i| all.contains(&i))).collect(); Some((c.key.clone(), if l.is_empty() { Value::Null } else { json!(l) })) }).collect(); links::set_cells(tx, from, &r, cells).await?; }

@@ -72,3 +72,18 @@ The reader Typst uses returns no glyph for ids above 32767 in format 4, so a cut
 
 ## [2026-12-23] paper | Signing is split into prepare and finish
 A provider binds the person's approval to the hash, so the file must exist before they go to the browser and wait for them.
+
+## [2026-12-23] agreements | The database decides who sees an agreement
+Filters in handlers had to be right in a dozen places. Restrictive policies on the tables cover all of them, and a test walks every way out.
+
+## [2026-12-23] agreements | A provider signs a file that already carries the answers
+So the answers are printed inside a transaction that is rolled back, and recorded only when the person returns with an approval. Two people signing at once would each approve a file without the other, so the second one approves again.
+
+## [2026-12-23] agreements | Room links never contain signing links
+A room is shared by several people; a link in it would let any of them sign as one of them.
+
+## [2026-12-23] access | "Restricted" on both sides is not enough
+Values and files move between boards only when everyone who will see the target column could already see the source (`transfer::no_wider`). A mover could otherwise restrict the target to themselves. Automations move items through the same function.
+
+## [2026-12-23] auth | Lockout is per address first
+Eight wrong passwords stop one address for one account. The account-wide stop is 60, because anyone who knows an email can trip it.

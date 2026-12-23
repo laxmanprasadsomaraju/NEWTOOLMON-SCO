@@ -63,6 +63,19 @@ Public, rate-limited, no session: `GET /public/sign/{token}` · `POST .../unlock
 7. Uploads: PDF, PNG, JPEG by content, ≤25 MB; malformed or encrypted PDFs are refused with a clear message. Signer HTML is never rendered as HTML.
 8. Every external send from MCP needs `confirm: true`.
 
+## How the engine works
+- **Who sees what** is decided by the database: restrictive `readers` policies (migration 0006) apply to every query, so lists, labels, search, `/query`, graph, SSE, files and MCP can't differ. Prices additionally need finance.
+- **Order of locks**: the agreement row first, then the quote. Everything that changes state starts with `access::lock` or `access::edit`.
+- **Signing**: the link (stored hashed) opens the door; `access_code`, `email_code`, `sms_code` or `account` (password plus second factor, signed in as that person) unlock it. The document must have been opened, and the consent wording agreed to must be the one shown (`disclosure_version`). Answers in progress live in `agreement_progress` and are nobody's business until the person finishes.
+- **Answers and signatures**: a signature is stored as `{method,text|file_id}`; public payloads add `text` and `image` to a field. Variables of the text are in `agreements.variables` and written `{{custom.name}}`.
+- **Evidence** entries hash the previous hash, time, kind, data and salted hashes of personal values, so a name can be erased and the chain still verifies. `verify` also compares versions, answers and files with what the chain recorded.
+- **Afterwards** `agreement_jobs` builds the signed copy and certificate, mails them, and starts the project when `kickoff` is `{create_project:true,template_id?,with_tasks?}`. Jobs can run twice without doing anything twice.
+- **Providers**: `finish` answers `{state:"provider",provider_url}`. The person signs in there, comes back to `/public/signing-callback`, approves the hash of the file with their answers on it, and returns to `/sign/{token}?provider=done|failed&message=…`. Until then nothing is recorded. The level is read from the certificate; one that is too weak is refused. If someone else signed in between, the person approves again, because the file has changed.
+- **Public forms** need exactly one role besides `us`. The document goes to the address typed in, never into the answer.
+- **Rooms** show agreements and files, never a signing link: a shared address must not carry one person's signature. Drafts don't show.
+- **MCP**: tools that reach people outside have a `confirm` argument; without `true` nothing happens (`bulk_send_agreements` allows `dry_run`).
+- **Limits**: a quote is out for signature once; 25 MB per file; 500 rows per bulk send; no revocation data in the seal; no trust list, so an issuer is named but not vouched for.
+
 ## One context for people and agents
 `GET /context/{type}/{id}` → `{record,labels,links:[{key,name,items}],open:[…],agreements:[…],money?,people,recent,actions:[{name,method,path,why_not?}]}` — everything connected to a record that the caller may see, and what can be done next. The MCP tool `get_context` returns the same.
 Record pages for companies, deals and projects show the same thing under **Everything**.

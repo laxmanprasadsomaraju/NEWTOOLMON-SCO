@@ -392,8 +392,8 @@ impl Run {
             // Comment ids are only unique within the item in files; services' are unique, and still are with a prefix.
             let key = format!("{item_type}:{item_ext}/{}", k.id); if ext::get(tx, &self.source, "comment", &key).await?.is_some() { continue; }
             let parent = match &k.parent { Some(p) => ext::get(tx, &self.source, "comment", &format!("{item_type}:{item_ext}/{p}")).await?, None => None };
-            let author = self.people.find(&k.author);
-            // Someone without an account keeps their name in the text instead of having it put in the importer's mouth.
+            // Only admins may speak for colleagues. Otherwise, and for people without an account, the name goes in the text.
+            let author = self.people.find(&k.author).filter(|a| tx.who.admin().is_ok() || Some(*a) == tx.who.user);
             let body = if author.is_none() && !k.author.is_empty() { format!("{} wrote:\n{}", k.author, k.text.trim()) } else { k.text.trim().to_string() };
             let at = k.at.as_deref().and_then(|a| chrono::DateTime::parse_from_rfc3339(a).ok()).map(|d| d.to_utc());
             let id: Uuid = sqlx::query_scalar("insert into updates (object_type, object_id, parent_id, body, body_text, created_by, created_at) values ('item',$1,$2,$3,$4,coalesce($5,cur_user()),coalesce($6,now())) returning id").bind(item).bind(parent).bind(values::rich(&body)).bind(&body).bind(author).bind(at).fetch_one(&mut *tx.c).await?;

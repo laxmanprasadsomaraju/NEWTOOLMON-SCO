@@ -104,3 +104,18 @@ mod tests {
         let v: Values = [("a".to_string(), Some("{{b}}".to_string())), ("b".into(), Some("no".into()))].into(); m.clear(); assert_eq!(fill("{{a}}", &v, &mut m), "{{b}}"); assert!(m.is_empty());
     }
 }
+
+/// The file a picture in the text points to.
+pub fn picture(src: &str) -> Option<Uuid> { src.split_once("/files/")?.1.split('/').next()?.parse().ok() }
+/// Putting a picture in a text shows it to everyone who sees the text, so whoever writes it must be able to open it, or
+/// must have it in front of them already in another text.
+pub async fn check_pictures(tx: &mut Tx, v: &Value) -> Result<()> {
+    if tx.who.system { return Ok(()); }
+    let ids: BTreeSet<Uuid> = nodes(v, "image").iter().filter_map(|n| picture(n["attrs"]["src"].as_str()?)).collect();
+    for f in ids {
+        if crate::boards::files::may_open(tx, f).await? { continue; }
+        let known: bool = sqlx::query_scalar("select exists (select 1 from agreements where content::text like $1 union all select 1 from agreement_templates where content::text like $1 union all select 1 from clauses where content::text like $1)").bind(format!("%/files/{f}%")).fetch_one(&mut *tx.c).await?;
+        if !known { return crate::error::field("content", "A picture in the text isn't available to you. Add it again."); }
+    }
+    Ok(())
+}

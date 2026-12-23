@@ -281,20 +281,15 @@ async fn stop_timers(tx: &mut Tx, cond: &str, id: Uuid) -> Result<usize> {
     Ok(rows.len())
 }
 
-/// Values survive the move when the target has a column with the same key and type.
+/// The same move people make by hand, so the same values, files and links survive it.
 async fn move_to_board(tx: &mut Tx, item: &Value, id: Uuid, from: Uuid, to: Uuid, group: Option<Uuid>) -> Result<()> {
     if from == to { return bad("The item is already on that board"); }
     platform::need_board_editor(tx, to).await?;
     if !item["parent_id"].is_null() { return bad("Move the parent item instead"); }
-    let group: Option<Uuid> = sqlx::query_scalar("select id from groups where board_id = $1 and deleted_at is null and archived_at is null and ($2::uuid is null or id = $2) order by position limit 1").bind(to).bind(group).fetch_optional(&mut *tx.c).await?;
-    let family: Vec<Uuid> = sqlx::query_scalar("select id from items where id = $1 or parent_id = $1 order by parent_id nulls first, position").bind(id).fetch_all(&mut *tx.c).await?;
-    for i in family {
-        let seq: i64 = sqlx::query_scalar("insert into counters (key, value) values ($1, 1) on conflict (org_id, key) do update set value = counters.value + 1 returning value").bind(format!("board:{to}")).fetch_one(&mut *tx.c).await?;
-        sqlx::query("update items i set board_id = $2, group_id = $3, seq = $4, version = version + 1, cells = coalesce((select jsonb_object_agg(e.key, e.value) from jsonb_each(i.cells) e
-            join columns a on a.board_id = $5 and a.key = e.key and a.deleted_at is null join columns b on b.board_id = $2 and b.key = e.key and b.type = a.type and b.scope = a.scope and b.settings->'options' is not distinct from a.settings->'options' and b.deleted_at is null), '{}') where id = $1").bind(i).bind(to).bind(group).bind(seq).bind(from).execute(&mut *tx.c).await?;
-    }
-    events::emit(tx, Ev { verb: "moved", object_type: "item", object_id: id, board_id: Some(to), title: item["name"].as_str(), data: json!({"changes": {"board_id": {"from": from, "to": to}, "group_id": {"from": item["group_id"], "to": group}}}) }).await?;
-    Ok(())
+    // A group that has gone since the rule was written falls back to the first one.
+    let group: Option<Uuid> = sqlx::query_scalar("select id from groups where board_id = $1 and deleted_at is null and archived_at is null and id = $2").bind(to).bind(group).fetch_optional(&mut *tx.c).await?;
+    let (from, to) = (crate::boards::model::Board::load(tx, from).await?, crate::boards::model::Board::load(tx, to).await?);
+    crate::boards::transfer::to_board(tx, &from, id, &to, group, &serde_json::Map::new()).await
 }
 
 fn first_day(v: &Value) -> Option<NaiveDate> { v["date"].as_str().or_else(|| v["start"].as_str()).and_then(|s| s.parse().ok()) }

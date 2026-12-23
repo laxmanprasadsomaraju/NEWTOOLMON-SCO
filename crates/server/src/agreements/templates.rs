@@ -1,5 +1,5 @@
 //! Templates, and every way to start an agreement from something that exists.
-use super::{access::{self, Agreement}, content, fields, plain};
+use super::{access::{self, Agreement}, fields, plain};
 use crate::{business::{convert::id_of, documents, util::id}, crud, ctx::{App, Ctx, Tx}, error::{Error, Result, field, not_found}};
 use axum::{Json, extract::Path, http::StatusCode};
 use keystead_core::caps::{Access, Module};
@@ -149,7 +149,7 @@ pub async fn seed_missing(app: &App) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{*, super::content};
     #[test]
     fn ready_made_templates_hold_together() {
         let all: Vec<Value> = serde_json::from_str(include_str!("../../data/agreement_templates.json")).unwrap(); assert_eq!(all.len(), 6);

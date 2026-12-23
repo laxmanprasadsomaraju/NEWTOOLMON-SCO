@@ -22,8 +22,8 @@ pub async fn verify(tx: &mut Tx, app: &App, id: Uuid) -> Result<Value> {
         ok &= !logged.is_empty() && logged.iter().all(|l| l.0.as_ref() == Some(&v.content_hash) && l.1.as_ref() == Some(&v.pdf_sha256));
         if let Some(f) = v.pdf_file_id { ok &= files::bytes(tx, app, f).await.is_ok_and(|b| evidence::sha(&b) == v.pdf_sha256); }
         if !ok { problems.push("What was sent no longer matches its hash.".into()); }
-        // Every signature's answers, against what the fields say now.
-        let signed: Vec<(Uuid, Value)> = sqlx::query_as("select recipient_id, data from agreement_events where agreement_id = $1 and kind = 'signed' and (data->>'version')::int = $2").bind(id).bind(a.version).fetch_all(&mut *tx.c).await?;
+        // Every signature's answers, against what the fields say now. A person who was erased has none left to compare.
+        let signed: Vec<(Uuid, Value)> = sqlx::query_as("select recipient_id, data from agreement_events where agreement_id = $1 and kind = 'signed' and (data->>'version')::int = $2 and personal->'name'->>'value' is not null").bind(id).bind(a.version).fetch_all(&mut *tx.c).await?;
         for (r, d) in signed { let now = answers_now(tx, r).await?; if d["answers_hash"].as_str() != Some(&answers_hash(d["answers_salt"].as_str().unwrap_or(""), &now)) { problems.push("An answer changed after it was signed.".into()); ok = false; } }
         content_ok = Some(ok);
     }

@@ -49,3 +49,4 @@ pub fn identity_bytes(i: &Identity) -> Result<Vec<u8>> { Ok(i.to_bytes()) }
 pub async fn from_pkcs12(b: Vec<u8>, password: String) -> Result<Identity> { heavy(move || lib::from_pkcs12(&b, &password)).await }
 /// What people may know about the sealing certificate.
 pub fn about(_i: &Identity) -> Result<Value> { Ok(json!({"self_made": true})) }
+pub fn tsa(_app: &crate::ctx::App, url: &str) -> Tsa { Tsa { url: url.into() } }

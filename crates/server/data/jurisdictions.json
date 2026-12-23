@@ -1,0 +1,474 @@
+{
+ "checked": "2026-12-23",
+ "basis": {
+  "T": "Statute or regulator text read",
+  "O": "Official summary read",
+  "S": "Secondary source only",
+  "?": "Not confirmed"
+ },
+ "members": {
+  "EU": [
+   "AT",
+   "BE",
+   "BG",
+   "HR",
+   "CY",
+   "CZ",
+   "DK",
+   "EE",
+   "FI",
+   "FR",
+   "DE",
+   "GR",
+   "HU",
+   "IE",
+   "IT",
+   "LV",
+   "LT",
+   "LU",
+   "MT",
+   "NL",
+   "PL",
+   "PT",
+   "RO",
+   "SK",
+   "SI",
+   "ES",
+   "SE"
+  ]
+ },
+ "places": {
+  "EU": {
+   "name": "European Union",
+   "rules": [
+    {
+     "severity": "info",
+     "text": "A signature can't be refused as evidence only because it is electronic. A signature made with an approved certificate and device from a trust service provider has the effect of a handwritten one.",
+     "reference": "Regulation (EU) 910/2014, Art 25",
+     "url": "https://eur-lex.europa.eu/eli/reg/2014/910/oj",
+     "basis": "T"
+    },
+    {
+     "severity": "caution",
+     "text": "National law decides which form this needs. Many member states ask for more than a plain electronic signature here.",
+     "reference": "Regulation (EU) 910/2014, Art 2(3); national law",
+     "url": "https://eur-lex.europa.eu/eli/reg/2014/910/oj",
+     "basis": "?",
+     "types": [
+      "will",
+      "family",
+      "real_estate",
+      "guarantee",
+      "power_of_attorney"
+     ]
+    }
+   ]
+  },
+  "GB": {
+   "name": "United Kingdom",
+   "rules": [
+    {
+     "severity": "info",
+     "text": "Electronic signatures are admissible as evidence of authenticity and integrity.",
+     "reference": "Electronic Communications Act 2000, s7",
+     "url": "https://www.legislation.gov.uk/ukpga/2000/7/section/7",
+     "basis": "T"
+    },
+    {
+     "severity": "stop",
+     "text": "A will needs ink signatures and witnesses who are physically there.",
+     "reference": "Wills Act 1837, s9",
+     "url": "https://www.legislation.gov.uk/ukpga/Will4and1Vict/7/26/section/9",
+     "basis": "O",
+     "types": [
+      "will"
+     ]
+    },
+    {
+     "severity": "caution",
+     "text": "If this has to be a deed, a witness must be physically present when it is signed. Registered land has its own rules.",
+     "reference": "Law Commission, Electronic execution of documents (2019)",
+     "url": null,
+     "basis": "O",
+     "types": [
+      "real_estate",
+      "power_of_attorney",
+      "guarantee",
+      "lease"
+     ]
+    }
+   ]
+  },
+  "US": {
+   "name": "United States",
+   "rules": [
+    {
+     "severity": "info",
+     "text": "A signature or contract can't be denied effect only because it is electronic.",
+     "reference": "15 USC 7001(a)",
+     "url": "https://www.law.cornell.edu/uscode/text/15/7001",
+     "basis": "T"
+    },
+    {
+     "severity": "info",
+     "text": "State law applies too. The states' uniform act needs both sides to agree to deal electronically.",
+     "reference": "UETA s5",
+     "url": null,
+     "basis": "S"
+    },
+    {
+     "severity": "stop",
+     "text": "The federal e-signature law doesn't cover wills and testamentary trusts.",
+     "reference": "15 USC 7003(a)(1)",
+     "url": "https://www.law.cornell.edu/uscode/text/15/7003",
+     "basis": "T",
+     "types": [
+      "will"
+     ]
+    },
+    {
+     "severity": "stop",
+     "text": "The federal e-signature law doesn't cover adoption, divorce and other family law matters.",
+     "reference": "15 USC 7003(a)(2)",
+     "url": "https://www.law.cornell.edu/uscode/text/15/7003",
+     "basis": "T",
+     "types": [
+      "family"
+     ]
+    },
+    {
+     "severity": "caution",
+     "text": "Consumers must get the disclosures and show they can open the format before they agree to electronic records.",
+     "reference": "15 USC 7001(c)",
+     "url": "https://www.law.cornell.edu/uscode/text/15/7001",
+     "basis": "T",
+     "types": [
+      "consumer",
+      "loan"
+     ]
+    },
+    {
+     "severity": "caution",
+     "text": "Records for the drug regulator need the printed name, time and meaning of each signature, and two separate components to sign.",
+     "reference": "21 CFR 11.50, 11.200",
+     "url": "https://www.ecfr.gov/current/title-21/chapter-I/subchapter-A/part-11",
+     "basis": "T",
+     "types": [
+      "health"
+     ]
+    },
+    {
+     "severity": "caution",
+     "text": "Notices of foreclosure, eviction or default on a home are outside the federal e-signature law, and recording of land documents is a state matter.",
+     "reference": "15 USC 7003(b)(2)(B)",
+     "url": "https://www.law.cornell.edu/uscode/text/15/7003",
+     "basis": "T",
+     "types": [
+      "real_estate",
+      "lease",
+      "loan"
+     ]
+    }
+   ]
+  },
+  "US-NY": {
+   "name": "New York",
+   "rules": [
+    {
+     "severity": "caution",
+     "text": "New York has its own act instead of the uniform one. Its details weren't confirmed.",
+     "reference": "Electronic Signatures and Records Act",
+     "url": null,
+     "basis": "S"
+    }
+   ]
+  },
+  "IN": {
+   "name": "India",
+   "rules": [
+    {
+     "severity": "info",
+     "text": "A contract isn't unenforceable only because it was formed electronically. Signatures with a licensed authority's certificate or Aadhaar eSign have a stronger footing.",
+     "reference": "Information Technology Act 2000, s10A, s3A, s5",
+     "url": "https://www.indiacode.nic.in/handle/123456789/1999",
+     "basis": "T"
+    },
+    {
+     "severity": "stop",
+     "text": "In India, wills are outside the electronic signature law.",
+     "reference": "Information Technology Act 2000, First Schedule",
+     "url": "https://www.indiacode.nic.in/handle/123456789/1999",
+     "basis": "T",
+     "types": [
+      "will"
+     ]
+    },
+    {
+     "severity": "stop",
+     "text": "In India, powers of attorney are outside the electronic signature law.",
+     "reference": "Information Technology Act 2000, First Schedule",
+     "url": "https://www.indiacode.nic.in/handle/123456789/1999",
+     "basis": "T",
+     "types": [
+      "power_of_attorney"
+     ]
+    },
+    {
+     "severity": "stop",
+     "text": "In India, contracts for the sale of land and buildings are outside the electronic signature law. Later amendments weren't confirmed.",
+     "reference": "Information Technology Act 2000, First Schedule",
+     "url": "https://www.indiacode.nic.in/handle/123456789/1999",
+     "basis": "T",
+     "types": [
+      "real_estate"
+     ]
+    },
+    {
+     "severity": "caution",
+     "text": "Stamp duty is separate and may be due before this can be used as evidence.",
+     "reference": "State stamp laws",
+     "url": null,
+     "basis": "?"
+    }
+   ]
+  },
+  "CN": {
+   "name": "China",
+   "rules": [
+    {
+     "severity": "info",
+     "text": "An electronic signature isn't refused when the parties agreed to use one. A reliable one, controlled only by the signer and showing later changes, equals a handwritten signature or seal.",
+     "reference": "Electronic Signature Law, Arts 3, 13, 14",
+     "url": null,
+     "basis": "T"
+    },
+    {
+     "severity": "stop",
+     "text": "The law excludes marriage, adoption and inheritance.",
+     "reference": "Electronic Signature Law, Art 3",
+     "url": null,
+     "basis": "T",
+     "types": [
+      "will",
+      "family"
+     ]
+    },
+    {
+     "severity": "caution",
+     "text": "An older text of the law also excluded rights in land and buildings. The 2019 changes weren't confirmed.",
+     "reference": "Electronic Signature Law, Art 3",
+     "url": null,
+     "basis": "?",
+     "types": [
+      "real_estate",
+      "lease"
+     ]
+    }
+   ]
+  },
+  "JP": {
+   "name": "Japan",
+   "rules": [
+    {
+     "severity": "info",
+     "text": "A record is presumed genuine when it carries an electronic signature by the person themselves that only they could make.",
+     "reference": "Act on Electronic Signatures and Certification Business (Act 102 of 2000), Art 3",
+     "url": null,
+     "basis": "O"
+    }
+   ]
+  },
+  "KR": {
+   "name": "South Korea",
+   "rules": [
+    {
+     "severity": "info",
+     "text": "Accredited certificates lost their special status in 2020. Details weren't confirmed.",
+     "reference": "Electronic Signature Act",
+     "url": null,
+     "basis": "S"
+    }
+   ]
+  },
+  "TW": {
+   "name": "Taiwan",
+   "rules": [
+    {
+     "severity": "info",
+     "text": "The other side must get a chance to object to signing electronically. A digital signature with an approved certificate is presumed to be the person's own.",
+     "reference": "Electronic Signatures Act, Arts 4 to 6",
+     "url": null,
+     "basis": "T"
+    },
+    {
+     "severity": "caution",
+     "text": "Other laws may exclude this kind of document.",
+     "reference": "Electronic Signatures Act",
+     "url": null,
+     "basis": "T",
+     "types": [
+      "will",
+      "family",
+      "real_estate",
+      "guarantee"
+     ]
+    }
+   ]
+  },
+  "HK": {
+   "name": "Hong Kong",
+   "rules": [
+    {
+     "severity": "info",
+     "text": "The signature must be reliable, appropriate and agreed to by the person receiving it.",
+     "reference": "Electronic Transactions Ordinance (Cap 553), s6",
+     "url": "https://www.elegislation.gov.hk/hk/cap553",
+     "basis": "O"
+    },
+    {
+     "severity": "stop",
+     "text": "Schedule 1 excludes wills, powers of attorney and land transactions.",
+     "reference": "Cap 553, Schedule 1",
+     "url": "https://www.elegislation.gov.hk/hk/cap553",
+     "basis": "O",
+     "types": [
+      "will",
+      "power_of_attorney",
+      "real_estate"
+     ]
+    }
+   ]
+  },
+  "SG": {
+   "name": "Singapore",
+   "rules": [
+    {
+     "severity": "info",
+     "text": "An electronic signature can meet a rule that asks for a signature. A secure one is presumed to be the person's own.",
+     "reference": "Electronic Transactions Act 2010, ss8, 18",
+     "url": "https://sso.agc.gov.sg/Act/ETA2010",
+     "basis": "S"
+    },
+    {
+     "severity": "stop",
+     "text": "The First Schedule excludes wills and land transactions, among others.",
+     "reference": "Electronic Transactions Act 2010, First Schedule",
+     "url": "https://sso.agc.gov.sg/Act/ETA2010",
+     "basis": "S",
+     "types": [
+      "will",
+      "real_estate"
+     ]
+    }
+   ]
+  },
+  "VN": {
+   "name": "Vietnam",
+   "rules": [
+    {
+     "severity": "info",
+     "text": "A digital signature has the effect of a handwritten one. People may need one from a public provider.",
+     "reference": "Law 20/2023 on Electronic Transactions, Art 23",
+     "url": null,
+     "basis": "S"
+    }
+   ]
+  },
+  "ID": {
+   "name": "Indonesia",
+   "rules": [
+    {
+     "severity": "info",
+     "text": "Electronic signatures are recognised; those from certified providers have a stronger footing.",
+     "reference": "Law 11/2008 and its amendments",
+     "url": null,
+     "basis": "S"
+    }
+   ]
+  },
+  "MY": {
+   "name": "Malaysia",
+   "rules": [
+    {
+     "severity": "info",
+     "text": "Electronic signatures are recognised; the Digital Signature Act covers certificates.",
+     "reference": "Electronic Commerce Act 2006; Digital Signature Act 1997",
+     "url": null,
+     "basis": "S"
+    }
+   ]
+  },
+  "TH": {
+   "name": "Thailand",
+   "rules": [
+    {
+     "severity": "info",
+     "text": "Electronic signatures are recognised.",
+     "reference": "Electronic Transactions Act B.E. 2544",
+     "url": null,
+     "basis": "S"
+    },
+    {
+     "severity": "stop",
+     "text": "Family and inheritance matters are outside the law.",
+     "reference": "Electronic Transactions Act B.E. 2544",
+     "url": null,
+     "basis": "S",
+     "types": [
+      "will",
+      "family"
+     ]
+    }
+   ]
+  },
+  "PH": {
+   "name": "Philippines",
+   "rules": [
+    {
+     "severity": "info",
+     "text": "Electronic signatures are recognised.",
+     "reference": "Electronic Commerce Act of 2000",
+     "url": null,
+     "basis": "S"
+    }
+   ]
+  },
+  "AE": {
+   "name": "United Arab Emirates",
+   "rules": [
+    {
+     "severity": "info",
+     "text": "Electronic signatures are recognised; the strongest tier comes from approved providers.",
+     "reference": "Federal Decree-Law 46 of 2021",
+     "url": null,
+     "basis": "S"
+    }
+   ]
+  },
+  "AU": {
+   "name": "Australia",
+   "rules": [
+    {
+     "severity": "info",
+     "text": "An electronic signature can meet a rule that asks for one if the method is reliable and the other side agrees. State rules differ and weren't confirmed.",
+     "reference": "Electronic Transactions Act 1999, s10",
+     "url": null,
+     "basis": "?"
+    },
+    {
+     "severity": "caution",
+     "text": "State rules decide the form of wills, deeds and land documents.",
+     "reference": "State law",
+     "url": null,
+     "basis": "?",
+     "types": [
+      "will",
+      "real_estate",
+      "power_of_attorney",
+      "guarantee"
+     ]
+    }
+   ]
+  }
+ }
+}

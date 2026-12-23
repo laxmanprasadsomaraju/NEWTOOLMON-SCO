@@ -3,14 +3,14 @@ use serde::Serialize;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Module { Work, Crm, Projects, Resourcing, Time, Finance, Ontology, Admin }
+pub enum Module { Work, Crm, Projects, Resourcing, Time, Finance, Agreements, Ontology, Admin }
 
 impl Module {
-    pub const ALL: [Module; 8] = [Module::Work, Module::Crm, Module::Projects, Module::Resourcing, Module::Time, Module::Finance, Module::Ontology, Module::Admin];
+    pub const ALL: [Module; 9] = [Module::Work, Module::Crm, Module::Projects, Module::Resourcing, Module::Time, Module::Finance, Module::Agreements, Module::Ontology, Module::Admin];
     pub fn key(self) -> &'static str {
         match self {
             Module::Work => "work", Module::Crm => "crm", Module::Projects => "projects", Module::Resourcing => "resourcing",
-            Module::Time => "time", Module::Finance => "finance", Module::Ontology => "ontology", Module::Admin => "admin",
+            Module::Time => "time", Module::Finance => "finance", Module::Agreements => "agreements", Module::Ontology => "ontology", Module::Admin => "admin",
         }
     }
 }
@@ -26,9 +26,9 @@ pub fn access(role: &str, grants: &[String], module: Module) -> Access {
         ("owner" | "admin", _) => Write,
         ("manager", Admin) => Read,
         ("manager", _) => Write,
-        ("member", Work | Crm | Time) => Write,
+        ("member", Work | Crm | Time | Agreements) => Write,
         ("member", Projects | Resourcing | Ontology) => Read,
-        ("viewer", Work | Crm | Projects | Ontology) => Read,
+        ("viewer", Work | Crm | Projects | Agreements | Ontology) => Read,
         // Guests reach only boards and docs explicitly shared with them; see server::access.
         _ => None,
     };

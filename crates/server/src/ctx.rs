@@ -13,6 +13,8 @@ use uuid::Uuid;
 #[derive(Clone)]
 pub struct App {
     pub pool: PgPool, pub cfg: Arc<Config>, pub http: reqwest::Client,
+    /// Seals stored secrets; see [`crate::sealed`].
+    pub key: crate::sealed::Key,
     pub limits: Arc<crate::platform::limits::Limits>,
     /// Raw JSON from Postgres NOTIFY `events`: {id,org_id,verb,object_type,object_id,board_id,actor_id}
     pub live: tokio::sync::broadcast::Sender<Arc<serde_json::Value>>,

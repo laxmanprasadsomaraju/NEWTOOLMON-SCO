@@ -1,5 +1,5 @@
 //! `keystead`: the API from a terminal, a script or an agent.
-mod client; mod import; mod mcp; mod show;
+mod agreements; mod client; mod import; mod mcp; mod show;
 use clap::{Args, CommandFactory, Parser, Subcommand};
 use client::{Client, Fail, Res, Saved, usage};
 use keystead_core::tools::{self, Effect, TOOLS, encode};
@@ -38,6 +38,10 @@ enum Cmd {
         board: Option<String> },
     /// Work with board items
     Items { #[command(subcommand)] cmd: Items },
+    /// Contracts, proposals and other documents to sign
+    Agreements { #[command(subcommand)] cmd: agreements::Agreements },
+    /// Everything connected to a record: `keystead context company <id>`
+    Context { r#type: String, id: String },
     /// Track time
     Time { #[command(subcommand)] cmd: Time },
     /// Find anything by name or content
@@ -242,6 +246,8 @@ async fn run(cli: Cli) -> Res<()> {
                 print(&c.send(c.request(Method::PATCH, &path).json(&body)).await?, &[]);
             }
         },
+        Cmd::Agreements { cmd } => agreements::run(&c, cmd, cli.json).await?,
+        Cmd::Context { r#type, id } => show::json(&c.get(&format!("/context/{}/{}", encode(&r#type), encode(&id))).await?),
         Cmd::Time { cmd } => {
             let mut b = Map::new(); let mut add = |k: &str, v: Option<String>| if let Some(v) = v { b.insert(k.into(), v.into()); };
             let v = match cmd {

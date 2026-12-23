@@ -83,14 +83,18 @@ fn select_sql(r: &Resource, who: &Who) -> String {
         _ => None,
     }).collect();
     let hidden: String = r.fields.iter().filter(|f| hides(who, r, f.name)).map(|f| format!(" - '{}'", f.name)).collect();
-    format!("(to_jsonb(t) - 'org_id'{hidden} || jsonb_build_object('_labels', jsonb_strip_nulls(jsonb_build_object({}))))", labels.join(","))
+    let computed: String = COMPUTED.iter().filter(|c| c.0 == r.key).flat_map(|c| c.1).map(|f| format!(" || jsonb_build_object('{f}', t.{f})")).collect();
+    format!("(to_jsonb(t) - 'org_id'{hidden}{computed} || jsonb_build_object('_labels', jsonb_strip_nulls(jsonb_build_object({}))))", labels.join(","))
 }
 
 /// Rows that stop existing when their parent is deleted: (table, parent, column).
 const PARENTS: &[(&str, &str, &str)] = &[
     ("document_lines", "documents", "document_id"), ("payments", "documents", "document_id"), ("project_phases", "projects", "project_id"), ("project_members", "projects", "project_id"),
     ("deal_stages", "pipelines", "pipeline_id"), ("rates", "rate_cards", "rate_card_id"), ("retainer_periods", "retainers", "retainer_id"), ("key_results", "goals", "goal_id"), ("widgets", "dashboards", "dashboard_id"),
+    ("agreement_recipients", "agreements", "agreement_id"), ("agreement_fields", "agreements", "agreement_id"), ("obligations", "agreements", "agreement_id"), ("room_entries", "rooms", "room_id"),
 ];
+/// Fields that depend on today's date: SQL functions read as columns, so `to_jsonb(row)` doesn't include them.
+const COMPUTED: &[(&str, &[&str])] = &[("agreements", &["lifecycle", "renewal_date"])];
 
 /// Row visibility beyond tenancy: own-rows, private docs, and rows hanging off a board the caller can't open.
 pub(crate) fn push_visible(q: &mut QueryBuilder<'_, Postgres>, tx: &Tx, r: &Resource) {

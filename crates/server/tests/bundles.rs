@@ -46,6 +46,10 @@ async fn someone_with_their_own_clients_sees_nothing_else() {
     }
     // Their own work still flows: a project they start is theirs.
     let p = ann.post("/r/projects", json!({"name": "New", "company_id": w.near["id"]})).await; assert_eq!(ann.get(&format!("/r/projects/{}", id(&p))).await["name"], "New");
+    // Agreements and rooms follow their client; one that names nobody's client is the team's, and one they are named on is theirs.
+    for (n, c) in [("Near terms", &w.near), ("Far terms", &w.far)] { t.post("/r/agreements", json!({"title": n, "visibility": "team", "company_id": c["id"], "project_id": if n == "Near terms" { w.near_project["id"].clone() } else { Value::Null }})).await; t.post("/r/rooms", json!({"name": n, "company_id": c["id"]})).await; }
+    t.post("/r/agreements", json!({"title": "House rules", "visibility": "team"})).await; t.post("/r/agreements", json!({"title": "Named", "visibility": "team", "company_id": w.far["id"], "collaborator_ids": [ann.user]})).await;
+    let v = ann.get("/r/agreements").await; let mut got: Vec<&str> = v["data"].as_array().unwrap().iter().map(|a| a["title"].as_str().unwrap()).collect(); got.sort(); assert_eq!(got, ["House rules", "Named", "Near terms"]); assert_eq!(ann.get("/r/rooms").await["total"], 0);
     // The rest of the organisation is unaffected.
     assert_eq!(t.get("/r/projects").await["total"], 3);
 }

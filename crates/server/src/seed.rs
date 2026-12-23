@@ -13,5 +13,6 @@ pub async fn org_defaults(tx: &mut Tx) -> Result<()> {
         insert into ledger_accounts (code, name, kind) values ('4000', 'Services', 'income'), ('4100', 'Products', 'income'), ('5000', 'Subcontractors', 'cost'), ('5100', 'Travel', 'cost'), ('6000', 'Software', 'overhead');
         insert into people_profiles (user_id) values (cur_user());
     ").await?;
+    crate::agreements::templates::seed(tx).await?;
     crate::insight::metrics::seed(tx).await
 }

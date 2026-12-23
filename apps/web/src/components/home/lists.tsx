@@ -26,7 +26,7 @@ export function Recent() {
   return <Section title="Recently updated" href="/boards" more="All boards"><Rows q={{ data: boards.data && docs.data ? rows : undefined, error: boards.error ?? docs.error, isPending: boards.isPending || docs.isPending, refetch: () => { void boards.refetch(); void docs.refetch() } }} empty="Boards and docs you work on will show up here.">{(r) => <li key={r.id}><RowLink href={r.href}><Icon name={r.icon} color={r.color} className="size-4 shrink-0" /><span className="min-w-0 flex-1 truncate">{r.name}</span><span className="shrink-0 text-xs text-ink-3">{ago(r.at)}</span></RowLink></li>}</Rows></Section>
 }
 export function Approvals() {
-  const a = useApprovals(); if (!a.allowed) return null
+  const a = useApprovals(); if (!a.allowed || (!a.lead && !a.rows.length)) return null
   return <Section title="Waiting for your approval" href="/inbox?tab=approvals" end={a.rows.length > 0 && <span className="text-xs text-ink-3">{a.rows.length}</span>}><Rows q={{ data: a.loading ? undefined : a.rows.slice(0, 5), isPending: a.loading, error: a.error, refetch: a.retry }} empty="Nothing needs your sign-off." count={2}>{(r) => <li key={r.key} className="flex items-center pr-1.5"><div className="min-w-0 flex-1"><RowLink href={r.url}><UserAvatar id={r.who} size={20} /><span className="min-w-0 truncate">{r.title}</span><span className="truncate text-xs text-ink-3">{r.detail}</span></RowLink></div><IconButton label="Approve" icon={Check} disabled={a.decide.isPending} onClick={() => a.decide.mutate({ a: r, ok: true })} /><IconButton label="Reject" icon={X} disabled={a.decide.isPending} onClick={() => a.decide.mutate({ a: r, ok: false })} /></li>}</Rows></Section>
 }
 export function Overdue() {

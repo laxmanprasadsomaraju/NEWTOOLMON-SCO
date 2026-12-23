@@ -1,6 +1,6 @@
 //! Your own account: profile, password, second factor, sessions, API tokens, accepting an invitation.
 use super::{limits::Client, mail::{self, Mail}};
-use crate::{auth::{hash_password, record_failure, start_session, valid_email, verify_password}, ctx::{App, Ctx, Tx, Who, hash_token, new_token}, error::{Error, Result, bad, field, not_found}};
+use crate::{auth::{hash_password, record_failure, start_session, valid_email, verify_password}, ctx::{App, Ctx, Tx, Who, hash_token, new_token}, error::{Error, Result, bad, field, not_found}, sealed};
 use axum::{Json, Router, extract::{Path, State}, http::{StatusCode, header}, response::{AppendHeaders, IntoResponse}, routing::{delete, get, patch, post}};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -104,7 +104,9 @@ async fn reset(State(app): State<App>, client: Client, Json(b): Json<Reset>) -> 
     let user: Option<Uuid> = sqlx::query_scalar("update password_resets set used_at = now() where token_hash = $1 and used_at is null and expires_at > now() returning user_id").bind(hash_token(&b.token)).fetch_optional(&mut *c).await?;
     let Some(user) = user else { return field("token", "This link has expired or was already used. Ask for a new one.") };
     sqlx::query("update users set password_hash = $2, failed_logins = 0, locked_until = null where id = $1").bind(user).bind(hash).execute(&mut *c).await?;
+    // Whoever forgot a password may have lost it to someone else, who could have left a token behind.
     sqlx::query("delete from sessions where user_id = $1").bind(user).execute(&mut *c).await?;
+    sqlx::query("update api_tokens set revoked_at = now() where user_id = $1 and revoked_at is null").bind(user).execute(&mut *c).await?;
     c.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -130,7 +132,7 @@ pub async fn second_factor(app: &App, user: Uuid, code: &str) -> Result<bool> {
     let code: String = code.chars().filter(char::is_ascii_alphanumeric).collect::<String>().to_lowercase();
     let q = if code.len() == 6 {
         let secret: Option<String> = sqlx::query_scalar("select totp_secret from users where id = $1").bind(user).fetch_one(&app.pool).await?;
-        let Some(step) = secret.and_then(|s| matching_step(&s, &code)) else { return Ok(false) };
+        let Some(step) = secret.map(|s| sealed::open(app, &s)).transpose()?.and_then(|s| matching_step(&s, &code)) else { return Ok(false) };
         sqlx::query("update users set totp_last_step = $2 where id = $1 and totp_last_step < $2").bind(user).bind(step)
     } else {
         sqlx::query("update users set recovery_codes = array_remove(recovery_codes, $2) where id = $1 and $2 = any(recovery_codes)").bind(user).bind(hash_token(&code))
@@ -141,7 +143,7 @@ pub async fn second_factor(app: &App, user: Uuid, code: &str) -> Result<bool> {
 async fn setup_2fa(ctx: Ctx) -> Result<Json<Value>> {
     session_only(&ctx)?;
     let secret = totp_rs::Secret::generate_secret().to_encoded().to_string();
-    let email: Option<String> = sqlx::query_scalar("update users set totp_secret = $2 where id = $1 and not totp_enabled returning email").bind(ctx.user).bind(&secret).fetch_optional(&ctx.app.pool).await?;
+    let email: Option<String> = sqlx::query_scalar("update users set totp_secret = $2 where id = $1 and not totp_enabled returning email").bind(ctx.user).bind(sealed::seal(&ctx.app, &secret)?).fetch_optional(&ctx.app.pool).await?;
     let Some(email) = email else { return bad("Two-factor authentication is already on") };
     let url = totp(&secret, &email).ok_or_else(|| anyhow::anyhow!("totp secret"))?.get_url();
     Ok(Json(json!({"secret": secret, "otpauth_url": url})))

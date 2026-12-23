@@ -32,7 +32,13 @@ pub fn detect(name: &str, b: &[u8], said: Option<String>) -> String {
     if has(&["issue_key", "summary"]) { "jira" } else if has(&["task_id", "section_column"]) { "asana" } else if has(&["task_id", "task_name"]) { "clickup" } else { "csv" }.into()
 }
 
-pub fn parse(source: &str, name: &str, b: &[u8]) -> Result<Parsed> {
+/// Tables, and the source they are filed under. A workbook only shows whose layout it has once it is read, and the
+/// same export must be recognised whether or not the user said where it came from.
+pub fn parse(source: &str, name: &str, b: &[u8]) -> Result<(String, Parsed)> {
+    let p = tables(source, name, b)?;
+    Ok((if source == "xlsx" && p.iter().any(|t| t.0.key.starts_with("board/")) { "monday" } else { source }.into(), p))
+}
+fn tables(source: &str, name: &str, b: &[u8]) -> Result<Parsed> {
     let stem = name.rsplit_once('.').map_or(name, |x| x.0).trim(); let stem = if stem.is_empty() { "Import" } else { stem };
     if is_zip(b) { return workbook(stem, source, b); }
     if b.starts_with(&[0xD0, 0xCF, 0x11, 0xE0]) { return bad("This is an old .xls file. Save it as .xlsx or CSV first."); }

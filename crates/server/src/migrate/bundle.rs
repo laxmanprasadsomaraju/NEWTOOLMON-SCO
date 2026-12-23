@@ -5,7 +5,7 @@ use axum::Json;
 use keystead_core::{infer::slug, registry::{self, Kind, Resource}};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use uuid::Uuid;
 
 const MAX_RECORDS: usize = 5000;
@@ -28,9 +28,9 @@ pub async fn bundle_h(ctx: Ctx, Json(b): Json<Bundle>) -> Result<Json<Value>> {
     let mut tx = Tx::begin(&ctx.app.pool, Who { source: "import", ..ctx.who.clone() }).await?;
     let people = People::load(&mut tx).await?;
     let (mut ids, mut counts, mut errors) = (vec![Value::Null; b.records.len()], [0usize; 3], vec![]);
-    let mut todo: Vec<usize> = (0..b.records.len()).collect();
-    // Records waiting for a link are retried while others succeed. If none does, the rest link in a circle or to
-    // nothing: write those without the missing links, then set the links once everything exists.
+    // Linked records first. What still waits after that links in a circle or to nothing: write it without the
+    // missing links where those are optional, then set them once everything exists.
+    let mut todo = order(&b.records);
     let mut force = false; let mut patch: Vec<usize> = vec![];
     while !todo.is_empty() {
         let before = todo.len(); let mut rest = vec![];
@@ -38,11 +38,11 @@ pub async fn bundle_h(ctx: Ctx, Json(b): Json<Bundle>) -> Result<Json<Value>> {
             let r = &b.records[i]; sqlx::query("savepoint record").execute(&mut *tx.c).await?;
             match write(&mut tx, &source, &people, r, force).await {
                 Ok((id, did, missing)) => { sqlx::query("release savepoint record").execute(&mut *tx.c).await?; ids[i] = json!({"type": r.ty, "external_id": r.external_id, "id": id}); counts[did as usize] += 1; if missing { patch.push(i); } }
-                Err(f) => { sqlx::query("rollback to savepoint record").execute(&mut *tx.c).await?; if f.waiting && !force { rest.push(i); } else { errors.push(problem(i, r, &f.error)); } }
+                Err(f) => { sqlx::query("rollback to savepoint record").execute(&mut *tx.c).await?; if f.waiting { rest.push(i); } else { errors.push(problem(i, r, &f.error)); } }
             }
         }
-        if rest.len() == before { force = true; }
-        todo = rest;
+        if rest.len() == before && force { for i in rest { if let Err(f) = write(&mut tx, &source, &people, &b.records[i], true).await { errors.push(problem(i, &b.records[i], &f.error)); } } break; }
+        force = true; todo = rest;
     }
     for i in patch {
         let r = &b.records[i]; sqlx::query("savepoint record").execute(&mut *tx.c).await?;
@@ -52,6 +52,18 @@ pub async fn bundle_h(ctx: Ctx, Json(b): Json<Bundle>) -> Result<Json<Value>> {
     errors.sort_by_key(|e| e["index"].as_u64());
     let failed = errors.iter().filter(|e| e["severity"] == "error").count();
     Ok(Json(json!({"created": counts[0], "updated": counts[1], "unchanged": counts[2], "failed": failed, "errors": errors, "ids": ids.into_iter().filter(|v| !v.is_null()).collect::<Vec<_>>(), "dry_run": b.dry_run})))
+}
+/// Indexes with every record after the ones it links to, as far as circles allow.
+fn order(rs: &[Record]) -> Vec<usize> {
+    let at: HashMap<(String, String), usize> = rs.iter().enumerate().map(|(i, r)| ((canonical(&r.ty), text(&r.external_id)), i)).collect();
+    let needs: Vec<Vec<usize>> = rs.iter().map(|r| r.refs.values().flat_map(|v| match v { Value::Array(a) => a.iter().collect(), v => vec![v] }).filter_map(|v| at.get(&(canonical(&text(&v["type"])), text(&v["external_id"]))).copied()).collect()).collect();
+    let (mut out, mut seen) = (vec![], vec![false; rs.len()]);
+    for start in 0..rs.len() {
+        // Depth first with our own stack: a chain of 5000 parents would overflow the real one.
+        if std::mem::replace(&mut seen[start], true) { continue; } let mut stack = vec![(start, 0)];
+        while let Some((i, k)) = stack.pop() { match needs[i].get(k) { Some(&n) => { stack.push((i, k + 1)); if !std::mem::replace(&mut seen[n], true) { stack.push((n, 0)); } } None => out.push(i) } }
+    }
+    out
 }
 fn problem(i: usize, r: &Record, e: &Error) -> Value { let (st, _, m, f) = e.parts(); if st.is_server_error() { tracing::error!(error = ?e, "bundle record failed"); } json!({"index": i, "type": r.ty, "external_id": r.external_id, "field": f, "message": m, "severity": "error"}) }
 
@@ -75,7 +87,9 @@ async fn write(tx: &mut Tx, source: &str, people: &People, r: &Record, force: bo
         let to = match (resource, name.as_str()) { (Some(x), n) => match x.field(n).map(|f| &f.kind) { Some(Kind::Ref(t)) => Some(*t), Some(Kind::Uuid) => None, _ => return Err(Error::Field { field: n.into(), message: format!("`{n}` isn't a link field of {}", x.label.to_lowercase()) }.into()) },
             (None, "board_id") => Some("boards"), (None, "group_id") => Some("groups"), (None, "parent_id") if ty == "comment" => Some("updates"), (None, "parent_id") => Some("items"), (None, "workspace_id") => Some("workspaces"), _ => None };
         let list: Vec<&Value> = match v { Value::Array(a) => a.iter().collect(), v => vec![v] }; let mut ids = vec![];
-        for x in list { match follow(tx, source, name, x, to).await { Ok(id) => ids.push(id), Err(f) if f.waiting && force => missing = true, Err(f) => return Err(f) } }
+        // An item without its board, or a subitem without its parent, would be something else entirely.
+        let optional = resource.map_or(name == "group_id" || name.starts_with("cells."), |x| x.field(name).is_some_and(|f| !f.required));
+        for x in list { match follow(tx, source, name, x, to).await { Ok(id) => ids.push(id), Err(f) if f.waiting && force && optional => missing = true, Err(f) => return Err(f) } }
         if ids.is_empty() { continue; }
         if let Some(c) = name.strip_prefix("cells.") { cell_refs.insert(c.into(), json!(ids)); } else { refs.insert(name.clone(), json!(ids[0])); }
     }

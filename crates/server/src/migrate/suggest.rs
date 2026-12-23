@@ -103,7 +103,8 @@ pub async fn finish(app: &App, who: Who, job: Uuid, mut tables: Vec<Table>) -> R
         for c in t.cols.iter().filter(|c| refs_user(c)) { for r in &rows { if let Some(v) = r.cells.get(&c.key) { for (n, id) in people.read(v) { if named.len() < 1000 { named.insert(n, id); } } } } }
     }
     let list: Vec<Value> = named.into_iter().map(|(v, id)| json!({"value": v, "user_id": id, "name": id.map(|i| people.name(i))})).collect();
-    sqlx::query("update import_jobs set tables = $2, people = $3, status = 'draft' where id = $1").bind(job).bind(json!(tables)).bind(json!(list)).execute(&mut *tx.c).await?;
+    let (mut tables, mut list) = (json!(tables), json!(list)); super::scrub(&mut tables); super::scrub(&mut list);
+    sqlx::query("update import_jobs set tables = $2, people = $3, status = 'draft' where id = $1").bind(job).bind(tables).bind(list).execute(&mut *tx.c).await?;
     tx.commit().await
 }
 

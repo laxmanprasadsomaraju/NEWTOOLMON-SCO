@@ -75,7 +75,7 @@ impl Stage {
         for c in &mut t.cols {
             if c.sample.len() < 3 && let Some(v) = r.cells.get(&c.key) { let s: String = values::text(v).chars().take(80).collect(); if !s.is_empty() && !c.sample.contains(&s) { c.sample.push(s); } }
         }
-        // Postgres text can't hold NUL.
+        // Postgres can't hold NUL.
         let mut v = serde_json::to_value(&r).map_err(anyhow::Error::from)?; scrub(&mut v);
         self.buf.push((table as i32, t.rows as i32, v)); t.rows += 1;
         if self.buf.len() >= 500 || self.beat.elapsed().as_secs() > 30 { self.flush().await?; }
@@ -92,7 +92,7 @@ impl Stage {
         tx.commit().await
     }
 }
-fn scrub(v: &mut Value) {
+pub(crate) fn scrub(v: &mut Value) {
     match v {
         Value::String(s) if s.contains('\0') => *s = s.replace('\0', ""),
         Value::Array(a) => a.iter_mut().for_each(scrub),
@@ -172,7 +172,8 @@ async fn analyze_h(ctx: Ctx, req: Request) -> Result<impl IntoResponse> {
         match input {
             Input::File(b) => {
                 let n = name.clone();
-                let parsed = tokio::task::spawn_blocking(move || files::parse(&source, &n, &b)).await.map_err(anyhow::Error::from)??;
+                let (source, parsed) = tokio::task::spawn_blocking(move || files::parse(&source, &n, &b)).await.map_err(anyhow::Error::from)??;
+                let mut tx = Tx::begin(&app.pool, who.clone()).await?; sqlx::query("update import_jobs set source = $2 where id = $1").bind(job).bind(source).execute(&mut *tx.c).await?; tx.commit().await?;
                 for (t, rows) in parsed { let i = st.table(t)?; for r in rows { st.row(i, r).await?; } }
             }
             Input::Api(c) => c.pull(&mut st).await?,

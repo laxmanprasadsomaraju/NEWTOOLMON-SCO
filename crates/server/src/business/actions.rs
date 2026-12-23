@@ -180,6 +180,7 @@ async fn accept(tx: &mut Tx, doc: Uuid, name: Option<&str>, chosen: Option<&[Uui
         lines::recalc(tx, doc, true).await?;
     }
     set(tx, doc, "accepted").await?;
+    super::crm::win(tx, doc).await?;
     if let Some(n) = name.map(str::trim).filter(|n| !n.is_empty()) { system_update(tx, "documents", doc, json!({"accepted_by_name": n.chars().take(200).collect::<String>()})).await?; }
     Ok(())
 }

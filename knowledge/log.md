@@ -52,3 +52,9 @@ Autosave from two tabs otherwise overwrites silently. Without the header there i
 
 ## [2026-12-23] compliance | One two-tier signing model for every country
 Laws differ in detail but share a shape: plain signatures count on their evidence, a stronger tier needs an approved provider. The product makes sealed simple signatures and hands off for more. Rules live in data with their source and whether the text was read (`docs/COMPLIANCE.md`).
+
+## [2026-12-23] access | Visibility has one home
+Closed workspaces leaked their folders and docs because three places each spelled out who may see a row. `crud::push_visible` is now the only one; lists, titles, search, trash and activity all call it.
+
+## [2026-12-23] realtime | Event streams must say no-transform
+The web proxy compressed the event stream and held events back. Engine tests can't see this; `apps/web/e2e/core.cjs` does.

@@ -45,6 +45,13 @@ pub async fn deal(tx: &mut Tx, b: &mut Body, old: Option<&Value>) -> Result<()> 
     }
     Ok(())
 }
+/// An accepted offer wins its deal, unless someone already closed it or the pipeline has no won stage.
+pub async fn win(tx: &mut Tx, doc: Uuid) -> Result<()> {
+    let won: Option<(Uuid, Uuid)> = sqlx::query_as("select d.id, w.id from documents o join deals d on d.id = o.deal_id and d.deleted_at is null and d.closed_at is null
+        join lateral (select id from deal_stages s where s.pipeline_id = d.pipeline_id and s.kind = 'won' and s.deleted_at is null order by position limit 1) w on true where o.id = $1").bind(doc).fetch_optional(&mut *tx.c).await?;
+    if let Some((deal, stage)) = won { system_update(tx, "deals", deal, json!({"stage_id": stage, "probability": 100, "closed_at": Utc::now()})).await?; }
+    Ok(())
+}
 /// A new exchange rate changes what open deals in that currency are worth.
 pub async fn revalue(tx: &mut Tx, rate: Uuid) -> Result<()> {
     sqlx::query("update deals d set value_base = round(d.value * fx_rate(d.currency, org_today()), 2) where d.closed_at is null and d.deleted_at is null and d.currency = (select currency from exchange_rates where id = $1) and fx_rate(d.currency, org_today()) is not null").bind(rate).execute(&mut *tx.c).await?;

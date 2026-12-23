@@ -1,11 +1,10 @@
 //! Reading the event spine: activity feeds and the realtime stream, both filtered to what the caller may see.
 use crate::{ctx::{App, Ctx, Tx}, error::Result};
 use axum::{Json, Router, extract::{FromRequestParts, Query, State}, http::request::Parts, response::sse::{Event, KeepAlive, Sse}, routing::get};
-use futures::Stream;
 use keystead_core::caps::{Access, Module};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{collections::{HashMap, hash_map::Entry}, convert::Infallible, sync::Arc, time::Duration};
+use std::{collections::{HashMap, hash_map::Entry}, sync::Arc, time::Duration};
 use tokio::{sync::broadcast::{Receiver, error::RecvError}, time::{Instant, timeout_at}};
 use uuid::Uuid;
 
@@ -79,7 +78,7 @@ const RECHECK: Duration = Duration::from_secs(30);
 
 /// Server-sent events. Access is evaluated per event, and the caller is re-authenticated every 30 seconds so a revoked
 /// session or changed role takes effect on connections that are already open.
-async fn stream(State(app): State<App>, ctx: Ctx, parts: Parts) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
+async fn stream(State(app): State<App>, ctx: Ctx, parts: Parts) -> impl axum::response::IntoResponse {
     let live = Live { rx: app.live.subscribe(), app, ctx, parts, recheck: Instant::now() + RECHECK };
     let s = futures::stream::unfold(live, |mut l| async move {
         loop {
@@ -91,7 +90,7 @@ async fn stream(State(app): State<App>, ctx: Ctx, parts: Parts) -> Sse<impl Stre
                 Err(_) => continue,
                 Ok(Err(RecvError::Closed)) => return None,
                 // We fell behind and events were lost: tell the client to reload rather than let it drift.
-                Ok(Err(RecvError::Lagged(_))) => return Some((Ok(Event::default().event("resync").data("{}")), l)),
+                Ok(Err(RecvError::Lagged(_))) => return Some((Ok::<_, std::convert::Infallible>(Event::default().event("resync").data("{}")), l)),
                 Ok(Ok(v)) => v,
             };
             match admit(&l.ctx, &v).await {
@@ -101,7 +100,8 @@ async fn stream(State(app): State<App>, ctx: Ctx, parts: Parts) -> Sse<impl Stre
             }
         }
     });
-    Sse::new(s).keep_alive(KeepAlive::new().interval(Duration::from_secs(15)).text("ping"))
+    // `no-transform` keeps proxies from compressing the stream, which would hold events back until a buffer fills.
+    ([("cache-control", "no-cache, no-transform"), ("x-accel-buffering", "no")], Sse::new(s).keep_alive(KeepAlive::new().interval(Duration::from_secs(15)).text("ping")))
 }
 async fn admit(ctx: &Ctx, v: &Value) -> Result<Option<Value>> {
     if uuid(&v["org_id"]) != Some(ctx.who.org) { return Ok(None); }

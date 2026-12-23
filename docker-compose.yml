@@ -15,6 +15,7 @@ services:
     environment:
       DATABASE_URL: postgres://keystead:${APP_DB_PASSWORD}@db/keystead
       PUBLIC_URL: ${PUBLIC_URL:-http://localhost:3000}
+      PROXY_SECRET: ${PROXY_SECRET:?set PROXY_SECRET in .env}
       OPEN_SIGNUP: ${OPEN_SIGNUP:-false}
       SMTP_URL: ${SMTP_URL:-}
       MAIL_FROM: ${MAIL_FROM:-keystead@localhost}
@@ -27,6 +28,8 @@ services:
       API_URL: http://api:8080
       DATABASE_URL: postgres://keystead:${APP_DB_PASSWORD}@db/keystead
       PAYLOAD_SECRET: ${PAYLOAD_SECRET:?set PAYLOAD_SECRET in .env}
+      PROXY_SECRET: ${PROXY_SECRET}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-0}
       OPEN_SIGNUP: ${OPEN_SIGNUP:-false}
     ports: ["${PORT:-3000}:3000"]
     volumes: [media:/data]

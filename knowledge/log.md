@@ -58,3 +58,6 @@ Closed workspaces leaked their folders and docs because three places each spelle
 
 ## [2026-12-23] realtime | Event streams must say no-transform
 The web proxy compressed the event stream and held events back. Engine tests can't see this; `apps/web/e2e/core.cjs` does.
+
+## [2026-12-23] limits | The web server vouches for each visitor's address
+Everything reaches the engine through the web app, so without this all visitors shared one sign-in limit. `instrumentation-node.ts` stamps the socket's address and the shared `PROXY_SECRET`; `TRUSTED_PROXIES` says how many hops in front are ours.

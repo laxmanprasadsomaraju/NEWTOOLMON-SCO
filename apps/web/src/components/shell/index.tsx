@@ -55,7 +55,8 @@ export function Shell({ children }: { children: ReactNode }) {
   const logout = useAction(() => api.post('/auth/logout')); const switchOrg = useAction((org_id: string) => api.post('/auth/switch-org', { org_id }))
   useRealtime(); useEffect(() => setMobile(false), [path])
   const nav = useMemo(() => NAV.map((s) => ({ ...s, links: s.links.filter((l) => !l.needs || can(l.needs, l.write)) })).filter((s) => s.links.length), [me.data]) // eslint-disable-line react-hooks/exhaustive-deps
-  if (!me.data) return <div className="grid h-dvh place-items-center"><Spinner /></div>
+  const client = me.data?.role === 'guest', home = client && (path === '/home' || path === '/my-work'); useEffect(() => { if (home) router.replace('/portal') }, [home]) // eslint-disable-line react-hooks/exhaustive-deps
+  if (!me.data || home) return <div className="grid h-dvh place-items-center"><Spinner /></div>
   const { user, org, orgs } = me.data; const s = slim && !mobile
   return <div className="flex h-dvh overflow-hidden"><a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-surface focus:p-2">Skip to content</a>
     {mobile && <button aria-label="Close menu" className="fixed inset-0 z-30 bg-black/40 md:hidden" onClick={() => setMobile(false)} />}

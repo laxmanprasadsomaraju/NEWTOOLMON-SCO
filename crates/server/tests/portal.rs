@@ -85,3 +85,13 @@ async fn only_managers_open_the_door() {
     // The same person may be a client of two companies.
     t.post(&format!("/companies/{}/portal/people", id(&b.company)), json!({"email": "x@acme.test"})).await; t.put(&format!("/projects/{}/portal", id(&b.project)), json!({"shares": []})).await; assert_eq!(x.get("/portal").await["projects"].as_array().unwrap().len(), 2);
 }
+
+#[tokio::test]
+async fn an_outsider_finds_everything_shared_with_them_in_one_place() {
+    let t = boot().await; let a = client(&t, "Acme").await; let i = item(&t, &a.board, json!({"name": "Homepage"})).await;
+    assert_eq!(t.get(&format!("/items/{i}/portal")).await, json!({"shared": false, "hidden": false}));
+    t.put(&format!("/projects/{}/portal", id(&a.project)), json!({"shares": ["tasks"]})).await; assert_eq!(t.get(&format!("/items/{i}/portal")).await["shared"], true);
+    let ana = enter(&t, &a.company, json!({"email": "ana@acme.test"})).await; assert_eq!(ana.get("/portal").await["boards"], json!([]), "seeing a project is not being on its board");
+    { let me = t.get("/auth/me").await["user"]["id"].clone(); t.put(&format!("/boards/{}/members", a.board.id), json!([{"user_id": me, "access": "owner"}, {"user_id": ana.user, "access": "editor"}])).await; }
+    let v = ana.get("/portal").await; assert_eq!((&v["boards"][0]["name"].is_string(), &v["boards"][0]["items"], v["projects"].as_array().unwrap().len()), (&true, &json!(1), 1), "{v}");
+}

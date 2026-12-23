@@ -14,7 +14,7 @@ pub fn routes() -> Router<App> {
         .route("/portal/documents/{id}", get(document)).route("/portal/documents/{id}/decision", post(decide)).route("/portal/files", post(upload).layer(axum::extract::DefaultBodyLimit::max(files::MAX_BYTES + 1024 * 1024))).route("/portal/files/{id}", get(file))
         // For the team.
         .route("/projects/{id}/portal", get(settings).put(share)).route("/projects/{id}/portal/preview", get(preview)).route("/projects/{id}/portal/messages", post(team_message))
-        .route("/companies/{id}/portal/people", get(people).post(invite)).route("/companies/{id}/portal/people/{user_id}", put(change).delete(remove)).route("/items/{id}/portal", put(hide_item))
+        .route("/companies/{id}/portal/people", get(people).post(invite)).route("/companies/{id}/portal/people/{user_id}", put(change).delete(remove)).route("/items/{id}/portal", get(item_shown).put(hide_item))
         .route("/companies/{id}/portal/invites/{invite_id}", delete(withdraw))
 }
 
@@ -24,10 +24,10 @@ const SENT: &str = "d.deleted_at is null and d.kind in ('quote','order','contrac
 impl Seat { fn covers(&self, project: Uuid) -> bool { self.project_ids.as_ref().is_none_or(|p| p.contains(&project)) } }
 
 /// The caller's seats, and a transaction with the organisation's own rights. Nothing but the seats says what may be read with it.
-async fn enter(ctx: &Ctx) -> Result<(Tx, Vec<Seat>)> {
+async fn enter(ctx: &Ctx) -> Result<(Tx, Vec<Seat>)> { let (tx, seats) = seated(ctx).await?; if seats.is_empty() { return Err(Error::Forbidden("You don't have a client portal here".into())); } Ok((tx, seats)) }
+async fn seated(ctx: &Ctx) -> Result<(Tx, Vec<Seat>)> {
     let mut tx = ctx.tx().await?;
     let seats: Vec<Seat> = sqlx::query_as("select p.company_id, p.finance, p.decide, p.project_ids from portal_people p where p.user_id = cur_user()").fetch_all(&mut *tx.c).await?;
-    if seats.is_empty() { return Err(Error::Forbidden("You don't have a client portal here".into())); }
     let sys = Who { user: Some(ctx.user), ..Who::system(ctx.who.org, "portal") }; platform::become_who(&mut tx, sys).await?;
     let seats = { let live: Vec<Uuid> = sqlx::query_scalar("select id from companies where deleted_at is null and id = any($1)").bind(seats.iter().map(|s| s.company_id).collect::<Vec<_>>()).fetch_all(&mut *tx.c).await?; seats.into_iter().filter(|s| live.contains(&s.company_id)).collect() };
     Ok((tx, seats))
@@ -82,7 +82,10 @@ async fn documents(tx: &mut Tx, on: &str, id: Uuid) -> Result<Vec<Value>> {
 // ───────────── for clients ─────────────
 
 async fn home(ctx: Ctx) -> Result<Json<Value>> {
-    let (mut tx, seats) = enter(&ctx).await?; let (mut projects, mut docs, mut companies) = (vec![], vec![], vec![]);
+    // Boards they were invited to, read with their own rights before anything else.
+    let boards: Vec<Value> = { let mut tx = ctx.tx().await?; sqlx::query_scalar("select jsonb_build_object('id', b.id, 'name', b.name, 'icon', b.icon, 'color', b.color, 'items', (select count(*) from items i where i.board_id = b.id and i.parent_id is null and i.deleted_at is null and i.archived_at is null)) from boards b join board_members m on m.board_id = b.id and m.user_id = cur_user() where b.deleted_at is null order by b.name").fetch_all(&mut *tx.c).await? };
+    let (mut tx, seats) = seated(&ctx).await?; let (mut projects, mut docs, mut companies) = (vec![], vec![], vec![]);
+    if seats.is_empty() && boards.is_empty() { return Err(Error::Forbidden("Nothing is shared with you here at the moment".into())); }
     for s in &seats {
         let all: Vec<Shared> = sqlx::query_as(&format!("{PROJECT} and p.company_id = $1 order by p.status = 'completed', p.due_date nulls last, p.name")).bind(s.company_id).fetch_all(&mut *tx.c).await?;
         for p in all.into_iter().filter(|p| s.covers(p.id)) {
@@ -97,7 +100,7 @@ async fn home(ctx: Ctx) -> Result<Json<Value>> {
     sqlx::query("update portal_people set last_seen_at = now() where user_id = $1 and org_id = cur_org()").bind(ctx.user).execute(&mut *tx.c).await?;
     let org: Value = sqlx::query_scalar("select jsonb_build_object('name', name, 'logo', settings->'branding'->'logo', 'color', settings->'branding'->'color') from orgs where id = cur_org()").fetch_one(&mut *tx.c).await?;
     tx.commit().await?;
-    Ok(Json(json!({"org": org, "companies": companies, "projects": projects, "documents": docs})))
+    Ok(Json(json!({"org": org, "companies": companies, "projects": projects, "documents": docs, "boards": boards})))
 }
 async fn project(ctx: Ctx, Path(id): Path<Uuid>) -> Result<Json<Value>> {
     let (mut tx, seats) = enter(&ctx).await?; let p = shared(&mut tx, &seats, id).await?;
@@ -214,6 +217,11 @@ async fn team_message(ctx: Ctx, Path(id): Path<Uuid>, Json(b): Json<Message>) ->
     tx.commit().await?; Ok((StatusCode::CREATED, Json(v)))
 }
 #[derive(Deserialize)] #[serde(deny_unknown_fields)] struct Hide { hidden: bool }
+/// Whether an item is among the tasks a client sees now, so the switch is offered only where it does something.
+async fn item_shown(ctx: Ctx, Path(id): Path<Uuid>) -> Result<Json<Value>> {
+    let mut tx = ctx.tx().await?; platform::can_edit(&mut tx, "item", id).await?;
+    Ok(Json(sqlx::query_scalar("select jsonb_build_object('shared', i.parent_id is null and exists (select 1 from projects p where p.board_id = i.board_id and p.deleted_at is null and 'tasks' = any(p.portal)), 'hidden', exists (select 1 from portal_hidden_items h where h.item_id = i.id)) from items i where i.id = $1").bind(id).fetch_one(&mut *tx.c).await?))
+}
 async fn hide_item(ctx: Ctx, Path(id): Path<Uuid>, Json(b): Json<Hide>) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?; platform::can_edit(&mut tx, "item", id).await?;
     if b.hidden { sqlx::query("insert into portal_hidden_items (item_id) values ($1) on conflict do nothing").bind(id).execute(&mut *tx.c).await?; } else { sqlx::query("delete from portal_hidden_items where item_id = $1").bind(id).execute(&mut *tx.c).await?; }

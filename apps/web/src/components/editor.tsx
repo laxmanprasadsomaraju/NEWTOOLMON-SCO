@@ -13,6 +13,8 @@ import Suggestion, { type SuggestionOptions, type SuggestionProps } from '@tipta
 import { AtSign, Bold, Code, Heading2, Heading3, Italic, Link2, List, ListChecks, ListOrdered, Minus, Paperclip, Quote, Strikethrough, Table, Text, Underline as UnderlineIcon, type LucideIcon } from 'lucide-react'
 import { createElement, Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { safeUrl } from '@/lib/boards/cells'
+import { embedFor, ownFile } from '@/lib/embeds'
+import { InlineFile, LinkCard } from '@/components/media'
 import { useMembers } from '@/lib/data'
 import { cn } from '@/lib/format'
 import { Avatar, Button, Input, Popover, Tip } from '@/components/ui'
@@ -88,12 +90,19 @@ function LinkButton({ editor, href }: { editor: Editor; href?: string }) {
 }
 
 const TAGS: Record<string, string> = { paragraph: 'p', bulletList: 'ul', orderedList: 'ol', listItem: 'li', blockquote: 'blockquote', tableRow: 'tr', hardBreak: 'br', horizontalRule: 'hr' }, MARKS: Record<string, string> = { bold: 'strong', italic: 'em', underline: 'u', strike: 's', code: 'code' }
+/** A line holding nothing but a link is shown as what it points to, when that can be shown. */
+function alone(n: JSONDoc): ReactNode {
+  const parts = (n.content ?? []).filter((x) => x.type !== 'text' || x.text?.trim()), t = parts[0], href = parts.length === 1 && t?.type === 'text' ? safeUrl(String(t.marks?.find((m) => m.type === 'link')?.attrs?.href ?? '')) : null
+  if (!href || !t) return null
+  const f = ownFile(href, t.text ?? ''); if (f) return <InlineFile f={{ ...f, url: `/api/v1/files/${f.id}/content` }} />
+  return embedFor(href) ? <LinkCard href={href} label={t.text ?? undefined} /> : null
+}
 function node(n: JSONDoc, key: number | string): ReactNode {
   const kids = n.content?.map(node)
   if (n.type === 'text') return (n.marks ?? []).reduce<ReactNode>((c, m) => { if (m.type === 'link') { const h = safeUrl(String(m.attrs?.href ?? '')); return h ? <a href={h} target="_blank" rel="noopener noreferrer nofollow">{c}</a> : c } const t = MARKS[m.type]; return t ? createElement(t, null, c) : c }, <Fragment key={key}>{n.text}</Fragment>)
   switch (n.type) {
     case 'doc': return <Fragment key={key}>{kids}</Fragment>
-    case 'paragraph': return <p key={key}>{kids ?? <br />}</p>
+    case 'paragraph': { const only = alone(n); if (only) return <div key={key}>{only}</div>; return <p key={key}>{kids ?? <br />}</p> }
     case 'heading': return createElement(`h${Math.min(3, Math.max(1, Number(n.attrs?.level) || 2))}`, { key }, kids)
     case 'codeBlock': return <pre key={key}><code>{kids}</code></pre>
     case 'mention': return <span key={key} className="mention">@{String(n.attrs?.label ?? 'someone')}</span>

@@ -13,6 +13,9 @@ const csp = (frame: string) => [
 const fonts = 'node_modules/@excalidraw/excalidraw/dist/prod/fonts'
 if (existsSync(fonts) && !existsSync('public/excalidraw/fonts')) cpSync(fonts, 'public/excalidraw/fonts', { recursive: true })
 
+// Same for the PDF renderer: worker, character maps, fonts and image decoders.
+for (const [from, to] of [['legacy/build/pdf.worker.min.mjs', 'pdf.worker.min.mjs'], ['cmaps', 'cmaps'], ['standard_fonts', 'standard_fonts'], ['wasm', 'wasm'], ['LICENSE', 'LICENSE']] as const) if (existsSync(`node_modules/pdfjs-dist/${from}`)) cpSync(`node_modules/pdfjs-dist/${from}`, `public/pdfjs/${to}`, { recursive: true })
+
 const config: NextConfig = {
   output: 'standalone',
   poweredByHeader: false,

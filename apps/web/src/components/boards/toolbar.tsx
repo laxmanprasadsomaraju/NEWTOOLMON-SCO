@@ -18,7 +18,7 @@ const Head = ({ children, onClear }: { children: ReactNode; onClear?: () => void
 const GROUPED = new Set<ViewType>(['table', 'list', 'timeline', 'cards', 'gantt']), TABLE = new Set<ViewType>(['table']), COLUMNS = new Set<ViewType>(['table', 'list'])
 
 export function Toolbar({ v, children, start }: { v: ViewState; children?: ReactNode; start?: ReactNode }) {
-  const { columns, can, me, shared } = useBoard(), t = v.view.type, sort = v.s.sort ?? [], group = v.s.group_by, groupables = columns.filter((c) => GROUPABLE.has(c.type)), [q, setQ] = useState(v.q)
+  const { columns, can, me, shared } = useBoard(), t = v.view.type, sort = v.s.sort ?? [], group = columns.some((c) => c.key === v.s.group_by) ? v.s.group_by : null, groupables = columns.filter((c) => GROUPABLE.has(c.type)), [q, setQ] = useState(v.q)
   useEffect(() => { const h = setTimeout(() => v.setQ(q), 220); return () => clearTimeout(h) }, [q]) // eslint-disable-line react-hooks/exhaustive-deps
   return <div role="toolbar" aria-label="View options" className="no-print flex flex-wrap items-center gap-1 px-4 py-2 sm:px-6">{start}
     <SearchInput value={q} onChange={setQ} placeholder="Search this board" className="mr-1 w-44" />

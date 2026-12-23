@@ -11,7 +11,8 @@ import { useBoard } from './context'
 import { ColumnPick, NeedsColumn, QuickAdd, type ViewProps } from './view-bits'
 import { pickColumn, type ViewState } from './view-state'
 
-export const datesOf = (v: ViewState, columns: Column[]) => { const start = pickColumn(columns, v.s.date_column, isDateLike); return { start, end: start && start.type === 'date' ? columns.find((c) => c.key === v.s.end_column && c.type === 'date' && c.id !== start.id) : undefined } }
+/** Planning views read a span first; a calendar reads a due date first. */
+export const datesOf = (v: ViewState, columns: Column[]) => { const start = columns.find((c) => c.key === v.s.date_column && isDateLike(c)) ?? (v.view.type === 'calendar' ? undefined : columns.find((c) => c.type === 'timeline')) ?? pickColumn(columns, undefined, isDateLike); return { start, end: start && start.type === 'date' ? columns.find((c) => c.key === v.s.end_column && c.type === 'date' && c.id !== start.id) : undefined } }
 /** Colour rule, then status colour, then the group's. */
 export function useBarColor(v: ViewState) {
   const { columns, groups, me } = useBoard(), colorer = useMemo(() => makeColorer(v.s.color_rules, columns, me), [v.s.color_rules, columns, me]), status = columns.find((c) => c.type === 'status'), g = useMemo(() => new Map(groups.map((x) => [x.id, x.color])), [groups])

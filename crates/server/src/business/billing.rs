@@ -45,7 +45,7 @@ pub async fn from_work(tx: &mut Tx, b: &Work) -> Result<Value> {
     if fx(tx, Some(&d.currency), d.issue_date).await?.is_none() { return no_rate("currency", &d.currency); }
     // Work and expenses were valued on their own day; going back at that day's rate gives the price that was agreed.
     let mut days: BTreeMap<NaiveDate, Decimal> = BTreeMap::new();
-    for day in entries.iter().map(|e| e.first).chain(expenses.iter().map(|e| e.5)) { if !days.contains_key(&day) { let r = fx(tx, Some(&d.currency), day).await?.unwrap_or(d.fx_rate); days.insert(day, r); } }
+    for day in entries.iter().map(|e| e.first).chain(expenses.iter().map(|e| e.5)) { if let std::collections::btree_map::Entry::Vacant(e) = days.entry(day) { e.insert(fx(tx, Some(&d.currency), day).await?.unwrap_or(d.fx_rate)); } }
     let there = |base: Decimal, day: NaiveDate| money::round2(base / days.get(&day).copied().unwrap_or(d.fx_rate));
     let tax: Decimal = sqlx::query_scalar("select rate from taxes where is_default and deleted_at is null order by created_at limit 1").fetch_optional(&mut *tx.c).await?.unwrap_or_default();
 

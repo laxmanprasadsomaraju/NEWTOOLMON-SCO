@@ -134,3 +134,17 @@ do $$ declare t text; begin
   foreach t in array array['agreement_recipients','agreement_fields','agreement_versions','agreement_events','agreement_views','obligations'] loop
     execute format('create policy readers on %I as restrictive for select using (agreements_unrestricted() or exists (select 1 from agreements a where a.id = agreement_id))', t);
   end loop; end $$;
+
+-- What a signer has filled in so far. Kept apart from the fields so that nobody sees it before they finish.
+create table agreement_progress (recipient_id uuid primary key references agreement_recipients on delete cascade, org_id uuid not null default cur_org() references orgs on delete cascade, field_values jsonb not null default '{}', updated_at timestamptz not null default now());
+select secure('agreement_progress');
+
+-- The number of the agreement a quote is out for signature with, if any. Looks past the readers policy (never past the
+-- organisation): the quote is locked even for people who may not see that agreement.
+create function quote_lock(d uuid) returns text language plpgsql volatile as $$
+declare was text := current_setting('app.trusted', true); n text;
+begin
+  perform set_config('app.trusted', 'on', true);
+  select coalesce(number, title) into n from agreements where document_id = d and status in ('sent','viewed','partially_signed') and deleted_at is null;
+  perform set_config('app.trusted', coalesce(was, ''), true);
+  return n; end $$;

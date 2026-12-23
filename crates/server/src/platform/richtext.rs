@@ -5,7 +5,7 @@ use serde_json::{Map, Value, json};
 
 const NODES: &[&str] = &["doc", "paragraph", "text", "heading", "bulletList", "orderedList", "listItem", "taskList", "taskItem", "blockquote", "codeBlock", "horizontalRule", "hardBreak", "mention", "emoji", "image", "table", "tableRow", "tableHeader", "tableCell", "callout"];
 const MARKS: &[&str] = &["bold", "italic", "strike", "underline", "code", "link", "highlight", "subscript", "superscript", "textStyle"];
-const ATTRS: &[&str] = &["level", "start", "checked", "language", "id", "label", "kind", "name", "src", "alt", "title", "href", "color", "colspan", "rowspan", "colwidth", "textAlign", "width", "height", "icon", "variant"];
+const ATTRS: &[&str] = &["level", "start", "checked", "language", "id", "label", "kind", "name", "src", "alt", "title", "href", "color", "colspan", "rowspan", "colwidth", "textAlign", "width", "height", "icon", "variant", "clause_id", "locked"];
 const MAX_DEPTH: usize = 24;
 const MAX_BYTES: usize = 200_000;
 
@@ -17,9 +17,11 @@ pub fn safe_url(u: &str) -> bool {
 }
 
 /// Returns the cleaned document, or says what is wrong with it.
-pub fn sanitize(v: &Value) -> Result<Value> {
-    if v.to_string().len() > MAX_BYTES { return bad("That text is too long"); }
-    let out = node(v, 0)?;
+pub fn sanitize(v: &Value) -> Result<Value> { sanitize_with(v, &[], MAX_BYTES) }
+/// As [`sanitize`], for editors that also know the node types in `extra`.
+pub fn sanitize_with(v: &Value, extra: &[&str], max_bytes: usize) -> Result<Value> {
+    if v.to_string().len() > max_bytes { return bad("That text is too long"); }
+    let out = node(v, 0, extra)?;
     if out["type"] != "doc" { return bad("Rich text must be a document"); }
     Ok(out)
 }
@@ -36,10 +38,10 @@ fn attrs(v: Option<&Value>) -> Result<Option<Value>> {
     }
     Ok((!out.is_empty()).then_some(Value::Object(out)))
 }
-fn node(v: &Value, depth: usize) -> Result<Value> {
+fn node(v: &Value, depth: usize, extra: &[&str]) -> Result<Value> {
     if depth > MAX_DEPTH { return bad("Rich text is nested too deeply"); }
     let ty = v.get("type").and_then(Value::as_str).ok_or_else(|| Error::Bad("Rich text node without a type".into()))?;
-    if !NODES.contains(&ty) { return bad(format!("Rich text can't contain `{}`", ty.chars().take(40).collect::<String>())); }
+    if !NODES.contains(&ty) && !extra.contains(&ty) { return bad(format!("Rich text can't contain `{}`", ty.chars().take(40).collect::<String>())); }
     let mut out = json!({"type": ty});
     if ty == "text" {
         out["text"] = v.get("text").and_then(Value::as_str).filter(|s| !s.is_empty()).ok_or_else(|| Error::Bad("Empty text node".into()))?.into();
@@ -59,7 +61,7 @@ fn node(v: &Value, depth: usize) -> Result<Value> {
     if let Some(a) = attrs(v.get("attrs"))? { out["attrs"] = a; }
     match v.get("content") {
         None | Some(Value::Null) => {}
-        Some(Value::Array(c)) => out["content"] = c.iter().map(|n| node(n, depth + 1)).collect::<Result<Vec<_>>>()?.into(),
+        Some(Value::Array(c)) => out["content"] = c.iter().map(|n| node(n, depth + 1, extra)).collect::<Result<Vec<_>>>()?.into(),
         Some(_) => return bad("Rich text content must be a list"),
     }
     Ok(out)

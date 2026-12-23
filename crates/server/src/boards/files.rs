@@ -68,8 +68,25 @@ pub async fn access(tx: &mut Tx, ty: &str, id: Uuid, column: Option<&str>, write
             Box::pin(access(tx, &t, o, None, false)).await
         }
         "user" => { if write && Some(id) != tx.who.user { tx.who.admin()?; } Ok((None, titles(tx, "users", &[id]).await?.remove(&id).ok_or_else(gone)?)) }
+        "agreement" if write => { let a = crate::agreements::access::edit(tx, id).await?; crate::agreements::access::need_draft(&a)?; Ok((None, a.title)) }
         _ => { let r = registry::REGISTRY.iter().find(|r| r.singular == ty || r.key == ty).ok_or_else(gone)?; let t = titles(tx, r.key, &[id]).await?.remove(&id).ok_or_else(gone)?; if write { tx.who.need(r.module, Access::Write)?; } Ok((None, t)) }
     }
+}
+/// Whether the caller may open this file.
+pub async fn may_open(tx: &mut Tx, id: Uuid) -> Result<bool> { match open(tx, id, false).await { Ok(_) => Ok(true), Err(Error::NotFound(_) | Error::Forbidden(_)) => Ok(false), Err(e) => Err(e) } }
+/// Stores bytes made or already checked by the server. Access must already be checked.
+pub async fn store(tx: &mut Tx, app: &App, bytes: &[u8], name: &str, mime: &str, on: On<'_>) -> Result<Uuid> {
+    let sha = hex::encode(Sha256::digest(bytes)); let dir = FsPath::new(&app.cfg.data_dir).join("files").join("tmp"); tokio::fs::create_dir_all(&dir).await.map_err(io)?;
+    let s = Staged { tmp: dir.join(Uuid::new_v4().simple().to_string()), name: clean_name(name), mime: mime.into(), size: bytes.len() as i64, sha };
+    let mut out = tokio::fs::File::create(&s.tmp).await.map_err(io)?; out.write_all(bytes).await.map_err(io)?; out.sync_all().await.map_err(io)?;
+    keep(tx, app, s, on).await
+}
+/// A file's bytes, without a check who asks. Fails if they no longer match what was stored.
+pub async fn bytes(tx: &mut Tx, app: &App, id: Uuid) -> Result<Vec<u8>> {
+    let (key, sha): (String, Option<String>) = sqlx::query_as("select storage_key, sha256 from files where id = $1").bind(id).fetch_optional(&mut *tx.c).await?.ok_or_else(|| not_found("file"))?;
+    let b = tokio::fs::read(FsPath::new(&app.cfg.data_dir).join("files").join(key)).await.map_err(io)?;
+    if sha.is_some_and(|s| s != hex::encode(Sha256::digest(&b))) { return Err(Error::Conflict("The stored file was changed outside Keystead".into())); }
+    Ok(b)
 }
 #[derive(sqlx::FromRow)] struct File { id: Uuid, object_type: Option<String>, object_id: Option<Uuid>, column_key: Option<String>, name: String, mime: String, storage_key: String, created_by: Option<Uuid> }
 /// A file the caller may use. Unattached files belong to whoever uploaded them, or to a record naming them.

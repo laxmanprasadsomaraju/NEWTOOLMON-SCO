@@ -19,7 +19,7 @@ export function useSchemaActions() {
     const patch = <T extends { id: string }>(l: T[], id: string, p: Partial<T>) => l.map((x) => (x.id === id ? { ...x, ...p } : x)), without = <T extends { id: string }>(l: T[], id: string) => l.filter((x) => x.id !== id)
     const undoable = (words: string, run: () => Promise<unknown>) => toast(words, { action: { label: 'Undo', onClick: () => void go(null, run, true) } })
     return {
-      updateBoard: (p: Partial<Board>) => go((b) => ({ ...b, board: { ...b.board, ...p } }), async () => { const r = await api.patch(`/boards/${boardId}`, p); void qc.invalidateQueries({ queryKey: ['boards'] }); return r }),
+      updateBoard: (p: Partial<Board>) => go((b) => ({ ...b, board: { ...b.board, ...p, settings: { ...b.board.settings, ...p.settings } } }), async () => { const r = await api.patch(`/boards/${boardId}`, p); void qc.invalidateQueries({ queryKey: ['boards'] }); return r }),
       updateColumn: (id: string, p: Partial<Column>) => go((b) => ({ ...b, columns: patch(b.columns, id, p) }), () => api.patch<Column>(`/columns/${id}`, p), !!p.type || !!p.settings),
       addColumn: (c: { name: string; type: ColumnType; settings: ColumnSettings; scope?: 'item' | 'subitem'; after?: string }) => go(null, () => api.post<Column>(`/boards/${boardId}/columns`, c), true),
       duplicateColumn: (id: string) => go(null, () => api.post(`/columns/${id}/duplicate`), true),

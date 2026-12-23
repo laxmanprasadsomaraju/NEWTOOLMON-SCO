@@ -112,8 +112,7 @@ async fn recipients(tx: &mut Tx, r: &Run<'_>, to: &Value) -> Result<Vec<Uuid>> {
             Some("actor") => refs.extend(r.actor.map(|u| ("user".into(), u.to_string()))),
             Some("subscribers") => if let Some((k, id)) = subject(r) { refs.extend(notify::subscribers(tx, &k, id).await?.into_iter().map(|u| ("user".into(), u.to_string()))) },
             Some("assignees") => {
-                // Read again: this run may just have assigned someone.
-                if let (Some(b), Some(id)) = (r.auto.board_id, id_in(&r.item, "id")) && let Ok(item) = items::fetch(tx, id).await { for c in validate::columns(tx, b).await?.iter().filter(|c| c.ty == "people") { refs.extend(people_of(&item["cells"][&c.key])); } }
+                if let Some(b) = r.auto.board_id { for c in validate::columns(tx, b).await?.iter().filter(|c| c.ty == "people") { refs.extend(people_of(&r.item["cells"][&c.key])); } }
                 for k in ["owner_id", "manager_id"] { refs.extend(r.record[k].as_str().map(|s| ("user".into(), s.into()))); }
             }
             _ => refs.extend(people_of(&json!([p]))),

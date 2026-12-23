@@ -1,6 +1,6 @@
 //! One run of one automation: conditions, then actions in order, each in its own savepoint.
-use super::{actions, catalog, validate};
-use crate::{ctx::{App, Tx}, error::{Result, not_found}, platform::{self, mail::absolute}};
+use super::{actions, catalog, items, validate};
+use crate::{ctx::{App, Tx}, error::{Error, Result, not_found}, platform::{self, mail::absolute}};
 use chrono::NaiveDate;
 use keystead_core::{filter::Filter, filter_eval, registry::Resource};
 use serde_json::{Map, Value, json};
@@ -45,8 +45,8 @@ impl<'a> Run<'a> {
     }
     pub fn conditions_hold(&self) -> Result<bool> {
         let row = if self.record.is_null() { &self.item } else { &self.record };
-        let f = Filter::parse(&self.auto.conditions).map_err(crate::error::Error::Bad)?;
-        filter_eval::matches(&f, &|k| filter_eval::item_field(row, k), self.today).map_err(crate::error::Error::Bad)
+        let f = Filter::parse(&self.auto.conditions).map_err(Error::Bad)?;
+        filter_eval::matches(&f, &|k| filter_eval::item_field(row, k), self.today).map_err(Error::Bad)
     }
     /// Runs the actions. The first failure stops the chain: later steps usually build on earlier ones. What was done
     /// before it stays done. Returns the failure.
@@ -55,7 +55,10 @@ impl<'a> Run<'a> {
             let who = tx.who.clone();
             sqlx::query("savepoint action").execute(&mut *tx.c).await?;
             match actions::run(tx, self, &a).await {
-                Ok(summary) => { sqlx::query("release savepoint action").execute(&mut *tx.c).await?; self.steps.push(json!({"type": a["type"], "status": "ok", "summary": summary})); }
+                Ok(summary) => { sqlx::query("release savepoint action").execute(&mut *tx.c).await?; self.steps.push(json!({"type": a["type"], "status": "ok", "summary": summary}));
+                    // Later steps talk about the item as it is now, not as it was when this started.
+                    if let Some(id) = self.item["id"].as_str().and_then(|s| s.parse().ok()) { match items::fetch(tx, id).await { Ok(v) => self.item = v, Err(Error::NotFound(_)) => {} Err(e) => return Err(e) } }
+                }
                 Err(e) => {
                     // Also puts the session settings back, so the identity must follow.
                     sqlx::query("rollback to savepoint action").execute(&mut *tx.c).await?;

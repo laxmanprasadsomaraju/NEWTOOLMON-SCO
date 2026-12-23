@@ -13,6 +13,7 @@ pub mod insight;
 pub mod mcp;
 pub mod migrate;
 pub mod platform;
+pub mod privacy;
 pub mod sealed;
 pub mod seed;
 pub mod sqlfilter;

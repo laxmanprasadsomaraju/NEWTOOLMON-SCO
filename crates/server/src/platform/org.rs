@@ -211,7 +211,7 @@ async fn export(ctx: Ctx) -> Result<impl IntoResponse> {
     let mut data = Map::new();
     for t in tables {
         let scope = if t == "memberships" { "where org_id = cur_org()" } else { "" };
-        let rows: Value = sqlx::query_scalar(&format!("select coalesce(jsonb_agg(to_jsonb(t) - 'org_id' - 'secret' - 'token' - 'hook_token' - 'password_hash' - 'storage_key'), '[]') from {t} t {scope}")).fetch_one(&mut *tx.c).await?;
+        let rows: Value = sqlx::query_scalar(&format!("select coalesce(jsonb_agg(to_jsonb(t) - 'org_id' - 'secret' - 'token' - 'hook_hash' - 'password_hash' - 'storage_key'), '[]') from {t} t {scope}")).fetch_one(&mut *tx.c).await?;
         data.insert(t, rows);
     }
     let users: Value = sqlx::query_scalar("select coalesce(jsonb_agg(jsonb_build_object('id', u.id, 'name', u.name, 'email', u.email, 'title', u.title)), '[]') from users u join memberships m on m.user_id = u.id where m.org_id = cur_org()").fetch_one(&mut *tx.c).await?;

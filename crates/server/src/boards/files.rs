@@ -47,6 +47,8 @@ pub struct On<'a> { pub object_type: Option<&'a str>, pub object_id: Option<Uuid
 /// Keeps a staged upload and attaches it. Access must already be checked.
 pub async fn keep(tx: &mut Tx, app: &App, s: Staged, on: On<'_>) -> Result<Uuid> {
     let key = format!("{}/{}", &s.sha[..2], s.sha); let to = FsPath::new(&app.cfg.data_dir).join("files").join(&key);
+    // Taking the row back first makes the cleanup job, which holds it while it deletes, finish before we look.
+    sqlx::query("delete from file_orphans where storage_key = $1").bind(&key).execute(&mut *tx.c).await?;
     if !tokio::fs::try_exists(&to).await.map_err(io)? { if let Some(d) = to.parent() { tokio::fs::create_dir_all(d).await.map_err(io)?; } tokio::fs::rename(&s.tmp, &to).await.map_err(io)?; }
     Ok(sqlx::query_scalar("insert into files (object_type, object_id, column_key, name, mime, size, storage_key, sha256, replaces_id, version) values ($1,$2,$3,$4,$5,$6,$7,$8,$9, coalesce((select version + 1 from files where id = $9), 1)) returning id")
         .bind(on.object_type).bind(on.object_id).bind(on.column_key).bind(&s.name).bind(&s.mime).bind(s.size).bind(key).bind(&s.sha).bind(on.replaces).fetch_one(&mut *tx.c).await?)

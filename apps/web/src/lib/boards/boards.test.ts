@@ -9,6 +9,7 @@ import { axisFor, barOf, dateAt, depPath, depType, makesCycle, ticks, xOf } from
 import { fit, parseLatLng, project, tilesFor, unproject } from './map'
 import { layout } from './mindmap'
 import { place } from './order'
+import { flatten, sectionsOf } from './rows'
 import { NO_NAMES, type Column, type ColumnType, type Item, type Names } from './types'
 import { UndoStack } from './undo'
 import { spread } from './workload'
@@ -108,4 +109,13 @@ describe('formula check', () => {
 describe('map and mind map', () => {
   it('projects both ways and fits points', () => { const p = { lat: 52.52, lng: 13.405 }, q = project(p, 10), r = unproject(q.x, q.y, 10); expect(r.lat).toBeCloseTo(p.lat, 5); expect(r.lng).toBeCloseTo(p.lng, 5); expect(fit([p, { lat: 48.85, lng: 2.35 }], 800, 600).zoom).toBe(6); expect(tilesFor(p, 3, 512, 512).every((t) => /\/3\/\d\/\d\.png$/.test(t.url))).toBe(true); expect(parseLatLng('52.5, 13.4')).toEqual({ lat: 52.5, lng: 13.4 }); expect(parseLatLng('10 Main St, 90210')).toBeNull() })
   it('centres parents and hides collapsed branches', () => { const t = { id: 'r', label: 'r', children: [{ id: 'a', label: 'a', children: [{ id: 'a1', label: '', children: [] }] }, { id: 'b', label: 'b', children: [] }] }; expect(layout(t, new Set(), 100, 10).nodes.find((n) => n.node.id === 'r')!.y).toBe(5); expect(layout(t, new Set(['a'])).nodes).toHaveLength(3) })
+})
+describe('table rows', () => {
+  const g = (id: string) => ({ id, board_id: 'b', name: id, color: '#111111', position: 0, collapsed: false })
+  it('keeps every item reachable', () => { const s = sectionsOf([item({}, '1', { group_id: 'x' }), item({}, '2', { group_id: 'gone' })], [g('x'), g('y')], undefined, names); expect(s.map((x) => [x.key, x.items.length])).toEqual([['x', 1], ['y', 0], [NONE, 1]]) })
+  it('lists an item under each of its people with distinct row keys', () => {
+    const c = col('people'), s = sectionsOf([item({ people: [{ id: 'u1', kind: 'user' }, { id: 'u2', kind: 'user' }] })], [], c, names), r = flatten(s, { closed: new Set(), open: new Set(), subs: new Map(), canAdd: true, canAddSub: true })
+    expect(r.filter((x) => x.t === 'item')).toHaveLength(2); expect(new Set(r.map((x) => x.key)).size).toBe(r.length)
+  })
+  it('shows open subitems and hides closed groups', () => { const s = sectionsOf([item({}, '1', { group_id: 'x' })], [g('x')], undefined, names), o = { open: new Set(['1']), subs: new Map([['1', [item({}, 's')]]]), canAdd: true, canAddSub: true }; expect(flatten(s, { ...o, closed: new Set() }).map((r) => r.t)).toEqual(['group', 'item', 'subhead', 'sub', 'addsub', 'add', 'foot', 'gap']); expect(flatten(s, { ...o, closed: new Set(['x']) }).map((r) => r.t)).toEqual(['group', 'foot', 'gap']) })
 })

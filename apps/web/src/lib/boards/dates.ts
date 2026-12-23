@@ -29,8 +29,8 @@ export const quarter = (iso: string) => Math.floor((+iso.slice(5, 7) - 1) / 3) +
 const fmtCache = new Map<string, Intl.DateTimeFormat>()
 export function fmtDay(iso: string, opts: Intl.DateTimeFormatOptions) {
   const k = JSON.stringify(opts); let f = fmtCache.get(k)
-  if (!f) fmtCache.set(k, (f = new Intl.DateTimeFormat(undefined, { ...opts, timeZone: 'UTC' })))
-  return f.format(new Date(dayNum(iso) * 86_400_000))
+  if (!f) fmtCache.set(k, (f = new Intl.DateTimeFormat('en-GB', { ...opts, timeZone: 'UTC' })))
+  return f.format(new Date(dayNum(iso) * 86_400_000)).replace('Sept ', 'Sep ') // the rest of the app writes 5 Sep 2026
 }
 /** Buckets a date for charts and grouping; the key sorts chronologically. */
 export function bucket(iso: string, by: 'day' | 'week' | 'month' | 'quarter'): { key: string; label: string } {

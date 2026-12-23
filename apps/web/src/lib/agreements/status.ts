@@ -1,6 +1,6 @@
 import { STATUS } from '@/lib/format'
 import type { Auth, Kind, Role, Status } from './types'
-Object.assign(STATUS, { partially_signed: '#8a4fd0', voided: '#8b8d98', expired: '#b98900', expiring: '#b98900', ended: '#6f7872', signed: '#1f9d57', waiting: '#6f7872', withdrawn: '#c4342d', reviewed: '#1f9d57' })
+Object.assign(STATUS, { partially_signed: '#8a4fd0', voided: '#8b8d98', expired: '#b98900', expiring: '#b98900', ended: '#6f7872', signed: '#1f9d57', waiting: '#6f7872', withdrawn: '#c4342d', untested: '#8b8d98', connected: '#1f9d57', failed: '#c4342d', reviewed: '#1f9d57' })
 export const KIND_NAME: Record<Kind, { one: string; label: string }> = { proposal: { one: 'proposal', label: 'Proposal' }, contract: { one: 'contract', label: 'Contract' }, nda: { one: 'NDA', label: 'NDA' }, form: { one: 'form', label: 'Form' }, other: { one: 'agreement', label: 'Other' } }
 export const DOCUMENT_TYPES = ['general', 'employment', 'nda', 'sales', 'consumer', 'lease', 'real_estate', 'guarantee', 'power_of_attorney', 'will', 'family', 'loan', 'government', 'health', 'other']
 export const ROLE_NAME: Record<Role, { label: string; hint: string }> = { signer: { label: 'Signs', hint: 'Fills in fields and signs' }, approver: { label: 'Approves', hint: 'Agrees without a signature field' }, viewer: { label: 'Reads', hint: 'Can open it, nothing to do' }, cc: { label: 'Gets a copy', hint: 'Receives the finished document' } }

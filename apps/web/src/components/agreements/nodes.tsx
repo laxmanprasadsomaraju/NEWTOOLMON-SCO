@@ -4,26 +4,18 @@ import { Extension, mergeAttributes, Node, NodeViewContent, NodeViewWrapper, Rea
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { Lock, X } from 'lucide-react'
-import { createContext, Fragment, useContext, type CSSProperties } from 'react'
-import { cn, money, num } from '@/lib/format'
+import { createContext, useContext, type CSSProperties } from 'react'
+import { cn } from '@/lib/format'
 import { lookup, VAR, type Known } from '@/lib/agreements/content'
 import { KIND, personColor } from '@/lib/agreements/fields'
 import type { Field, Quote, Recipient } from '@/lib/agreements/types'
 import { Icon } from '@/components/icon'
+import { QuoteTable } from './quote-table'
 
 type Ctx = { fields: Field[]; people: Pick<Recipient, 'id' | 'name' | 'role'>[]; quote?: Quote | null; selected?: string | null; onSelect?: (nodeId: string) => void; onQuote?: () => void; manages: boolean }
 const Context = createContext<Ctx>({ fields: [], people: [], manages: false })
 export const NodeContext = Context.Provider
 
-export type QuoteWords = { item: string; qty: string; price: string; amount: string; total: string; subtotal: string; tax: string; optional: string }
-/** The quote as it stands. Prices are never typed here: the quote is their only home. */
-export function QuoteTable({ quote, words: l = { item: 'Item', qty: 'Qty', price: 'Price', amount: 'Amount', total: 'Total', subtotal: 'Subtotal', tax: 'Tax', optional: 'optional' } }: { quote: Quote; words?: QuoteWords }) {
-  const d = quote, c = d.currency, lines = quote.lines.filter((x) => !x.optional || x.selected), tax = Number(d.tax_total ?? Number(d.total ?? 0) - Number(d.subtotal ?? 0))
-  const sum = (label: string, v: unknown, strong?: boolean) => <tr key={label}><td colSpan={4} className={cn('border-0! text-end!', strong && 'font-semibold')}><span className={strong ? '' : 'text-ink-2'}>{label}</span> <span className="ms-3">{money(v, c)}</span></td></tr>
-  return <div className="my-3 overflow-x-auto"><table className="w-full text-sm"><thead><tr><th>{l.item}</th><th className="text-end!">{l.qty}</th><th className="text-end! max-sm:hidden">{l.price}</th><th className="text-end!">{l.amount}</th></tr></thead>
-    <tbody>{lines.map((x, i) => <Fragment key={x.id ?? i}>{x.section && x.section !== lines[i - 1]?.section && <tr><td colSpan={4} className="font-semibold">{x.section}</td></tr>}<tr><td><span className="font-medium">{x.name}</span>{x.optional && <span className="text-ink-3"> · {l.optional}</span>}{x.description && <span className="block text-xs whitespace-pre-line text-ink-2">{x.description}</span>}</td><td className="text-end! whitespace-nowrap">{x.quantity != null ? num(x.quantity) : ''}{x.unit ? ` ${x.unit}` : ''}</td><td className="text-end! max-sm:hidden">{x.unit_price != null ? money(x.unit_price, c) : ''}</td><td className="text-end!">{x.amount != null ? money(x.amount, c) : ''}</td></tr></Fragment>)}</tbody>
-    <tfoot>{tax !== 0 && [sum(l.subtotal, d.subtotal), sum(l.tax, tax)]}{sum(l.total, d.total, true)}</tfoot></table></div>
-}
 function FieldView({ node, deleteNode, editor, selected }: NodeViewProps) {
   const x = useContext(Context), f = x.fields.find((f) => f.node_id === node.attrs.id), owner = f?.recipient_id ?? f?.role_key, color = personColor(owner, x.people), who = x.people.find((p) => p.id === owner)?.name
   return <NodeViewWrapper as="span" className="inline-block max-w-full align-middle"><span className={cn('mx-0.5 inline-flex h-7 max-w-full items-center gap-1.5 rounded-md border border-dashed px-2 text-sm', (selected || (f && x.selected === f.id)) && 'outline-2 outline-offset-1 outline-accent', !f && 'border-danger! text-danger!')} style={{ borderColor: color, background: `color-mix(in oklab, ${color} 10%, transparent)`, color: `color-mix(in oklab, ${color} 55%, var(--ink))` } as CSSProperties}>

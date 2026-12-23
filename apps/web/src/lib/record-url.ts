@@ -1,7 +1,7 @@
 import type { Resource } from './data'
 const PAGES: Record<string, (id: string) => string> = {
   item: (id) => `/items/${id}`, board: (id) => `/boards/${id}`, company: (id) => `/companies/${id}`, project: (id) => `/projects/${id}`, document: (id) => `/documents/${id}`,
-  deal: (id) => `/deals?deal=${id}`, contact: (id) => `/contacts?contact=${id}`, retainer: (id) => `/retainers?retainer=${id}`, doc: (id) => `/docs/${id}`, dashboard: (id) => `/dashboards/${id}`, goal: (id) => `/goals?goal=${id}`, agreement: (id) => `/agreements/${id}`, agreement_template: (id) => `/agreements/templates/${id}`,
+  deal: (id) => `/deals?deal=${id}`, contact: (id) => `/contacts?contact=${id}`, retainer: (id) => `/retainers?retainer=${id}`, doc: (id) => `/docs/${id}`, dashboard: (id) => `/dashboards/${id}`, goal: (id) => `/goals?goal=${id}`, room: (id) => `/rooms/${id}`, agreement: (id) => `/agreements/${id}`, agreement_template: (id) => `/agreements/templates/${id}`,
 }
 const SPECIAL: Record<string, string> = { item: 'items', board: 'boards', user: 'users', file: 'files' }
 /** Accepts a singular type (`company`) or a resource key (`companies`). */

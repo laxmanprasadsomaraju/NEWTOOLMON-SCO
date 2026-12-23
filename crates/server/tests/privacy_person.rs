@@ -52,7 +52,7 @@ async fn finding_covers_mentions_and_nobody_else() {
 async fn the_copy_has_their_data_and_none_of_others() {
     let w = world().await; let t = &w.t;
     let e = t.post("/privacy/export", json!({"email": ANN})).await; let s = e.to_string();
-    for has in ["Ann", "1980-02-03", "+45 12 34 56 78", "She was ill", "Rude on the phone", "Private words", "Send papers to Ann Lee", "Prefers calls"] { assert!(s.contains(has), "{has} is missing: {s}"); }
+    for has in ["Ann", "1980-02-03", "+45 12 34 56 78", "She was ill", "Rude on the phone", "Private words", "Send papers to Ann Lee", "Prefers calls", "Client Ltd"] { assert!(s.contains(has), "{has} is missing: {s}"); }
     for not in ["Bob Stone", "joann@", "owner@example.com", w.bob.as_str(), t.user.as_str(), "storage_key", "email_hash", "password"] { assert!(!s.contains(not), "{not} leaked: {s}"); }
     let (_, h, _) = raw(t, Method::POST, "/privacy/export", &[("cookie", &t.cookie), ("x-keystead", "1")], json!({"email": ANN, "format": "html"})).await;
     assert!(h["content-type"].to_str().unwrap().starts_with("text/html") && h["content-disposition"].to_str().unwrap().contains("attachment"), "{h:?}");

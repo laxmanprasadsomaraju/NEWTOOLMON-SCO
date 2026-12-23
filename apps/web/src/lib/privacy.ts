@@ -33,7 +33,7 @@ export function daysUntil(due: string, today: Date = new Date()) { const [y, m, 
 export function dueText(due: string, today?: Date) { const n = daysUntil(due, today); return n === 0 ? 'Due today' : n === 1 ? 'Due tomorrow' : n > 0 ? `${n} days left` : n === -1 ? '1 day late' : `${-n} days late` }
 /** Time left on a deadline that counts in hours. */
 export function clockText(due: string, now = Date.now()) {
-  const ms = new Date(due).getTime() - now, h = Math.floor(Math.abs(ms) / 3_600_000), t = h >= 48 ? `${Math.floor(h / 24)} days` : h >= 1 ? `${h} hour${h === 1 ? '' : 's'}` : `${Math.floor(Math.abs(ms) / 60_000)} minutes`
+  const ms = new Date(due).getTime() - now, h = Math.floor(Math.abs(ms) / 3_600_000), t = h >= 96 ? `${Math.floor(h / 24)} days` : h >= 1 ? `${h} hour${h === 1 ? '' : 's'}` : `${Math.floor(Math.abs(ms) / 60_000)} minutes`
   return ms >= 0 ? `${t} left` : `${t} late`
 }
 const UUID = /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/i, OWN: Record<string, string> = { documents: 'documents', projects: 'projects', companies: 'companies', docs: 'docs', agreements: 'agreements' }

@@ -41,6 +41,8 @@ fn row_sql(cat: &Catalog, t: &Table) -> String {
             K::Users => roles.push(format!("case when t.{c} && $2 then '{}' end", c.replace('_', " "))),
             K::Contact => roles.push(format!("case when t.{c} = any($3) then 'contact' end")),
             K::Addr => roles.push(format!("case when lower(t.{c}) = any($1) then '{}' end", c.replace('_', " "))),
+            // The title is there already.
+            _ if part.iter().any(|x| x.starts_with(&format!("'{c}',"))) => {}
             _ => if let Some(m) = mentions_in(cat, t.name, c, *k) { part.push(format!("'{c}', case when {m} then to_jsonb(t.{c}) end")); },
         }
     }

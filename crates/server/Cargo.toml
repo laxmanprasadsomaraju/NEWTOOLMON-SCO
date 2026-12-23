@@ -33,3 +33,4 @@ tokio-stream = { version = "0.1", features = ["sync"] }
 rust_xlsxwriter = "0.90"
 mime_guess = "2"
 chrono-tz = { version = "0.10", default-features = false, features = ["std"] }
+subtle = "2"

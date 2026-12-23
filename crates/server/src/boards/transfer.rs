@@ -28,7 +28,7 @@ pub fn carry(from: &Board, fsub: bool, cells: &Map<String, Value>, to: &Board, t
 pub async fn to_board(tx: &mut Tx, from: &Board, id: Uuid, to: &Board, group: Option<Uuid>, map: &Map<String, Value>) -> Result<()> {
     let row = Row::find(tx, id, true).await?; from.need_item(tx, &row).await?; to.need_items()?;
     let group = match group { Some(g) => { items::group_in(tx, to.id, g).await?; Some(g) } None => items::first_group(tx, to.id).await? };
-    let names = people(tx).await?;
+    let (names, none) = (people(tx).await?, Map::new());
     let mut kids = super::query::descendants(tx, &[id]).await?;
     let archived: Vec<Row> = sqlx::query_as(&format!("with recursive d as (select id from items where parent_id = $1 union select i.id from items i join d on i.parent_id = d.id) select {ROW} from items t join d on d.id = t.id where t.archived_at is not null or t.deleted_at is not null")).bind(id).fetch_all(&mut *tx.c).await?;
     kids.extend(archived);
@@ -39,7 +39,7 @@ pub async fn to_board(tx: &mut Tx, from: &Board, id: Uuid, to: &Board, group: Op
     let position: f64 = sqlx::query_scalar("select coalesce(max(position), 0) + 1 from items where board_id = $1 and group_id is not distinct from $2 and parent_id is null").bind(to.id).bind(group).fetch_one(&mut *tx.c).await?;
     for r in std::iter::once(&row).chain(&kids) {
         let top = r.id == id; let (fsub, tsub) = (r.parent_id.is_some(), !top);
-        let cells = carry(from, fsub, &r.cells, to, tsub, if top { map } else { &EMPTY }, &names);
+        let cells = carry(from, fsub, &r.cells, to, tsub, if top { map } else { &none }, &names);
         for c in from.scope(fsub).filter(|c| links::linked(c.ty)) { links::write(tx, c, r.id, &Value::Null).await?; links::mirror(tx, from, c, r.id, r.cell(&c.key), &Value::Null).await?; }
         let seq = items::next_seq(tx, to.id).await?;
         sqlx::query("update items set board_id = $2, group_id = $3, parent_id = case when $4 then null else parent_id end, cells = $5, seq = $6, position = case when $4 then $7 else position end, version = version + 1 where id = $1").bind(r.id).bind(to.id).bind(group).bind(top).bind(Value::Object(cells.clone())).bind(seq).bind(position).execute(&mut *tx.c).await?;
@@ -49,7 +49,6 @@ pub async fn to_board(tx: &mut Tx, from: &Board, id: Uuid, to: &Board, group: Op
     let new = Row::find(tx, id, false).await?; let mut ch = Changes::default(); ch.field("board_id", from.id, to.id); ch.field("group_id", row.group_id, group);
     items::emit(tx, to, "moved", &new, ch.json()).await
 }
-static EMPTY: Map<String, Value> = Map::new();
 
 /// Copies an item with its subitems and files. Votes and unique values belong to the original.
 pub async fn copy(tx: &mut Tx, b: &Board, id: Uuid) -> Result<Uuid> {
@@ -116,7 +115,7 @@ pub async fn batch_h(ctx: Ctx, Json(b): Json<Batch>) -> Result<Json<Value>> {
     let patch = object(b.patch)?;
     for id in ids {
         let home = items::board_of(&mut tx, id).await?;
-        if !boards.contains_key(&home) { let x = items::board_for(&mut tx, id).await?; boards.insert(home, x); }
+        if let std::collections::hash_map::Entry::Vacant(e) = boards.entry(home) { let x = items::board_for(&mut tx, id).await?; e.insert(x); }
         let Some(board) = boards.get_mut(&home) else { continue };
         let mut keep = id;
         match b.action.as_str() {

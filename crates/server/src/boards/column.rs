@@ -35,7 +35,7 @@ async fn check_refs(tx: &mut Tx, b: &Board, sub: bool, key: &str, name: &str, ty
             let e = s["expression"].as_str().unwrap_or(""); if e.trim().is_empty() { return Ok(()); }
             let find = |n: &str| { let l = n.trim().to_lowercase(); if key == n || name.trim().to_lowercase() == l { return Some(key.to_string()); } b.scope(sub).find(|c| c.key == n).or_else(|| b.scope(sub).find(|c| c.name.trim().to_lowercase() == l)).map(|c| c.key.clone()) };
             let f = formula::Formula::parse(e).or_else(in_settings)?.bind(&find); let refs = f.refs();
-            if let Some(r) = refs.iter().find(|r| find(r).is_none() && !["name", "item"].contains(&r.to_lowercase().as_str())) { if !importing { return in_settings(format!("There's no column called {r}")); } }
+            if let Some(r) = refs.iter().find(|r| find(r).is_none() && !["name", "item"].contains(&r.to_lowercase().as_str())) && !importing { return in_settings(format!("There's no column called {r}")); }
             let mut deps: HashMap<String, Vec<String>> = b.scope(sub).filter(|c| c.ty == T::Formula && c.key != key).filter_map(|c| Some((c.key.clone(), compute::compile(b, sub, c).ok()?.refs()))).collect();
             deps.insert(key.into(), refs);
             if let Some(p) = formula::cycle(&deps) { return in_settings(format!("These formulas depend on each other: {}", p.join(" → "))); }

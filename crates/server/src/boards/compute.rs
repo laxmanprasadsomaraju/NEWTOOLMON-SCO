@@ -58,6 +58,8 @@ async fn scope(tx: &mut Tx, b: &Board, items: &mut [Item], idx: &mut [usize], su
     let mut want: HashSet<String> = match only { Some(o) => o.iter().cloned().collect(), None => b.seen(sub).map(|c| c.key.clone()).collect() };
     let mut queue: Vec<String> = want.iter().cloned().collect();
     while let Some(k) = queue.pop() { if let Some((_, Ok(f))) = formulas.iter().find(|f| f.0 == k) { for r in f.refs() { if want.insert(r.clone()) { queue.push(r); } } } }
+    // Filtering by a computed column has worked it out already; don't do it twice.
+    want.retain(|k| !idx.iter().all(|i| items[*i].vals.contains_key(k)));
     let cols: Vec<&Column> = b.seen(sub).filter(|c| c.ty.readonly() && want.contains(&c.key)).collect();
     if cols.is_empty() { return Ok(()); }
     let all: Vec<Uuid> = idx.iter().map(|i| items[*i].row.id).collect();
@@ -73,8 +75,8 @@ async fn scope(tx: &mut Tx, b: &Board, items: &mut [Item], idx: &mut [usize], su
         let by: HashMap<(Uuid, Option<String>), Value> = rows.into_iter().map(|r| ((r.0, r.1), r.2)).collect();
         for c in cols.iter().filter(|c| c.ty == T::File) { for (n, i) in idx.iter().enumerate() { if let Some(v) = by.get(&(all[n], Some(c.key.clone()))) { let names = v.as_array().into_iter().flatten().filter_map(|f| f["name"].as_str().map(Into::into)).collect(); set(*i, &c.key, v.clone(), Val::List(names)); } } }
     }
-    let mut rest = |items: &mut [Item], i: usize, k: &str, v: Value, x: Val| { items[i].computed.insert(k.into(), v); items[i].vals.insert(k.into(), x); };
-    for c in &cols { for i in idx.iter() {
+    let rest = |items: &mut [Item], i: usize, k: &str, v: Value, x: Val| { items[i].computed.insert(k.into(), v); items[i].vals.insert(k.into(), x); };
+    for c in cols.iter().filter(|c| matches!(c.ty, T::AutoNumber | T::ItemId | T::CreatedLog | T::UpdatedLog)) { for i in idx.iter() {
         let r = &items[*i].row; let (key, seq) = (r.key(b), r.seq);
         let log = |at: chrono::DateTime<chrono::Utc>, by| (json!({"at": at, "by": by}), Val::Time(at.naive_utc()));
         let (v, x) = match c.ty { T::AutoNumber => (seq.into(), Val::Num(seq.into())), T::ItemId => (key.clone().into(), Val::Str(key)), T::CreatedLog => log(r.created_at, r.created_by), T::UpdatedLog => log(r.updated_at, r.updated_by), _ => continue };
@@ -87,7 +89,7 @@ async fn scope(tx: &mut Tx, b: &Board, items: &mut [Item], idx: &mut [usize], su
         let mut linked: Vec<Uuid> = mirrors.iter().filter_map(|c| rel(c)).flat_map(|k| idx.iter().flat_map(|i| ids(items[*i].row.cell(&k))).collect::<Vec<_>>()).collect();
         linked.sort(); linked.dedup();
         let wants: Vec<String> = mirrors.iter().filter_map(|c| c.settings["source_column"].as_str().map(Into::into)).collect();
-        let far = Far::load(tx, Row::find_many(tx, &linked).await?, &wants, clock, depth - 1).await?;
+        let rows = Row::find_many(tx, &linked).await?; let far = Far::load(tx, rows, &wants, clock, depth - 1).await?;
         for c in mirrors { let Some(k) = rel(c) else { continue }; for i in idx.iter() { let (v, x) = far.collect(&ids(items[*i].row.cell(&k)), &c.settings); rest(items, *i, &c.key, v, x); } }
     }
     let rollups: Vec<&&Column> = cols.iter().filter(|c| c.ty == T::Rollup).collect();

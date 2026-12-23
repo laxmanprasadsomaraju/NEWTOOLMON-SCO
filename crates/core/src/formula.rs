@@ -2,6 +2,7 @@
 //!
 //! Errors are values, never panics: a broken formula shows a message in its cell and nothing else fails.
 //! Input is limited in length, nesting and output size because anyone who can edit a board can write one.
+#![allow(clippy::possible_missing_else, clippy::type_complexity)] // guards read best one per phrase, on one line
 use crate::{schedule::Calendar, value::{Val, aggregate, parse_num}};
 use chrono::{Datelike, Days, Months, NaiveDate, NaiveDateTime, Timelike};
 use rust_decimal::{Decimal, MathematicalOps, RoundingStrategy::*, prelude::ToPrimitive};

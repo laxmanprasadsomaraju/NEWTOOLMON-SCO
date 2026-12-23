@@ -1,4 +1,4 @@
-pub mod auth; pub mod config; pub mod crud; pub mod ctx; pub mod error; pub mod events; pub mod hooks; pub mod seed; pub mod sqlfilter;
+pub mod auth; pub mod boards; pub mod config; pub mod crud; pub mod ctx; pub mod error; pub mod events; pub mod hooks; pub mod seed; pub mod sqlfilter;
 
 use anyhow::{Context, Result, bail};
 use axum::{Json, Router, extract::DefaultBodyLimit, http::{HeaderValue, header}, routing::get};
@@ -41,6 +41,7 @@ pub fn router(app: App) -> Router {
         .route("/health", get(|| async { Json(json!({"ok": true, "version": env!("CARGO_PKG_VERSION")})) }))
         .route("/schema", get(crud::schema_h))
         .merge(auth::routes())
+        .merge(boards::routes())
         .merge(crud::routes());
     Router::new().nest("/api/v1", api)
         .layer(DefaultBodyLimit::max(10 * 1024 * 1024))

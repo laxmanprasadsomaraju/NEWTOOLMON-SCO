@@ -1,4 +1,5 @@
 //! Column types: what a cell may hold, how it reads as text, and how one type becomes another.
+#![allow(clippy::possible_missing_else, clippy::type_complexity)] // guards read best one per phrase, on one line
 use crate::{formula::Formula, matching::relative_date, schedule::{Dep, week_of}, value::{AGGS, Val, dec, num, parse_date, parse_num, parse_time}};
 use rust_decimal::Decimal;
 use serde_json::{Map, Value, json};
@@ -138,7 +139,7 @@ pub fn normalize_settings(ty: T, settings: &Value) -> R<Value> {
         T::Formula => { let e = s["expression"].as_str().ok_or("`expression` must be text")?; if !e.trim().is_empty() { Formula::parse(e)?; } }
         T::Mirror | T::Rollup => { one_of(&s, "agg", AGGS)?; for k in ["relation_column", "source_column"] { if !s[k].is_null() && !s[k].is_string() { return Err(format!("`{k}` must be a column key")); } } }
         T::Relation => if !s["board_ids"].as_array().is_some_and(|a| a.len() <= 50 && a.iter().all(is_uuid)) { return Err("`board_ids` must be a list of board ids".into()); },
-        T::Record => if crate::registry::title_of(sget(&s, "resource")).is_none() || sget(&s, "resource") == "items" { return Err("`resource` must be a kind of record, such as companies".into()); },
+        T::Record if crate::registry::title_of(sget(&s, "resource")).is_none() || sget(&s, "resource") == "items" => return Err("`resource` must be a kind of record, such as companies".into()),
         _ => {}
     }
     if !s["default"].is_null() { if ty.readonly() { return Err("This column is calculated and can't have a default".into()); } s["default"] = validate(ty, &s["default"], &s).map_err(|e| format!("Default value: {e}"))?; }
@@ -276,7 +277,7 @@ pub fn to_text(ty: T, v: &Value, settings: &Value, names: &dyn Fn(&str) -> Optio
 pub fn convert(from: T, v: &Value, from_settings: &Value, to: T, to_settings: &Value, names: &dyn Fn(&str) -> Option<String>) -> Option<Value> {
     if v.is_null() || to.readonly() { return None; }
     let done = |v: Value| validate(to, &v, to_settings).ok().filter(|v| !v.is_null());
-    if from == to { if let Some(x) = done(v.clone()) { return Some(x); } }
+    if from == to && let Some(x) = done(v.clone()) { return Some(x); }
     let t = to_text(from, v, from_settings, names);
     match (from, to) {
         (T::Date, T::Timeline) => done(json!({"start": v["date"], "end": v["date"]})), (T::Date, T::Week) => done(v["date"].clone()), (T::Timeline | T::Week, T::Date) => done(v["start"].clone()), (T::Week, T::Timeline) => done(v.clone()),

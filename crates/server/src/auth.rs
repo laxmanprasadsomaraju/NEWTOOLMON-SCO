@@ -70,14 +70,16 @@ async fn register(State(app): State<App>, client: Client, Json(b): Json<Register
     Ok((StatusCode::CREATED, AppendHeaders([(header::SET_COOKIE, cookie)]), Json(json!({"user_id": user, "org_id": org}))))
 }
 
+/// The account-wide stop is high because anyone can trip it; `login` stops each address far sooner.
 pub async fn record_failure(app: &App, user: Uuid) -> Result<()> {
-    sqlx::query("update users set failed_logins = failed_logins + 1, locked_until = case when failed_logins + 1 >= 8 then now() + interval '15 minutes' end where id = $1").bind(user).execute(&app.pool).await?;
+    sqlx::query("update users set failed_logins = failed_logins + 1, locked_until = case when failed_logins + 1 >= 60 then now() + interval '15 minutes' end where id = $1").bind(user).execute(&app.pool).await?;
     Ok(())
 }
 #[derive(Deserialize)] struct Login { email: String, password: String, #[serde(default)] code: Option<String> }
 async fn login(State(app): State<App>, client: Client, Json(b): Json<Login>) -> Result<impl IntoResponse> {
     // Spent up front and refunded on success, so parallel guesses can't slip past the counter.
     app.limits.take("login", &client.ip, 30, 300)?;
+    let pair = format!("{} {}", client.ip, b.email.trim().to_lowercase()); app.limits.take("login-account", &pair, 8, 900)?;
     type Row = (Uuid, String, bool, bool);
     let row: Option<Row> = sqlx::query_as("select id, password_hash, totp_enabled, coalesce(locked_until > now(), false) from users where lower(email) = lower($1)").bind(b.email.trim()).fetch_optional(&app.pool).await?;
     let ok = verify_password(b.password, row.as_ref().map(|r| r.1.clone())).await?;
@@ -85,13 +87,13 @@ async fn login(State(app): State<App>, client: Client, Json(b): Json<Login>) -> 
     if locked { return Err(Error::TooMany); }
     if !ok { record_failure(&app, id).await?; return field("password", "Email or password is incorrect"); }
     if totp {
-        let Some(code) = b.code.filter(|c| !c.trim().is_empty()) else { app.limits.refund("login", &client.ip); return Err(Error::Field { field: "code".into(), message: "Enter the 6-digit code from your authenticator app".into() }) };
+        let Some(code) = b.code.filter(|c| !c.trim().is_empty()) else { app.limits.refund("login", &client.ip); app.limits.refund("login-account", &pair); return Err(Error::Field { field: "code".into(), message: "Enter the 6-digit code from your authenticator app".into() }) };
         if !second_factor(&app, id, &code).await? { record_failure(&app, id).await?; return field("code", "That code is incorrect or expired"); }
     }
     let org: Option<Uuid> = sqlx::query_scalar("select m.org_id from memberships m left join sessions s on s.org_id = m.org_id and s.user_id = m.user_id where m.user_id = $1 and m.active group by m.org_id, m.created_at order by max(s.created_at) desc nulls last, m.created_at limit 1").bind(id).fetch_optional(&app.pool).await?;
     let Some(org) = org else { return bad("Your account isn't part of an active organisation") };
     sqlx::query("update users set failed_logins = 0, locked_until = null, last_seen_at = now() where id = $1").bind(id).execute(&app.pool).await?;
-    app.limits.refund("login", &client.ip);
+    app.limits.refund("login", &client.ip); app.limits.refund("login-account", &pair);
     let cookie = start_session(&app, id, org, &client).await?;
     Ok((AppendHeaders([(header::SET_COOKIE, cookie)]), Json(json!({"user_id": id, "org_id": org}))))
 }

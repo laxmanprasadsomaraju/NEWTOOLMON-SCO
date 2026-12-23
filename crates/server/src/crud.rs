@@ -102,7 +102,16 @@ pub(crate) fn push_visible(q: &mut QueryBuilder<'_, Postgres>, tx: &Tx, r: &Reso
     if r.key == "widgets" { q.push(" and exists (select 1 from dashboards d where d.id = t.dashboard_id and (d.visibility <> 'private' or d.created_by = cur_user()) and sees_workspace(d.workspace_id))"); }
     if r.key == "workspaces" { q.push(" and sees_workspace(t.id)"); } else if r.field("workspace_id").is_some() { q.push(" and sees_workspace(t.workspace_id)"); }
     if matches!(r.key, "recurring_rules" | "templates") && !finance { q.push(" and t.kind <> 'document'"); }
-    if r.key == "docs" { q.push(" and (t.object_type is distinct from 'item' or exists (select 1 from items i where i.id = t.object_id and board_access(i.board_id) <> 'none'))"); }
+    if r.key == "recurring_rules" { q.push(" and (t.kind <> 'item' or exists (select 1 from boards b where b.id::text = t.template->>'board_id' and board_access(b.id) <> 'none'))"); }
+    if r.key == "docs" { q.push(" and case t.object_type when 'item' then exists (select 1 from items i where i.id = t.object_id and board_access(i.board_id) <> 'none') when 'board' then board_access(t.object_id) <> 'none' else true end"); }
+    if r.key == "links" {
+        // A link says something about both ends and about the column it was made in.
+        q.push(" and (t.column_id is null or exists (select 1 from columns c where c.id = t.column_id and (coalesce(cardinality(c.view_restricted_to), 0) = 0 or cur_user() = any(c.view_restricted_to))))");
+        let closed: Vec<String> = registry::REGISTRY.iter().filter(|x| !tx.who.can(x.module, Access::Read)).flat_map(|x| [x.key.to_string(), x.singular.to_string()]).collect();
+        for end in ["from", "to"] {
+            q.push(format!(" and t.{end}_type <> all(")).push_bind(closed.clone()).push(format!(") and case when t.{end}_type in ('item', 'items') then exists (select 1 from items i where i.id = t.{end}_id and board_access(i.board_id) <> 'none') when t.{end}_type in ('board', 'boards') then board_access(t.{end}_id) <> 'none' when t.{end}_type in ('doc', 'docs') then exists (select 1 from docs d where d.id = t.{end}_id and (d.visibility <> 'private' or d.created_by = cur_user()) and sees_workspace(d.workspace_id)) else true end"));
+        }
+    }
     if r.key == "sprints" { q.push(" and board_access(t.board_id) <> 'none'"); }
 }
 
@@ -144,6 +153,7 @@ pub async fn fetch(tx: &mut Tx, r: &Resource, id: Uuid) -> Result<Value> {
 
 /// Checks that a referenced row exists *in this organisation* (foreign keys alone ignore tenancy).
 pub async fn check_ref(tx: &mut Tx, to: &str, id: Uuid) -> Result<bool> {
+    if to == "files" { return crate::boards::files::may_open(tx, id).await; } // naming a file on a record shows it to everyone who sees the record
     let sql = if to == "users" { "select exists(select 1 from memberships where user_id = $1 and org_id = cur_org())".to_string() }
         else if to == "boards" { "select exists(select 1 from boards where id = $1 and board_access(id) <> 'none')".into() }
         else if to == "items" { "select exists(select 1 from items where id = $1 and board_access(board_id) <> 'none')".into() }

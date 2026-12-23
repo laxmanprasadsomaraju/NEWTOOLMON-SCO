@@ -11,6 +11,8 @@ const engineSession: AuthStrategy = {
     const res = await fetch(`${API}/api/v1/auth/me`, { headers: { cookie }, cache: 'no-store' }).catch(() => null)
     if (!res?.ok) return { user: null }
     const me = await res.json()
+    // Where two-factor sign-in is required, nothing opens before it is set up.
+    if (me.must_setup_2fa) return { user: null }
     // A person can hold different roles in different organisations, so identity here is per membership.
     const data = { coreId: me.user.id, orgId: me.org.id, email: me.user.email, name: me.user.name, role: me.role }
     const found = await payload.find({ collection: 'users', where: { and: [{ coreId: { equals: data.coreId } }, { orgId: { equals: data.orgId } }] }, limit: 1, overrideAccess: true })
@@ -45,7 +47,7 @@ export const Users: CollectionConfig = {
   labels: { singular: 'Person', plural: 'People' },
   auth: { disableLocalStrategy: true, strategies: [engineSession] },
   admin: { useAsTitle: 'name', description: 'Mirrored from Keystead when someone signs in. Manage people in Settings.' },
-  access: { admin: ({ req }) => isAdmin(req.user as U), read: ownOrg, create: () => false, update: () => false, delete: () => false },
+  access: { admin: ({ req }) => isAdmin(req.user as U), read: (a) => (isAdmin(a.req.user as U) ? ownOrg(a) : a.req.user ? { id: { equals: a.req.user.id } } : false), create: () => false, update: () => false, delete: () => false },
   indexes: [{ fields: ['coreId', 'orgId'], unique: true }],
   fields: [
     { name: 'coreId', type: 'text', required: true, index: true, admin: { readOnly: true } },

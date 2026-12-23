@@ -119,7 +119,9 @@ async fn board(tx: &mut Tx, id: Uuid, view: Option<Uuid>) -> Result<Value> {
     let hidden: Vec<String> = serde_json::from_value(settings["hidden_columns"].clone()).unwrap_or_default();
     let columns: Vec<Value> = sqlx::query_scalar("select jsonb_build_object('id', id, 'key', key, 'name', name, 'type', type, 'settings', settings, 'width', width, 'position', position, 'scope', scope) from columns where board_id = $1 and deleted_at is null and not hidden and view_restricted_to is null and type <> all($2) and key <> all($3) order by position").bind(id).bind(NOT_SHARED).bind(&hidden).fetch_all(&mut *tx.c).await?;
     let keys: Vec<&str> = columns.iter().filter_map(|c| c["key"].as_str()).collect();
-    let rows: Vec<Value> = sqlx::query_scalar("select to_jsonb(i) || jsonb_build_object('key', b.key_prefix || '-' || i.seq) from items i join boards b on b.id = i.board_id where i.board_id = $1 and i.deleted_at is null and i.archived_at is null order by i.position, i.id limit 2000").bind(id).fetch_all(&mut *tx.c).await?;
+    // Restricted values are gone before filtering: which rows match would give them away.
+    let secret: Vec<String> = sqlx::query_scalar("select key from columns where board_id = $1 and cardinality(view_restricted_to) > 0").bind(id).fetch_all(&mut *tx.c).await?;
+    let rows: Vec<Value> = sqlx::query_scalar("select to_jsonb(i) || jsonb_build_object('cells', i.cells - $2::text[]) || jsonb_build_object('key', b.key_prefix || '-' || i.seq) from items i join boards b on b.id = i.board_id where i.board_id = $1 and i.deleted_at is null and i.archived_at is null order by i.position, i.id limit 2000").bind(id).bind(&secret).fetch_all(&mut *tx.c).await?;
     // A shared view shares what the view shows; if its filter can't be read, that is nothing.
     let filter = Filter::parse(&settings["filter"]).map_err(|_| not_found("Link"))?;
     let (_, today) = super::local_day(tx).await?;

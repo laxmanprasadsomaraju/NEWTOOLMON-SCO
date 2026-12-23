@@ -72,3 +72,9 @@ The reader Typst uses returns no glyph for ids above 32767 in format 4, so a cut
 
 ## [2026-12-23] paper | Signing is split into prepare and finish
 A provider binds the person's approval to the hash, so the file must exist before they go to the browser and wait for them.
+
+## [2026-12-23] access | "Restricted" on both sides is not enough
+Values and files move between boards only when everyone who will see the target column could already see the source (`transfer::no_wider`). A mover could otherwise restrict the target to themselves. Automations move items through the same function.
+
+## [2026-12-23] auth | Lockout is per address first
+Eight wrong passwords stop one address for one account. The account-wide stop is 60, because anyone who knows an email can trip it.

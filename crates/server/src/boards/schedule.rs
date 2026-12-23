@@ -76,6 +76,7 @@ pub async fn baselines_h(ctx: Ctx, Path(id): Path<Uuid>) -> Result<Json<Value>> 
 }
 pub async fn baseline_h(ctx: Ctx, Path(id): Path<Uuid>, Json(body): Json<Value>) -> Result<(StatusCode, Json<Value>)> {
     let mut tx = ctx.tx().await?; let b = Board::load(&mut tx, id).await?; b.need_items()?;
+    if b.cols.iter().any(|c| !c.visible && matches!(c.ty, T::Date | T::Timeline)) { return Err(crate::error::Error::Forbidden("This board has dates you can't see, so you can't take a baseline of it".into())); }
     let Some(name) = text_of(&object(body)?, "name", 200)? else { return field("name", "Name this baseline") };
     let items: Vec<Value> = rows(&mut tx, &b).await?.iter().filter_map(|r| task(&b, r).map(|t| json!({"id": r.id, "name": r.name, "start": t.start, "end": t.end}))).collect();
     if items.is_empty() { return bad("Give items dates before taking a baseline"); }

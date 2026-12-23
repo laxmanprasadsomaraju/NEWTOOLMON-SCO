@@ -85,6 +85,8 @@ async fn open(tx: &mut Tx, id: Uuid, write: bool) -> Result<(File, Option<Uuid>)
     };
     Ok((f, board))
 }
+/// Whether the caller can open a file, and so may point others to it.
+pub async fn may_open(tx: &mut Tx, id: Uuid) -> Result<bool> { match Box::pin(open(tx, id, false)).await { Ok(_) => Ok(true), Err(Error::NotFound(_) | Error::Forbidden(_)) => Ok(false), Err(e) => Err(e) } }
 async fn shown(tx: &mut Tx, id: Uuid) -> Result<Value> { Ok(sqlx::query_scalar(&format!("select {FILE} from files f where id = $1")).bind(id).fetch_one(&mut *tx.c).await?) }
 
 pub async fn upload_h(ctx: Ctx, mut form: Multipart) -> Result<(StatusCode, Json<Value>)> {

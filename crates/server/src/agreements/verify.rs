@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 fn seal(reports: &[paper::SealReport]) -> (Value, Value, bool) {
     let Some(last) = reports.last() else { return (Value::Null, Value::Null, false) };
-    let ok = reports.iter().all(|r| r.ok) && last.covers_whole_file;
+    let ok = paper::intact(reports);
     (json!({"ok": ok, "certificate": last.certificate, "self_made": last.self_made, "covers_whole_file": last.covers_whole_file, "problems": reports.iter().flat_map(|r| r.problems.clone()).collect::<Vec<_>>(), "signatures": reports,
         "note": if last.self_made { "The certificate was made by the organisation itself. It shows whether the file changed, not who the organisation is." } else { "The certificate names an issuer. Whether that issuer is on a trusted list was not checked." }}), json!(last.timestamp), ok)
 }

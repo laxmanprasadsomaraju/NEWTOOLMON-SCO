@@ -9,7 +9,6 @@ mod freeze;
 pub mod jobs;
 mod links;
 mod paper;
-mod paper_stub;
 mod plain;
 mod provider;
 mod public;
@@ -57,6 +56,9 @@ pub fn routes() -> Router<App> {
         .route("/agreements/{id}/recipients/{rid}/in-person", post(send::in_person_h))
         .route("/jurisdictions", get(fit::list_h))
         .route("/org/signing", get(settings::get_h).put(settings::put_h))
+        .route("/signing-providers/{id}/secret", put(provider::secret_h))
+        .route("/signing-providers/{id}/test", post(provider::test_h))
+        .route("/public/signing-callback", get(provider::callback_h))
         .route("/public/verify", post(verify::public_h).layer(DefaultBodyLimit::max(BIG)))
         .route("/public/sign/{token}", get(public::get_h))
         .route("/public/sign/{token}/unlock", post(public::unlock_h))

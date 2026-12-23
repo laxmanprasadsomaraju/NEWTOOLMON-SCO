@@ -2,7 +2,7 @@
 //! handled one after the other, and only the last of them completes it.
 use super::{access::{self, set_status}, evidence, fields::{self, Answers, Field}, freeze, provider, public::{self, Door, Maybe}, send::{activate, as_signing}, texts};
 use crate::{boards::files, business::documents, ctx::App, error::{Error, Result, bad, field}, platform::limits::Client};
-use axum::{Json, extract::{Path, State}, http::HeaderMap};
+use axum::{Json, extract::{Path, State}, http::HeaderMap, response::{IntoResponse, Response}};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -43,7 +43,7 @@ async fn answers(d: &mut Door, given: Option<&Value>, fs: &[Field]) -> Result<An
     Ok(all)
 }
 
-pub async fn finish_h(State(app): State<App>, client: Client, Maybe(ctx): Maybe, h: HeaderMap, Path(token): Path<String>, Json(b): Json<Finish>) -> Result<Json<Value>> {
+pub async fn finish_h(State(app): State<App>, client: Client, Maybe(ctx): Maybe, h: HeaderMap, Path(token): Path<String>, Json(b): Json<Finish>) -> Result<Response> {
     let mut d = Door::open(&app, &token, client, &h).await?; d.need_open()?;
     if !d.r.must_finish() { return Err(Error::Conflict("There is nothing to sign here".into())); }
     if d.r.auth == "account" && ctx.as_ref().map(|c| c.user) != d.r.user_id { return Err(Error::Unauthorized); }
@@ -73,8 +73,8 @@ pub async fn finish_h(State(app): State<App>, client: Client, Maybe(ctx): Maybe,
     for f in &shown { match f.kind.as_str() { "signature" => fill.push((f.id, signature.clone().unwrap_or_default())), "initials" => fill.push((f.id, initials.clone().unwrap_or_default())), _ => {} } }
     let consent = json!({"version": version, "language": language, "text_sha256": evidence::sha(text.as_bytes()), "at": chrono::Utc::now(), "opened_document": true});
     let signed = Signed { fill, signature, consent };
-    if d.a.signature_level != "simple" { return provider::begin(&app, d, signed).await.map(Json); }
-    let v = apply(&mut d, signed, Value::Null).await?; d.tx.commit().await?; Ok(Json(v))
+    if d.a.signature_level != "simple" { return provider::begin(&app, d, &token, signed).await; }
+    let v = apply(&mut d, signed, Value::Null).await?; d.tx.commit().await?; Ok(Json(v).into_response())
 }
 
 /// A signer's answers, checked and ready to be recorded.

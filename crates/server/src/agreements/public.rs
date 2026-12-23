@@ -43,6 +43,8 @@ impl Door {
         let unlocked = r.auth == "link" || (given.is_some_and(|g| link.grant_hash.as_deref() == Some(&hash_token(&g))) && link.grant_expires_at.is_some_and(|t| t > Utc::now()));
         Ok(Door { tx, link, a, rs, r, settings, client, unlocked })
     }
+    /// Comes back from a signing provider. They were let in when they left, and the caller has checked that it's them.
+    pub async fn back(app: &App, token: &str, client: Client, link: Uuid) -> Result<Door> { let mut d = Door::open(app, token, client, &HeaderMap::new()).await?; if d.link.id != link { return Err(not_found("link")); } d.unlocked = true; Ok(d) }
     pub fn state(&self) -> &'static str {
         let (a, r) = (&self.a, &self.r);
         match a.status.as_str() {
@@ -73,7 +75,7 @@ impl Door {
     }
 }
 fn closed(state: &str) -> Error { Error::Conflict(match state { "voided" => "The sender has withdrawn this document", "expired" => "The time to sign this has passed. Ask the sender for a new link.", "waiting" => "Others sign first. You get a mail when it is your turn.", "declined" => "Signing was declined", "withdrawn" => "You withdrew your consent", "signed" => "You have already signed this", "completed" => "Everyone has signed this", _ => "This isn't open" }.into()) }
-fn cookie(h: &HeaderMap, name: &str) -> Option<String> { h.get_all(header::COOKIE).iter().filter_map(|h| h.to_str().ok()).flat_map(|h| h.split(';')).filter_map(|kv| kv.trim().split_once('=')).find(|(k, _)| *k == name).map(|(_, v)| v.to_string()) }
+pub fn cookie(h: &HeaderMap, name: &str) -> Option<String> { h.get_all(header::COOKIE).iter().filter_map(|h| h.to_str().ok()).flat_map(|h| h.split(';')).filter_map(|kv| kv.trim().split_once('=')).find(|(k, _)| *k == name).map(|(_, v)| v.to_string()) }
 fn mask(email: &str) -> String { match email.split_once('@') { Some((a, d)) => format!("{}…@{d}", a.chars().take(1).collect::<String>()), None => "…".into() } }
 
 /// A stored picture as something a page can show without another request.

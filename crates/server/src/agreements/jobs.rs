@@ -27,10 +27,11 @@ async fn jobs(app: &App) -> Result<usize> {
 async fn done(tx: &mut Tx, job: Uuid) -> Result<()> { sqlx::query("update agreement_jobs set done_at = now(), error = null where id = $1").bind(job).execute(&mut *tx.c).await?; Ok(()) }
 
 fn stamp(t: DateTime<Utc>) -> String { t.format("%Y-%m-%d %H:%M:%S UTC").to_string() }
+/// The file as the last person signed it with a provider.
+pub async fn provided(tx: &mut Tx, a: &Agreement) -> Result<Option<Uuid>> { Ok(sqlx::query_scalar("select id from files where object_type = 'agreement' and object_id = $1 and column_key = 'provider_signed:' || $2 order by created_at desc, id desc limit 1").bind(a.id).bind(a.version.to_string()).fetch_optional(&mut *tx.c).await?) }
 /// The frozen file with everyone's answers. With a provider, each signature was put on a file that already carries them.
 pub async fn filled(tx: &mut Tx, app: &App, a: &Agreement) -> Result<Vec<u8>> {
-    let provided: Option<Uuid> = sqlx::query_scalar("select id from files where object_type = 'agreement' and object_id = $1 and column_key = 'provider_signed:' || $2 order by created_at desc limit 1").bind(a.id).bind(a.version.to_string()).fetch_optional(&mut *tx.c).await?;
-    if let Some(f) = provided { return files::bytes(tx, app, f).await; }
+    if let Some(f) = provided(tx, a).await? { return files::bytes(tx, app, f).await; }
     let v = freeze::version(tx, a.id, a.version).await?; let Some(f) = v.pdf_file_id else { return Err(crate::error::not_found("file")) };
     let pdf = files::bytes(tx, app, f).await?; if evidence::sha(&pdf) != v.pdf_sha256 { return Err(Error::Conflict("The file that was signed has changed".into())); }
     let m = marks(tx, app, a, None).await?; paper::overlay(pdf, m).await

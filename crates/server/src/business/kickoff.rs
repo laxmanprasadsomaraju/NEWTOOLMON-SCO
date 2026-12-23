@@ -11,23 +11,27 @@ use uuid::Uuid;
 
 pub fn routes() -> Router<App> { Router::new().route("/documents/{id}/create-project", post(create_h)) }
 
-#[derive(Default, Deserialize)] #[serde(default)] struct Create { template_id: Option<Uuid>, with_tasks: bool }
+#[derive(Default, Deserialize)] #[serde(default)] pub struct Create { pub template_id: Option<Uuid>, pub with_tasks: bool }
 struct Phase { id: Uuid, name: String, tasks: Vec<Task> }
 struct Task { name: String, hours: Decimal }
 
 async fn create_h(ctx: Ctx, Path(doc): Path<Uuid>, Maybe(b): Maybe<Create>) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?; tx.who.need(Module::Finance, Access::Write)?;
-    let d = load(&mut tx, doc).await?;
+    let v = create(&mut tx, doc, &b, Some(ctx.user)).await?; tx.commit().await?; Ok(Json(v))
+}
+/// Also used when a quote is accepted by signing. The caller has checked permission.
+pub async fn create(tx: &mut Tx, doc: Uuid, b: &Create, manager: Option<Uuid>) -> Result<Value> {
+    let d = load(tx, doc).await?;
     if !matches!(d.kind.as_str(), "quote" | "order" | "contract") { return Err(Error::Conflict("Projects start from a quote, order or contract".into())); }
     if !matches!(d.status.as_str(), "approved" | "sent" | "viewed" | "accepted" | "closed") { return Err(Error::Conflict(format!("{} is {}", d.name(), d.status.replace('_', " ")))); }
     if d.project_id.is_some() { return Err(Error::Conflict("It already belongs to a project".into())); }
     let template: Value = match b.template_id { Some(t) => sqlx::query_scalar("select content from templates where id = $1 and kind = 'project' and deleted_at is null").bind(t).fetch_optional(&mut *tx.c).await?.ok_or_else(|| Error::Field { field: "template_id".into(), message: "Choose a project template".into() })?, None => json!({}) };
-    let today = org(&mut tx).await?.today;
+    let today = org(tx).await?.today;
     let name = d.title.clone().filter(|t| !t.trim().is_empty()).unwrap_or_else(|| d.name());
-    let project = crud::insert(&mut tx, crud::resource("projects")?, json!({"name": name, "company_id": d.company_id, "contact_id": d.contact_id, "deal_id": d.deal_id, "currency": d.currency, "manager_id": ctx.user, "start_date": today, "billing": "fixed", "budget_amount": d.subtotal.to_string(), "budget_hours": d.hours_total.to_string()})).await?;
+    let project = crud::insert(tx, crud::resource("projects")?, json!({"name": name, "company_id": d.company_id, "contact_id": d.contact_id, "deal_id": d.deal_id, "currency": d.currency, "manager_id": manager, "start_date": today, "billing": "fixed", "budget_amount": d.subtotal.to_string(), "budget_hours": d.hours_total.to_string()})).await?;
     let pid = id_of(&project)?;
 
-    let ls: Vec<Line> = lines::of(&mut tx, doc).await?.into_iter().filter(Line::counts).collect();
+    let ls: Vec<Line> = lines::of(tx, doc).await?.into_iter().filter(Line::counts).collect();
     let mut sections: Vec<(String, Vec<&Line>)> = vec![];
     for l in &ls {
         let s = l.section.as_deref().map(str::trim).filter(|s| !s.is_empty()).unwrap_or("General").to_string();
@@ -37,7 +41,7 @@ async fn create_h(ctx: Ctx, Path(doc): Path<Uuid>, Maybe(b): Maybe<Create>) -> R
     if ls.iter().any(|l| l.section.as_deref().is_some_and(|s| !s.trim().is_empty())) {
         for (i, (s, ls)) in sections.iter().enumerate() {
             let (hours, amount): (Decimal, Decimal) = ls.iter().fold(Default::default(), |a, l| (a.0 + l.hours, a.1 + l.net(&d)));
-            let p = crud::insert(&mut tx, crud::resource("project_phases")?, json!({"project_id": pid, "name": s, "position": i + 1, "budget_hours": hours.to_string(), "budget_amount": amount.to_string()})).await?;
+            let p = crud::insert(tx, crud::resource("project_phases")?, json!({"project_id": pid, "name": s, "position": i + 1, "budget_hours": hours.to_string(), "budget_amount": amount.to_string()})).await?;
             let p = id_of(&p)?;
             sqlx::query("update document_lines set phase_id = $2 where id = any($1)").bind(ls.iter().map(|l| l.id).collect::<Vec<_>>()).bind(p).execute(&mut *tx.c).await?;
             phases.push(Phase { id: p, name: s.clone(), tasks: ls.iter().map(|l| Task { name: l.name.clone(), hours: l.hours }).collect() });
@@ -50,9 +54,9 @@ async fn create_h(ctx: Ctx, Path(doc): Path<Uuid>, Maybe(b): Maybe<Create>) -> R
         let end = t["duration_days"].as_u64().and_then(|n| start?.checked_add_days(Days::new(n.min(36_500).saturating_sub(1))));
         let tasks: Vec<Task> = t["tasks"].as_array().into_iter().flatten().filter_map(|t| Some(Task { name: t["name"].as_str()?.to_string(), hours: dec(&t["hours"]).unwrap_or_default() })).collect();
         match phases.iter_mut().find(|p| p.name.eq_ignore_ascii_case(name)) {
-            Some(p) => { let id = p.id; p.tasks.extend(tasks); crud::update(&mut tx, crud::resource("project_phases")?, id, json!({"start_date": start, "due_date": end})).await?; }
+            Some(p) => { let id = p.id; p.tasks.extend(tasks); crud::update(tx, crud::resource("project_phases")?, id, json!({"start_date": start, "due_date": end})).await?; }
             None => {
-                let p = crud::insert(&mut tx, crud::resource("project_phases")?, json!({"project_id": pid, "name": name, "position": phases.len() + 1, "start_date": start, "due_date": end, "budget_hours": dec(&t["budget_hours"]).map(|d| d.to_string()), "is_milestone": t["milestone"].as_bool()})).await?;
+                let p = crud::insert(tx, crud::resource("project_phases")?, json!({"project_id": pid, "name": name, "position": phases.len() + 1, "start_date": start, "due_date": end, "budget_hours": dec(&t["budget_hours"]).map(|d| d.to_string()), "is_milestone": t["milestone"].as_bool()})).await?;
                 phases.push(Phase { id: id_of(&p)?, name: name.into(), tasks });
             }
         }
@@ -60,12 +64,11 @@ async fn create_h(ctx: Ctx, Path(doc): Path<Uuid>, Maybe(b): Maybe<Create>) -> R
     if b.with_tasks {
         tx.who.need(Module::Work, Access::Write)?;
         if phases.is_empty() { phases.push(Phase { id: pid, name: "Tasks".into(), tasks: ls.iter().map(|l| Task { name: l.name.clone(), hours: l.hours }).collect() }); }
-        let board = project_board(&mut tx, &name, &phases).await?;
-        system_update(&mut tx, "projects", pid, json!({"board_id": board})).await?;
+        let board = project_board(tx, &name, &phases).await?;
+        system_update(tx, "projects", pid, json!({"board_id": board})).await?;
     }
-    system_update(&mut tx, "documents", doc, json!({"project_id": pid})).await?;
-    let v = crud::fetch(&mut tx, crud::resource("projects")?, pid).await?;
-    tx.commit().await?; Ok(Json(v))
+    system_update(tx, "documents", doc, json!({"project_id": pid})).await?;
+    crud::fetch(tx, crud::resource("projects")?, pid).await
 }
 
 /// A board with one group per phase and one item per task.

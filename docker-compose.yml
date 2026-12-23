@@ -17,6 +17,7 @@ services:
       PUBLIC_URL: ${PUBLIC_URL:-http://localhost:3000}
       PROXY_SECRET: ${PROXY_SECRET:?set PROXY_SECRET in .env}
       OPEN_SIGNUP: ${OPEN_SIGNUP:-false}
+      SECRET_KEY: ${SECRET_KEY:-}
       SMTP_URL: ${SMTP_URL:-}
       MAIL_FROM: ${MAIL_FROM:-keystead@localhost}
     volumes: [files:/data]

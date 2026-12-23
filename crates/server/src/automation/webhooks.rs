@@ -104,6 +104,7 @@ async fn test(ctx: Ctx, Path(id): Path<Uuid>) -> Result<Json<Value>> {
 fn wants(events: &[String], ev: &Event) -> bool { events.iter().any(|e| e == "*" || e.split_once('.').is_some_and(|(o, v)| o == ev.object_type && (v == "*" || v == ev.verb))) }
 /// Queues an event for everyone subscribed to it, as seen with the rights of whoever created the subscription.
 pub async fn enqueue(tx: &mut Tx, ev: &Event) -> Result<()> {
+    if crate::privacy::paused(tx, Some(ev.object_id)).await? { return Ok(()); }
     let hooks: Vec<(Uuid, Vec<String>, Option<Uuid>)> = sqlx::query_as("select id, events, created_by from webhooks where active and deleted_at is null and (board_id is null or board_id = $1)").bind(ev.board_id).fetch_all(&mut *tx.c).await?;
     for (id, events, by) in hooks {
         if !wants(&events, ev) { continue; }

@@ -61,7 +61,7 @@ fn may_manage(actor: &str, target: &str) -> Result<()> {
     let r = rank(target).ok_or_else(|| Error::Field { field: "role".into(), message: "Unknown role".into() })?;
     if r > rank(actor).unwrap_or(0) { Err(Error::Forbidden(if target == "owner" { "Only an owner can do this" } else { "That role is above your own" }.into())) } else { Ok(()) }
 }
-pub(super) fn valid_grant(g: &str) -> bool { g.split_once(':').is_some_and(|(m, a)| matches!(a, "read" | "write") && Module::ALL.iter().any(|x| x.key() == m)) }
+pub(super) fn valid_grant(g: &str) -> bool { g.split_once(':').is_some_and(|(m, a)| matches!(a, "read" | "write") && Module::ALL.iter().any(|x| *x != Module::Privacy && x.key() == m)) }
 
 async fn members(ctx: Ctx) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?;
@@ -176,7 +176,7 @@ pub async fn send_invite(tx: &mut Tx, ctx: &Ctx, email: &str, role: &str, bundle
     let url = format!("{}/invite/{token}", ctx.app.cfg.public_url);
     let (org, by): (String, String) = sqlx::query_as("select o.name, u.name from orgs o, users u where o.id = cur_org() and u.id = $1").bind(ctx.user).fetch_one(&mut *tx.c).await?;
     let (heading, body) = match client { Some(c) => (format!("Your projects with {org}"), format!("{by} set up a page where you can follow {c}'s projects with {org}, send files and messages, and see what is waiting for you. The invitation is valid for 14 days.")), None => (format!("Join {org}"), format!("{by} invited you to work together in {org}. The invitation is valid for 14 days.")) };
-    mail::queue(tx, Mail { to: email, subject: &format!("{by} invited you to {org}"), heading: &heading, body: &body, button: Some(("Accept invitation", &url)), table: None, sensitive: true, related: Some(("invite", id)) }).await?;
+    mail::queue(tx, Mail { to: email, subject: &format!("{by} invited you to {org}"), heading: &heading, body: &body, button: Some(("Accept invitation", &url)), table: None, sensitive: true, related: Some(("invite", id)), purpose: mail::Purpose::Transactional, ..Default::default() }).await?;
     super::audit(tx, "created", "invite", id, email, json!({"role": role, "bundle_ids": bundles, "portal": portal})).await?;
     Ok(json!({"id": id, "url": url, "email": email, "role": role}))
 }
@@ -229,7 +229,7 @@ async fn export(ctx: Ctx) -> Result<impl IntoResponse> {
     let mut data = Map::new();
     for t in tables {
         let scope = if t == "memberships" { "where org_id = cur_org()" } else { "" };
-        let rows: Value = sqlx::query_scalar(&format!("select coalesce(jsonb_agg(to_jsonb(t) - 'org_id' - 'secret' - 'token' - 'hook_token' - 'password_hash' - 'storage_key'), '[]') from {t} t {scope}")).fetch_one(&mut *tx.c).await?;
+        let rows: Value = sqlx::query_scalar(&format!("select coalesce(jsonb_agg(to_jsonb(t) - 'org_id' - 'secret' - 'token' - 'hook_hash' - 'password_hash' - 'storage_key'), '[]') from {t} t {scope}")).fetch_one(&mut *tx.c).await?;
         data.insert(t, rows);
     }
     let users: Value = sqlx::query_scalar("select coalesce(jsonb_agg(jsonb_build_object('id', u.id, 'name', u.name, 'email', u.email, 'title', u.title)), '[]') from users u join memberships m on m.user_id = u.id where m.org_id = cur_org()").fetch_one(&mut *tx.c).await?;

@@ -33,7 +33,7 @@ pub async fn write(tx: &mut Tx, a: &Agreement, r: &Recipient, letter: Letter<'_>
     };
     let url = match button { Some(_) => Some(issue(tx, r, "sign", None).await?), None => None };
     let label = button.map(t);
-    mail::queue(tx, Mail { to, table: None, subject: &subject, heading: &subject, body: &body, button: label.as_deref().zip(url.as_deref()), sensitive: url.is_some(), related: Some(("agreement", a.id)) }).await?;
+    mail::queue(tx, Mail { to, table: None, subject: &subject, heading: &subject, body: &body, button: label.as_deref().zip(url.as_deref()), sensitive: url.is_some(), related: Some(("agreement", a.id)), purpose: mail::Purpose::Transactional, ..Default::default() }).await?;
     Ok(())
 }
 /// (organisation, whoever sends).

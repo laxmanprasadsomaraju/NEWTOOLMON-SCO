@@ -75,6 +75,8 @@ impl<'a> Run<'a> {
     /// Runs once per `key`, however often the cause is delivered, and writes down what happened.
     pub async fn execute(&mut self, tx: &mut Tx, event: Option<i64>, key: &str) -> Result<()> {
         let started = std::time::Instant::now();
+        let subject = [&self.record, &self.item].into_iter().find_map(|v| v["id"].as_str().and_then(|i| i.parse().ok()));
+        if crate::privacy::paused(tx, subject).await? { return Ok(()); }
         let id: Option<i64> = sqlx::query_scalar("insert into automation_runs (automation_id, event_id, dedupe_key, status) values ($1,$2,$3,'running') on conflict (automation_id, dedupe_key) where dedupe_key is not null do nothing returning id").bind(self.auto.id).bind(event).bind(key).fetch_optional(&mut *tx.c).await?;
         let Some(id) = id else { return Ok(()) };
         // Events written from here on carry this automation's id, which keeps it from triggering itself.

@@ -1,0 +1,193 @@
+{
+  "features": [
+    {
+      "id": "personal-data-map",
+      "name": "Map of personal data",
+      "depends_on": [
+        "tenancy"
+      ],
+      "code": [
+        "crates/server/src/privacy/map.rs"
+      ],
+      "routes": [],
+      "tables": [],
+      "tests": [
+        "crates/server/tests/privacy_map.rs"
+      ]
+    },
+    {
+      "id": "privacy-person",
+      "name": "Find, export and erase a person",
+      "depends_on": [
+        "personal-data-map",
+        "legal-holds",
+        "events",
+        "email"
+      ],
+      "code": [
+        "crates/server/src/privacy/person.rs",
+        "crates/server/src/privacy/export.rs",
+        "crates/server/src/privacy/erase.rs",
+        "crates/server/src/privacy/mod.rs"
+      ],
+      "routes": [
+        "/privacy/find",
+        "/privacy/export",
+        "/privacy/erase-preview",
+        "/privacy/erase"
+      ],
+      "tables": [],
+      "tests": [
+        "crates/server/tests/privacy_person.rs"
+      ]
+    },
+    {
+      "id": "privacy-requests",
+      "name": "Privacy requests & public page",
+      "depends_on": [
+        "privacy-person",
+        "privacy-restriction",
+        "privacy-places",
+        "email",
+        "rate-limits"
+      ],
+      "code": [
+        "crates/server/src/privacy/requests.rs",
+        "crates/server/src/privacy/public.rs"
+      ],
+      "routes": [
+        "/privacy/requests/{id}/carry-out",
+        "/privacy/requests/{id}/refuse",
+        "/public/privacy/{slug}",
+        "/public/privacy/requests/{token}",
+        "/public/privacy/requests/{token}/code",
+        "/public/privacy/requests/{token}/confirm",
+        "/public/privacy/requests/{token}/download"
+      ],
+      "tables": [
+        "privacy_requests",
+        "privacy_codes"
+      ],
+      "tests": [
+        "crates/server/tests/privacy_requests.rs"
+      ]
+    },
+    {
+      "id": "privacy-restriction",
+      "name": "Restriction & do-not-contact list",
+      "depends_on": [
+        "personal-data-map",
+        "email"
+      ],
+      "code": [
+        "crates/server/src/privacy/restrict.rs"
+      ],
+      "routes": [
+        "/privacy/restrictions",
+        "/privacy/restrictions/{id}"
+      ],
+      "tables": [
+        "restrictions",
+        "restricted_records",
+        "suppressions"
+      ],
+      "tests": [
+        "crates/server/tests/privacy_rules.rs"
+      ]
+    },
+    {
+      "id": "retention",
+      "name": "Retention rules",
+      "depends_on": [
+        "privacy-person",
+        "legal-holds"
+      ],
+      "code": [
+        "crates/server/src/privacy/retention.rs"
+      ],
+      "routes": [
+        "/privacy/retention/{id}/preview"
+      ],
+      "tables": [
+        "retention_rules"
+      ],
+      "tests": [
+        "crates/server/tests/privacy_rules.rs"
+      ]
+    },
+    {
+      "id": "legal-holds",
+      "name": "Legal holds & protected records",
+      "depends_on": [
+        "personal-data-map"
+      ],
+      "code": [
+        "crates/server/src/privacy/keep.rs"
+      ],
+      "routes": [],
+      "tables": [
+        "legal_holds"
+      ],
+      "tests": [
+        "crates/server/tests/privacy_person.rs",
+        "crates/server/tests/privacy_rules.rs"
+      ]
+    },
+    {
+      "id": "privacy-places",
+      "name": "Deadlines per place, breach log, register & outside services",
+      "depends_on": [
+        "tenancy"
+      ],
+      "code": [
+        "crates/server/src/privacy/places.rs",
+        "crates/server/data/privacy_places.json"
+      ],
+      "routes": [
+        "/privacy/breaches",
+        "/privacy/options",
+        "/privacy/register.csv",
+        "/privacy/services"
+      ],
+      "tables": [
+        "breaches",
+        "processing_activities"
+      ],
+      "tests": [
+        "crates/server/tests/privacy_rules.rs"
+      ]
+    },
+    {
+      "id": "sealed-secrets",
+      "name": "Secrets at rest",
+      "depends_on": [
+        "tenancy"
+      ],
+      "code": [
+        "crates/server/src/sealed.rs"
+      ],
+      "routes": [],
+      "tables": [],
+      "tests": [
+        "crates/server/tests/privacy_security.rs"
+      ]
+    },
+    {
+      "id": "file-cleanup",
+      "name": "Removing stored bytes nobody refers to",
+      "depends_on": [
+        "legal-holds"
+      ],
+      "code": [
+        "crates/server/src/privacy/files.rs"
+      ],
+      "routes": [],
+      "tables": [
+        "file_orphans"
+      ],
+      "tests": [
+        "crates/server/tests/privacy_security.rs"
+      ]
+    }
+  ]
+}

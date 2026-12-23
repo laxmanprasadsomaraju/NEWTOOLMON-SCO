@@ -40,7 +40,7 @@ pub async fn notify_at(tx: &mut Tx, users: &[Uuid], n: Notice<'_>, at: Option<&s
         }
         if EMAILED.contains(&n.kind) && prefs["email"] != false {
             let url = mail::absolute(&path);
-            mail::queue(tx, Mail { to: &email, subject: n.title, heading: n.title, body: n.body.unwrap_or(""), button: Some(("Open", &url)), table: None, sensitive: false, related: Some((n.object_type, n.object_id)) }).await?;
+            mail::queue(tx, Mail { to: &email, subject: n.title, heading: n.title, body: n.body.unwrap_or(""), button: Some(("Open", &url)), table: None, sensitive: false, related: Some((n.object_type, n.object_id)), ..Default::default() }).await?;
         }
         told.push(user);
     }

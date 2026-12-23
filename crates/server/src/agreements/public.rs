@@ -137,7 +137,7 @@ pub async fn send_code_h(State(app): State<App>, client: Client, h: HeaderMap, P
     let code = format!("{:06}", rand::random::<u32>() % 1_000_000); let lang = d.r.lang(&d.a).to_string(); let vars = [("code", code.as_str()), ("title", d.a.title.as_str())];
     let to = match d.r.auth.as_str() {
         "email_code" => { let Some(to) = d.r.email.clone() else { return Err(Error::Conflict("There is no address to send a code to".into())) };
-            let s = texts::text(&lang, "code_subject", &vars); mail::queue(&mut d.tx, Mail { to: &to, subject: &s, heading: &s, body: &texts::text(&lang, "code_body", &vars), sensitive: true, related: Some(("agreement", d.a.id)), ..Default::default() }).await?; mask(&to) }
+            let s = texts::text(&lang, "code_subject", &vars); mail::queue(&mut d.tx, Mail { to: &to, subject: &s, heading: &s, body: &texts::text(&lang, "code_body", &vars), sensitive: true, related: Some(("agreement", d.a.id)), purpose: mail::Purpose::Essential, ..Default::default() }).await?; mask(&to) }
         "sms_code" => { let (Some(to), Some(url)) = (d.r.phone.clone(), d.settings.sms_url.clone()) else { return Err(Error::Conflict("Text messages aren't set up. Ask the sender for another way.".into())) };
             settings::sms(&app, &url, d.settings.sms_secret.as_deref(), &to, &texts::text(&lang, "code_subject", &vars)).await?; format!("…{}", to.chars().rev().take(2).collect::<Vec<_>>().into_iter().rev().collect::<String>()) }
         _ => return Err(Error::Conflict("No code can be sent for this document".into())),

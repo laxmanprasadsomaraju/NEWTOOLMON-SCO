@@ -11,7 +11,7 @@ import type { ViewState } from './view-state'
 export const AXIS_H = 48
 const ZOOMS: Zoom[] = ['day', 'week', 'month', 'quarter'], NAMES = { day: 'Day', week: 'Week', month: 'Month', quarter: 'Quarter' }
 export const zoomOf = (s?: string): Zoom => (ZOOMS.includes(s as Zoom) ? (s as Zoom) : 'week')
-export const ZoomPick = ({ v }: { v: ViewState }) => <div role="group" aria-label="Zoom" className="flex">{ZOOMS.map((z) => <Button key={z} variant="ghost" aria-pressed={zoomOf(v.s.scale) === z} className={cn('px-2', zoomOf(v.s.scale) === z && 'bg-accent-soft text-accent-ink')} onClick={() => v.keep({ scale: z })}>{NAMES[z]}</Button>)}</div>
+export const ZoomPick = ({ v }: { v: ViewState }) => <div role="group" aria-label="Zoom" className="flex">{ZOOMS.map((z) => <Button data-action="boards.time-axis.scale" key={z} data-item={z} variant="ghost" aria-pressed={zoomOf(v.s.scale) === z} className={cn('px-2', zoomOf(v.s.scale) === z && 'bg-accent-soft text-accent-ink')} onClick={() => v.keep({ scale: z })}>{NAMES[z]}</Button>)}</div>
 export function AxisHead({ axis, left, label, weekStart }: { axis: Axis; left: number; label: ReactNode; weekStart: number }) {
   const t = useMemo(() => ticks(axis, weekStart), [axis, weekStart]), now = today()
   return <div className="sticky top-0 z-20 flex border-b border-line bg-bg" style={{ height: AXIS_H, width: left + axis.days * axis.dayWidth }}><div style={{ width: left }} className="sticky left-0 z-10 flex shrink-0 items-end border-r border-line bg-bg px-3 pb-1.5 text-xs font-medium text-ink-2">{label}</div>

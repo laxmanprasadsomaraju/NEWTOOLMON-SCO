@@ -7,5 +7,5 @@ const KINDS = [['mention', 'Someone mentions you'], ['assigned', 'Work is assign
 type Prefs = Record<string, { email?: boolean }>
 export function NotificationSettings() {
   const me = useMe(), [prefs, set] = useUserSetting<Prefs>('notifications'); if (!me.data) return <Skeleton className="h-60" />
-  return <Panel title="Email" body="Everything also arrives in your inbox here. Choose what should reach your email as well."><div className="divide-y divide-line">{KINDS.map(([k, l]) => <Setting key={k} label={l}><Switch label={`Email me: ${l}`} checked={prefs[k]?.email !== false} onChange={(email) => set({ [k]: { ...prefs[k], email } })} /></Setting>)}</div></Panel>
+  return <Panel title="Email" body="Everything also arrives in your inbox here. Choose what should reach your email as well."><div className="divide-y divide-line">{KINDS.map(([k, l]) => <Setting key={k} label={l}><Switch data-action="settings.notifications.email-me" label={`Email me: ${l}`} checked={prefs[k]?.email !== false} onChange={(email) => set({ [k]: { ...prefs[k], email } })} /></Setting>)}</div></Panel>
 }

@@ -3,7 +3,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, qs, type Filter, type Page, type Row } from './api'
 
-export type Module = 'work' | 'crm' | 'projects' | 'resourcing' | 'time' | 'finance' | 'agreements' | 'ontology' | 'admin'
+export type Module = 'work' | 'crm' | 'projects' | 'resourcing' | 'time' | 'finance' | 'agreements' | 'ontology' | 'admin' | 'privacy'
 export type Me = { user: { id: string; name: string; email: string; color: string; avatar_url: string | null; title: string | null; phone: string | null; timezone: string | null; totp_enabled: boolean; settings: Record<string, unknown> }; org: { id: string; name: string; slug: string; base_currency: string; timezone: string; week_start: number; workdays: number[]; hours_per_day: number; time_locked_until: string | null; require_2fa: boolean; default_reach?: 'assigned' | 'team' | 'all'; settings: Record<string, unknown> }; role: 'owner' | 'admin' | 'manager' | 'member' | 'viewer' | 'custom' | 'guest'; grants: string[]; reach?: 'assigned' | 'team' | 'all'; orgs: { id: string; name: string; role: string }[]; portal?: boolean; modules: { key: Module; read: boolean; write: boolean }[] }
 export type FieldType = 'text' | 'long' | 'int' | 'num' | 'money' | 'pct' | 'date' | 'datetime' | 'bool' | 'json' | 'tags' | 'uuid' | 'enum' | 'ref' | 'refs'
 export type Field = { name: string; type: FieldType; of?: string | string[]; required: boolean; readonly: boolean }

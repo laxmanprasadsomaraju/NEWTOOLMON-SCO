@@ -13,15 +13,15 @@ export function useCustomFields(resource?: Resource['key']) { const q = useList(
 const USER: Field = { name: 'user', type: 'ref', of: 'users', required: false, readonly: false }
 export function CustomInputs({ resource, value, onChange, error }: { resource: string; value: Record<string, unknown> | undefined; onChange: (v: Record<string, unknown>) => void; error?: { field?: string; message: string } | null }) {
   const defs = useCustomFields(resource), v = value ?? {}
-  return <>{defs.map((d) => { const x = v[d.key], s = x === null || x === undefined ? '' : String(x), set = (n: unknown) => onChange({ ...v, [d.key]: n === '' || n === undefined ? null : n }); return <FormField key={d.key} label={d.name} required={d.required} error={error?.field === `custom.${d.key}` ? error.message : undefined}>{(p) => {
+  return <>{defs.map((d) => { const x = v[d.key], s = x === null || x === undefined ? '' : String(x), set = (n: unknown) => onChange({ ...v, [d.key]: n === '' || n === undefined ? null : n }); return <FormField key={d.key} data-item={d.key} label={d.name} required={d.required} error={error?.field === `custom.${d.key}` ? error.message : undefined}>{(p) => {
     switch (d.type) {
-      case 'number': return <Input {...p} type="number" step="any" value={s} onChange={(e) => set(e.target.value === '' ? null : Number(e.target.value))} />
-      case 'date': return <Input {...p} type="date" value={s} onChange={(e) => set(e.target.value)} />
-      case 'checkbox': return <span className="flex h-8.5 items-center"><Checkbox label={d.name} checked={x === true} onChange={set} /></span>
-      case 'select': return <Select {...p} clearable value={s || null} options={optionsOf(d)} onChange={set} />
-      case 'multi_select': return <MultiSelect id={p.id} label={d.name} className="h-8.5" value={Array.isArray(x) ? (x as string[]) : []} options={optionsOf(d)} onChange={(n) => set(n.length ? n : null)} />
+      case 'number': return <Input data-action="custom-fields.value" {...p} type="number" step="any" value={s} onChange={(e) => set(e.target.value === '' ? null : Number(e.target.value))} />
+      case 'date': return <Input data-action="custom-fields.inputs.value" {...p} type="date" value={s} onChange={(e) => set(e.target.value)} />
+      case 'checkbox': return <span className="flex h-8.5 items-center"><Checkbox data-action="custom-fields.on" label={d.name} checked={x === true} onChange={set} /></span>
+      case 'select': return <Select data-action="custom-fields.inputs.value-2" {...p} clearable value={s || null} options={optionsOf(d)} onChange={set} />
+      case 'multi_select': return <MultiSelect data-action="custom-fields.inputs.value-3" id={p.id} label={d.name} className="h-8.5" value={Array.isArray(x) ? (x as string[]) : []} options={optionsOf(d)} onChange={(n) => set(n.length ? n : null)} />
       case 'user': return <FieldInput {...p} field={USER} value={x} onChange={set} />
-      default: return <Input {...p} type={d.type === 'url' ? 'url' : d.type === 'email' ? 'email' : 'text'} value={s} onChange={(e) => set(e.target.value)} />
+      default: return <Input data-action="custom-fields.inputs.value-4" {...p} type={d.type === 'url' ? 'url' : d.type === 'email' ? 'email' : 'text'} value={s} onChange={(e) => set(e.target.value)} />
     }
   }}</FormField> })}</>
 }
@@ -29,6 +29,6 @@ export function CustomValue({ def, value }: { def: CustomDef; value: unknown }) 
   if (value === null || value === undefined || value === '') return <span className="text-ink-3">Empty</span>; const o = optionsOf(def), name = (v: unknown) => o.find((x) => x.value === v)?.label ?? String(v)
   switch (def.type) {
     case 'date': return <>{date(String(value))}</>; case 'checkbox': return <>{value ? 'Yes' : 'No'}</>; case 'user': return <UserAvatar id={String(value)} size={20} withName />; case 'select': return <Pill>{name(value)}</Pill>; case 'multi_select': return <span className="flex flex-wrap gap-1">{(value as unknown[]).map((v) => <Pill key={String(v)}>{name(v)}</Pill>)}</span>
-    case 'url': return /^https?:\/\//.test(String(value)) ? <a href={String(value)} target="_blank" rel="noreferrer" className="break-all text-accent-ink underline">{String(value)}</a> : <>{String(value)}</>; case 'email': return <a href={`mailto:${value}`} className="text-accent-ink underline">{String(value)}</a>; default: return <>{String(value)}</>
+    case 'url': return /^https?:\/\//.test(String(value)) ? <a data-action="custom-fields.link" href={String(value)} target="_blank" rel="noreferrer" className="break-all text-accent-ink underline">{String(value)}</a> : <>{String(value)}</>; case 'email': return <a data-action="custom-fields.value.link" href={`mailto:${value}`} className="text-accent-ink underline">{String(value)}</a>; default: return <>{String(value)}</>
   }
 }

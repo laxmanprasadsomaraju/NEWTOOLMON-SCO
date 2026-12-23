@@ -3,14 +3,14 @@ use serde::Serialize;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Module { Work, Crm, Projects, Resourcing, Time, Finance, Agreements, Ontology, Admin }
+pub enum Module { Work, Crm, Projects, Resourcing, Time, Finance, Agreements, Ontology, Admin, Privacy }
 
 impl Module {
-    pub const ALL: [Module; 9] = [Module::Work, Module::Crm, Module::Projects, Module::Resourcing, Module::Time, Module::Finance, Module::Agreements, Module::Ontology, Module::Admin];
+    pub const ALL: [Module; 10] = [Module::Work, Module::Crm, Module::Projects, Module::Resourcing, Module::Time, Module::Finance, Module::Agreements, Module::Ontology, Module::Admin, Module::Privacy];
     pub fn key(self) -> &'static str {
         match self {
             Module::Work => "work", Module::Crm => "crm", Module::Projects => "projects", Module::Resourcing => "resourcing",
-            Module::Time => "time", Module::Finance => "finance", Module::Agreements => "agreements", Module::Ontology => "ontology", Module::Admin => "admin",
+            Module::Time => "time", Module::Finance => "finance", Module::Agreements => "agreements", Module::Ontology => "ontology", Module::Admin => "admin", Module::Privacy => "privacy",
         }
     }
 }
@@ -24,6 +24,8 @@ pub fn access(role: &str, grants: &[String], module: Module) -> Access {
     use Module::*;
     let base = match (role, module) {
         ("owner" | "admin", _) => Write,
+        // Reaches everything about a person across every other module, so no grant opens it.
+        (_, Privacy) => return None,
         ("manager", Admin) => Read,
         ("manager", _) => Write,
         ("member", Work | Crm | Time | Agreements) => Write,
@@ -46,6 +48,7 @@ mod tests {
         assert_eq!(access("member", &[], Module::Finance), Access::None);
         assert_eq!(access("member", &["finance:read".into()], Module::Finance), Access::Read);
         assert_eq!(access("owner", &["finance:read".into()], Module::Finance), Access::Write);
+        assert_eq!(access("manager", &["privacy:write".into()], Module::Privacy), Access::None);
         assert_eq!(access("guest", &[], Module::Work), Access::None);
     }
 }

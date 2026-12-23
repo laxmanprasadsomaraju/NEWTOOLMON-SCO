@@ -136,7 +136,7 @@ async fn send_email(tx: &mut Tx, r: &Run<'_>, a: &Value) -> Result<String> {
     if !r.dry { for _ in &to { r.app.limits.take("automation-mail", &tx.who.org.to_string(), 500, 3600).map_err(|_| Error::Bad("The organisation sent 500 automated emails this hour; try again later".into()))?; } }
     let (subject_, body) = (r.text(tx, a["subject"].as_str().unwrap_or("")).await?, r.text(tx, a["body"].as_str().unwrap_or("")).await?);
     let related = subject(r);
-    for e in &to { mail::queue(tx, Mail { to: e, subject: &subject_, heading: &subject_, body: &body, button: None, table: None, sensitive: false, related: related.as_ref().map(|(k, i)| (k.as_str(), *i)) }).await?; }
+    for e in &to { mail::queue(tx, Mail { to: e, subject: &subject_, heading: &subject_, body: &body, button: None, table: None, sensitive: false, related: related.as_ref().map(|(k, i)| (k.as_str(), *i)), ..Default::default() }).await?; }
     Ok(format!("Queued an email to {}", to.join(", ")))
 }
 

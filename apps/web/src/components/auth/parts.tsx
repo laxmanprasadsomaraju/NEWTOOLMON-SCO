@@ -11,13 +11,13 @@ export function AuthForm({ title, body, action, loading, error, fields, onSubmit
   return <form noValidate onSubmit={(ev: FormEvent) => { ev.preventDefault(); onSubmit() }} className="grid gap-4">
     <div><h1 className="text-2xl">{title}</h1>{body && <p className="mt-1.5 text-ink-2">{body}</p>}</div>
     {e && !beside && <p role="alert" className="rounded-md bg-danger-soft px-3 py-2 text-sm text-danger">{e.message}</p>}
-    {children}<Button type="submit" variant="primary" size="lg" loading={loading}>{action}</Button>{foot && <div className="text-sm text-ink-2">{foot}</div>}
+    {children}<Button data-action="auth.parts.submit" type="submit" variant="primary" size="lg" loading={loading}>{action}</Button>{foot && <div className="text-sm text-ink-2">{foot}</div>}
   </form>
 }
 /** Message for one field, when the server blamed that field. */
 export const fieldError = (error: unknown, name: string) => (error instanceof ApiError && error.field === name ? error.message : undefined)
 export function PasswordInput({ className, ...p }: ComponentProps<'input'>) {
   const [show, setShow] = useState(false)
-  return <div className="relative"><Input {...p} type={show ? 'text' : 'password'} className={cn('pr-9', className)} /><button type="button" onClick={() => setShow(!show)} aria-pressed={show} aria-label={show ? 'Hide password' : 'Show password'} className="absolute inset-y-0 right-0 grid w-9 place-items-center text-ink-3 hover:text-ink">{show ? <EyeOff className="size-4" /> : <Eye className="size-4" />}</button></div>
+  return <div className="relative"><Input data-action="auth.parts.show-text-password" {...p} type={show ? 'text' : 'password'} className={cn('pr-9', className)} /><button data-action="auth.parts.hide-password" type="button" onClick={() => setShow(!show)} aria-pressed={show} aria-label={show ? 'Hide password' : 'Show password'} className="absolute inset-y-0 right-0 grid w-9 place-items-center text-ink-3 hover:text-ink">{show ? <EyeOff className="size-4" /> : <Eye className="size-4" />}</button></div>
 }
-export const TextLink = ({ href, children }: { href: string; children: ReactNode }) => <Link href={href} className="font-medium text-accent hover:underline">{children}</Link>
+export const TextLink = ({ href, children, ...a }: { 'data-action'?: string; href: string; children: ReactNode }) => <Link data-action="auth.parts.link" {...a} href={href} className="font-medium text-accent hover:underline">{children}</Link>

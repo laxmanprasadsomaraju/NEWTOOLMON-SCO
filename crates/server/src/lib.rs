@@ -15,6 +15,7 @@ pub mod mcp;
 pub mod migrate;
 pub mod platform;
 pub mod portal;
+pub mod privacy;
 pub mod sealed;
 pub mod seed;
 pub mod sqlfilter;
@@ -61,6 +62,7 @@ pub fn spawn_workers(app: &App) {
     tokio::spawn(listen(app.clone()));
     platform::spawn(app);
     automation::spawn(app);
+    privacy::spawn(app);
     agreements::spawn(app);
     tokio::spawn(business::jobs::run(app.clone()));
 }
@@ -78,7 +80,8 @@ pub fn router(app: App) -> Router {
         .merge(migrate::routes())
         .merge(business::routes())
         .merge(insight::routes())
-        .merge(portal::routes());
+        .merge(portal::routes())
+        .merge(privacy::routes());
     // Last: MCP tools call back into every route merged above.
     let api = mcp::attach(app.clone(), api.with_state(app));
     Router::new().nest("/api/v1", api)

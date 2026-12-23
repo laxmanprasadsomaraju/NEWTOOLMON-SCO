@@ -81,7 +81,8 @@ pub async fn notify(tx: &mut Tx, user: Uuid, kind: &str, title: &str, body: Opti
 }
 pub async fn email(tx: &mut Tx, to: &str, subject: &str, body: &str, related: (&str, Uuid)) -> Result<()> {
     if !crate::auth::valid_email(to) { return field("to", "Enter a valid email address"); }
-    sqlx::query("insert into email_outbox (to_email, subject, body_text, related_type, related_id) values ($1,$2,$3,$4,$5)").bind(to).bind(subject.replace(['\r', '\n'], " ")).bind(body).bind(related.0).bind(related.1).execute(&mut *tx.c).await?;
+    use crate::platform::mail::{Mail, Purpose, store};
+    store(tx, &Mail { to, related: Some(related), purpose: Purpose::Transactional, ..Default::default() }, &subject.replace(['\r', '\n'], " "), body, None).await?;
     Ok(())
 }
 

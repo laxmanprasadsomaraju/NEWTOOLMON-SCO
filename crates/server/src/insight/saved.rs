@@ -97,7 +97,7 @@ async fn mail_to(tx: &mut Tx, id: Uuid, user: Uuid) -> Result<bool> {
     let head = cols.iter().map(|c| (c["label"].as_str().unwrap_or_default().to_string(), matches!(c["format"].as_str(), Some("money" | "number" | "percent" | "hours" | "minutes")))).collect(); let name = r["name"].as_str().unwrap_or("Report");
     let when = match (v["from"].as_str(), v["to"].as_str()) { (Some(a), Some(z)) => format!("{a} to {z}. "), _ => String::new() };
     let body = format!("{when}{}", match rows.len() { 0 => "There is nothing to report this time.".into(), n if n > 50 => format!("The first 50 of {n} lines."), _ => String::new() }); let url = mail::absolute(&platform::path_of("saved_report", id, None));
-    mail::queue(tx, mail::Mail { to: &email, subject: name, heading: name, body: body.trim(), button: Some(("Open report", &url)), table: (!rows.is_empty()).then(|| (head, rows.iter().take(50).map(line).collect())), sensitive: false, related: Some(("saved_report", id)) }).await?;
+    mail::queue(tx, mail::Mail { to: &email, subject: name, heading: name, body: body.trim(), button: Some(("Open report", &url)), table: (!rows.is_empty()).then(|| (head, rows.iter().take(50).map(line).collect())), sensitive: false, related: Some(("saved_report", id)), ..Default::default() }).await?;
     Ok(true)
 }
 /// Sends it to the caller now, so a schedule can be looked at before others get it.

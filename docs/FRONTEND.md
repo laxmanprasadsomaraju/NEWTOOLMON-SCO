@@ -8,3 +8,13 @@
 - **States**: every query has loading (skeleton shaped like the content), empty (says what goes here and offers the action) and error with retry. Mutations are optimistic where the user is typing or dragging, and roll back on error.
 - **Copy**: sentence case, plain verbs, the button names the outcome ("Send quote"). Errors say what to do next.
 - **Permissions**: hide what `useCan` denies; the server still enforces.
+
+## Identifiers
+Everything a person or an agent can click or fill in has a permanent id, so automation never depends on wording, language or layout.
+- `data-action="reports.builder.save-report"`: the control. Written into the source once and never derived again; don't rename one.
+- `data-item="<id>"` on the row, card or list entry around it: which of many. `[data-item="<uuid>"] [data-action="records.edit"]` is one button.
+- `data-region`: an open dialog or panel. Its buttons are `<id>.confirm`, `.cancel` and `.close`.
+- A choice's list is `<id>.search`, `<id>.option` with `data-value`, `<id>.create` and `<id>.clear`. Tabs are `<id>.<tab>`. Navigation is `nav.<page>`.
+- `data-field` on a form field, and `data-page` on `<body>`: the page's pattern, such as `/projects/[id]`.
+
+New controls get theirs with `node tools/ui-ids.mjs write`, which also updates the map (`crates/server/src/ui-map.json`). CI runs `check`: no control without an id, no id twice. In a menu entry the id is `act`. Agents search the map with the MCP tool `find_control` or `GET /ui-map`.

@@ -101,7 +101,7 @@ async fn guessing_is_slowed_per_address() {
 async fn exports_carry_no_secrets_and_teams_only_members() {
     let t = boot().await; let ann = join(&t, "ann@example.com", "member").await; let b = board(&t, "main").await; let web = sink().await;
     let h = t.post("/webhooks", json!({"url": web.url})).await; let a = auto(&t, &b, json!({"type": "webhook_received"}), json!([{"type": "create_item", "name": "x"}])).await; let d = t.post("/r/docs", json!({"title": "D"})).await; let l = t.post("/share-links", json!({"object_type": "doc", "object_id": d["id"]})).await;
-    let e = t.get("/org/export").await.to_string(); for s in [&h["secret"], &a["hook_token"], &l["token"], &json!("password_hash")] { assert!(!e.contains(s.as_str().unwrap()), "{s}"); } assert!(e.contains("ann@example.com"));
+    let e = t.get("/org/export").await.to_string(); for s in [&h["secret"], &json!(a["hook_url"].as_str().unwrap().rsplit('/').next().unwrap()), &l["token"], &json!("password_hash")] { assert!(!e.contains(s.as_str().unwrap()), "{s}"); } assert!(e.contains("ann@example.com"));
     let team = t.post("/r/teams", json!({"name": "Ops"})).await["id"].as_str().unwrap().to_string(); t.put(&format!("/teams/{team}/members"), json!({"user_ids": [ann.user], "lead_ids": [t.user]})).await;
     assert_eq!(t.req(Method::PUT, &format!("/teams/{team}/members"), json!({"user_ids": [uuid::Uuid::new_v4()]})).await.0, StatusCode::UNPROCESSABLE_ENTITY); assert_eq!(ann.req(Method::PUT, &format!("/teams/{team}/members"), json!({"user_ids": []})).await.0, StatusCode::FORBIDDEN);
 }

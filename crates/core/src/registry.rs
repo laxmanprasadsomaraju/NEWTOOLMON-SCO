@@ -131,6 +131,13 @@ pub static REGISTRY: LazyLock<Vec<Resource>> = LazyLock::new(|| resources! {
     "links" "link" "Links" Ontology "link-2" "type_key" "-created_at" { "type_key:text! from_type:text! from_id:uuid! to_type:text! to_id:uuid! data:json" }
     "metrics" "metric" "Metrics" Ontology "sigma" "name" "name" { "key:text! name:text! description:long source:text! measure:json! dimensions:tags filter:json format:text synonyms:tags certified:bool" }
     "custom_fields" "custom_field" "Custom fields" Admin "text-cursor-input" "name" "resource,position" { "resource:text! key:text! name:text! type:text! settings:json required:bool position:num" }
+    // ── privacy ──
+    "privacy_requests" "privacy_request" "Privacy requests" Privacy "inbox" "subject_email" "due_date" { "kind:enum(access|export|rectify|erase|restrict|object|portability|withdraw)! subject_email:text! subject_name:text place:text message:long received_on:date due_date:date status:enum(unconfirmed|open|done|refused)~ source:enum(form|staff)~ decision:long~ confirmed_at:datetime~ completed_at:datetime~ copy_until:datetime~" }
+    "retention_rules" "retention_rule" "Retention rules" Privacy "calendar-x" "name" "name" { "name:text! object_type:enum(contacts|activities|documents|agreements|events|email_outbox|notifications|import_rows|privacy_requests)! counts_from:enum(created|last_activity|issued|ended|completed)! months:int! action:enum(erase|anonymise) reason:long active:bool previewed_at:datetime~ last_run_at:datetime~ last_count:int~" }
+    "legal_holds" "legal_hold" "Legal holds" Privacy "lock" "name" "-created_at" { "name:text! reason:long person_email:text object_type:text object_id:uuid ends_on:date" }
+    "processing_activities" "processing_activity" "Processing register" Privacy "clipboard-list" "name" "name" { "name:text! purpose:long people:long data:long recipients:long kept_where:long keep_for:long legal_basis:long security:long" }
+    "breaches" "breach" "Breach log" Privacy "siren" "title" "-discovered_at" { "title:text! description:long discovered_at:datetime! assessed_at:datetime places:tags people_affected:int data_kinds:long high_risk:bool status:enum(open|closed) authority_told_at:datetime people_told_at:datetime actions:long" }
+    "suppressions" "suppression" "Do-not-contact list" Privacy "mail-x" "email" "email" { "email:text! reason:enum(objected|withdrawn|unsubscribed|bounced|manual) note:long" }
 });
 
 /// Tables with bespoke endpoints; listed so refs to them resolve to a label and an ontology object.

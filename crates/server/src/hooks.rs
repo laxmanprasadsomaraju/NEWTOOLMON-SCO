@@ -1,5 +1,5 @@
 //! Where domain modules attach rules to generic CRUD. Keep each arm a one-line call into its module.
-use crate::{agreements::rules as agreements, automation, boards, business, ctx::Tx, error::Result, insight, platform::{custom, docs}};
+use crate::{agreements::rules as agreements, automation, boards, business, ctx::Tx, error::Result, insight, platform::{custom, docs}, privacy};
 use keystead_core::registry::Resource;
 use serde_json::{Map, Value};
 use uuid::Uuid;
@@ -15,6 +15,7 @@ pub async fn before_write(tx: &mut Tx, r: &Resource, body: &mut Map<String, Valu
     agreements::before_write(tx, r, body, old).await?;
     business::before_write(tx, r, body, old).await?;
     insight::before_write(tx, r, body, old).await?;
+    privacy::before_write(tx, r, body, old).await?;
     custom::before_write(tx, r.key, body, old).await
 }
 pub async fn after_write(tx: &mut Tx, r: &Resource, id: Uuid, old: Option<&Value>) -> Result<()> {

@@ -75,15 +75,29 @@ Variables: `{{company.name}}`, `{{contact.email}}`, `{{deal.value}}`, `{{documen
 
 ## Who builds what
 `crates/paper` is a plain library without a database: rendering, PDF overlay, sealing, timestamps, checking, provider client. The engine (`crates/server/src/agreements`) owns state, access and evidence. `crates/server/src/privacy` owns requests, erasure, retention, holds, register and breaches.
+Types are in `crates/paper/src/types.rs`; nothing in it opens a file or a connection.
 ```rust
 // crates/paper
-pub fn render(doc: &Doc, brand: &Brand) -> Result<Vec<u8>>;                 // rich content, quote table, fields → tagged PDF; any script
-pub fn certificate(c: &Certificate, brand: &Brand) -> Result<Vec<u8>>;      // evidence as pages
-pub fn inspect(pdf: &[u8]) -> Result<PdfInfo>;                              // pages {w,h,rotation}, encrypted, signed, existing form fields; refuses malformed
-pub fn overlay(pdf: &[u8], marks: &[Mark]) -> Result<Vec<u8>>;              // values and signatures at fractions of a page, honours rotation and crop box
-pub fn merge(parts: &[&[u8]]) -> Result<Vec<u8>>;
+pub fn render(doc: &Doc, brand: &Brand) -> Result<Rendered>;                // {pdf, fields:[{id,page,x,y,w,h}]}: tagged PDF, any script, same input ⇒ same bytes
+pub fn certificate(c: &Certificate, brand: &Brand) -> Result<Vec<u8>>;      // evidence as pages; labels in 14 languages (`label`)
+pub fn inspect(pdf: &[u8]) -> Result<PdfInfo>;                              // pages {w,h,rotation}, encrypted, signed, active (scripts), form fields; refuses malformed
+pub fn overlay(pdf: &[u8], marks: &[Mark]) -> Result<Vec<u8>>;              // fractions of the page as seen, first page is 1; only ever adds to the file
+pub fn merge(parts: &[&[u8]]) -> Result<Vec<u8>>;                           // refuses a signed first file
+pub fn image_info(bytes: &[u8]) -> Result<(u32, u32)>;                      // really decodes PNG/JPEG
+pub fn missing_glyphs(text: &str) -> Vec<char>; pub fn add_fonts(dir: &Path) -> Result<usize>;
 pub async fn seal(pdf: &[u8], signer: &dyn Signer, tsa: Option<&Tsa>, info: &SealInfo) -> Result<Vec<u8>>; // PAdES, incremental update
-pub fn verify(pdf: &[u8]) -> Result<Vec<SealReport>>;                       // every signature, whether it covers the whole file, chain, timestamp
-pub fn self_made(org: &str) -> Result<Identity>; pub fn from_pkcs12(bytes: &[u8], password: &str) -> Result<Identity>;
-pub struct Csc { .. }                                                       // implements Signer over the provider API
+pub fn prepare(pdf, chain, algorithm, info) -> Result<Prepared>;            // the two halves of seal, for approval elsewhere in between
+pub async fn finish(p: &Prepared, signature: &[u8], tsa: Option<&Tsa>) -> Result<Vec<u8>>;
+pub fn verify(pdf: &[u8]) -> Result<Vec<SealReport>>; pub fn intact(reports: &[SealReport]) -> bool;
+pub fn self_made(org: &str) -> Result<Identity>; pub fn from_pkcs12(bytes: &[u8], password: &str) -> Result<Identity>; // Identity::to_bytes is secret
+pub struct Csc { .. }                                                       // provider API v2 over the caller's `Http`; `Csc::signer` gives a Signer
 ```
+
+### How paper works
+- **Pages** come from the Typst compiler with one fixed template (`src/template.typ`). Text travels as data (`sys.inputs`), never as source, and the compiler gets no files, packages, network or clock.
+- **Fonts** are in the binary (about 13 MB, OFL, `crates/paper/fonts/README.md`): Noto Sans for Latin, Greek, Cyrillic, Arabic, Hebrew, Thai, nine Indian scripts, Armenian, Georgian, Ethiopic, Khmer, Lao and Myanmar; one Chinese/Japanese/Korean file cut down to about 11,000 characters plus all Hangul, with each language's own shapes. Rarer characters need a complete Noto Sans CJK in a folder given to `add_fonts`; `missing_glyphs` finds them before sending. CJK has one weight, so bold prints regular.
+- **Marks** keep the uploaded bytes and add to the end. On a file that is already signed they become locked annotations: the earlier signature still holds for its own part, but strict checkers call this a later change. Put all marks on first where possible.
+- **Sealing** is PAdES B-B, or B-T with a timestamp. No revocation data is stored (B-LT/B-LTA), so a certificate withdrawn later isn't noticed.
+- **Checking**: ask `intact`. `ok` alone says a signature holds for *its* bytes; only `covers_whole_file` on the last one says nothing was added. There is no trust list: `declares` is what a certificate says about itself. A stripped timestamp leaves a valid seal without one, so compare with what was recorded at sealing.
+- **Limits**: files 100 MB, unpacked 200 MB, 15 s, 5,000 pages, 50 signatures; text 2 MB, 12 levels deep; pictures 10 MB and 40 million pixels.
+- **Provider**: hashes only, https only, PKCE. `Credential.level` is read from the certificate's QcStatements: qualified needs a qualified certificate, a key in a qualified device and the signature type; seals and certificates under another country's law give nothing. `finish` refuses a signature that doesn't fit the certificate.

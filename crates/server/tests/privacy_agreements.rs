@@ -41,6 +41,8 @@ async fn retention_removes_old_agreements_as_a_whole() {
     let rule = one(&t, "select id from retention_rules where object_type = 'agreements'").await["id"].as_str().unwrap().to_string();
     keystead_server::privacy::run_due(&t.app).await.unwrap(); t.get(&format!("{path}/full")).await;
     assert_eq!(t.post(&format!("/privacy/retention/{rule}/preview"), json!({})).await["count"], 1); t.patch(&format!("/r/retention_rules/{rule}"), json!({"active": true})).await;
+    // A hold on one signer keeps the whole agreement.
+    let hold = t.post("/r/legal_holds", json!({"name": "Case", "person_email": "ada@sign.example"})).await; keystead_server::privacy::run_due(&t.app).await.unwrap(); t.get(&format!("{path}/full")).await; t.del(&format!("/r/legal_holds/{}", hold["id"].as_str().unwrap())).await; sql(&t, "update retention_rules set last_run_at = null").await;
     keystead_server::privacy::run_due(&t.app).await.unwrap();
     assert_eq!(t.req(Method::GET, &format!("{path}/full"), Value::Null).await.0, StatusCode::NOT_FOUND); t.get(&format!("{running}/full")).await;
     let g = id(&a["agreement"]); assert_eq!(one(&t, &format!("select (select count(*) from agreement_events where agreement_id = '{g}') e, (select count(*) from files where object_id = '{g}') f")).await, json!({"e": 0, "f": 0}));

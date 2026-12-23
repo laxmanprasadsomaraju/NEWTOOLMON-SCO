@@ -155,3 +155,11 @@ async fn pictures_need_to_be_yours_to_show() {
     let (hers, his) = (up(&t).await, up(&m).await); let with = |f: &str| json!({"title": "x", "content": {"type": "doc", "content": [{"type": "image", "attrs": {"src": format!("/api/v1/files/{f}/content")}}]}});
     m.post("/r/agreements", with(&his)).await; m.fails(Method::POST, "/r/agreements", with(&hers), 422).await; m.fails(Method::POST, "/r/agreement_templates", json!({"name": "x", "content": with(&hers)["content"]}), 422).await;
 }
+
+#[tokio::test]
+async fn duties_recur_and_sent_agreements_are_kept() {
+    let t = boot().await; let a = t.sent(json!({}), &[person("Ada", 1)]).await; let path = format!("/r/agreements/{}", id(&a["agreement"]));
+    let o = t.post("/r/obligations", json!({"agreement_id": a["agreement"]["id"], "title": "Report", "due_date": "2027-01-31", "recurring": "monthly"})).await; let p = format!("/r/obligations/{}", id(&o));
+    t.patch(&p, json!({"status": "done"})).await; t.patch(&p, json!({"status": "done"})).await; let l = t.get("/r/obligations?sort=due_date").await; assert_eq!(l["total"], 2, "one next duty, once"); assert_eq!((l["data"][1]["due_date"].as_str(), l["data"][1]["status"].as_str()), (Some("2027-02-28"), Some("open")));
+    t.fails(Method::DELETE, &path, Value::Null, 409).await; t.post(&at(&a, "/void"), json!({"reason": "x"})).await; t.del(&path).await; assert_eq!(t.get("/r/obligations").await["total"], 0); t.fails(Method::GET, &at(&a, "/full"), Value::Null, 404).await;
+}

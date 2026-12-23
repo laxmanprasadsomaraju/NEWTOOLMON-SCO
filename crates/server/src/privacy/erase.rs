@@ -156,7 +156,7 @@ async fn references(tx: &mut Tx, pass: &Pass<'_>, out: &mut Report) -> Result<()
         let mut n = 0;
         // What a rule protects keeps its content; only the link to the account changes.
         for (set, filter) in [(all, format!("not {rule}")), (only_ids, rule.clone())] {
-            if set.is_empty() || (filter == "(false)") { continue; }
+            if set.is_empty() || filter == "(false)" || (filter == rule && pass.stand_in.is_none()) { continue; }
             n += pass.run(tx, &format!("update {} t set {} where {} and {hit} and {filter} and not {hold} returning null::text", t.name, set.join(", "), cat.scope(t.name))).await?.len();
         }
         if n > 0 && !out.goes.iter().any(|g| g.what == t.label) { out.goes.push(Goes { what: t.label, how: "mentions replaced", count: n as u64 }); }

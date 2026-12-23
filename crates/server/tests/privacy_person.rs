@@ -143,7 +143,7 @@ async fn agents_need_to_confirm() {
     assert!(call("preview_erase", json!({"email": ANN})).await.to_string().contains("goes"));
     for a in [json!({"email": ANN}), json!({"email": ANN, "confirm": false})] { assert!(call("erase_person", a).await.to_string().contains("confirm")); }
     assert_eq!(t.get(&format!("/r/contacts/{}", w.ann)).await["email"], ANN);
-    call("erase_person", json!({"email": ANN, "confirm": true})).await;
+    let r = call("erase_person", json!({"email": ANN, "confirm": true})).await; assert!(r.to_string().contains("goes"), "{r}");
     assert_eq!(t.get(&format!("/r/contacts/{}", w.ann)).await["name"], "Removed person");
 }
 
@@ -153,7 +153,7 @@ async fn the_content_admin_copy_is_covered() {
     // As Payload's own migration makes it.
     sql(t, "create schema payload").await; sql(t, "create table payload.users (id serial primary key, core_id varchar not null, org_id varchar not null, email varchar not null, name varchar, role varchar, updated_at timestamptz not null default now(), created_at timestamptz not null default now())").await;
     for (id, o, e) in [(max.user.to_string(), org.clone(), "max@example.com"), (max.user.to_string(), uuid::Uuid::new_v4().to_string(), "max@example.com"), (t.user.to_string(), org, "someone@example.com")] { sql(t, &format!("insert into payload.users (core_id, org_id, email, name) values ('{id}', '{o}', '{e}', 'Content copy')")).await; }
-    let me = json!({"email": "max@example.com"});
+    let me = json!({"email": "max@example.com"}); t.del(&format!("/org/members/{}", max.user)).await;
     assert!(t.post("/privacy/find", me.clone()).await.to_string().contains("Content admin accounts")); assert!(t.post("/privacy/export", me).await.to_string().contains("Content copy"));
     assert!(t.post("/privacy/erase-preview", json!({"email": "max@example.com"})).await["goes"].to_string().contains("Content admin accounts")); assert_eq!(one(t, "select count(*) n from payload.users").await["n"], 3);
     t.post("/privacy/erase", json!({"email": "max@example.com", "confirm": true})).await;

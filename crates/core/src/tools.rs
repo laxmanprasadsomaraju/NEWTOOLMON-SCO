@@ -93,7 +93,7 @@ pub static TOOLS: LazyLock<Vec<Tool>> = LazyLock::new(|| {
     "find_person" "Find what is held about a person" Read "POST" "/privacy/find" "Counts everything the organisation holds about one person, by email address: their own records, links and mentions in text. Admins only." { "email:string!" "The person's email address." }
     "preview_erase" "Preview erasing a person" Read "POST" "/privacy/erase-preview" "Shows what erasing this person would remove, what has to stay and why. Changes nothing. Always call it and show the result before erase_person. Admins only." { "email:string!" "The person's email address." }
     "erase_person" "Erase a person" Destructive "POST" "/privacy/erase" "Erases a person for good: clears their records and replaces their name and address everywhere. It can't be undone. Call preview_erase first and send confirm only after a human has agreed. Admins only." { "email:string!" "The person's email address." "confirm:bool!" "Must be true." }
-    "carry_out_privacy_request" "Carry out a privacy request" Destructive "POST" "/privacy/requests/{id}/carry-out" "Does what an open privacy request asks and tells the person: releases their copy, erases, restricts, or stops messages. Erasing needs confirm: true. Admins only." { "id:string!" "Request id, from list_records with resource privacy_requests." "confirm:bool" "True to erase, after a human has agreed." "note:string" "Text for the person. Needed when their data was corrected." }
+    "carry_out_privacy_request" "Carry out a privacy request" Destructive "POST" "/privacy/requests/{id}/carry-out" "Does what an open privacy request asks and tells the person: releases their copy, erases, restricts, or stops messages. Needs confirm: true. Admins only." { "id:string!" "Request id, from list_records with resource privacy_requests." "confirm:bool" "Must be true, after a human has agreed." "note:string" "Text for the person. Needed when their data was corrected." }
     "list_notifications" "Notifications" Read "GET" "/notifications" "Your notifications and the unread count." { "unread:bool" "Only unread ones." }
     "mark_notifications_read" "Mark notifications read" Write "POST" "/notifications/read" "Marks notifications as read." { "ids:strings" "Notification ids." "all:bool" "Mark everything read." }
     // ── docs ──
@@ -157,7 +157,7 @@ impl Tool {
         json!({"type": "object", "properties": props, "required": self.params.iter().filter(|p| p.required).map(|p| p.name).collect::<Vec<_>>(), "additionalProperties": false})
     }
 
-    /// Reaches people outside the organisation, so it has to be confirmed.
+    /// Reaches people outside the organisation or erases someone, so it has to be confirmed.
     pub fn confirms(&self) -> bool { self.params.iter().any(|p| p.name == "confirm") }
     /// Checks the arguments and builds the HTTP call. Errors are written for the model that made the mistake.
     pub fn call(&self, args: &Value) -> Result<Call, String> {
@@ -178,8 +178,11 @@ impl Tool {
             if !ok { return Err(format!("`{}` has the wrong type. {}{}", p.name, if let Ty::Enum(o) = &p.ty { format!("Use one of {}. ", o.join(", ")) } else { String::new() }, p.help)); }
             rest.insert(p.name.into(), v.clone());
         }
+        let private = self.confirms() && self.path.starts_with("/privacy/");
         // Reaching people outside needs a person's yes; a dry run reaches nobody.
-        if self.confirms() && rest.shift_remove("confirm") != Some(Value::Bool(true)) && rest.get("dry_run") != Some(&Value::Bool(true)) { return Err(format!("{} acts outside the organisation. Tell the user exactly what will happen, and call it again with confirm: true once they agree.", self.title)); }
+        if self.confirms() && rest.shift_remove("confirm") != Some(Value::Bool(true)) && rest.get("dry_run") != Some(&Value::Bool(true)) { return Err(format!("{} {}. Tell the user exactly what will happen, and call it again with confirm: true once they agree.", self.title, if private { "changes or removes someone's data" } else { "acts outside the organisation" })); }
+        // These handlers ask for it themselves, whoever calls them.
+        if private { rest.insert("confirm".into(), true.into()); }
         for (k, v) in self.defaults { rest.entry(*k).or_insert_with(|| (*v).into()); }
         let mut path = String::new();
         for (i, seg) in self.path.split('/').enumerate() {

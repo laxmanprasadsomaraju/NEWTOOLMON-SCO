@@ -17,8 +17,9 @@ async fn every_table_says_where_personal_data_can_be() {
         let Some(m) = MAP.iter().find(|m| m.name == table) else { wrong.push(format!("{table} isn't declared (column {col})")); continue };
         match m.cols.iter().find(|c| c.0 == col) { None => wrong.push(format!("{table}.{col} ({ty}) isn't declared")), Some((_, K::Nothing)) if ty == "uuid" || ty == "_uuid" => wrong.push(format!("{table}.{col} points at people")), _ => {} }
     }
+    let all: Vec<(String, String)> = sqlx::query_as("select table_name::text, column_name::text from information_schema.columns where table_schema = 'core'").fetch_all(&mut *x.c).await.unwrap();
     for m in MAP.iter() {
-        for (c, _) in &m.cols { if !cols.iter().any(|x| x.0 == m.name && x.1 == *c) { wrong.push(format!("{}.{c} is declared but doesn't exist", m.name)); } }
+        for (c, _) in &m.cols { if !all.iter().any(|x| x.0 == m.name && x.1 == *c) { wrong.push(format!("{}.{c} is declared but doesn't exist", m.name)); } }
         if NOTHING.contains(&m.name) { wrong.push(format!("{} is in both lists", m.name)); }
         if matches!(m.rows, Rows::Delete | Rows::Clear(_)) && m.of(&[K::Email, K::Who, K::About]).is_empty() { wrong.push(format!("{} has no column that says whose row it is", m.name)); }
     }

@@ -34,6 +34,9 @@ pub async fn held(tx: &mut Tx, cat: &Catalog) -> Result<Held> {
             _ => {}
         }
     }
+    // An agreement can't lose one of its signers, so holding a signer holds it.
+    let more: Vec<Uuid> = sqlx::query_scalar("select agreement_id from agreement_recipients where id = any($1)").bind(ids.iter().copied().collect::<Vec<_>>()).fetch_all(&mut *tx.c).await?;
+    ids.extend(more);
     // Company → deal → document → line is as deep as ownership goes.
     let mut fresh: Vec<Uuid> = ids.iter().copied().collect();
     for _ in 0..4 {

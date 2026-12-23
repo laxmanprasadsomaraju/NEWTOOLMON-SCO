@@ -197,6 +197,8 @@ pub async fn after_write(tx: &mut Tx, doc: Uuid, old: Option<&Value>) -> Result<
     let d = load(tx, doc).await?;
     let was = old.and_then(|o| o["status"].as_str());
     if d.status == "draft" || was == Some("draft") { lines::recalc(tx, doc, false).await?; }
+    // A new due date can make a late invoice timely again, or the reverse.
+    if was == Some(d.status.as_str()) && matches!(d.kind.as_str(), "invoice" | "bill") && matches!(d.status.as_str(), "sent" | "viewed" | "received" | "partially_paid" | "overdue") && old.is_some_and(|o| date(&o["due_date"]) != d.due_date) { return payments::settle(tx, doc).await; }
     if was.is_none_or(|w| w == d.status) { return Ok(()); }
     match d.status.as_str() {
         "pending_approval" => super::actions::ask(tx, &d, &[], None).await?,

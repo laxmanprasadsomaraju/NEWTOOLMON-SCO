@@ -43,28 +43,31 @@ pub async fn from_work(tx: &mut Tx, b: &Work) -> Result<Value> {
     let made = id_of(&made)?;
     let d = load(tx, made).await?;
     if fx(tx, Some(&d.currency), d.issue_date).await?.is_none() { return no_rate("currency", &d.currency); }
-    let there = |base: Decimal| money::round2(base / d.fx_rate);
+    // Work and expenses were valued on their own day; going back at that day's rate gives the price that was agreed.
+    let mut days: BTreeMap<NaiveDate, Decimal> = BTreeMap::new();
+    for day in entries.iter().map(|e| e.first).chain(expenses.iter().map(|e| e.5)) { if !days.contains_key(&day) { let r = fx(tx, Some(&d.currency), day).await?.unwrap_or(d.fx_rate); days.insert(day, r); } }
+    let there = |base: Decimal, day: NaiveDate| money::round2(base / days.get(&day).copied().unwrap_or(d.fx_rate));
     let tax: Decimal = sqlx::query_scalar("select rate from taxes where is_default and deleted_at is null order by created_at limit 1").fetch_optional(&mut *tx.c).await?.unwrap_or_default();
 
     // One line per group and rate, so quantity × price is exactly the work done.
     type Key = (Option<String>, Option<Uuid>, Decimal);
     let mut groups: BTreeMap<Key, Vec<&Entry>> = BTreeMap::new();
-    for e in &entries { groups.entry((e.group_name.clone(), e.group_key, e.bill_rate)).or_default().push(e); }
+    for e in &entries { groups.entry((e.group_name.clone(), e.group_key, there(e.bill_rate, e.first))).or_default().push(e); }
     let mut position = 0;
     for ((name, _, rate), es) in groups {
         let minutes: Decimal = es.iter().map(|e| Decimal::from(e.minutes)).sum();
-        let hours = (minutes / Decimal::from(60)).round_dp(4);
+        let hours = (minutes / Decimal::from(60)).round_dp(8);
         let cost: Decimal = es.iter().map(|e| Decimal::from(e.minutes) * e.cost_rate).sum::<Decimal>() / minutes;
         let (from, to) = (es.iter().map(|e| e.first).min(), es.iter().map(|e| e.first).max());
         let same_role = es.iter().all(|e| e.job_role_id == es[0].job_role_id);
         position += 1;
-        let line = insert_line(tx, made, position, &New { name: name.unwrap_or_else(|| "Time worked".into()), description: from.zip(to).map(|(f, t)| if f == t { f.to_string() } else { format!("{f} to {t}") }), quantity: hours, unit: "h".into(), unit_price: there(rate), unit_cost: (cost / d.fx_rate).round_dp(4), tax_rate: tax, hours: money::round2(hours), job_role_id: es[0].job_role_id.filter(|_| same_role), ..Default::default() }).await?;
+        let line = insert_line(tx, made, position, &New { name: name.unwrap_or_else(|| "Time worked".into()), description: from.zip(to).map(|(f, t)| if f == t { f.to_string() } else { format!("{f} to {t}") }), quantity: hours, unit: "h".into(), unit_price: rate, unit_cost: (cost / d.fx_rate).round_dp(4), tax_rate: tax, hours: money::round2(hours), job_role_id: es[0].job_role_id.filter(|_| same_role), ..Default::default() }).await?;
         sqlx::query("update time_entries set document_line_id = $2, status = 'invoiced' where id = any($1)").bind(es.iter().map(|e| e.id).collect::<Vec<_>>()).bind(line).execute(&mut *tx.c).await?;
     }
     for (id, name, amount, markup, account, date) in expenses {
         position += 1;
         let price = money::pct_of(amount, Decimal::ONE_HUNDRED + markup).unwrap_or(amount);
-        let line = insert_line(tx, made, position, &New { name, description: Some(date.to_string()), quantity: Decimal::ONE, unit: "pc".into(), unit_price: there(price), unit_cost: there(amount), tax_rate: tax, ledger_account_id: account, ..Default::default() }).await?;
+        let line = insert_line(tx, made, position, &New { name, description: Some(date.to_string()), quantity: Decimal::ONE, unit: "pc".into(), unit_price: there(price, date), unit_cost: there(amount, date), tax_rate: tax, ledger_account_id: account, ..Default::default() }).await?;
         sqlx::query("update expenses set document_line_id = $2 where id = $1").bind(id).bind(line).execute(&mut *tx.c).await?;
     }
     lines::recalc(tx, made, true).await?;

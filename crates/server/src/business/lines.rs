@@ -1,7 +1,7 @@
 //! Document lines and the totals that follow from them.
 use super::{actions, documents::{Doc, load, need_draft}, util::*};
 use crate::{ctx::{Ctx, Tx}, crud, error::{Error, Result, bad, field}, events::{self, Ev}};
-use axum::{Json, extract::Path};
+use axum::{Json, extract::Path, http::HeaderMap};
 use keystead_core::{caps::{Access, Module}, money};
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
@@ -98,11 +98,19 @@ pub async fn release(tx: &mut Tx, lines: &[Uuid]) -> Result<()> {
 }
 
 /// `[line]`, in order. Lines with a known `id` are updated, the rest are added, and missing ones are removed.
-pub async fn replace_h(ctx: Ctx, Path(doc): Path<Uuid>, Json(rows): Json<Vec<Value>>) -> Result<Json<Value>> {
+/// `If-Match: <lines_version>` refuses the write when someone else changed the lines since they were read.
+pub async fn replace_h(ctx: Ctx, Path(doc): Path<Uuid>, headers: HeaderMap, Json(rows): Json<Vec<Value>>) -> Result<Json<Value>> {
     if rows.len() > 1000 { return bad("At most 1000 lines per document"); }
-    let mut tx = ctx.tx().await?; replace(&mut tx, doc, rows).await?;
+    let mut tx = ctx.tx().await?;
+    if let Some(seen) = headers.get("if-match").and_then(|h| h.to_str().ok()) {
+        sqlx::query("select 1 from documents where id = $1 for update").bind(doc).execute(&mut *tx.c).await?;
+        if version(&mut tx, doc).await? != seen { return Err(Error::Conflict("Someone else changed these lines while you were editing".into())); }
+    }
+    replace(&mut tx, doc, rows).await?;
     let v = actions::full(&mut tx, doc).await?; tx.commit().await?; Ok(Json(v))
 }
+/// Changes whenever what people edit on the lines changes; recalculated amounts don't count.
+pub async fn version(tx: &mut Tx, doc: Uuid) -> Result<String> { Ok(sqlx::query_scalar("select md5(coalesce(string_agg((to_jsonb(l) - 'updated_at' - 'amount' - 'tax_amount')::text, '' order by position, id), '')) from document_lines l where document_id = $1 and deleted_at is null").bind(doc).fetch_one(&mut *tx.c).await?) }
 pub async fn replace(tx: &mut Tx, doc: Uuid, rows: Vec<Value>) -> Result<()> {
     tx.who.need(Module::Finance, Access::Write)?;
     let d = load(tx, doc).await?; need_draft(&d)?;

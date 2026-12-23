@@ -14,6 +14,8 @@ const DP = 4, HUNDRED = 100n * 10n ** BigInt(DP)
 /** A number as an integer count of 1/10⁴ths, the finest step any input column stores. */
 const fixed = (v: number): bigint => { const n = Number.isFinite(v) ? Math.max(-1e14, Math.min(1e14, v)) : 0; return BigInt(n.toFixed(DP).replace('.', '')) }
 /** Divides, rounding half away from zero. */
+/** Quantities carry eight decimals: ten minutes is 0.16666667 h. */
+const QDP = 8, exact = (v: number): bigint => BigInt((Number.isFinite(v) ? Math.max(-1e12, Math.min(1e12, v)) : 0).toFixed(QDP).replace('.', ''))
 const div = (n: bigint, d: bigint) => { const neg = n < 0n, a = neg ? -n : n, q = (a * 2n + d) / (d * 2n); return neg ? -q : q }
 const p10 = (n: number) => 10n ** BigInt(n)
 const cents = (c: bigint) => Number(c) / 100
@@ -23,12 +25,12 @@ export function totals(lines: Priced[], documentDiscount: number): Totals {
   const out: LineTotal[] = []; let gross = 0n, sub = 0n, tax = 0n, cost = 0n, hours = 0n, optional = 0n
   const rates = new Map<number, { net: bigint; tax: bigint }>()
   for (const l of lines) {
-    const q = fixed(l.quantity)
-    // q·p·(100−d)/100 has 12 decimals before dividing by 100; bring it to cents.
-    const amount = div(q * fixed(l.unit_price) * (HUNDRED - fixed(l.discount_pct)), HUNDRED * p10(DP * 2 - 2))
+    const q = exact(l.quantity)
+    // Bring q·p·(100−d)/100 to cents.
+    const amount = div(q * fixed(l.unit_price) * (HUNDRED - fixed(l.discount_pct)), HUNDRED * p10(QDP + DP - 2))
     // The document discount lowers charges only: deductions and credits are already net.
     const net = amount > 0n ? div(amount * (HUNDRED - fixed(documentDiscount)), HUNDRED) : amount
-    const t = div(net * fixed(l.tax_rate), HUNDRED), c = div(q * fixed(l.unit_cost), p10(DP * 2 - 2)), counts = !l.optional || l.selected
+    const t = div(net * fixed(l.tax_rate), HUNDRED), c = div(q * fixed(l.unit_cost), p10(QDP + DP - 2)), counts = !l.optional || l.selected
     out.push({ amount: cents(amount), net: cents(net), tax: cents(t), cost: cents(c), counts })
     if (!counts) { optional += net; continue }
     gross += amount; sub += net; tax += t; cost += c; hours += fixed(l.hours)
@@ -50,6 +52,18 @@ export const fromRow = (r: Record<string, any>): Line => { // eslint-disable-lin
 export const isEmptyLine = (l: Line) => !l.name.trim() && !l.unit_price && !l.unit_cost && !l.description && !l.product_id && !l.job_role_id
 /** What PUT /documents/{id}/lines receives. Untouched blank rows are an editing aid, not data. */
 export const toPayload = (lines: Line[]) => lines.filter((l) => !isEmptyLine(l)).map(({ key: _k, _labels, ...l }, i) => ({ ...l, position: i + 1 }))
+/** Two people edited the same lines: their changes stay, ours go on top, field by field. `base` is what both started from. */
+export function mergeLines(base: Line[], mine: Line[], theirs: Line[]): Line[] {
+  const by = (l: Line[]) => new Map(l.filter((x) => x.id).map((x) => [x.id!, x])), b = by(base), t = by(theirs), m = by(mine)
+  const kept = mine.flatMap((l) => {
+    if (!l.id) return [l]
+    const was = b.get(l.id), now = t.get(l.id); if (!was) return [l]
+    const ours = Object.fromEntries(Object.entries(l).filter(([k, v]) => k !== '_labels' && v !== was[k as keyof Line]))
+    if (now) return [{ ...now, ...ours, key: l.key }]
+    return Object.keys(ours).some((k) => k !== 'key') ? [{ ...l, id: undefined }] : [] // removed there: only what we were working on comes back
+  })
+  return [...kept, ...theirs.filter((l) => l.id && !b.has(l.id) && !m.has(l.id))]
+}
 export const isTime = (unit: string) => /^(h|hr|hrs|hour|hours)$/i.test(unit.trim())
 /** Hours follow the quantity of hourly lines until someone sets them apart. */
 export function edit(l: Line, p: Partial<Line>): Line { const n = { ...l, ...p }; if ('hours' in p) return n; if (isTime(n.unit) && ('unit' in p || ('quantity' in p && l.hours === l.quantity))) n.hours = Math.max(0, n.quantity); else if ('unit' in p && isTime(l.unit)) n.hours = 0; return n }
@@ -85,6 +99,6 @@ export function parseNum(s: string): number | null {
   let t = s.replace(/[\s\u00a0'’]/g, ''); if (!t) return 0
   const c = t.lastIndexOf(','), d = t.lastIndexOf('.')
   if (c >= 0 && d >= 0) t = c > d ? t.replace(/\./g, '').replace(',', '.') : t.replace(/,/g, '')
-  else if (c >= 0) t = /^-?\d{1,3}(,\d{3}){2,}$/.test(t) ? t.replace(/,/g, '') : t.replace(',', '.')
+  else if (c >= 0) t = /^-?[1-9]\d{0,2}(,\d{3})+$/.test(t) ? t.replace(/,/g, '') : t.replace(',', '.')
   return /^-?(\d+\.?\d*|\.\d+)$/.test(t) ? Number(t) : null
 }

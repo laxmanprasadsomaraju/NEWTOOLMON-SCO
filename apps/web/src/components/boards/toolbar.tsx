@@ -1,0 +1,41 @@
+'use client'
+/** Search, people, filter, sort, group, columns, height and colour: the same controls for every view. */
+import { ArrowDown, ArrowUp, ArrowUpDown, EyeOff, Filter as FilterIcon, Group as GroupIcon, PaintBucket, Plus, Rows3, Save, Users, X } from 'lucide-react'
+import { forwardRef, useEffect, useState, type ComponentProps, type ReactNode } from 'react'
+import { GROUPABLE } from '@/lib/boards/cells'
+import { filterable } from '@/lib/boards/filters'
+import type { ColorRule, ViewType } from '@/lib/boards/types'
+import { cn, HUES } from '@/lib/format'
+import { Button, Checkbox, Menu, Popover, SearchInput, Select, Tip } from '@/components/ui'
+import { useBoard } from './context'
+import { FilterBuilder } from './filter-builder'
+import { Swatches } from './option-editor'
+import { PeoplePicker } from './pickers'
+import type { ViewState } from './view-state'
+
+const Tool = forwardRef<HTMLButtonElement, ComponentProps<typeof Button> & { on?: boolean }>(function Tool({ on, className, ...p }, ref) { return <Button ref={ref} variant="ghost" className={cn(on && 'bg-accent-soft text-accent-ink hover:bg-accent-soft', className)} {...p} /> })
+const Head = ({ children, onClear }: { children: ReactNode; onClear?: () => void }) => <div className="mb-2 flex items-center justify-between"><h3 className="text-sm">{children}</h3>{onClear && <Button size="xs" variant="ghost" onClick={onClear}>Clear</Button>}</div>
+const GROUPED = new Set<ViewType>(['table', 'list', 'timeline', 'cards', 'gantt']), TABLE = new Set<ViewType>(['table']), COLUMNS = new Set<ViewType>(['table', 'list'])
+
+export function Toolbar({ v, children, start }: { v: ViewState; children?: ReactNode; start?: ReactNode }) {
+  const { columns, can, me, shared } = useBoard(), t = v.view.type, sort = v.s.sort ?? [], group = v.s.group_by, groupables = columns.filter((c) => GROUPABLE.has(c.type)), [q, setQ] = useState(v.q)
+  useEffect(() => { const h = setTimeout(() => v.setQ(q), 220); return () => clearTimeout(h) }, [q]) // eslint-disable-line react-hooks/exhaustive-deps
+  return <div role="toolbar" aria-label="View options" className="no-print flex flex-wrap items-center gap-1 px-4 py-2 sm:px-6">{start}
+    <SearchInput value={q} onChange={setQ} placeholder="Search this board" className="mr-1 w-44" />
+    {!shared && <Popover trigger={<Tool icon={Users} on={v.people.length > 0}>Person{v.people.length > 0 && ` · ${v.people.length}`}</Tool>}><Head onClear={v.people.length ? () => v.setPeople([]) : undefined}>Show items of</Head>{me && <Button className="mb-2 w-full" aria-pressed={v.people.includes(me)} onClick={() => v.setPeople(v.people.length === 1 && v.people[0] === me ? [] : [me])}>Only mine</Button>}<PeoplePicker value={v.people} onPick={(p) => v.setPeople((p ?? []).map((x) => x.id))} /></Popover>}
+    <Popover className="w-[min(620px,95vw)] p-3" trigger={<Tool icon={FilterIcon} on={v.filters > 0}>Filter{v.filters > 0 && ` · ${v.filters}`}</Tool>}><Head onClear={v.filters ? () => v.set({ filter: {} }) : undefined}>Filter items</Head><FilterBuilder value={v.s.filter} onChange={(filter) => v.set({ filter })} /></Popover>
+    <Popover className="w-88 p-3" trigger={<Tool icon={ArrowUpDown} on={sort.length > 0}>Sort{sort.length > 0 && ` · ${sort.length}`}</Tool>}><Head onClear={sort.length ? () => v.set({ sort: [] }) : undefined}>Sort by</Head><div className="grid gap-2">{sort.map((r, i) => <div key={i} className="flex items-center gap-1.5"><Select aria-label="Column" className="h-7.5 flex-1 text-sm" value={r.field} options={filterable(columns).map((c) => ({ value: c.key, label: c.name }))} onChange={(f) => v.set({ sort: sort.map((x, k) => (k === i ? { ...x, field: f! } : x)) })} /><Button icon={r.desc ? ArrowDown : ArrowUp} onClick={() => v.set({ sort: sort.map((x, k) => (k === i ? { ...x, desc: !x.desc } : x)) })}>{r.desc ? 'Descending' : 'Ascending'}</Button><Button size="icon" variant="ghost" aria-label="Remove sort" icon={X} onClick={() => v.set({ sort: sort.filter((_, k) => k !== i) })} /></div>)}<Button variant="ghost" icon={Plus} className="justify-self-start" onClick={() => { const next = filterable(columns).find((c) => !sort.some((s) => s.field === c.key)); if (next) v.set({ sort: [...sort, { field: next.key, desc: false }] }) }}>Add sort</Button></div>{sort.length > 0 && t === 'table' && <p className="mt-2 text-xs text-ink-3">Dragging rows is off while a sort is applied.</p>}</Popover>
+    {GROUPED.has(t) && <Menu trigger={<Tool icon={GroupIcon} on={!!group}>Group{group && ` · ${columns.find((c) => c.key === group)?.name ?? ''}`}</Tool>} items={[{ label: 'Board groups', checked: !group, onSelect: () => v.set({ group_by: null }) }, 'separator', ...groupables.map((c) => ({ label: c.name, checked: c.key === group, onSelect: () => v.set({ group_by: c.key }) }))]} />}
+    {COLUMNS.has(t) && <Popover className="p-3" trigger={<Tool icon={EyeOff} on={v.hidden.size > 0}>Columns{v.hidden.size > 0 && ` · ${v.hidden.size} hidden`}</Tool>}><Head onClear={v.hidden.size ? () => v.keep({ hidden_columns: [] }) : undefined}>Columns shown</Head><div className="grid max-h-80 overflow-y-auto">{v.columns.map((c) => <label key={c.id} className="flex h-8 cursor-pointer items-center gap-2 rounded-md px-1.5 text-sm hover:bg-hover"><Checkbox label={c.name} checked={!v.hidden.has(c.key)} onChange={(on) => v.keep({ hidden_columns: on ? [...v.hidden].filter((k) => k !== c.key) : [...v.hidden, c.key] })} /><span className="truncate">{c.name}</span></label>)}</div></Popover>}
+    {TABLE.has(t) && <Menu trigger={<Tool icon={Rows3} aria-label="Row height" size="icon" />} items={[{ heading: 'Row height' }, ...(['compact', 'normal', 'tall'] as const).map((h) => ({ label: { compact: 'Compact', normal: 'Normal', tall: 'Tall' }[h], checked: (v.s.row_height ?? 'normal') === h, onSelect: () => v.keep({ row_height: h }) }))]} />}
+    {(t === 'table' || t === 'kanban' || t === 'cards' || t === 'calendar' || t === 'timeline' || t === 'gantt') && <ColorRules v={v} />}
+    {children}
+    {v.dirty && <span className="ml-auto flex items-center gap-1"><Button variant="ghost" onClick={v.reset}>Reset</Button>{v.canSave ? <Button icon={Save} onClick={() => void v.save()}>Save to view</Button> : <Tip label={can.structure ? 'This view is locked' : 'Only editors can change this view'}><span className="text-xs text-ink-3">Only you see this</span></Tip>}</span>}
+  </div>
+}
+function ColorRules({ v }: { v: ViewState }) {
+  const { columns } = useBoard(), rules = v.s.color_rules ?? [], put = (l: ColorRule[]) => v.set({ color_rules: l }), at = (i: number, p: Partial<ColorRule>) => put(rules.map((r, k) => (k === i ? { ...r, ...p } : r)))
+  return <Popover className="w-[min(640px,95vw)] p-3" trigger={<Tool icon={PaintBucket} on={rules.length > 0} aria-label="Conditional colours">{rules.length > 0 ? rules.length : ''}</Tool>}><Head onClear={rules.length ? () => put([]) : undefined}>Colour items when</Head>
+    <div className="grid gap-3">{rules.map((r, i) => <div key={i} className="grid gap-2 rounded-lg border border-line p-2.5"><div className="flex flex-wrap items-center gap-2"><Popover className="w-auto" trigger={<button aria-label="Rule colour" className="size-7 rounded-md" style={{ background: r.color }} />}><Swatches value={r.color} onPick={(color) => at(i, { color })} /></Popover><Select aria-label="What to colour" className="h-7.5 w-32 text-sm" value={r.scope} options={[{ value: 'row', label: 'Whole item' }, { value: 'cell', label: 'One cell' }]} onChange={(s) => at(i, { scope: s as 'row' | 'cell', column: s === 'cell' ? r.column ?? columns[0]?.key : undefined })} />{r.scope === 'cell' && <Select aria-label="Column" className="h-7.5 w-40 text-sm" value={r.column} options={columns.map((c) => ({ value: c.key, label: c.name }))} onChange={(c) => at(i, { column: c ?? undefined })} />}<Button size="icon" variant="ghost" className="ml-auto" aria-label="Remove rule" icon={X} onClick={() => put(rules.filter((_, k) => k !== i))} /></div><FilterBuilder value={r.filter} onChange={(filter) => at(i, { filter })} /></div>)}
+      <Button variant="ghost" icon={Plus} className="justify-self-start" onClick={() => put([...rules, { filter: {}, color: HUES[(rules.length + 2) % HUES.length]!, scope: 'row' }])}>Add rule</Button></div></Popover>
+}

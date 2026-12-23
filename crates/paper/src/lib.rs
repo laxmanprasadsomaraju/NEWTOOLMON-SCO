@@ -1,7 +1,7 @@
 //! Documents on paper: turns agreements into PDFs, puts values and signatures on them, seals them and checks them.
 //! No database, no file access and no network of its own: requests go through [`Http`], which the caller implements.
 mod certs;
-//mod csc;
+mod csc;
 mod der;
 mod fonts;
 mod identity;
@@ -16,7 +16,7 @@ mod types;
 mod verify;
 
 pub use certs::{Level, describe};
-//pub use csc::{Authorization, AuthorizeRequest, Credential, Csc, CscSigner, Service, Token, pkce};
+pub use csc::{Authorization, AuthorizeRequest, Credential, Csc, CscSigner, Service, Token, pkce};
 pub use fonts::{add_fonts, missing_glyphs};
 pub use identity::{Identity, from_pkcs12, self_made};
 pub use image::image_info;

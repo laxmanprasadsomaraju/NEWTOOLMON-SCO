@@ -35,6 +35,8 @@ struct Pack { data: Vec<u8>, at: HashMap<u32, usize> }
 
 impl<'a> Pdf<'a> {
     pub fn open(data: &'a [u8]) -> Result<Self> {
+        // Mail and web servers sometimes leave a few bytes in front; every reader skips them.
+        let data = &data[find(&data[..data.len().min(1024)], b"%PDF-").unwrap_or(0)..];
         match Self::strict(data) {
             Ok(p) if p.catalog().is_ok_and(|c| c.contains_key(b"Pages".as_slice())) => Ok(p),
             Err(e @ Error::TooLarge(_)) => Err(e),
@@ -251,7 +253,7 @@ fn unpredict(data: Vec<u8>, p: &Dict) -> Result<Vec<u8>> {
 }
 pub(crate) fn find(h: &[u8], n: &[u8]) -> Option<usize> {
     let mut i = 0;
-    while i + n.len() <= h.len() { match h[i..=h.len() - n.len()].iter().position(|b| *b == n[0]) { None => return None, Some(j) => { i += j; if h[i..].starts_with(n) { return Some(i); } i += 1; } } }
+    while i + n.len() <= h.len() { i += h[i..=h.len() - n.len()].iter().position(|b| *b == n[0])?; if h[i..].starts_with(n) { return Some(i); } i += 1; }
     None
 }
 fn rfind(h: &[u8], n: &[u8]) -> Option<usize> { (0..=h.len().checked_sub(n.len())?).rev().find(|i| h[*i..].starts_with(n)) }

@@ -29,6 +29,7 @@ fn marks_land_where_people_see_them() {
     assert!(matches!(overlay(&pdf, &[text(9, 0.0, 0.0, "x")]), Err(Error::Input(_))));
     assert!(matches!(overlay(&pdf, &[text(1, 0.9, f64::NAN, "x")]), Err(Error::Input(_))));
     assert_eq!(overlay(&pdf, &[]).unwrap(), pdf);
+    assert_eq!(inspect(&[b"\r\nX: y\r\n\r\n", &pdf[..]].concat()).unwrap(), info);
 }
 
 #[test]

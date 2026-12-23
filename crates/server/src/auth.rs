@@ -103,7 +103,7 @@ async fn logout(ctx: Ctx) -> Result<impl IntoResponse> {
 }
 pub async fn me(ctx: Ctx) -> Result<Json<Value>> {
     let v: Value = sqlx::query_scalar("select jsonb_build_object(
-        'user', to_jsonb(u) - 'password_hash' - 'totp_secret' - 'totp_last_step' - 'recovery_codes' - 'failed_logins' - 'locked_until', 'org', to_jsonb(o), 'role', m.role, 'grants', m.grants || m.bundle_grants, 'reach', m.reach, 'must_setup_2fa', o.require_2fa and not u.totp_enabled,
+        'user', to_jsonb(u) - 'password_hash' - 'totp_secret' - 'totp_last_step' - 'recovery_codes' - 'failed_logins' - 'locked_until', 'org', case when m.role = 'guest' then org_outside(o) else to_jsonb(o) end, 'role', m.role, 'grants', m.grants || m.bundle_grants, 'reach', m.reach, 'must_setup_2fa', o.require_2fa and not u.totp_enabled,
         'orgs', (select jsonb_agg(jsonb_build_object('id', o2.id, 'name', o2.name, 'role', m2.role)) from memberships m2 join orgs o2 on o2.id = m2.org_id where m2.user_id = u.id and m2.active))
         from users u, orgs o, memberships m where u.id = $1 and o.id = $2 and m.org_id = o.id and m.user_id = u.id").bind(ctx.user).bind(ctx.who.org).fetch_one(&ctx.app.pool).await?;
     let mut v = v; { let mut tx = ctx.tx().await?; v["portal"] = sqlx::query_scalar::<_, bool>("select exists(select 1 from portal_people where user_id = cur_user())").fetch_one(&mut *tx.c).await?.into(); }

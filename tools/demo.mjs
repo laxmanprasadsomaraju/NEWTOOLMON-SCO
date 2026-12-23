@@ -2,7 +2,7 @@
 // Fills a new organisation with a small agency's data, through the public API only.
 // Usage: node tools/demo.mjs [http://localhost:3000]   → prints the sign-in details.
 const base = (process.argv[2] ?? 'http://localhost:3000').replace(/\/$/, '') + '/api/v1'
-const run = Date.now().toString(36), password = `demo-${run}-${Math.random().toString(36).slice(2, 10)}`
+const run = Date.now().toString(36) + Math.random().toString(36).slice(2, 6), password = `demo-${run}-${Math.random().toString(36).slice(2, 10)}`
 const day = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10)
 class Person {
   async call(method, path, body) {

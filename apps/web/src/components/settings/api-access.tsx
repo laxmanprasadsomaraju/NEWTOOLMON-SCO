@@ -10,7 +10,7 @@ import { Button, Confirm, Dialog, Empty, ErrorState, FormField, IconButton, Inpu
 import { copy, CopyField } from './invite-dialog'
 import { Panel } from './parts'
 type Token = { id: string; name: string; prefix: string; scope: string; last_used_at: string | null; expires_at: string | null; created_at: string }
-function Code({ children, label }: { children: string; label: string }) { return <div className="relative"><pre className="overflow-x-auto rounded-md bg-sunken p-3 pr-11 font-mono text-xs leading-relaxed">{children}</pre><IconButton data-action="settings.api-access.copy" label={label} icon={Copy} className="absolute top-1.5 right-1.5" onClick={() => copy(children)} /></div> }
+function Code({ children, label }: { children: string; label: string }) { return <div className="relative"><pre className="overflow-x-auto rounded-md bg-sunken p-3 pr-11 font-mono text-xs leading-relaxed">{children}</pre><IconButton data-action="settings.api-access.copy" data-value={children.slice(0, 60)} label={label} icon={Copy} className="absolute top-1.5 right-1.5" onClick={() => copy(children)} /></div> }
 export function ApiAccess() {
   const q = useRows<Token>(['tokens'], '/auth/tokens'), del = useAction((id: string) => api.del(`/auth/tokens/${id}`), ['tokens']), [make, setMake] = useState(false), [gone, setGone] = useState<Token | null>(null), [origin, setOrigin] = useState(''); useEffect(() => setOrigin(location.origin), [])
   const http = JSON.stringify({ mcpServers: { keystead: { type: 'http', url: `${origin}/api/v1/mcp`, headers: { Authorization: 'Bearer ks_pat_YOUR_TOKEN' } } } }, null, 2), local = JSON.stringify({ mcpServers: { keystead: { command: 'keystead', args: ['mcp'] } } }, null, 2)

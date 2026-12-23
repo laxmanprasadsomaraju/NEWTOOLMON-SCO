@@ -19,7 +19,7 @@ export type ViewProps = { v: ViewState; items: Item[]; by?: Column }
 export const itemsLabel = (n: number, one: string) => `${n} ${n === 1 ? one.toLowerCase() : `${one.toLowerCase()}s`}`
 /** Labelled column select for view toolbars. */
 export function ColumnPick({ label, value, columns, onChange, none }: { label: string; value?: string; columns: Column[]; onChange: (k: string | undefined) => void; none?: string }) {
-  return <label className="flex items-center gap-1.5 text-sm text-ink-2"><span className="whitespace-nowrap">{label}</span><Select data-action="boards.view-bits.value" aria-label={label} className="h-7.5 w-36 text-sm" value={value ?? (none ? '' : undefined)} options={[...(none ? [{ value: '', label: none }] : []), ...columns.map((c) => ({ value: c.key, label: c.name }))]} onChange={(k) => onChange(k || undefined)} /></label>
+  return <label data-field={label.toLowerCase().replace(/\W+/g, "-")} className="flex items-center gap-1.5 text-sm text-ink-2"><span className="whitespace-nowrap">{label}</span><Select data-action="boards.view-bits.value" aria-label={label} className="h-7.5 w-36 text-sm" value={value ?? (none ? '' : undefined)} options={[...(none ? [{ value: '', label: none }] : []), ...columns.map((c) => ({ value: c.key, label: c.name }))]} onChange={(k) => onChange(k || undefined)} /></label>
 }
 /** A view that needs a column the board doesn't have offers to add it. */
 export function NeedsColumn({ type, title, body }: { type: ColumnType; title: string; body: string }) {

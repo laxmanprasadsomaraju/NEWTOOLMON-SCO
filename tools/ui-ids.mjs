@@ -8,7 +8,7 @@ import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..'), web = join(root, 'apps/web'), src = join(web, 'src'), ts = createRequire(join(web, 'package.json'))('typescript'), K = ts.SyntaxKind
 const MAP = join(root, 'crates/server/src/ui-map.json'), mode = process.argv[2] ?? 'check'
-const CONTROLS = { button: 'button', a: 'link', input: 'field', select: 'choice', textarea: 'field', summary: 'button', Button: 'button', IconButton: 'button', Link: 'link', Select: 'choice', MultiSelect: 'choice', Input: 'field', Textarea: 'field', SearchInput: 'field', Switch: 'switch', Checkbox: 'switch', RefPicker: 'choice', SaveInput: 'field', PasswordInput: 'field', TextLink: 'link', Tabs: 'tabs', Dialog: 'dialog', Confirm: 'dialog', Drawer: 'dialog' }
+const CONTROLS = { button: 'button', a: 'link', input: 'field', select: 'choice', textarea: 'field', summary: 'button', 'Command.Input': 'field', 'Command.Item': 'option', Button: 'button', Tool: 'button', IconButton: 'button', Link: 'link', Select: 'choice', MultiSelect: 'choice', Input: 'field', Textarea: 'field', SearchInput: 'field', Switch: 'switch', Checkbox: 'switch', RefPicker: 'choice', SaveInput: 'field', PasswordInput: 'field', TextLink: 'link', Tabs: 'tabs', Dialog: 'dialog', Confirm: 'dialog', Drawer: 'dialog' }
 const SKIP = /(\.test\.tsx?|components\/ui\/index\.tsx)$|\/\(payload\)\// // the kit passes on what it is given; the content admin is Payload's own
 const walk = (d) => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : /\.tsx?$/.test(e.name) ? [join(d, e.name)] : []))
 const slug = (s) => s.replace(/([a-z])([A-Z])/g, '$1-$2').toLowerCase().replace(/[’']/g, '').replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').split('-').slice(0, 6).join('-')
@@ -32,6 +32,8 @@ function words(e) {
 const ROLES = { button: 'button', tab: 'tabs', option: 'option', menuitem: 'option', radio: 'choice', checkbox: 'switch', switch: 'switch', link: 'link', slider: 'field', textbox: 'field', combobox: 'choice' }
 function kindOf(n) {
   const t = tagOf(n); if (CONTROLS[t]) return CONTROLS[t]; if (!/^[a-z]/.test(t)) return
+  if (attr(n, 'data-action') && ['gridcell', 'listitem'].includes(words(attr(n, 'role')?.initializer))) return 'cell' // it edits or opens on click
+  if (attr(n, 'data-action') && !attr(n, 'role') && !attr(n, 'onClick')) return 'button' // it says so itself
   const role = words(attr(n, 'role')?.initializer), click = attr(n, 'onClick')?.initializer?.getText(); return ROLES[role] ?? (click && !/^\{\s*\(?e\)?\s*=>\s*e\.(stopPropagation|preventDefault)\(\)\s*\}$/.test(click) ? 'button' : undefined)
 }
 /** What an unlabelled control is about: a property it shows, the function it calls, its icon. */

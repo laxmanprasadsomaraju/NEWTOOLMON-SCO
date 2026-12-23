@@ -43,6 +43,8 @@ async fn a_client_sees_their_shared_projects_and_nothing_else() {
     for p in [format!("/r/projects/{}", id(&a.project)), "/r/companies".into(), format!("/boards/{}", a.board.id), format!("/items/{i}"), pa.clone(), format!("/companies/{}/portal/people", id(&a.company)), "/r/documents".into(), "/reports/profitability".into(), "/r/portal_people".into()] { assert!(status(&ana, "GET", &p, Value::Null).await.is_client_error(), "{p}"); }
     assert!(!ana.get("/org/members").await.to_string().contains("bolt"), "one client doesn't learn who the others are"); assert!(!ana.get("/org/members").await.to_string().contains("\"bo\""));
     assert_eq!(ana.get("/org/members").await.as_array().unwrap().len(), 1, "nor who works here, beyond the people in their project");
+    t.patch("/org", json!({"settings": {"bank": "DE00 1234", "branding": {"color": "#123456"}}})).await;
+    for p in ["/org", "/auth/me"] { let v = ana.get(p).await.to_string(); assert!(!v.contains("DE00 1234") && v.contains("#123456"), "{p}: {v}"); } assert!(t.get("/org").await.to_string().contains("DE00 1234"));
     assert!(!ana.get("/search?q=a").await.to_string().contains("Acme site"));
     // Taking it back works at once.
     t.put(&pa, json!({"shares": null})).await; assert_eq!(status(&ana, "GET", &mine, Value::Null).await, StatusCode::NOT_FOUND);

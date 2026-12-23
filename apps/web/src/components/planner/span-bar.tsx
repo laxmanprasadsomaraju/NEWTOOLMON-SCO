@@ -4,8 +4,8 @@ import { dragSpan, place, type DragMode, type Span } from '@/lib/planner'
 import { cn, shortDate } from '@/lib/format'
 
 /** Bar on a day scale. Drag to move, drag an edge to resize, or use ←/→ (with Shift for the end date). Changes are reported once, on release. */
-export function SpanBar({ span, from, days, unit, color, dashed, label, top = 0, height = 26, disabled, onChange, onOpen, children, overRow }: {
-  span: Span; from: string; days: number; /** width of a day in px */ unit: number; color?: string; dashed?: boolean; label: string; top?: number; height?: number; disabled?: boolean
+export function SpanBar({ id, span, from, days, unit, color, dashed, label, top = 0, height = 26, disabled, onChange, onOpen, children, overRow }: {
+  id?: string; span: Span; from: string; days: number; /** width of a day in px */ unit: number; color?: string; dashed?: boolean; label: string; top?: number; height?: number; disabled?: boolean
   onChange: (s: Span, row?: string) => void; onOpen: () => void; children?: ReactNode; /** reports the row (data-row) under the pointer while moving */ overRow?: (row: string | null) => void
 }) {
   const [live, setLive] = useState<Span | null>(null); const drag = useRef<{ x: number; y: number; mode: DragMode; row: string | null; moved: boolean } | null>(null); const shown = live ?? span; const p = place(shown, from, days); if (!p) return null
@@ -16,7 +16,7 @@ export function SpanBar({ span, from, days, unit, color, dashed, label, top = 0,
   const cancel = () => { drag.current = null; setLive(null); overRow?.(null) }
   const key = (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen() } else if (e.key === 'Escape' && drag.current) cancel(); else if (!disabled && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); e.stopPropagation(); onChange(dragSpan(span, e.shiftKey ? 'end' : 'move', e.key === 'ArrowLeft' ? -1 : 1)) } }
   const edge = 'absolute inset-y-0 w-2 touch-none cursor-ew-resize opacity-0 group-hover/bar:opacity-100 bg-black/15 dark:bg-white/25'
-  return <div data-action="planner.span-bar.to" role="button" tabIndex={0} aria-label={`${label}, ${shortDate(shown.start_date)} to ${shortDate(shown.end_date)}`} title={`${label}\n${shortDate(shown.start_date)} – ${shortDate(shown.end_date)}`} onKeyDown={key} onPointerDown={down('move')} onPointerMove={move} onPointerUp={up} onPointerCancel={cancel}
+  return <div data-action="planner.span-bar.to" data-value={id} role="button" tabIndex={0} aria-label={`${label}, ${shortDate(shown.start_date)} to ${shortDate(shown.end_date)}`} title={`${label}\n${shortDate(shown.start_date)} – ${shortDate(shown.end_date)}`} onKeyDown={key} onPointerDown={down('move')} onPointerMove={move} onPointerUp={up} onPointerCancel={cancel}
     style={{ left: p.at * unit + 1, width: Math.max(6, p.len * unit - 2), top, height, '--c': color ?? 'var(--accent)' } as CSSProperties} className={cn('group/bar absolute z-[1] flex touch-none items-center overflow-hidden border bg-[color-mix(in_oklab,var(--c)_22%,var(--surface))] border-[color-mix(in_oklab,var(--c)_55%,var(--surface))] px-2 text-xs font-medium text-ink select-none', p.startsBefore ? 'rounded-l-none' : 'rounded-l-md', p.endsAfter ? 'rounded-r-none' : 'rounded-r-md', dashed && 'border-dashed bg-surface', !disabled && 'cursor-grab', live && 'z-10 cursor-grabbing opacity-90 shadow-2')}>
     <span className="truncate">{children ?? label}</span>{!disabled && <>{!p.startsBefore && <span aria-hidden className={cn(edge, 'left-0')} onPointerDown={down('start')} />}{!p.endsAfter && <span aria-hidden className={cn(edge, 'right-0')} onPointerDown={down('end')} />}</>}</div>
 }

@@ -16,7 +16,7 @@ pub fn routes() -> Router<App> {
 }
 
 async fn show(ctx: Ctx) -> Result<Json<Value>> {
-    Ok(Json(sqlx::query_scalar("select to_jsonb(o) from orgs o where id = $1").bind(ctx.who.org).fetch_one(&ctx.app.pool).await?))
+    Ok(Json(sqlx::query_scalar("select case when $2 then org_outside(o) else to_jsonb(o) end from orgs o where id = $1").bind(ctx.who.org).bind(ctx.who.role == "guest").fetch_one(&ctx.app.pool).await?))
 }
 async fn update(ctx: Ctx, Json(b): Json<Map<String, Value>>) -> Result<Json<Value>> {
     ctx.who.admin()?;

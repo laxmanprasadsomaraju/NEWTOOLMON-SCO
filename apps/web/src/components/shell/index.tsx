@@ -1,6 +1,6 @@
 'use client'
 import { useQuery } from '@tanstack/react-query'
-import { ChevronDown, ChevronRight, ChevronsUpDown, LogOut, Menu as MenuIcon, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Play, Plus, Search, Square, Sun, User } from 'lucide-react'
+import { ChevronDown, ChevronRight, ChevronsUpDown, FolderOpen, LogOut, Menu as MenuIcon, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Play, Plus, Search, Square, Sun, User } from 'lucide-react'
 import { useTheme } from 'next-themes'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
@@ -29,7 +29,7 @@ function NavItem({ l, slim, badge }: { l: NavLink; slim: boolean; badge?: number
 function Section({ title, children, slim }: { title: string; children: ReactNode; slim: boolean }) {
   const [open, setOpen] = useStored(`ks:nav:${title}`, true)
   if (!title || slim) return <div className="grid gap-px">{children}</div>
-  return <div><button data-action="shell.press" aria-expanded={open} onClick={() => setOpen(!open)} className="mt-3 mb-0.5 flex h-6 w-full items-center gap-1 px-2 text-xs font-medium text-rail-ink-2 hover:text-rail-ink">{title}<ChevronDown className={cn('size-3 transition-transform', !open && '-rotate-90')} /></button>{open && <div className="grid gap-px">{children}</div>}</div>
+  return <div><button data-action="shell.press" data-value={title} aria-expanded={open} onClick={() => setOpen(!open)} className="mt-3 mb-0.5 flex h-6 w-full items-center gap-1 px-2 text-xs font-medium text-rail-ink-2 hover:text-rail-ink">{title}<ChevronDown className={cn('size-3 transition-transform', !open && '-rotate-90')} /></button>{open && <div className="grid gap-px">{children}</div>}</div>
 }
 function WorkspaceTree() {
   const ws = useList('workspaces', { limit: 200 }); const folders = useList('folders', { limit: 1000 }); const boards = useBoards(); const path = usePathname(); const can = useCan(); const [closed, setClosed] = useState<Set<string>>(new Set())
@@ -63,7 +63,7 @@ export function Shell({ children }: { children: ReactNode }) {
     <aside aria-label="Main" className={cn('no-print z-40 flex shrink-0 flex-col bg-rail text-rail-ink transition-[width] max-md:fixed max-md:inset-y-0 max-md:left-0', s ? 'w-13' : 'w-60', !mobile && 'max-md:hidden')}>
       <div className="flex items-center gap-2 p-2.5"><Menu trigger={<button data-action="shell.switch-organisation" className={cn('flex h-9 min-w-0 flex-1 items-center gap-2 rounded-md text-left hover:bg-rail-hover', s ? 'justify-center' : 'px-1.5')} aria-label={`${org.name}, switch organisation`}><img src="/icon.svg" alt="" className="size-6 shrink-0" />{!s && <><span className="truncate text-sm font-semibold">{org.name}</span><ChevronsUpDown className="ml-auto size-3.5 text-rail-ink-2" /></>}</button>} items={[{ heading: 'Organisations' }, ...orgs.map((o) => ({ act: 'shell.option', label: o.name, checked: o.id === org.id, onSelect: () => o.id !== org.id && switchOrg.mutate(o.id, { onSuccess: () => location.assign('/home') }) }))]} /></div>
       <div className="px-2.5 pb-2"><button data-action="shell.search-or-jump-to" onClick={() => openPalette()} aria-label="Search or jump to" className={cn('flex h-8 w-full items-center gap-2 rounded-md border border-white/10 text-sm text-rail-ink-2 hover:bg-rail-hover', s ? 'justify-center' : 'px-2')}><Search className="size-4" />{!s && <>Search<kbd className="ml-auto font-mono text-2xs">⌘K</kbd></>}</button></div>
-      <nav className="min-h-0 flex-1 overflow-y-auto px-2.5 pb-3">{nav.map((g) => <Section key={g.title} title={g.title} slim={s}>{g.links.map((l) => <NavItem key={l.href} l={l} slim={s} badge={l.href === '/inbox' ? unread.data : undefined} />)}</Section>)}{!s && <WorkspaceTree />}</nav>
+      <nav className="min-h-0 flex-1 overflow-y-auto px-2.5 pb-3">{client && me.data.portal && <NavItem l={{ href: '/portal', label: 'Everything shared with me', icon: FolderOpen }} slim={s} />}{nav.map((g) => <Section key={g.title} title={g.title} slim={s}>{g.links.map((l) => <NavItem key={l.href} l={l} slim={s} badge={l.href === '/inbox' ? unread.data : undefined} />)}</Section>)}{!s && <WorkspaceTree />}</nav>
       <div className="grid gap-px border-t border-white/10 p-2.5">{FOOT.filter((l) => !l.needs || can(l.needs, l.write)).map((l) => <NavItem key={l.href} l={l} slim={s} />)}</div>
     </aside>
     <div className="flex min-w-0 flex-1 flex-col"><header className="no-print flex h-11 shrink-0 items-center gap-1.5 border-b border-line bg-surface px-3"><Button data-action="shell.open-menu" variant="ghost" size="icon" className="md:hidden" aria-label="Open menu" onClick={() => setMobile(true)}><MenuIcon /></Button><Button data-action="shell.expand-sidebar" variant="ghost" size="icon" className="max-md:hidden" aria-label={slim ? 'Expand sidebar' : 'Collapse sidebar'} onClick={() => setSlim(!slim)}>{slim ? <PanelLeftOpen /> : <PanelLeftClose />}</Button><div className="flex-1" /><TimerChip /><Button data-action="shell.new" variant="ghost" icon={Plus} onClick={() => openPalette('create')}>New</Button>

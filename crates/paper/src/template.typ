@@ -94,7 +94,8 @@
 #let tones = (info: rgb("#2563eb"), success: rgb("#15803d"), warning: rgb("#b45309"), danger: rgb("#b91c1c"))
 #let blocks(ns) = for n in ns {
   let t = n.t
-  if t in ("text", "br", "field") { inline((n,)) }
+  if t in ("text", "br") { inline((n,)) }
+  else if t == "field" { block(field(n)) }
   else if t == "p" {
     let body = if n.c.len() == 0 { sym.zws } else { inline(n.c) }
     let body = if get(n, "align") != none { align(eval-align.at(n.align), body) } else { body }
@@ -145,7 +146,7 @@
   else if m.kind == "signature" {
     set par(leading: 0.35em, spacing: 0.35em)
     set text(top-edge: "ascender", bottom-edge: "descender")
-    let foot = calc.max(9pt, calc.min(h * 0.42, 20pt))
+    let foot = calc.max(9pt, calc.min(h * 0.42, 22pt))
     stack(
       align(start + bottom, box(width: w, height: h - foot, sign-mark(m.mark, w, h - foot))),
       box(width: w, height: foot, stroke: (top: 0.5pt + muted), inset: (top: 1pt), fit([#strong(m.name) #linebreak() #text(fill: muted, m.meaning + " · " + m.at)], w, foot - 1pt, 7.5pt, to: 3pt)),

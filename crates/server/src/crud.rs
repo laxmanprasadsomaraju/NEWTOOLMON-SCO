@@ -22,6 +22,8 @@ pub struct ListQ {
     /// JSON filter AST.
     pub filter: Option<String>, pub q: Option<String>, pub sort: Option<String>,
     pub limit: Option<i64>, pub offset: Option<i64>, #[serde(default)] pub trashed: bool,
+    /// Comma-separated subset of fields to return, so trees and pickers needn't load rich-text bodies.
+    pub fields: Option<String>,
 }
 
 pub fn target(r: &Resource, name: &str) -> Option<Target> {
@@ -50,6 +52,17 @@ fn select_sql(r: &Resource) -> String {
     format!("(to_jsonb(t) - 'org_id' || jsonb_build_object('_labels', jsonb_strip_nulls(jsonb_build_object({}))))", labels.join(","))
 }
 
+/// `select_sql` narrowed to the requested fields. Names are checked against the registry before reaching SQL.
+fn projection(r: &Resource, fields: Option<&str>) -> Result<String> {
+    let Some(list) = fields.filter(|f| !f.trim().is_empty()) else { return Ok(select_sql(r)) };
+    let mut keep = vec!["'id'".to_string(), "'_labels'".into()];
+    for f in list.split(',').map(str::trim) {
+        if !matches!(f, "id" | "created_at" | "updated_at" | "created_by" | "deleted_at" | "custom") && r.field(f).is_none() { return bad(format!("Unknown field `{f}`")); }
+        keep.push(format!("'{f}'"));
+    }
+    Ok(format!("(select jsonb_object_agg(e.key, e.value) from jsonb_each({}) e where e.key in ({}))", select_sql(r), keep.join(",")))
+}
+
 /// Row visibility beyond tenancy: own-rows, private docs, and rows hanging off a board the caller can't open.
 fn push_visible(q: &mut QueryBuilder<'_, Postgres>, tx: &Tx, r: &Resource) {
     if tx.who.system { return; }
@@ -76,7 +89,7 @@ pub async fn list(tx: &mut Tx, r: &Resource, lq: &ListQ) -> Result<Value> {
     };
     let mut cq = QueryBuilder::new("select count(*)"); build(&mut cq, tx)?;
     let total: i64 = cq.build_query_scalar().fetch_one(&mut *tx.c).await?;
-    let mut q = QueryBuilder::new(format!("select {}", select_sql(r))); build(&mut q, tx)?;
+    let mut q = QueryBuilder::new(format!("select {}", projection(r, lq.fields.as_deref())?)); build(&mut q, tx)?;
     q.push(" order by ");
     for s in lq.sort.as_deref().filter(|s| !s.is_empty()).unwrap_or(r.sort).split(',') {
         let (n, desc) = s.strip_prefix('-').map(|n| (n, true)).unwrap_or((s, false));

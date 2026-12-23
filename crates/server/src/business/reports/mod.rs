@@ -36,7 +36,7 @@ const DEFS: &[Def] = &[
 ];
 
 /// What was asked for, after defaults.
-pub struct Params { from: Option<NaiveDate>, to: Option<NaiveDate>, today: NaiveDate, week_start: i32, group: &'static str, project: Option<Uuid>, company: Option<Uuid>, user: Option<Uuid>, /** The caller may see rates and margins. */ money: bool }
+pub struct Params { from: Option<NaiveDate>, to: Option<NaiveDate>, week_start: i32, group: &'static str, project: Option<Uuid>, company: Option<Uuid>, user: Option<Uuid>, /** The caller may see rates and margins. */ money: bool }
 
 type Col = (&'static str, &'static str, &'static str);
 pub struct Report {
@@ -88,7 +88,7 @@ pub async fn build(tx: &mut Tx, name: &str, q: Q) -> Result<Value> {
     // A start after the default end (or the reverse) leaves the other side open; close it at a year.
     let (from, to) = match (from, to, d.span) { (_, _, Span::Any) => (from, to), (Some(f), None, _) => (from, f.checked_add_days(Days::new(365))), (None, Some(t), _) => (t.checked_sub_days(Days::new(365)), to), _ => (from, to) };
     if let (Some(f), Some(t)) = (from, to) { if t < f { return field("to", "The end can't be before the start"); } if (t - f).num_days() > 3700 { return bad("Choose a period of up to ten years"); } }
-    let p = Params { from, to, today: o.today, week_start: o.week_start, group, project: q.project_id, company: q.company_id, user, money };
+    let p = Params { from, to, week_start: o.week_start, group, project: q.project_id, company: q.company_id, user, money };
     let r = match name {
         "utilization" => work::utilization(tx, &p).await, "team-performance" => work::team(tx, &p).await, "time" => work::time(tx, &p).await, "billable" => work::billable(tx, &p).await,
         "profitability" => money::profitability(tx, &p).await, "wip" => money::wip(tx, &p).await, "quoted-vs-actual" => money::quoted(tx, &p).await, "revenue-recognition" => money::recognition(tx, &p).await,

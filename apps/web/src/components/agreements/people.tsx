@@ -12,7 +12,7 @@ import { RefPicker } from '@/components/records'
 
 export const MAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
 /** Finds the places people sign from, so guidance can be specific. */
-export function PersonDialog({ person, agreement, onSave, onClose }: { person: Partial<Recipient> | null; agreement: Pick<Agreement, 'company_id' | 'ordered'>; onSave: (r: Recipient) => void; onClose: () => void }) {
+export function PersonDialog({ person, agreement, onSave, onClose }: { person: Partial<Recipient> | null; agreement: Pick<Agreement, 'ordered'> & { company_id?: string | null }; onSave: (r: Recipient) => void; onClose: () => void }) {
   const [v, setV] = useState<Partial<Recipient>>({ role: 'signer', auth: 'link', sign_order: 1, ...person }), [tried, setTried] = useState(false), [more, setMore] = useState(!!(person?.country || person?.language || person?.meaning)); const members = (useMembers().data ?? []).filter((m) => m.active)
   const set = (p: Partial<Recipient>) => setV((o) => ({ ...o, ...p })), bad = { name: !v.name?.trim() && 'Enter their name', email: !MAIL.test(v.email ?? '') && 'Enter an email address', phone: v.auth === 'sms_code' && !/^\+?[\d\s().-]{6,}$/.test(v.phone ?? '') && 'Enter a phone number for the code', code: v.auth === 'access_code' && !v.has_access_code && (v.access_code ?? '').length < 6 && 'At least 6 characters', account: v.auth === 'account' && !v.user_id && 'Choose a member, because this needs an account' }
   const save = () => { setTried(true); if (!Object.values(bad).some(Boolean)) { onSave({ ...v, id: v.id ?? crypto.randomUUID(), name: v.name!.trim(), email: v.email!.trim() } as Recipient); onClose() } }

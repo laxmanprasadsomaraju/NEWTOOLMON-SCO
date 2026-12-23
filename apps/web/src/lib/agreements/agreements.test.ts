@@ -12,9 +12,9 @@ describe('placing fields', () => {
 })
 describe('answers', () => {
   it('follows conditions, also through hidden fields', () => {
-    const all = [f({ id: 'a', kind: 'checkbox' }), f({ id: 'b', condition: { field_id: 'a', op: 'eq', value: true } }), f({ id: 'c', condition: { field_id: 'b', op: 'not_empty' } })]
+    const all = [f({ id: 'a', kind: 'checkbox' }), f({ id: 'b', condition: { field_id: 'a', op: 'equals', value: true } }), f({ id: 'c', condition: { field_id: 'b', op: 'filled' } })]
     expect(visible(all[1]!, all, { a: true })).toBe(true); expect(visible(all[1]!, all, { a: false })).toBe(false); expect(visible(all[2]!, all, { a: false, b: 'x' })).toBe(false); expect(visible(all[2]!, all, { a: true, b: 'x' })).toBe(true)
-    const loop = [f({ id: 'a', condition: { field_id: 'b', op: 'eq', value: 1 } }), f({ id: 'b', condition: { field_id: 'a', op: 'eq', value: 1 } })]; expect(visible(loop[0]!, loop, { a: 1, b: 1 })).toBe(false)
+    const loop = [f({ id: 'a', condition: { field_id: 'b', op: 'equals', value: 1 } }), f({ id: 'b', condition: { field_id: 'a', op: 'equals', value: 1 } })]; expect(visible(loop[0]!, loop, { a: 1, b: 1 })).toBe(false)
   })
   it('names what is wrong', () => { expect(fault(f({}), '')).toBe('required'); expect(fault(f({ required: false }), '')).toBeNull(); expect(fault(f({ kind: 'email' }), 'x')).toBe('email'); expect(fault(f({ kind: 'number', validation: { min: 3 } }), '2')).toBe('min'); expect(fault(f({ validation: { pattern: '[A-Z]{2}' } }), 'ab')).toBe('pattern'); expect(fault(f({ validation: { pattern: '(' } }), 'ab')).toBeNull(); expect(fault(f({ kind: 'checkbox' }), false)).toBe('required') })
 })

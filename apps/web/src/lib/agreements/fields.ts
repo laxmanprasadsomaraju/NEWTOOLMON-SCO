@@ -34,12 +34,16 @@ export function freeSpot(b: Box, others: Box[]): Box {
 }
 
 export const isEmpty = (v: unknown) => v === null || v === undefined || v === '' || v === false || (Array.isArray(v) && !v.length)
-/** Whether a condition lets its field show. A condition on a hidden field counts as unmet. */
-export function visible(f: Pick<Field, 'condition'>, all: Field[], values: Record<string, unknown>, depth = 0): boolean {
-  const c: Condition | null | undefined = f.condition; if (!c?.field_id) return true; if (depth > 20) return false
-  const on = all.find((x) => x.id === c.field_id); if (!on || !visible(on, all, values, depth + 1)) return false
-  const v = values[on.id], want = c.value; const same = () => (typeof v === 'boolean' ? String(v) === String(want ?? true) : Array.isArray(v) ? v.map(String).includes(String(want)) : String(v ?? '') === String(want ?? ''))
-  switch (c.op) { case 'eq': return same(); case 'ne': return !same(); case 'empty': return isEmpty(v); case 'not_empty': return !isEmpty(v); case 'contains': return Array.isArray(v) ? v.map(String).includes(String(want)) : String(v ?? '').toLowerCase().includes(String(want ?? '').toLowerCase()); default: return true }
+export const optionsOf = (f: Pick<Field, 'options'>) => (f.options ?? []).map((o) => (typeof o === 'string' ? { value: o, label: o } : { value: o.id, label: o.label ?? o.id }))
+/** Whether a field applies. Mirrors `applies` in the engine: an answer in a hidden field counts as empty, and a circle never applies. */
+export function visible(f: Pick<Field, 'id' | 'condition'>, all: Field[], values: Record<string, unknown>, seen: string[] = []): boolean {
+  const c: Condition | null | undefined = f.condition; if (!c?.field_id) return true; if (seen.includes(f.id)) return false
+  const on = all.find((x) => x.id === c.field_id); if (!on) return false
+  const v = visible(on, all, values, [...seen, f.id]) ? values[on.id] : null, text = (x: unknown) => (x === null || x === undefined ? '' : String(x).trim().toLowerCase()), want = text(c.value), same = isEmpty(v) && on.kind === 'checkbox' ? want === 'false' : text(v) === want
+  switch (c.op) {
+    case 'equals': return same; case 'not_equals': return !same; case 'filled': return !isEmpty(v); case 'empty': return isEmpty(v); case 'contains': return Array.isArray(v) ? v.some((x) => text(x) === want) : text(v).includes(want)
+    default: { const a = Number(v), b = Number(c.value); return !isEmpty(v) && Number.isFinite(a) && Number.isFinite(b) && (c.op === 'greater' ? a > b : a < b) }
+  }
 }
 export type Fault = 'required' | 'email' | 'number' | 'phone' | 'min' | 'max' | 'pattern'
 /** What is wrong with a value, or null. Signatures are checked where they are made. */
@@ -49,7 +53,7 @@ export function fault(f: Field, v: unknown): Fault | null {
   if (f.kind === 'email' && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s)) return 'email'
   if (f.kind === 'phone' && !/^\+?[\d\s().-]{5,24}$/.test(s)) return 'phone'
   if (f.kind === 'number') { const n = Number(s); if (!Number.isFinite(n)) return 'number'; if (r.min != null && n < r.min) return 'min'; if (r.max != null && n > r.max) return 'max'; return null }
-  if (f.kind === 'text' || f.kind === 'long_text') { if (r.min != null && s.length < r.min) return 'min'; if (r.max != null && s.length > r.max) return 'max'; if (r.pattern && s.length < 2000) { try { if (!new RegExp(`^(?:${r.pattern})$`, 'u').test(s)) return 'pattern' } catch { return null } } }
+  if (['text', 'long_text', 'full_name', 'company'].includes(f.kind)) { if (r.min != null && s.length < r.min) return 'min'; if (r.max != null && s.length > r.max) return 'max'; if (r.pattern && s.length < 2000) { try { if (!new RegExp(`^(?:${r.pattern})$`, 'u').test(s)) return 'pattern' } catch { return null } } }
   return null
 }
 /** The order a person is led through their fields: down the pages, then as listed. */

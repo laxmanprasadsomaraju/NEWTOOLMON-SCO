@@ -17,9 +17,9 @@ export function progress(s: Status): { steps: string[]; at: number } {
   return { steps, at: steps.indexOf(near[s] ?? s) }
 }
 const V: Record<string, string> = {
-  created: 'created the draft', updated: 'edited the draft', sent: 'sent it', viewed: 'opened it', opened: 'opened it', signed: 'signed', approved: 'approved it', declined: 'declined', completed: 'Everyone has finished', voided: 'stopped it', expired: 'It expired', reminded: 'sent a reminder', consented: 'agreed to sign electronically',
-  consent_withdrawn: 'withdrew their agreement to sign electronically', delegated: 'handed it to someone else', reassigned: 'changed the recipient', another_way: 'asked to sign another way', code_sent: 'was sent a code', code_failed: 'entered a wrong code', unlocked: 'confirmed who they are', locked: 'was locked out after wrong codes',
-  sealed: 'The signed file was sealed', approval_requested: 'asked for approval', approval_rejected: 'sent it back', extended: 'changed the last day to sign', revised: 'started a new version', link_created: 'made a new link', override: 'sent it despite a warning', fields_saved: 'filled in fields', in_person: 'started signing in person',
+  sent: 'sent it', asked: 'was asked to sign', viewed: 'opened it', signed: 'signed', approved: 'approved it', rejected: 'sent it back', declined: 'declined', completed: 'Everyone has finished', voided: 'stopped it', expired: 'It expired', reminded: 'was reminded',
+  consent_withdrawn: 'withdrew their consent to sign electronically', delegated: 'handed it to someone else', reassigned: 'was replaced by someone else', another_way_requested: 'asked to sign another way', code_sent: 'was sent a code', unlock_failed: 'entered something wrong to get in', unlocked: 'confirmed who they are',
+  sealed: 'The signed file was sealed', approval_requested: 'asked for approval', extended: 'changed the last day to sign', revised: 'started a new version', link_created: 'got a new link', fit_overridden: 'sent it despite a warning', in_person_started: 'started signing in person', downloaded: 'downloaded a copy', provider_started: 'went to the signing provider', provider_refused: 'did not approve at the provider',
 }
 export const eventText = (kind: string) => V[kind.replace(/^(agreement|recipient)[._]/, '')] ?? kind.replace(/[._]/g, ' ')
 /** Sentences that already have a subject don't get a name in front. */

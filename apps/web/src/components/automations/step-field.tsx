@@ -1,0 +1,53 @@
+'use client'
+import { Braces } from 'lucide-react'
+import { useId, useRef } from 'react'
+import { PEOPLE_WORDS, READONLY_COLUMNS, type FieldSpec, type Step } from '@/lib/automation'
+import { useMembers, useSchema } from '@/lib/data'
+import type { BoardDef } from '@/lib/fields'
+import { human } from '@/lib/format'
+import { MultiSelect } from '@/components/filter-builder'
+import { FieldInput } from '@/components/records'
+import { BoardPicker } from '@/components/source-picker'
+import { Avatar, Button, FormField, Input, Menu, Select, Textarea } from '@/components/ui'
+import { CellInput, CellsInput, RecordInput } from './cell-input'
+const WEEK = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+type P = { spec: FieldSpec; step: Step; set: (v: unknown) => void; def?: BoardDef; writing: boolean; tokens: string[]; error?: string; canCreated: boolean }
+/** One setting of a trigger or action. The catalog says what it is; the board and schema say what can go in it. */
+export function StepField({ spec: f, step, set, def, writing, tokens, error, canCreated }: P) {
+  const members = useMembers().data ?? [], schema = useSchema().data?.resources ?? [], v = step[f.name], s = typeof v === 'string' || typeof v === 'number' ? String(v) : '', key = useId()
+  const people = members.filter((m) => m.active).map((m) => ({ value: m.user_id, label: m.name, icon: <Avatar name={m.name} src={m.avatar_url} color={m.color} size={20} /> })), columns = (def?.columns ?? []).filter((c) => (!f.column_types || f.column_types.includes(c.type)) && !(writing && READONLY_COLUMNS.has(c.type))), target = def?.columns.find((c) => c.key === step.column)
+  if (f.name === 'target' && !canCreated && v !== 'created') { const o = f.options?.filter((x) => x.value !== 'created') ?? []; return <FormField label={f.label}>{(p) => <Select {...p} value={s || 'item'} options={o.map((x) => ({ value: x.value, label: x.value === 'item' ? 'This item' : 'Its parent' }))} onChange={(x) => set(x === 'item' ? undefined : x)} />}</FormField> }
+  const wide = ['text', 'long', 'fields', 'url'].includes(f.type)
+  return <FormField label={f.label} required={f.required} hint={f.help} error={error} className={wide ? 'sm:col-span-2' : undefined}>{(p) => {
+    if (f.type === 'fields') return f.name === 'values' ? <RecordInput resource={step.resource as string} value={(v ?? {}) as Record<string, unknown>} onChange={set} /> : <CellsInput def={def} sub={step.type === 'create_subitem'} value={(v ?? {}) as Record<string, unknown>} onChange={set} />
+    if (f.name === 'field' && step.resource) return <Select {...p} clearable placeholder="Any field" value={s || null} options={(schema.find((r) => r.key === step.resource)?.fields ?? []).map((x) => ({ value: x.name, label: human(x.name) }))} onChange={(x) => set(x ?? undefined)} />
+    if (f.name === 'to' && step.resource) { const rf = schema.find((r) => r.key === step.resource)?.fields.find((x) => x.name === step.field); return rf ? <FieldInput {...p} field={rf} value={v ?? null} onChange={(x) => set(x ?? undefined)} /> : <Input {...p} disabled placeholder="Choose a field first" value="" readOnly /> }
+    if (f.name === 'weekday') return <Select {...p} clearable value={s || null} options={WEEK.map((l, i) => ({ value: String(i + 1), label: l }))} onChange={(x) => set(x ? Number(x) : undefined)} />
+    if (f.name === 'target') return <Select {...p} value={s || 'item'} options={[{ value: 'item', label: 'This item' }, { value: 'created', label: 'The item an earlier step created' }, { value: 'parent', label: 'Its parent' }]} onChange={(x) => set(x === 'item' ? undefined : x)} />
+    if (f.value_of === 'column' && target) return <CellInput id={p.id} column={target} value={v} onChange={set} />
+    switch (f.type) {
+      case 'column': return <Select {...p} clearable={!f.required} value={s || null} placeholder={columns.length ? 'Choose a column' : 'No column of this kind'} options={columns.map((c) => ({ value: c.key, label: c.scope === 'subitem' ? `${c.name} (subitems)` : c.name }))} onChange={(x) => set(x ?? undefined)} />
+      case 'status_value': { const c = target ?? def?.columns.find((x) => x.type === 'status'); return <Select {...p} clearable value={s || null} placeholder={writing ? 'Choose' : 'Anything'} options={(c?.settings.options ?? []).map((o: { id: string; label: string; color?: string }) => ({ value: o.id, label: o.label, color: o.color }))} onChange={(x) => set(x ?? undefined)} /> }
+      case 'group': return <Select {...p} clearable={!f.required} value={s || null} placeholder={f.required ? 'Choose a group' : 'Any group'} options={(def?.groups ?? []).map((g) => ({ value: g.id, label: g.name, color: g.color }))} onChange={(x) => set(x ?? undefined)} />
+      case 'board': return <BoardPicker id={p.id} value={s || null} onChange={(x) => set(x ?? undefined)} />
+      case 'resource': return <Select {...p} value={s || null} options={schema.filter((r) => !writing || r.can_write).map((r) => ({ value: r.key, label: r.label }))} onChange={(x) => set(x ?? undefined)} />
+      case 'user': return <Select {...p} clearable value={s || null} placeholder="Anyone" options={people} onChange={(x) => set(x ?? undefined)} />
+      case 'users': return <MultiSelect id={p.id} label={f.label} placeholder="Choose people" className="h-8.5" value={(Array.isArray(v) ? v : v ? [v] : []).map((x) => (typeof x === 'object' && x ? (x as { id: string }).id : String(x)))} options={[...(f.name === 'user_ids' ? [] : PEOPLE_WORDS), ...people]} onChange={(x) => set(x.length ? x : undefined)} />
+      case 'enum': return <Select {...p} clearable={!f.required} value={s || null} options={(f.options ?? []).map((o) => ({ ...o, label: o.label === o.label.toUpperCase() ? o.label : human(o.label) }))} onChange={(x) => set(x ?? undefined)} />
+      case 'number': return <Input {...p} type="number" step="any" value={s} onChange={(e) => set(e.target.value === '' ? undefined : Number(e.target.value))} />
+      case 'time': return <Input {...p} type="time" value={s} onChange={(e) => set(e.target.value || undefined)} />
+      case 'date': return <Input {...p} type="date" value={s} onChange={(e) => set(e.target.value || undefined)} />
+      case 'bool': return <Select {...p} clearable value={typeof v === 'boolean' ? String(v) : null} options={[{ value: 'true', label: 'Yes' }, { value: 'false', label: 'No' }]} onChange={(x) => set(x === null ? undefined : x === 'true')} />
+      case 'url': return <Input {...p} type="url" placeholder="https://" value={s} onChange={(e) => set(e.target.value || undefined)} />
+      default: return <TokenText key={key} p={p} long={f.type === 'long'} value={typeof v === 'object' && v ? JSON.stringify(v, null, 2) : s} set={(x) => set(x || undefined)} tokens={writing && f.name !== 'item_id' ? tokens : []} />
+    }
+  }}</FormField>
+}
+/** Text that can carry details of whatever set the automation off. */
+function TokenText({ p, value, set, long, tokens }: { p: object; value: string; set: (v: string) => void; long: boolean; tokens: string[] }) {
+  const ref = useRef<HTMLInputElement & HTMLTextAreaElement>(null)
+  const put = (t: string) => { const el = ref.current, a = el?.selectionStart ?? value.length, b = el?.selectionEnd ?? a; set(value.slice(0, a) + t + value.slice(b)); setTimeout(() => { el?.focus(); el?.setSelectionRange(a + t.length, a + t.length) }) }
+  return <div className="flex items-start gap-1">{long ? <Textarea {...p} ref={ref} rows={3} value={value} onChange={(e) => set(e.target.value)} /> : <Input {...p} ref={ref} value={value} onChange={(e) => set(e.target.value)} />}{tokens.length > 0 && <Menu align="end" trigger={<Button size="icon" variant="ghost" icon={Braces} aria-label="Insert a detail" />} items={tokens.map((t) => ({ label: t.replace(/[{}]/g, '').replace(/\./g, ' ').replace(/^./, (c) => c.toUpperCase()), onSelect: () => put(t) }))} />}</div>
+}
+/** Concrete tokens for this automation: `{column.<key>}` becomes one per column, record fields come from the schema. */
+export function tokensFor(all: string[] = [], def: BoardDef | undefined, fields: string[] = []): string[] { return all.flatMap((t) => (t.includes('<key>') ? (def?.columns ?? []).map((c) => t.replace('<key>', c.key)) : t.includes('<field>') ? fields.map((f) => t.replace('<field>', f)) : t.includes('<') ? [] : [t])).filter((t) => (def ? !t.startsWith('{record.') : !/^\{(board|parent|column)\./.test(t))) }

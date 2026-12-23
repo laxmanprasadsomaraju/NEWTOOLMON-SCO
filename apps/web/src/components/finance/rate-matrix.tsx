@@ -1,0 +1,26 @@
+'use client'
+import { Plus } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import type { Row } from '@/lib/api'
+import { parseNum } from '@/lib/billing'
+import { useList, useRemove, useResource, useSave } from '@/lib/data'
+import { cn, num } from '@/lib/format'
+import { Button, Empty, ErrorState, Pill, Tabs } from '@/components/ui'
+import { RecordDialog } from '@/components/records'
+import { Rows, useBase } from '@/components/business'
+
+function RateCell({ rate, label, fallback, canEdit, onSave }: { rate?: Row; label: string; fallback?: number; canEdit: boolean; onSave: (v: number | null) => void }) {
+  const server = rate ? String(Number(rate.hourly)) : ''; const [t, setT] = useState(server); useEffect(() => setT(server), [server]); const n = parseNum(t), bad = t.trim() !== '' && (n === null || n < 0)
+  return <input aria-label={label} aria-invalid={bad || undefined} disabled={!canEdit} inputMode="decimal" className="cell text-right" value={t} placeholder={fallback ? num(fallback) : '–'} onFocus={(e) => e.target.select()} onChange={(e) => setT(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') setT(server) }} onBlur={() => { if (bad) return setT(server); const v = t.trim() === '' ? null : n; if (v !== (rate ? Number(rate.hourly) : null)) onSave(v) }} />
+}
+/** Hourly prices by role, person or type of work, one column per rate card. Empty cells fall back to the next rate that applies. */
+export function RateMatrix() {
+  const base = useBase(); const can = !!useResource('rates')?.can_write; const [by, setBy] = useState('job_role_id'); const [card, setCard] = useState<Row | 'new' | null>(null); const cards = useList('rate_cards', { limit: 200, sort: '-is_default,name' }), rates = useList('rates', { limit: 1000 }), roles = useList('job_roles', { limit: 500 }), types = useList('work_types', { limit: 500 }), people = useList('people_profiles', { limit: 1000 }); const save = useSave('rates'), del = useRemove('rates')
+  const rows: { id: string; name: string; fallback?: number }[] = by === 'job_role_id' ? (roles.data?.data ?? []).map((r) => ({ id: r.id, name: r.name, fallback: Number(r.bill_rate) })) : by === 'work_type_id' ? (types.data?.data ?? []).map((r) => ({ id: r.id, name: r.name })) : (people.data?.data ?? []).map((r) => ({ id: r.user_id, name: r._labels?.user_id ?? 'Unnamed', fallback: Number(r.bill_rate) })); const dims = ['job_role_id', 'user_id', 'work_type_id']
+  const find = (c: string, id: string) => rates.data?.data.find((r) => r.rate_card_id === c && r[by] === id && dims.every((k) => k === by || !r[k])); const err = cards.error ?? rates.error; if (err) return <ErrorState error={err} retry={() => { void cards.refetch(); void rates.refetch() }} />
+  const add = can && <Button variant="primary" icon={Plus} onClick={() => setCard('new')}>New rate card</Button>; const dialog = <RecordDialog resource="rate_cards" open={!!card} onOpenChange={() => setCard(null)} row={card === 'new' ? null : card} defaults={{ currency: base }} fields={['name', 'currency', 'company_id', 'is_default']} />
+  if (!cards.data || !rates.data) return <Rows />; if (!cards.data.data.length) return <><Empty title="No rate cards yet" body="A rate card sets hourly prices for a client, or for everyone by default." action={add} />{dialog}</>
+  return <div><div className="mb-3 flex flex-wrap items-center gap-3"><Tabs value={by} onChange={setBy} tabs={[{ value: 'job_role_id', label: 'By role' }, { value: 'user_id', label: 'By person' }, { value: 'work_type_id', label: 'By type of work' }]} /><span className="ml-auto">{add}</span></div>
+    {!rows.length ? <Empty title="Nothing to price yet" body={by === 'job_role_id' ? 'Add job roles first.' : by === 'user_id' ? 'People appear here once they have a profile.' : 'Add types of work first.'} /> : <div className="card overflow-x-auto"><table className="w-full text-sm"><thead><tr className="border-b border-line text-left"><th className="sticky left-0 min-w-44 bg-surface px-3 py-2 text-xs font-medium text-ink-3">Hourly price</th>{cards.data.data.map((c) => <th key={c.id} className="min-w-36 px-2 py-2 align-top font-medium"><button className={cn('max-w-44 truncate text-left', can && 'hover:underline')} disabled={!can} onClick={() => setCard(c)}>{c.name}</button><span className="flex items-center gap-1.5 text-xs font-normal text-ink-3">{c.currency ?? base}{c.is_default && <Pill>Default</Pill>}{c._labels?.company_id}</span></th>)}</tr></thead><tbody>{rows.map((r) => <tr key={r.id} className="border-b border-line last:border-0"><th scope="row" className="sticky left-0 bg-surface px-3 text-left font-medium">{r.name}</th>{cards.data!.data.map((c) => { const x = find(c.id, r.id); return <td key={c.id} className="border-l border-line p-px"><RateCell label={`${r.name}, ${c.name}`} rate={x} fallback={(c.currency ?? base) === base ? r.fallback : undefined} canEdit={can} onSave={(v) => { if (v === null) del.mutate(x!.id); else save.mutate(x ? { id: x.id, hourly: v } : { rate_card_id: c.id, [by]: r.id, hourly: v }) }} /></td> })}</tr>)}</tbody></table></div>}
+    <p className="mt-2 text-sm text-ink-3">Grey numbers are the standard rate used when a cell is empty.</p>{dialog}</div>
+}

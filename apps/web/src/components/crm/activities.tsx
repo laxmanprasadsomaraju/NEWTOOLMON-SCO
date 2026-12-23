@@ -1,0 +1,25 @@
+'use client'
+import { Calendar, CheckSquare, Mail, Phone, StickyNote, Trash2, type LucideIcon } from 'lucide-react'
+import { useState } from 'react'
+import type { Filter, Row } from '@/lib/api'
+import { useCan, useList, useRemove, useSave } from '@/lib/data'
+import { cn, date, human } from '@/lib/format'
+import { Button, Checkbox, Empty, ErrorState, IconButton, Input, UserAvatar } from '@/components/ui'
+import { RecordDialog } from '@/components/records'
+import { Rows } from '@/components/business'
+
+const ICONS: Record<string, LucideIcon> = { call: Phone, meeting: Calendar, email: Mail, note: StickyNote, task: CheckSquare }
+const KIND = ['call', 'meeting', 'email', 'task', 'note'] as const
+/** Logged and planned activity for a deal, company or contact. Open items first, soonest on top. */
+export function Activities({ filter, defaults }: { filter: Filter; defaults: Record<string, unknown> }) {
+  const can = useCan()('crm', true); const list = useList('activities', { filter, limit: 200 }); const save = useSave('activities'); const del = useRemove('activities')
+  const [kind, setKind] = useState<string>('call'); const [subject, setSubject] = useState(''); const [when, setWhen] = useState(''); const [edit, setEdit] = useState<Row | null>(null)
+  const rows = list.data?.data ?? []; const plan = (r: Row) => !r.done && r.kind !== 'note'; const now = Date.now()
+  const open = rows.filter(plan).sort((a, b) => String(a.starts_at ?? '9').localeCompare(String(b.starts_at ?? '9'))), past = rows.filter((r) => !plan(r)); const later = !!when && new Date(when) > new Date()
+  // A call or meeting in the past is a record of what happened; with a future time it is a plan.
+  const add = () => { if (!subject.trim() || save.isPending) return; const at = when ? new Date(when) : kind === 'task' ? null : new Date(); save.mutate({ ...defaults, kind, subject: subject.trim(), starts_at: at?.toISOString(), done: kind !== 'task' && !later }, { onSuccess: () => { setSubject(''); setWhen('') } }) }
+  const item = (r: Row) => { const I = ICONS[r.kind] ?? StickyNote; const late = plan(r) && r.starts_at && Date.parse(r.starts_at) < now; return <li key={r.id} className="group flex items-start gap-2.5 px-3 py-2.5">{r.kind === 'note' ? <I className="mt-0.5 size-4 text-ink-3" /> : <Checkbox className="mt-0.5" checked={!!r.done} disabled={!can} label={`${r.subject} done`} onChange={(done) => save.mutate({ id: r.id, done })} />}<button className="min-w-0 flex-1 text-left" disabled={!can} onClick={() => setEdit(r)}><span className={cn('block text-sm font-medium', r.done && r.kind === 'task' && 'text-ink-3 line-through')}>{r.subject}</span>{r.body && <span className="line-clamp-2 text-sm text-ink-2">{r.body}</span>}<span className={cn('text-xs', late ? 'font-medium text-danger' : 'text-ink-3')}>{human(r.kind)}{r.starts_at && ` · ${date(r.starts_at, 'd MMM yyyy, HH:mm')}`}{late && ' · late'}</span></button><UserAvatar id={r.owner_id} size={20} />{can && <IconButton label="Delete activity" icon={Trash2} className="opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 max-sm:opacity-100" onClick={() => del.mutate(r.id)} />}</li> }
+  return <div className="grid gap-4">{can && <form className="card grid gap-2 p-2.5" onSubmit={(e) => { e.preventDefault(); add() }}><div role="radiogroup" aria-label="Kind of activity" className="flex flex-wrap gap-1">{KIND.map((k) => { const I = ICONS[k]!; return <button key={k} type="button" role="radio" aria-checked={k === kind} onClick={() => setKind(k)} className={cn('flex h-7 items-center gap-1.5 rounded-md px-2 text-sm', k === kind ? 'bg-accent-soft font-medium text-accent-ink' : 'text-ink-2 hover:bg-hover')}><I className="size-3.5" />{human(k)}</button> })}</div><div className="flex flex-wrap gap-2"><Input aria-label="Activity" className="w-auto min-w-40 flex-1" value={subject} onChange={(e) => setSubject(e.target.value)} placeholder={kind === 'note' ? 'What should people know?' : kind === 'task' ? 'What needs doing?' : 'What was it about?'} /><Input type="datetime-local" aria-label="When" className="w-52" value={when} onChange={(e) => setWhen(e.target.value)} /><Button type="submit" size="md" loading={save.isPending} disabled={!subject.trim()}>{kind === 'task' ? 'Add task' : later ? `Schedule ${kind}` : `Log ${kind}`}</Button></div></form>}
+    {list.isPending ? <Rows n={3} /> : list.error ? <ErrorState error={list.error} retry={() => list.refetch()} /> : !rows.length ? <Empty title="No activity yet" body={can ? 'Log calls and meetings, or schedule the next step.' : undefined} /> : <>{!!open.length && <div><h3 className="mb-1.5 text-sm text-ink-2">Next steps</h3><ul className="card divide-y divide-line">{open.map(item)}</ul></div>}{!!past.length && <div><h3 className="mb-1.5 text-sm text-ink-2">Past</h3><ul className="card divide-y divide-line">{past.map(item)}</ul></div>}</>}
+    <RecordDialog resource="activities" open={!!edit} onOpenChange={() => setEdit(null)} row={edit} fields={['subject', 'kind', 'owner_id', 'starts_at', 'ends_at', 'body', 'contact_id', 'deal_id']} /></div>
+}

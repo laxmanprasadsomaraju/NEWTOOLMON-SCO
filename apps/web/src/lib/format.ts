@@ -2,7 +2,7 @@ import { format, formatDistanceToNowStrict, isValid, parseISO } from 'date-fns'
 import { clsx, type ClassValue } from 'clsx'
 import { twMerge } from 'tailwind-merge'
 export const cn = (...c: ClassValue[]) => twMerge(clsx(c))
-export function money(v: unknown, currency = 'USD', opts: Intl.NumberFormatOptions = {}) { const n = Number(v ?? 0); try { return new Intl.NumberFormat(undefined, { style: 'currency', currency, ...opts }).format(n) } catch { return `${n.toFixed(2)} ${currency}` } }
+export function money(v: unknown, currency = 'USD', opts: Intl.NumberFormatOptions = {}) { const n = Number(v ?? 0) || 0; try { return new Intl.NumberFormat(undefined, { style: 'currency', currency, ...opts }).format(n) } catch { return `${n.toFixed(2)} ${currency}` } }
 export const compactMoney = (v: unknown, c = 'USD') => money(v, c, { notation: 'compact', maximumFractionDigits: 1, minimumFractionDigits: 0 })
 export const num = (v: unknown, d = 2) => new Intl.NumberFormat(undefined, { maximumFractionDigits: d }).format(Number(v ?? 0))
 export const pct = (v: unknown, d = 1) => `${num(v, d)}%`
@@ -11,7 +11,7 @@ export function hm(minutes: unknown) { const m = Math.round(Number(minutes ?? 0)
 export function parseDuration(s: string): number | null {
   const t = s.trim().toLowerCase().replace(',', '.'); if (!t) return 0
   let m = t.match(/^(\d+):([0-5]?\d)$/); if (m) return +m[1] * 60 + +m[2]
-  m = t.match(/^(?:(\d+(?:\.\d+)?)\s*h)?\s*(?:(\d+)\s*m(?:in)?)?$/); if (m && (m[1] || m[2])) return Math.round(+(m[1] ?? 0) * 60 + +(m[2] ?? 0))
+  m = t.match(/^(?:(\d+(?:\.\d+)?)\s*h)?\s*(?:(\d+)\s*m(?:in)?)?$/) ?? t.match(/^(\d+)\s*h\s*([0-5]?\d)$/); if (m && (m[1] || m[2])) return Math.round(+(m[1] ?? 0) * 60 + +(m[2] ?? 0))
   return /^\d*\.?\d+$/.test(t) ? Math.round(+t * 60) : null
 }
 const d = (v?: string | Date | null) => { if (!v) return null; const x = typeof v === 'string' ? parseISO(v) : v; return isValid(x) ? x : null }

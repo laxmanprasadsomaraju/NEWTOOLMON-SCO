@@ -13,7 +13,7 @@ pub fn routes() -> Router<App> { Router::new().route("/graph/{type}/{id}", get(g
 
 /// What an object type key stands for: a table, or items on boards bound to a user-defined type.
 #[derive(Debug, Clone)] pub enum Kind { Table(&'static str), Custom(Uuid) }
-impl Kind { fn table(&self) -> &'static str { match self { Kind::Table(t) => t, Kind::Custom(_) => "items" } } }
+impl Kind { pub fn table(&self) -> &'static str { match self { Kind::Table(t) => t, Kind::Custom(_) => "items" } } }
 
 pub async fn resolve(tx: &mut Tx, key: &str) -> Result<Option<Kind>> {
     if let Some(t) = table(key) { return Ok(Some(Kind::Table(t))); }
@@ -21,7 +21,7 @@ pub async fn resolve(tx: &mut Tx, key: &str) -> Result<Option<Kind>> {
     Ok(id.map(Kind::Custom))
 }
 
-pub struct Node { id: Uuid, kind: String, title: String }
+pub struct Node { pub id: Uuid, pub kind: String, pub title: String }
 /// Those of `ids` that exist and that the caller may see.
 pub async fn visible(tx: &mut Tx, kind: &Kind, ids: &[Uuid]) -> Result<Vec<Node>> {
     let t = kind.table();
@@ -52,12 +52,12 @@ fn refs(tx: &Tx, t: &str) -> Vec<(&'static str, &'static str)> {
     SPECIAL_REFS.iter().filter(|s| s.0 == t).map(|s| (s.1, s.2)).collect()
 }
 
-struct Edge { from: (&'static str, Uuid), to: (&'static str, Uuid), key: String, name: String }
+pub struct Edge { pub from: (&'static str, Uuid), pub to: (&'static str, Uuid), pub key: String, pub name: String }
 const FAN: i64 = 60;
 const MAX: usize = 400;
 
 /// Everything one step from `ids` in table `t`, whether or not the caller may see the far end yet.
-async fn step(tx: &mut Tx, t: &'static str, ids: &[Uuid], root: bool) -> Result<Vec<Edge>> {
+pub async fn step(tx: &mut Tx, t: &'static str, ids: &[Uuid], root: bool) -> Result<Vec<Edge>> {
     let mut out = vec![];
     let values = |fs: &[(&str, &str)]| fs.iter().map(|f| format!("('{0}', t.{0})", f.0)).collect::<Vec<_>>().join(", ");
     let own = refs(tx, t);

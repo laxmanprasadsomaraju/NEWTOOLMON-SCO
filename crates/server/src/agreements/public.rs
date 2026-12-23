@@ -90,9 +90,11 @@ async fn shown(tx: &mut Tx, app: &App, v: &Value) -> Result<(Value, Value, Value
     Ok((v.clone(), image, v["text"].clone()))
 }
 
+/// Who this comes from, as a public page shows it.
+pub async fn org(tx: &mut Tx) -> Result<Value> { Ok(sqlx::query_scalar("select jsonb_build_object('name', name, 'logo', settings->'branding'->'logo', 'color', settings->'branding'->'color') from orgs where id = cur_org()").fetch_one(&mut *tx.c).await?) }
 pub async fn payload(app: &App, d: &mut Door, ctx: Option<&Ctx>) -> Result<Value> {
     let state = d.state(); let (a, r) = (d.a.clone(), d.r.clone());
-    let org: Value = sqlx::query_scalar("select jsonb_build_object('name', name, 'logo', settings->'branding'->'logo', 'color', settings->'branding'->'color') from orgs where id = cur_org()").fetch_one(&mut *d.tx.c).await?;
+    let org = org(&mut d.tx).await?;
     let sender: Option<Value> = sqlx::query_scalar("select jsonb_build_object('name', name, 'email', email) from users where id = $1").bind(a.owner_id.or(a.created_by)).fetch_optional(&mut *d.tx.c).await?;
     let me = json!({"id": r.id, "name": r.name, "email": if state == "locked" { r.email.as_deref().map(mask) } else { r.email.clone() }, "role": r.role, "meaning": r.meaning, "auth": r.auth, "language": r.lang(&a), "status": r.status, "in_person": d.link.kind == "in_person", "signed_in_as": (r.auth == "account").then(|| ctx.is_some_and(|c| r.user_id == Some(c.user)))});
     let mut out = json!({"state": state, "org": org, "sender": sender, "recipient": me, "agreement": {"title": a.title, "language": a.language, "expires_at": a.expires_at}, "tries_left": (state == "locked").then(|| (TRIES - d.link.attempts).max(0))});

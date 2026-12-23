@@ -38,7 +38,7 @@ pub fn doc(nodes: &[&str]) -> Value { json!({"type": "doc", "content": [{"type":
 impl T {
     /// A complete draft: every signer has a signature field and an optional note.
     pub async fn draft(&self, more: Value, people: &[Value]) -> Value {
-        let mut b = json!({"title": "Test agreement", "governing_law": "DE", "content": doc(&people.iter().enumerate().flat_map(|(i, _)| [format!("s{i}"), format!("n{i}")]).collect::<Vec<_>>().iter().map(String::as_str).collect::<Vec<_>>())});
+        let mut b = json!({"title": "Test agreement", "governing_law": "DE", "content": doc(&people.iter().enumerate().filter(|(_, p)| p["role"].as_str().is_none_or(|r| r == "signer")).flat_map(|(i, _)| [format!("s{i}"), format!("n{i}")]).collect::<Vec<_>>().iter().map(String::as_str).collect::<Vec<_>>())});
         for (k, v) in more.as_object().into_iter().flatten() { b[k] = v.clone(); }
         let a = self.post("/r/agreements", b).await;
         self.put(&format!("/agreements/{}/recipients", id(&a)), json!(people)).await;

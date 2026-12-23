@@ -1,5 +1,5 @@
 /** What each column type stores, how it reads as text, and how text turns back into a value. */
-import { hm, HUES, num } from '@/lib/format'
+import { date, hm, HUES, num } from '@/lib/format'
 import { fmtDay, isoWeek, parseDate, parseTime, startOfWeek, addDays, today, type DateRange } from './dates'
 import type { Column, ColumnType, DepRef, Item, Names, Option, PersonRef } from './types'
 
@@ -83,7 +83,7 @@ export function cellText(c: Column, v: unknown, n: Names): string {
     case 'doc': return n.labels.get(String(v)) ?? 'Doc'
     case 'time_tracking': return hm(typeof v === 'object' ? (v as { minutes?: number }).minutes : v)
     case 'file': return Array.isArray(v) ? v.map((f) => (typeof f === 'object' && f ? (f as { name?: string }).name : null)).filter(Boolean).join(', ') || String(v.length) : String(v)
-    case 'created_log': case 'updated_log': { const o = typeof v === 'object' ? (v as { at?: string; by?: string }) : { at: String(v) }; const d = o.at ? new Date(o.at) : null; return [d && !Number.isNaN(+d) ? d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '', o.by ? n.users.get(o.by) : ''].filter(Boolean).join(' · ') }
+    case 'created_log': case 'updated_log': { const o = typeof v === 'object' ? (v as { at?: string; by?: string }) : { at: String(v) }; const d = o.at ? new Date(o.at) : null; return [d && !Number.isNaN(+d) ? date(d) : '', o.by ? n.users.get(o.by) : ''].filter(Boolean).join(' · ') }
     case 'formula': case 'mirror': case 'rollup': return computedText(c, v, n)
     default: return String(v)
   }

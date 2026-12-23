@@ -12,7 +12,7 @@ const MAX_FIELDS: usize = 10_000;
 pub(crate) struct PageBox { pub at: Obj, pub dict: Dict, pub rect: [f64; 4], pub rotation: u16 }
 impl PageBox {
     /// Width and height as seen.
-    pub fn size(&self) -> (f64, f64) { let [a, b, c, d] = self.rect; if self.rotation % 180 == 0 { (c - a, d - b) } else { (d - b, c - a) } }
+    pub fn size(&self) -> (f64, f64) { let [a, b, c, d] = self.rect; if self.rotation.is_multiple_of(180) { (c - a, d - b) } else { (d - b, c - a) } }
     /// Takes a point measured from the bottom left of the page as seen to the page's own coordinates.
     pub fn matrix(&self) -> [f64; 6] {
         let [x0, y0, x1, y1] = self.rect;

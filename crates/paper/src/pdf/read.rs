@@ -13,7 +13,7 @@ const MAX_UNPACKED: usize = 200 << 20;
 const MAX_TIME: Duration = Duration::from_secs(15);
 
 #[derive(Debug, Clone, Copy)]
-enum At { Offset(usize), Packed(u32, u32) }
+enum At { Offset(usize), Packed(u32) }
 
 pub(crate) struct Pdf<'a> {
     pub data: &'a [u8],
@@ -35,6 +35,8 @@ struct Pack { data: Vec<u8>, at: HashMap<u32, usize> }
 
 impl<'a> Pdf<'a> {
     pub fn open(data: &'a [u8]) -> Result<Self> {
+        // Mail and web servers sometimes leave a few bytes in front; every reader skips them.
+        let data = &data[find(&data[..data.len().min(1024)], b"%PDF-").unwrap_or(0)..];
         match Self::strict(data) {
             Ok(p) if p.catalog().is_ok_and(|c| c.contains_key(b"Pages".as_slice())) => Ok(p),
             Err(e @ Error::TooLarge(_)) => Err(e),
@@ -96,9 +98,9 @@ impl<'a> Pdf<'a> {
                     let Some(r) = rows.next() else { break };
                     let f = |a: usize, b: usize| r[a..a + b].iter().fold(0u64, |v, x| v << 8 | *x as u64);
                     let kind = if w[0] == 0 { 1 } else { f(0, w[0]) };
-                    let (b, c) = (f(w[0], w[1]), f(w[0] + w[1], w[2]));
+                    let b = f(w[0], w[1]);
                     let Ok(n) = u32::try_from(n) else { return Err(bad) };
-                    let e = match kind { 1 => Some(At::Offset(b as usize)), 2 => Some(At::Packed(b as u32, c as u32)), _ => None };
+                    let e = match kind { 1 => Some(At::Offset(b as usize)), 2 => Some(At::Packed(b as u32)), _ => None };
                     self.put(n, e, &mut known)?;
                 }
             }
@@ -141,7 +143,7 @@ impl<'a> Pdf<'a> {
             let Some(d) = o.dict() else { continue };
             match d.get(b"Type".as_slice()) {
                 Some(t) if t.is_name("XRef") => for k in ["Root", "Info", "Encrypt", "ID"] { if let Some(v) = d.get(k.as_bytes()) { p.trailer.insert(k.into(), v.clone()); } },
-                Some(t) if t.is_name("ObjStm") => if let Ok(pack) = p.pack(num) { for (i, n) in pack.at.keys().copied().collect::<Vec<_>>().into_iter().enumerate() { p.at.entry(n).or_insert(At::Packed(num, i as u32)); } },
+                Some(t) if t.is_name("ObjStm") => if let Ok(pack) = p.pack(num) { for n in pack.at.keys().copied().collect::<Vec<_>>() { p.at.entry(n).or_insert(At::Packed(num)); } },
                 Some(t) if t.is_name("Catalog") => { p.trailer.entry(b"Root".to_vec()).or_insert(Obj::Ref(num, 0)); }
                 _ => {}
             }
@@ -187,7 +189,7 @@ impl<'a> Pdf<'a> {
         match self.at.get(&n) {
             None | Some(At::Offset(usize::MAX)) => Ok(Obj::Null),
             Some(At::Offset(at)) => { let (m, o) = self.indirect(*at)?; if m == n { Ok(o) } else { Err(Error::Malformed("its index points to the wrong object")) } }
-            Some(At::Packed(s, _)) => { let p = self.pack(*s)?; match p.at.get(&n) { Some(at) => Lexer::new(&p.data, *at).object(), None => Ok(Obj::Null) } }
+            Some(At::Packed(s)) => { let p = self.pack(*s)?; match p.at.get(&n) { Some(at) => Lexer::new(&p.data, *at).object(), None => Ok(Obj::Null) } }
         }
     }
     fn pack(&self, n: u32) -> Result<Rc<Pack>> {
@@ -251,7 +253,7 @@ fn unpredict(data: Vec<u8>, p: &Dict) -> Result<Vec<u8>> {
 }
 pub(crate) fn find(h: &[u8], n: &[u8]) -> Option<usize> {
     let mut i = 0;
-    while i + n.len() <= h.len() { match h[i..=h.len() - n.len()].iter().position(|b| *b == n[0]) { None => return None, Some(j) => { i += j; if h[i..].starts_with(n) { return Some(i); } i += 1; } } }
+    while i + n.len() <= h.len() { i += h[i..=h.len() - n.len()].iter().position(|b| *b == n[0])?; if h[i..].starts_with(n) { return Some(i); } i += 1; }
     None
 }
 fn rfind(h: &[u8], n: &[u8]) -> Option<usize> { (0..=h.len().checked_sub(n.len())?).rev().find(|i| h[*i..].starts_with(n)) }

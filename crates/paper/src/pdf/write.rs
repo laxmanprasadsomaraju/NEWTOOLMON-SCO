@@ -32,7 +32,7 @@ impl<'p, 'a> Update<'p, 'a> {
         else { keep.insert(b"Prev".to_vec(), Obj::Int(self.pdf.start as i64)); }
         for (n, o) in &objects {
             offs.push((*n, out.len()));
-            let _ = write!(out, "{n} 0 obj\n");
+            let _ = writeln!(out, "{n} 0 obj");
             seen(*n, out.len());
             write(o, &mut out);
             out.extend_from_slice(b"\nendobj\n");
@@ -45,18 +45,18 @@ impl<'p, 'a> Update<'p, 'a> {
             let mut rows = vec![]; let mut index = vec![];
             for run in runs(&offs) { index.extend([Obj::Int(run[0].0 as i64), Obj::Int(run.len() as i64)]); for (_, o) in run { rows.push(1u8); rows.extend_from_slice(&(*o as u64).to_be_bytes()); rows.extend_from_slice(&[0, 0]); } }
             keep.extend(dict([("Type", name("XRef")), ("Size", Obj::Int(size as i64)), ("W", Obj::Arr(vec![Obj::Int(1), Obj::Int(8), Obj::Int(2)])), ("Index", Obj::Arr(index))]));
-            let _ = write!(out, "{me} 0 obj\n");
+            let _ = writeln!(out, "{me} 0 obj");
             write(&Obj::Stream(keep, rows.into()), &mut out);
             out.extend_from_slice(b"\nendobj\n");
         } else {
             out.extend_from_slice(b"xref\n");
             // A complete table has to begin with object 0.
             if self.pdf.repaired { out.extend_from_slice(b"0 1\n0000000000 65535 f\r\n"); }
-            for run in runs(&offs) { let _ = write!(out, "{} {}\n", run[0].0, run.len()); for (_, o) in run { let _ = write!(out, "{o:010} 00000 n\r\n"); } }
+            for run in runs(&offs) { let _ = writeln!(out, "{} {}", run[0].0, run.len()); for (_, o) in run { let _ = writeln!(out, "{o:010} 00000 n\r"); } }
             keep.insert(b"Size".to_vec(), Obj::Int(size as i64));
             out.extend_from_slice(b"trailer\n"); write(&Obj::Dict(keep), &mut out); out.push(b'\n');
         }
-        let _ = write!(out, "startxref\n{start}\n%%EOF\n");
+        let _ = writeln!(out, "startxref\n{start}\n%%EOF");
         out
     }
 }

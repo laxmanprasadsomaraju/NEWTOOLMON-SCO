@@ -6,14 +6,17 @@ use crate::{Error, Ink, Mark, Result, input};
 use std::collections::BTreeMap;
 
 /// Writes `marks` onto `pdf` by adding to the end of the file. On a file that already carries a signature the marks become
-/// locked annotations instead of page content: signature checkers accept those as an addition, so the earlier signature
-/// stays valid for its part of the file.
+/// locked annotations instead of page content, so the earlier signature keeps holding for its part of the file. Checkers
+/// show such an addition as a change made later, and strict ones dislike it: when it can be done, put all marks on first
+/// and seal afterwards.
 pub fn overlay(pdf: &[u8], marks: &[Mark]) -> Result<Vec<u8>> {
     let pdf = Pdf::open(pdf)?;
     if pdf.trailer.contains_key(b"Encrypt".as_slice()) { return Err(Error::Encrypted); }
     let signed = !signature_fields(&pdf)?.is_empty();
     // Rewriting a broken index is fine for a plain file, but would leave a signature nobody can check.
     if signed && pdf.repaired { return Err(Error::Signed); }
+    // The first signer may have allowed nothing more than filling in and signing.
+    if signed && crate::seal::certified(&pdf)?.is_some_and(|p| p < 3) { return Err(Error::Signed); }
     let pages = page_boxes(&pdf)?;
     let mut by_page: BTreeMap<usize, Vec<&Mark>> = BTreeMap::new();
     for m in marks {

@@ -9,6 +9,7 @@ describe('dashboard grid', () => {
     const s = [b('a', 0, 0, 6, 2), b('b', 0, 2, 6, 2)]
     expect(at(moveBox(s, 'a', 0, 3), 'b').y).toBe(0); expect(at(moveBox(s, 'b', 0, 0), 'a').y).toBe(2)
   })
+  it('lets a tall tile go above a short one', () => { const s = [b('a', 0, 0, 6, 1), b('t', 0, 1, 6, 6)]; expect(at(moveBox(s, 't', 0, 0), 't').y).toBe(0); expect(at(moveBox(moveBox(s, 't', 0, 0), 't', 0, 1), 'a').y).toBe(0) })
   it('never overlaps', () => { const s = [b('a', 0, 0, 4, 3), b('b', 4, 0, 4, 2), b('c', 8, 0, 4, 4), b('d', 0, 3, 8, 2)]; for (let x = 0; x < 12; x++) for (let y = 0; y < 8; y++) { expect(hits(moveBox(s, 'd', x, y))).toBe(false); expect(hits(resizeBox(s, 'a', x, y))).toBe(false) } })
   it('finds room and reports only what changed', () => { expect(findSpace([b('a', 0, 0, 8, 3)], 4, 3)).toEqual({ x: 8, y: 0 }); expect(findSpace([b('a', 0, 0, 12, 3)], 4, 3)).toEqual({ x: 0, y: 3 }); const s = [b('a', 0, 0, 6, 2), b('z', 6, 0, 6, 2)]; expect(changed(s, resizeBox(s, 'a', 6, 4)).map((x) => x.id)).toEqual(['a']) })
 })

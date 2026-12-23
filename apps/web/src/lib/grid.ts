@@ -9,9 +9,10 @@ function settle(ordered: Box[]): Box[] {
   return done
 }
 export const compact = (boxes: Box[]) => settle(boxes.map((b) => clamp(b)).sort((a, b) => a.y - b.y || a.x - b.x))
-/** Moving compares centres, so a tile swaps with its neighbour once it is halfway past it. */
+/** The leading edge decides: a tile swaps once that edge passes a neighbour's middle, however tall either is. */
 export function moveBox(boxes: Box[], id: string, x: number, y: number): Box[] {
-  return settle(boxes.map((b) => clamp(b.id === id ? { ...b, x, y } : b)).sort((a, b) => mid(a) - mid(b) || (a.id === id ? -1 : b.id === id ? 1 : a.x - b.x)))
+  const down = y > (boxes.find((b) => b.id === id)?.y ?? y), key = (b: Box) => (b.id !== id ? mid(b) : down ? b.y + b.h : b.y)
+  return settle(boxes.map((b) => clamp(b.id === id ? { ...b, x, y } : b)).sort((a, b) => key(a) - key(b) || (a.id === id ? -1 : b.id === id ? 1 : a.x - b.x)))
 }
 /** Resizing keeps the reading order; only what is below gives way. */
 export const resizeBox = (boxes: Box[], id: string, w: number, h: number): Box[] => settle([...boxes].sort((a, b) => a.y - b.y || a.x - b.x).map((b) => (b.id === id ? clamp({ ...b, w: Math.min(w, COLS - b.x), h }, 2) : b)))

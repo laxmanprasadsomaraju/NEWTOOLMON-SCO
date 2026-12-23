@@ -52,6 +52,7 @@ pub async fn check(tx: &mut Tx, app: &App, a: &Agreement) -> Result<Check> {
     let codes: Vec<Uuid> = sqlx::query_scalar("select c.recipient_id from agreement_codes c join agreement_recipients r on r.id = c.recipient_id where r.agreement_id = $1").bind(a.id).fetch_all(&mut *tx.c).await?;
     for r in &rs {
         let who = if r.name.trim().is_empty() { "A recipient" } else { r.name.as_str() };
+        if let Some(x) = paper::missing_glyphs(&r.name).first() { c.on("characters", format!("“{x}” in {who} can't be printed."), "recipient_id", r.id); }
         if r.name.trim().is_empty() { c.on("recipient_name", "A recipient has no name.", "recipient_id", r.id); }
         if !r.email.as_deref().is_some_and(crate::auth::valid_email) { c.on("recipient_email", format!("{who} has no email address."), "recipient_id", r.id); }
         match r.auth.as_str() {
@@ -81,7 +82,9 @@ pub async fn check(tx: &mut Tx, app: &App, a: &Agreement) -> Result<Check> {
         for p in &places { if !fs.iter().any(|f| f.node_id.as_deref() == Some(*p)) { c.add("field_unknown", "A field in the text isn't set up. Remove it or assign it."); } }
         if crate::platform::richtext::to_text(&a.content).trim().is_empty() && content::nodes(&a.content, "quote_table").is_empty() { c.add("empty", "The document is empty."); }
         if a.document_id.is_none() && !content::nodes(&a.content, "quote_table").is_empty() { c.add("quote", "There is a price table but no linked quote."); }
-        for m in draft(tx, a, true).await?.missing { c.add("variable", format!("{{{{{m}}}}} has no value yet.")); }
+        let d = draft(tx, a, true).await?; let odd = paper::missing_glyphs(&crate::platform::richtext::to_text(&d.content));
+        if !odd.is_empty() { c.add("characters", format!("These characters can't be printed: {}", odd.iter().take(20).collect::<String>())); }
+        for m in d.missing { c.add("variable", format!("{{{{{m}}}}} has no value yet.")); }
     }
     if let Some(d) = a.document_id {
         let row: Option<(String, i64, Option<String>)> = sqlx::query_as("select status, (select count(*) from document_lines l where l.document_id = d.id and l.deleted_at is null), quote_lock(d.id) from documents d where id = $1 and deleted_at is null").bind(d).fetch_optional(&mut *tx.c).await?;

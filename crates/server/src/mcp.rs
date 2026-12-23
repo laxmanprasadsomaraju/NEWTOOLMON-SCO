@@ -142,7 +142,7 @@ async fn dispatch(s: &Mcp, headers: &HeaderMap, method: &str, p: &Value, modern:
 
 fn tool(t: &tools::Tool) -> Value {
     json!({"name": t.name, "title": t.title, "description": t.description, "inputSchema": t.input_schema(),
-        "annotations": {"title": t.title, "readOnlyHint": t.effect == Effect::Read, "destructiveHint": t.effect == Effect::Destructive, "idempotentHint": t.idempotent, "openWorldHint": t.name == "send_document"}})
+        "annotations": {"title": t.title, "readOnlyHint": t.effect == Effect::Read, "destructiveHint": t.effect == Effect::Destructive, "idempotentHint": t.idempotent, "openWorldHint": t.confirms()}})
 }
 
 async fn call_tool(s: &Mcp, headers: &HeaderMap, p: &Value) -> R<Value> {

@@ -20,6 +20,8 @@ const RECORDS: &[(&str, &[&str], &str, &str)] = &[
     ("contacts", &["concat_ws(' ', t.first_name, t.last_name)", "email", "phone"], "coalesce((select c.name from companies c where c.id = t.company_id), t.email)", "/contacts?contact={id}"),
     ("deals", &["name"], "(select c.name from companies c where c.id = t.company_id)", "/deals?deal={id}"),
     ("documents", &["number", "title", "reference"], "concat_ws(' · ', initcap(replace(t.kind, '_', ' ')), (select c.name from companies c where c.id = t.company_id))", "/documents/{id}"),
+    ("agreements", &["title", "number"], "concat_ws(' · ', initcap(t.kind), (select c.name from companies c where c.id = t.company_id))", "/agreements/{id}"),
+    ("rooms", &["name"], "(select c.name from companies c where c.id = t.company_id)", "/rooms/{id}"),
     ("docs", &["title", "content_text"], "null::text", "/docs/{id}"),
 ];
 pub async fn search_h(ctx: Ctx, Query(q): Query<SearchQ>) -> Result<Json<Value>> {
@@ -61,6 +63,15 @@ pub async fn search_h(ctx: Ctx, Query(q): Query<SearchQ>) -> Result<Json<Value>>
     out.sort_by_key(|x| x.0); Ok(Json(json!({"results": out.into_iter().map(|x| x.1).collect::<Vec<_>>()})))
 }
 
+/// The date an item is due, unless its column is hidden from the caller.
+fn due(b: &Board, r: &Row, sub: bool) -> Option<NaiveDate> { b.dates(sub).and_then(|(s, e)| { let v = r.cell(&e.unwrap_or(s).key); if !s.visible { return None; } (if s.ty == T::Timeline { &v["end"] } else { &v["date"] }).as_str().and_then(parse_date).or_else(|| r.cell(&s.key)["date"].as_str().and_then(parse_date)) }) }
+/// Unfinished items among `ids` or on `on_boards`, with their dates: {type, id, title, due, url}.
+pub async fn open_items(tx: &mut Tx, ids: &[Uuid], on_boards: &[Uuid]) -> Result<Vec<Value>> {
+    let boards = open_boards(tx).await?; let bids: Vec<Uuid> = boards.keys().copied().collect();
+    let rows: Vec<Row> = sqlx::query_as(&format!("select {ROW} from items t left join groups g on g.id = t.group_id where (t.id = any($1) or t.board_id = any($2)) and t.board_id = any($3) and t.deleted_at is null and t.archived_at is null limit 1000")).bind(ids).bind(on_boards).bind(&bids).fetch_all(&mut *tx.c).await?;
+    Ok(rows.iter().filter_map(|r| { let b = &boards[&r.board_id]; if b.is_done(r) { return None; } let d = due(b, r, r.parent_id.is_some()); (d.is_some() || ids.contains(&r.id)).then(|| json!({"type": "item", "id": r.id, "title": r.name, "due": d, "url": format!("/boards/{}?item={}", r.board_id, r.id)})) }).collect())
+}
+
 /// Unfinished items the caller, or a team of theirs, is on.
 pub async fn my_work_h(ctx: Ctx) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?; let me = tx.who.uid()?; let clock = Clock::load(&mut tx).await?; let boards = open_boards(&mut tx).await?;
@@ -75,7 +86,7 @@ pub async fn my_work_h(ctx: Ctx) -> Result<Json<Value>> {
     for (bid, mut items) in by {
         let b = &boards[&bid]; compute::compute(&mut tx, b, &mut items, None, &clock, 3).await?; compute::counts(&mut tx, &mut items, b).await?;
         for i in &items {
-            let sub = i.sub(); let when = b.dates(sub).and_then(|(s, e)| { let v = i.row.cell(&e.unwrap_or(s).key); if !s.visible { return None; } (if s.ty == T::Timeline { &v["end"] } else { &v["date"] }).as_str().and_then(parse_date).or_else(|| i.row.cell(&s.key)["date"].as_str().and_then(parse_date)) });
+            let sub = i.sub(); let when = due(b, &i.row, sub);
             let st = b.status(sub, None); let mut v = i.json(b); v["board_name"] = b.name.clone().into(); v["date"] = json!(when);
             v["status"] = st.map_or(Value::Null, |c| json!({"column": c.key, "option": i.row.cell(&c.key)})); v["columns"] = st.iter().map(|c| json!({"id": c.id, "key": c.key, "name": c.name, "type": "status", "settings": c.settings})).collect();
             found.push((when, i.row.name.to_lowercase(), v));

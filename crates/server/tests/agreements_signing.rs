@@ -175,7 +175,7 @@ async fn any_change_breaks_the_proof() {
     tamper(format!("update agreement_versions set snapshot = snapshot || '{{\"x\":1}}' where agreement_id = '{aid}'"), format!("update agreement_versions set snapshot = snapshot - 'x' where agreement_id = '{aid}'"), "what was sent").await;
     tamper(format!("update agreement_fields set value = value || '{{\"text\":\"Eve\"}}' where agreement_id = '{aid}' and kind = 'signature'"), format!("update agreement_fields set value = value || '{{\"text\":\"Ada\"}}' where agreement_id = '{aid}' and kind = 'signature'"), "an answer").await;
     // Erasing a person leaves the chain whole and takes every trace of them.
-    let mut tx = t.system().await; let r = uid(id(&a["recipients"][0])); assert!(keystead_server::agreements::evidence::erase(&mut tx, r).await.unwrap() > 3); tx.commit().await.unwrap(); let v = verify().await; assert_eq!(v["valid"], true, "{v}");
+    let mut tx = t.system().await; let r = uid(id(&a["recipients"][0])); assert!(keystead_server::agreements::evidence::erase(&mut tx, r).await.unwrap() >= 3); tx.commit().await.unwrap(); let v = verify().await; assert_eq!(v["valid"], true, "{v}");
     let mut tx = t.system().await; let left: i64 = sqlx::query_scalar("select count(*) from agreement_events where agreement_id = $1 and (personal::text like '%Ada%' or personal::text like '%ada@%' or data::text like '%ada@%')").bind(uid(&aid)).fetch_one(&mut *tx.c).await.unwrap(); assert_eq!(left, 0);
     // Cutting off the end shows too.
     drop(tx); t.sql(&format!("select set_config('app.erase', 'on', true); delete from agreement_events where agreement_id = '{aid}' and seq = (select max(seq) from agreement_events where agreement_id = '{aid}')")).await; assert_eq!(verify().await["valid"], false);

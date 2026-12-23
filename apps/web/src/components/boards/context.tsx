@@ -53,7 +53,7 @@ export type ItemQuery = { filter?: Filter; sort?: SortRule[]; q?: string; includ
 const PAGE = 1000
 /** Beyond this the browser, not the engine, is the bottleneck; the view says so and offers to filter. */
 export const MAX_ITEMS = 10_000
-async function fetchItems(board: string, q: ItemQuery) {
+export async function fetchItems(board: string, q: ItemQuery) {
   const get = (offset: number) => api.post<ItemPage>(`/boards/${board}/items/query`, { ...q, limit: PAGE, offset }), first = await get(0)
   const pages = [first, ...(await Promise.all(Array.from({ length: Math.max(0, Math.ceil(Math.min(first.total, MAX_ITEMS) / PAGE) - 1) }, (_, i) => get((i + 1) * PAGE))))], seen = new Set<string>()
   pages.forEach((p) => addLabels(p.labels))

@@ -18,7 +18,7 @@ import { FileList } from './files'
 import { OptionPicker, Swatches } from './option-editor'
 import { DependencyPicker, DocPicker, LocationEditor, PeoplePicker, RecordPicker, RelationPicker, TagPicker } from './pickers'
 
-const INLINE = new Set(['text', 'number', 'progress', 'email', 'phone', 'hour'])
+export const INLINE = new Set(['text', 'number', 'progress', 'email', 'phone', 'hour'])
 /** Computed columns have nothing to edit; files and tracked time open their own panel. */
 export const opensEditor = (c: Column) => !COMPUTED.has(c.type) || c.type === 'file' || c.type === 'time_tracking'
 export type CellProps = { col: Column; item: Item; editing?: boolean; initial?: string; onEditing?: (v: boolean, move?: 'down' | 'right' | 'left') => void; readOnly?: boolean; variant?: 'grid' | 'field'; done?: boolean; tall?: boolean }
@@ -59,7 +59,7 @@ function InlineEditor({ col, value, initial, onDone, grid }: { col: Column; valu
   return <Input ref={ref} value={t} aria-label={col.name} aria-invalid={bad} title={bad ? { number: 'Enter a number', progress: 'Enter 0 to 100', email: 'Enter an email address', phone: 'Enter a phone number', hour: 'Enter a time such as 14:30' }[col.type as 'number'] : undefined} inputMode={col.type === 'number' || col.type === 'progress' ? 'decimal' : undefined} onChange={(e) => { setT(e.target.value); setBad(false) }} onBlur={() => finish(undefined, true)} onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); finish('down') } else if (e.key === 'Tab' && grid) { e.preventDefault(); finish(e.shiftKey ? 'left' : 'right') } else if (e.key === 'Escape') { e.preventDefault(); over.current = true; onDone(undefined) } }} className={cn(grid ? 'h-full rounded-none border-0 px-2' : 'h-8 px-2', col.type === 'number' && grid && 'text-right', bad && 'outline-danger!')} />
 }
 
-function PopEditor({ col, item, value, initial, set, close, hoursPerDay }: { col: Column; item: Item; value: unknown; initial?: string; set: (v: unknown) => void; close: () => void; hoursPerDay: number }): ReactNode {
+export function PopEditor({ col, item, value, initial, set, close, hoursPerDay }: { col: Column; item: Item; value: unknown; initial?: string; set: (v: unknown) => void; close: () => void; hoursPerDay: number }): ReactNode {
   const done = (v: unknown) => { set(v); close() }
   switch (col.type) {
     case 'status': return <OptionPicker col={col} value={value} multiple={false} onPick={set} onClose={close} />

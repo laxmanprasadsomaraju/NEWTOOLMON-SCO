@@ -1,0 +1,224 @@
+//! The organisation: settings, people and their roles, teams, invitations, audit trail, export.
+use super::mail::{self, Mail};
+use crate::{auth::valid_email, ctx::{App, Ctx, Tx, hash_token, new_token}, error::{Error, Result, bad, field, not_found}};
+use axum::{Json, Router, extract::{Path, Query}, http::{StatusCode, header}, response::IntoResponse, routing::{delete, get, patch, put}};
+use keystead_core::caps::{Access, Module};
+use serde::Deserialize;
+use serde_json::{Map, Value, json};
+use uuid::Uuid;
+
+pub fn routes() -> Router<App> {
+    Router::new()
+        .route("/org", get(show).patch(update)).route("/org/members", get(members)).route("/org/members/{user_id}", patch(update_member).delete(remove_member))
+        .route("/org/invites", get(invites).post(invite)).route("/org/invites/{id}", delete(revoke_invite))
+        .route("/teams/{id}/members", put(team_members))
+        .route("/org/audit", get(audit_log)).route("/org/outbox", get(outbox)).route("/org/export", get(export))
+}
+
+async fn show(ctx: Ctx) -> Result<Json<Value>> {
+    Ok(Json(sqlx::query_scalar("select to_jsonb(o) from orgs o where id = $1").bind(ctx.who.org).fetch_one(&ctx.app.pool).await?))
+}
+async fn update(ctx: Ctx, Json(b): Json<Map<String, Value>>) -> Result<Json<Value>> {
+    ctx.who.admin()?;
+    let mut tx = ctx.tx().await?;
+    for (k, v) in &b {
+        let s = v.as_str();
+        match k.as_str() {
+            "name" => if !s.is_some_and(|s| !s.trim().is_empty() && s.len() <= 200) { return field(k, "Enter a name"); },
+            "timezone" => if !s.is_some_and(|s| s.parse::<chrono_tz::Tz>().is_ok()) { return field(k, "Use a time zone name such as Europe/Berlin"); },
+            "week_start" => if !v.as_i64().is_some_and(|n| (0..=6).contains(&n)) { return field(k, "Must be 0 (Sunday) to 6 (Saturday)"); },
+            "workdays" => if !v.as_array().is_some_and(|a| !a.is_empty() && a.len() <= 7 && a.iter().all(|d| d.as_i64().is_some_and(|n| (0..=7).contains(&n)))) { return field(k, "Choose at least one weekday"); },
+            "hours_per_day" => if !v.as_f64().is_some_and(|n| n > 0.0 && n <= 24.0) { return field(k, "Must be between 0 and 24"); },
+            "time_locked_until" => if !(v.is_null() || s.is_some_and(|s| s.parse::<chrono::NaiveDate>().is_ok())) { return field(k, "Must be a date (YYYY-MM-DD)"); },
+            "settings" => if !v.is_object() || v.to_string().len() > 100_000 { return field(k, "Must be an object"); },
+            "require_2fa" => match v.as_bool() {
+                None => return field(k, "Must be true or false"),
+                Some(true) => { let mine: bool = sqlx::query_scalar("select totp_enabled from users where id = $1").bind(ctx.user).fetch_one(&mut *tx.c).await?; if !mine { return field(k, "Turn on two-factor authentication for yourself first"); } }
+                _ => {}
+            },
+            "base_currency" => {
+                if !s.is_some_and(|s| s.len() == 3 && s.chars().all(|c| c.is_ascii_uppercase())) { return field(k, "Use a 3-letter currency code"); }
+                let changes_books: bool = sqlx::query_scalar("select exists(select 1 from orgs where id = $1 and base_currency <> $2) and exists(select 1 from documents)").bind(tx.who.org).bind(s).fetch_one(&mut *tx.c).await?;
+                if changes_books { return field(k, "The base currency can't change once there are financial documents"); }
+            }
+            _ => return field(k, format!("`{k}` can't be changed")),
+        }
+    }
+    let old: Value = sqlx::query_scalar("select to_jsonb(o) from orgs o where id = $1 for update").bind(tx.who.org).fetch_one(&mut *tx.c).await?;
+    let new: Value = sqlx::query_scalar("update orgs o set name = trim(p.name), base_currency = p.base_currency, timezone = p.timezone, week_start = p.week_start, workdays = p.workdays, hours_per_day = p.hours_per_day, time_locked_until = p.time_locked_until, require_2fa = p.require_2fa, settings = o.settings || p.settings
+        from jsonb_populate_record((select x from orgs x where x.id = $1), $2) p where o.id = $1 returning to_jsonb(o)").bind(tx.who.org).bind(Value::Object(b)).fetch_one(&mut *tx.c).await?;
+    let org = tx.who.org;
+    super::audit(&mut tx, "updated", "org", org, new["name"].as_str().unwrap_or(""), json!({"changes": crate::events::diff(&old, &new)})).await?;
+    tx.commit().await?;
+    Ok(Json(new))
+}
+
+// ── members ──
+fn rank(role: &str) -> Option<i32> { Some(match role { "owner" => 5, "admin" => 4, "manager" => 3, "member" => 2, "viewer" => 1, "guest" => 0, _ => return None }) }
+/// Admins manage people up to their own level; only owners make or touch owners.
+fn may_manage(actor: &str, target: &str) -> Result<()> {
+    let r = rank(target).ok_or_else(|| Error::Field { field: "role".into(), message: "Unknown role".into() })?;
+    if r > rank(actor).unwrap_or(0) { Err(Error::Forbidden(if target == "owner" { "Only an owner can do this" } else { "That role is above your own" }.into())) } else { Ok(()) }
+}
+fn valid_grant(g: &str) -> bool { g.split_once(':').is_some_and(|(m, a)| matches!(a, "read" | "write") && Module::ALL.iter().any(|x| x.key() == m)) }
+
+async fn members(ctx: Ctx) -> Result<Json<Value>> {
+    let mut tx = ctx.tx().await?;
+    // Guests are outsiders: they see names so people columns make sense, not contact details or permissions.
+    let v: Value = sqlx::query_scalar("select coalesce(jsonb_agg(jsonb_build_object('user_id', u.id, 'name', u.name, 'email', case when $1 then null else u.email end, 'color', u.color, 'avatar_url', u.avatar_url, 'title', u.title, 'role', m.role,
+        'grants', case when $1 then '{}' else m.grants end, 'active', m.active, 'totp_enabled', case when $2 then u.totp_enabled end, 'last_seen_at', case when $2 then u.last_seen_at end, 'created_at', m.created_at,
+        'team_ids', array(select tm.team_id from team_members tm join teams t on t.id = tm.team_id and t.deleted_at is null where tm.user_id = u.id), 'lead_team_ids', array(select team_id from team_members where user_id = u.id and lead)) order by u.name), '[]')
+        from memberships m join users u on u.id = m.user_id where m.org_id = cur_org()").bind(ctx.who.role == "guest").bind(ctx.who.admin().is_ok()).fetch_one(&mut *tx.c).await?;
+    Ok(Json(v))
+}
+
+/// Locks the organisation's memberships so two simultaneous demotions can't remove the last owner.
+async fn target_role(tx: &mut Tx, user: Uuid) -> Result<(String, bool)> {
+    sqlx::query("select 1 from orgs where id = cur_org() for update").execute(&mut *tx.c).await?;
+    sqlx::query_as("select role, active from memberships where org_id = cur_org() and user_id = $1").bind(user).fetch_optional(&mut *tx.c).await?.ok_or_else(|| not_found("Member"))
+}
+async fn keep_an_owner(tx: &mut Tx, leaving: Uuid) -> Result<()> {
+    let others: bool = sqlx::query_scalar("select exists(select 1 from memberships where org_id = cur_org() and role = 'owner' and active and user_id <> $1)").bind(leaving).fetch_one(&mut *tx.c).await?;
+    if others { Ok(()) } else { Err(Error::Conflict("An organisation needs at least one owner. Make someone else an owner first.".into())) }
+}
+/// Ends access through this organisation only: the person's account and other organisations are not ours to touch.
+async fn cut_access(tx: &mut Tx, user: Uuid) -> Result<()> {
+    sqlx::query("delete from sessions where user_id = $1 and org_id = cur_org()").bind(user).execute(&mut *tx.c).await?;
+    sqlx::query("update api_tokens set revoked_at = now() where user_id = $1 and org_id = cur_org() and revoked_at is null").bind(user).execute(&mut *tx.c).await?;
+    Ok(())
+}
+
+#[derive(Deserialize)] #[serde(deny_unknown_fields)] struct MemberPatch { role: Option<String>, grants: Option<Vec<String>>, active: Option<bool> }
+async fn update_member(ctx: Ctx, Path(user): Path<Uuid>, Json(b): Json<MemberPatch>) -> Result<Json<Value>> {
+    ctx.who.admin()?;
+    let mut tx = ctx.tx().await?;
+    let (role, active) = target_role(&mut tx, user).await?;
+    may_manage(&ctx.who.role, &role)?;
+    let next = b.role.clone().unwrap_or_else(|| role.clone());
+    may_manage(&ctx.who.role, &next)?;
+    if let Some(g) = b.grants.iter().flatten().find(|g| !valid_grant(g)) { return field("grants", format!("`{g}` isn't a permission")); }
+    let stays = b.active.unwrap_or(active);
+    if role == "owner" && active && (next != "owner" || !stays) { keep_an_owner(&mut tx, user).await?; }
+    let grants: Vec<String> = sqlx::query_scalar("update memberships set role = $2, grants = coalesce($3, grants), active = $4 where org_id = cur_org() and user_id = $1 returning grants").bind(user).bind(&next).bind(&b.grants).bind(stays).fetch_one(&mut *tx.c).await?;
+    if !stays { cut_access(&mut tx, user).await?; }
+    let name: String = sqlx::query_scalar("select name from users where id = $1").bind(user).fetch_one(&mut *tx.c).await?;
+    super::audit(&mut tx, "updated", "member", user, &name, json!({"changes": {"role": {"from": role, "to": next}, "active": {"from": active, "to": stays}}, "grants": grants})).await?;
+    tx.commit().await?;
+    Ok(Json(json!({"user_id": user, "role": next, "active": stays, "grants": grants})))
+}
+async fn remove_member(ctx: Ctx, Path(user): Path<Uuid>) -> Result<StatusCode> {
+    // Anyone may leave; removing somebody else takes an admin.
+    if user != ctx.user { ctx.who.admin()?; }
+    let mut tx = ctx.tx().await?;
+    let (role, active) = target_role(&mut tx, user).await?;
+    may_manage(&ctx.who.role, &role)?;
+    if role == "owner" && active { keep_an_owner(&mut tx, user).await?; }
+    cut_access(&mut tx, user).await?;
+    for t in ["team_members", "board_members", "workspace_members", "subscriptions"] { sqlx::query(&format!("delete from {t} where user_id = $1")).bind(user).execute(&mut *tx.c).await?; }
+    sqlx::query("delete from memberships where org_id = cur_org() and user_id = $1").bind(user).execute(&mut *tx.c).await?;
+    let name: String = sqlx::query_scalar("select name from users where id = $1").bind(user).fetch_one(&mut *tx.c).await?;
+    super::audit(&mut tx, "deleted", "member", user, &name, json!({"role": role})).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)] struct TeamMembers { user_ids: Vec<Uuid>, #[serde(default)] lead_ids: Vec<Uuid> }
+async fn team_members(ctx: Ctx, Path(id): Path<Uuid>, Json(b): Json<TeamMembers>) -> Result<Json<Value>> {
+    ctx.who.need(Module::Admin, Access::Write)?;
+    let mut tx = ctx.tx().await?;
+    let name: Option<String> = sqlx::query_scalar("select name from teams where id = $1 and deleted_at is null for update").bind(id).fetch_optional(&mut *tx.c).await?;
+    let name = name.ok_or_else(|| not_found("Team"))?;
+    let mut all = b.user_ids; all.extend(&b.lead_ids); all.sort(); all.dedup();
+    let known: i64 = sqlx::query_scalar("select count(*) from memberships where org_id = cur_org() and user_id = any($1)").bind(&all).fetch_one(&mut *tx.c).await?;
+    if known != all.len() as i64 { return field("user_ids", "Someone on that list isn't a member of this organisation"); }
+    sqlx::query("delete from team_members where team_id = $1").bind(id).execute(&mut *tx.c).await?;
+    sqlx::query("insert into team_members (team_id, user_id, lead) select $1, u, u = any($3) from unnest($2::uuid[]) u").bind(id).bind(&all).bind(&b.lead_ids).execute(&mut *tx.c).await?;
+    super::audit(&mut tx, "updated", "team", id, &name, json!({"members": all, "leads": b.lead_ids})).await?;
+    tx.commit().await?;
+    Ok(Json(json!({"id": id, "user_ids": all, "lead_ids": b.lead_ids})))
+}
+
+// ── invitations ──
+async fn invites(ctx: Ctx) -> Result<Json<Value>> {
+    ctx.who.admin()?;
+    Ok(Json(sqlx::query_scalar("select coalesce(jsonb_agg(jsonb_build_object('id', i.id, 'email', i.email, 'role', i.role, 'invited_by', i.invited_by, 'invited_by_name', u.name, 'created_at', i.created_at, 'expires_at', i.expires_at, 'expired', i.expires_at < now()) order by i.created_at desc), '[]') from invites i left join users u on u.id = i.invited_by where i.org_id = $1 and i.accepted_at is null").bind(ctx.who.org).fetch_one(&ctx.app.pool).await?))
+}
+#[derive(Deserialize)] struct NewInvite { email: String, #[serde(default)] role: Option<String> }
+async fn invite(ctx: Ctx, Json(b): Json<NewInvite>) -> Result<impl IntoResponse> {
+    ctx.who.admin()?;
+    let email = b.email.trim().to_lowercase();
+    if !valid_email(&email) { return field("email", "Enter a valid email address"); }
+    let role = b.role.unwrap_or_else(|| "member".into());
+    may_manage(&ctx.who.role, &role)?;
+    ctx.app.limits.take("invites", &ctx.who.org.to_string(), 200, 3600)?;
+    let mut tx = ctx.tx().await?;
+    let already: bool = sqlx::query_scalar("select exists(select 1 from memberships m join users u on u.id = m.user_id where m.org_id = cur_org() and lower(u.email) = $1 and (m.active or m.role = 'owner'))").bind(&email).fetch_one(&mut *tx.c).await?;
+    if already { return field("email", "That person is already a member"); }
+    // An invitation this admin couldn't have issued isn't theirs to replace.
+    let pending: Option<String> = sqlx::query_scalar("select role from invites where org_id = cur_org() and email = $1 and accepted_at is null").bind(&email).fetch_optional(&mut *tx.c).await?;
+    if let Some(r) = pending { may_manage(&ctx.who.role, &r)?; }
+    sqlx::query("delete from invites where org_id = cur_org() and email = $1 and accepted_at is null").bind(&email).execute(&mut *tx.c).await?;
+    let token = new_token("");
+    let id: Uuid = sqlx::query_scalar("insert into invites (org_id, email, role, token_hash, invited_by) values (cur_org(), $1, $2, $3, $4) returning id").bind(&email).bind(&role).bind(hash_token(&token)).bind(ctx.user).fetch_one(&mut *tx.c).await?;
+    let url = format!("{}/invite/{token}", ctx.app.cfg.public_url);
+    let (org, by): (String, String) = sqlx::query_as("select o.name, u.name from orgs o, users u where o.id = cur_org() and u.id = $1").bind(ctx.user).fetch_one(&mut *tx.c).await?;
+    mail::queue(&mut tx, Mail { to: &email, subject: &format!("{by} invited you to {org}"), heading: &format!("Join {org}"), body: &format!("{by} invited you to work together in {org}. The invitation is valid for 14 days."), button: Some(("Accept invitation", &url)), sensitive: true, related: Some(("invite", id)) }).await?;
+    super::audit(&mut tx, "created", "invite", id, &email, json!({"role": role})).await?;
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, Json(json!({"id": id, "url": url, "email": email, "role": role}))))
+}
+async fn revoke_invite(ctx: Ctx, Path(id): Path<Uuid>) -> Result<StatusCode> {
+    ctx.who.admin()?;
+    let mut tx = ctx.tx().await?;
+    let row: Option<(String, String)> = sqlx::query_as("delete from invites where id = $1 and org_id = cur_org() and accepted_at is null returning email, role").bind(id).fetch_optional(&mut *tx.c).await?;
+    let (email, role) = row.ok_or_else(|| not_found("Invitation"))?;
+    may_manage(&ctx.who.role, &role)?;
+    super::audit(&mut tx, "deleted", "invite", id, &email, json!({})).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// ── audit, outbox, export ──
+#[derive(Deserialize)] struct AuditQ { object_type: Option<String>, actor_id: Option<Uuid>, before: Option<i64>, limit: Option<i64> }
+async fn audit_log(ctx: Ctx, Query(q): Query<AuditQ>) -> Result<Json<Value>> {
+    ctx.who.admin()?;
+    let mut tx = ctx.tx().await?;
+    let mut rows: Vec<Value> = sqlx::query_scalar("select to_jsonb(e) - 'org_id' - 'processed_at' || jsonb_build_object('actor_name', u.name) from events e left join users u on u.id = e.actor_id
+        where ($1::text is null or e.object_type = $1) and ($2::uuid is null or e.actor_id = $2) and ($3::bigint is null or e.id < $3) order by e.id desc limit $4")
+        .bind(q.object_type).bind(q.actor_id).bind(q.before).bind(q.limit.unwrap_or(100).clamp(1, 500)).fetch_all(&mut *tx.c).await?;
+    // Admins learn that something happened to a private object, not what is in it.
+    super::feed::redact(&mut tx, &mut rows, false).await?;
+    Ok(Json(json!({"data": rows})))
+}
+
+#[derive(Deserialize)] struct OutboxQ { status: Option<String>, limit: Option<i64> }
+async fn outbox(ctx: Ctx, Query(q): Query<OutboxQ>) -> Result<Json<Value>> {
+    ctx.who.admin()?;
+    let mut tx = ctx.tx().await?;
+    // A message carrying a sign-in link would let whoever reads this list become its recipient.
+    let rows: Vec<Value> = sqlx::query_scalar("select jsonb_build_object('id', id, 'to_email', to_email, 'subject', subject, 'status', status, 'attempts', attempts, 'error', error, 'sent_at', sent_at, 'created_at', created_at, 'sensitive', sensitive, 'body_text', case when sensitive then null else body_text end, 'related_type', related_type, 'related_id', related_id)
+        from email_outbox where deleted_at is null and ($1::text is null or status = $1) order by created_at desc limit $2").bind(q.status).bind(q.limit.unwrap_or(100).clamp(1, 500)).fetch_all(&mut *tx.c).await?;
+    Ok(Json(json!({"data": rows, "configured": ctx.app.cfg.smtp_url.is_some()})))
+}
+
+/// Everything the organisation owns, minus secrets and machine logs.
+async fn export(ctx: Ctx) -> Result<impl IntoResponse> {
+    if ctx.who.role != "owner" { return Err(Error::Forbidden("Only an owner can export the organisation".into())); }
+    if ctx.session.is_none() { return bad("Sign in to export; API tokens can't"); }
+    let mut tx = ctx.tx().await?;
+    let tables: Vec<String> = sqlx::query_scalar("select c.table_name::text from information_schema.columns c join information_schema.tables t using (table_schema, table_name) where c.table_schema = 'core' and c.column_name = 'org_id' and t.table_type = 'BASE TABLE'
+        and c.table_name not in ('sessions','api_tokens','invites','events','email_outbox','webhook_deliveries','automation_runs','notifications') order by 1").fetch_all(&mut *tx.c).await?;
+    let mut data = Map::new();
+    for t in tables {
+        let scope = if t == "memberships" { "where org_id = cur_org()" } else { "" };
+        let rows: Value = sqlx::query_scalar(&format!("select coalesce(jsonb_agg(to_jsonb(t) - 'org_id' - 'secret' - 'token' - 'hook_token' - 'password_hash' - 'storage_key'), '[]') from {t} t {scope}")).fetch_one(&mut *tx.c).await?;
+        data.insert(t, rows);
+    }
+    let users: Value = sqlx::query_scalar("select coalesce(jsonb_agg(jsonb_build_object('id', u.id, 'name', u.name, 'email', u.email, 'title', u.title)), '[]') from users u join memberships m on m.user_id = u.id where m.org_id = cur_org()").fetch_one(&mut *tx.c).await?;
+    data.insert("users".into(), users);
+    let org: Value = sqlx::query_scalar("select to_jsonb(o) from orgs o where id = cur_org()").fetch_one(&mut *tx.c).await?;
+    let id = tx.who.org;
+    super::audit(&mut tx, "exported", "org", id, org["name"].as_str().unwrap_or(""), json!({})).await?;
+    tx.commit().await?;
+    Ok(([(header::CONTENT_DISPOSITION, "attachment; filename=\"organisation-export.json\"")], Json(json!({"format": "keystead-export", "version": 1, "exported_at": chrono::Utc::now(), "org": org, "data": data}))))
+}

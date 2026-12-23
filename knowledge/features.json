@@ -3,5 +3,8 @@
 {"id":"tenancy","name":"Tenant isolation & permissions","depends_on":[],"code":["crates/server/src/ctx.rs","crates/core/src/caps.rs"],"routes":["/health"],"tables":["orgs","memberships"],"tests":["crates/server/tests/foundation.rs"]},
 {"id":"events","name":"Event spine","depends_on":["tenancy"],"code":["crates/server/src/events.rs"],"routes":[],"tables":["events"],"tests":["crates/server/tests/foundation.rs"]},
 {"id":"filters","name":"Filter language","depends_on":[],"code":["crates/core/src/filter.rs","crates/server/src/sqlfilter.rs"],"routes":[],"tables":[],"tests":["crates/server/tests/foundation.rs"]},
-{"id":"auth","name":"Sign-in & sessions","depends_on":["tenancy"],"code":["crates/server/src/auth.rs"],"routes":["/auth/register","/auth/login","/auth/logout","/auth/me"],"tables":["users","sessions"],"tests":["crates/server/tests/foundation.rs"]}
+{"id":"auth","name":"Sign-in & sessions","depends_on":["tenancy"],"code":["crates/server/src/auth.rs"],"routes":["/auth/register","/auth/login","/auth/logout","/auth/me"],"tables":["users","sessions"],"tests":["crates/server/tests/foundation.rs"]},
+{"id":"dashboards","name":"Dashboards & widgets data","depends_on":["registry","query"],"code":["crates/core/src/registry.rs"],"routes":[],"tables":["dashboards","widgets"],"tests":["crates/server/tests/foundation.rs"]},
+{"id":"goals","name":"Goals & key results data","depends_on":["registry"],"code":["crates/core/src/registry.rs"],"routes":[],"tables":["goals","key_results"],"tests":["crates/server/tests/foundation.rs"]},
+{"id":"personal","name":"Favorites & tags","depends_on":["registry"],"code":["crates/core/src/registry.rs"],"routes":[],"tables":["favorites","tags"],"tests":["crates/server/tests/foundation.rs"]}
 ]}

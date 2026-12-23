@@ -38,3 +38,5 @@ rust_xlsxwriter = "0.107"
 mime_guess = "2"
 chrono-tz = { version = "0.10", default-features = false, features = ["std"] }
 subtle = "2"
+url = "2"
+lettre = { version = "0.11", default-features = false, features = ["builder", "pool", "rustls-native-certs", "smtp-transport", "tokio1", "tokio1-rustls-tls"] }

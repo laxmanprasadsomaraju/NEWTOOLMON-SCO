@@ -1,15 +1,18 @@
 pub mod auth;
+pub mod automation;
 pub mod boards;
 pub mod business;
 pub mod config;
 pub mod crud;
 pub mod ctx;
+pub mod egress;
 pub mod error;
 pub mod events;
 pub mod hooks;
 pub mod insight;
 pub mod mcp;
 pub mod migrate;
+pub mod platform;
 pub mod seed;
 pub mod sqlfilter;
 
@@ -31,9 +34,10 @@ pub async fn connect(cfg: config::Config) -> Result<App> {
     boot.close().await;
     let pool = PgPoolOptions::new().max_connections(20).connect_with(base.options([("search_path", "core,public")])).await?;
     sqlx::migrate!("./migrations").run(&pool).await?;
+    let _ = platform::mail::PUBLIC_URL.set(cfg.public_url.clone());
     let (live, _) = tokio::sync::broadcast::channel(4096);
     let http = reqwest::Client::builder().timeout(std::time::Duration::from_secs(30)).redirect(reqwest::redirect::Policy::none()).user_agent("Keystead").build()?;
-    Ok(App { pool, cfg: Arc::new(cfg), http, live })
+    Ok(App { limits: Default::default(), pool, cfg: Arc::new(cfg), http, live })
 }
 
 /// Fans Postgres notifications out to in-process subscribers. Works across several server instances.
@@ -47,7 +51,12 @@ pub async fn listen(app: App) {
 }
 
 /// Background loops. Each claims work with `for update skip locked`, so running several servers is safe.
-pub fn spawn_workers(app: &App) { tokio::spawn(listen(app.clone())); tokio::spawn(business::jobs::run(app.clone())); }
+pub fn spawn_workers(app: &App) {
+    tokio::spawn(listen(app.clone()));
+    platform::spawn(app);
+    automation::spawn(app);
+    tokio::spawn(business::jobs::run(app.clone()));
+}
 
 pub fn router(app: App) -> Router {
     let api = Router::new()
@@ -55,6 +64,8 @@ pub fn router(app: App) -> Router {
         .route("/schema", get(crud::schema_h))
         .merge(auth::routes())
         .merge(boards::routes())
+        .merge(platform::routes())
+        .merge(automation::routes())
         .merge(crud::routes())
         .merge(migrate::routes())
         .merge(business::routes())

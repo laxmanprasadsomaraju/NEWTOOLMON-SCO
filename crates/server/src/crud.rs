@@ -101,6 +101,7 @@ pub(crate) fn push_visible(q: &mut QueryBuilder<'_, Postgres>, tx: &Tx, r: &Reso
     if matches!(r.field("visibility").map(|f| &f.kind), Some(Kind::Enum(v)) if v.contains(&"private")) { q.push(" and (t.visibility <> 'private' or t.created_by = cur_user())"); }
     if r.key == "widgets" { q.push(" and exists (select 1 from dashboards d where d.id = t.dashboard_id and (d.visibility <> 'private' or d.created_by = cur_user()))"); }
     if matches!(r.key, "recurring_rules" | "templates") && !finance { q.push(" and t.kind <> 'document'"); }
+    if r.key == "docs" { q.push(" and (t.object_type is distinct from 'item' or exists (select 1 from items i where i.id = t.object_id and board_access(i.board_id) <> 'none'))"); }
     if r.key == "sprints" { q.push(" and board_access(t.board_id) <> 'none'"); }
 }
 
@@ -267,7 +268,7 @@ fn board_of(row: &Value) -> Option<Uuid> { row.get("board_id").and_then(Value::a
 async fn list_h(ctx: Ctx, Path(res): Path<String>, Query(q): Query<ListQ>) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; Ok(Json(list(&mut tx, resource(&res)?, &q).await?)) }
 async fn get_h(ctx: Ctx, Path((res, id)): Path<(String, Uuid)>) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; Ok(Json(fetch(&mut tx, resource(&res)?, id).await?)) }
 async fn create_h(ctx: Ctx, Path(res): Path<String>, Json(b): Json<Value>) -> Result<(StatusCode, Json<Value>)> { let mut tx = ctx.tx().await?; let v = insert(&mut tx, resource(&res)?, b).await?; tx.commit().await?; Ok((StatusCode::CREATED, Json(v))) }
-async fn update_h(ctx: Ctx, Path((res, id)): Path<(String, Uuid)>, Json(b): Json<Value>) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; let v = update(&mut tx, resource(&res)?, id, b).await?; tx.commit().await?; Ok(Json(v)) }
+async fn update_h(ctx: Ctx, Path((res, id)): Path<(String, Uuid)>, headers: axum::http::HeaderMap, Json(b): Json<Value>) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; if res == "docs" { crate::platform::docs::if_match(&mut tx, id, &headers).await?; } let v = update(&mut tx, resource(&res)?, id, b).await?; tx.commit().await?; Ok(Json(v)) }
 async fn delete_h(ctx: Ctx, Path((res, id)): Path<(String, Uuid)>) -> Result<StatusCode> { let mut tx = ctx.tx().await?; delete(&mut tx, resource(&res)?, id).await?; tx.commit().await?; Ok(StatusCode::NO_CONTENT) }
 async fn restore_h(ctx: Ctx, Path((res, id)): Path<(String, Uuid)>) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; let v = restore(&mut tx, resource(&res)?, id).await?; tx.commit().await?; Ok(Json(v)) }
 

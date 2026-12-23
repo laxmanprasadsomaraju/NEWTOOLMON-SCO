@@ -198,7 +198,7 @@ pub async fn public_decision(tx: &mut Tx, doc: Uuid, decision: &str, name: Optio
         "declined" => { set(tx, doc, "declined").await?; }
         _ => return bad("The decision must be accepted or declined"),
     }
-    if let Some(o) = d.owner_id { notify(tx, o, "document", &format!("{} was {decision}{}", d.name(), name.map(|n| format!(" by {}", n.trim())).unwrap_or_default()), None, ("document", doc), &url(doc)).await?; }
+    if let Some(o) = d.owner_id { notify(tx, o, "decision", &format!("{} was {decision}{}", d.name(), name.map(|n| format!(" by {}", n.trim())).unwrap_or_default()), None, ("document", doc), &url(doc)).await?; }
     Ok(())
 }
 /// The client opened it. Does nothing unless it was waiting to be seen.

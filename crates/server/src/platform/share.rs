@@ -1,0 +1,157 @@
+//! Links that open one object to people without an account. What leaves here is built field by field: a column added to a
+//! table later stays private until someone lists it.
+use super::limits::Client;
+use crate::{business, auth, ctx::{App, Ctx, Tx, Who, new_token}, error::{Error, Result, field, not_found}, events::{self, Ev}};
+use axum::{Json, Router, extract::{Path, Query, State}, http::StatusCode, routing::{delete, get, post}};
+use chrono::{DateTime, Utc};
+use keystead_core::{filter::Filter, filter_eval};
+use serde::Deserialize;
+use serde_json::{Map, Value, json};
+use uuid::Uuid;
+
+pub fn routes() -> Router<App> {
+    Router::new().route("/share-links", get(list).post(create)).route("/share-links/{id}", delete(revoke))
+        .route("/public/share/{token}", post(open)).route("/public/share/{token}/decision", post(decide))
+}
+fn url(app: &App, token: &str) -> String { format!("{}/s/{token}", app.cfg.public_url.trim_end_matches('/')) }
+
+#[derive(Deserialize)] struct ListQ { object_type: String, object_id: Uuid }
+async fn list(ctx: Ctx, Query(q): Query<ListQ>) -> Result<Json<Value>> {
+    let mut tx = ctx.tx().await?;
+    // The list contains working links, so seeing it takes the same right as making one.
+    super::can_edit(&mut tx, &q.object_type, q.object_id).await?;
+    let rows: Vec<Value> = sqlx::query_scalar("select to_jsonb(s) - 'org_id' - 'custom' - 'password_hash' - 'deleted_at' || jsonb_build_object('has_password', password_hash is not null, 'url', $3 || token) from share_links s where object_type = $1 and object_id = $2 and deleted_at is null order by created_at desc")
+        .bind(&q.object_type).bind(q.object_id).bind(url(&ctx.app, "")).fetch_all(&mut *tx.c).await?;
+    Ok(Json(json!({"total": rows.len(), "data": rows})))
+}
+#[derive(Deserialize)] struct NewLink { object_type: String, object_id: Uuid, #[serde(default)] access: Option<String>, #[serde(default)] password: Option<String>, #[serde(default)] expires_at: Option<DateTime<Utc>>, #[serde(default)] view_id: Option<Uuid> }
+async fn create(ctx: Ctx, Json(b): Json<NewLink>) -> Result<(StatusCode, Json<Value>)> {
+    if !matches!(b.object_type.as_str(), "document" | "doc" | "dashboard" | "board") { return field("object_type", "Only documents, docs, dashboards and boards can be shared"); }
+    if ctx.who.role == "guest" { return Err(Error::Forbidden("Guests can't create public links".into())); }
+    let access = b.access.unwrap_or_else(|| "view".into());
+    if !(access == "view" || (access == "approve" && b.object_type == "document")) { return field("access", "Access must be view, or approve for a document"); }
+    if b.expires_at.is_some_and(|t| t <= Utc::now()) { return field("expires_at", "Pick a time in the future"); }
+    let password = b.password.filter(|p| !p.is_empty());
+    if password.as_ref().is_some_and(|p| p.chars().count() < 4 || p.len() > 256) { return field("password", "Use 4 characters or more"); }
+    let mut tx = ctx.tx().await?;
+    super::can_edit(&mut tx, &b.object_type, b.object_id).await?;
+    if let Some(v) = b.view_id {
+        let ok: bool = sqlx::query_scalar("select exists(select 1 from views where id = $1 and board_id = $2 and deleted_at is null)").bind(v).bind(b.object_id).fetch_one(&mut *tx.c).await?;
+        if !ok { return field("view_id", "That view isn't on this board"); }
+    }
+    let hash = match password { Some(p) => Some(auth::hash_secret(p).await?), None => None };
+    let token = new_token("");
+    let id: Uuid = sqlx::query_scalar("insert into share_links (object_type, object_id, token, password_hash, access, expires_at, view_id) values ($1,$2,$3,$4,$5,$6,$7) returning id")
+        .bind(&b.object_type).bind(b.object_id).bind(&token).bind(hash).bind(&access).bind(b.expires_at).bind(b.view_id).fetch_one(&mut *tx.c).await?;
+    log(&mut tx, "shared", &b.object_type, b.object_id, json!({"link_id": id, "access": access})).await?;
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, Json(json!({"id": id, "url": url(&ctx.app, &token), "token": token, "access": access}))))
+}
+async fn revoke(ctx: Ctx, Path(id): Path<Uuid>) -> Result<StatusCode> {
+    let mut tx = ctx.tx().await?;
+    let row: Option<(String, Uuid)> = sqlx::query_as("select object_type, object_id from share_links where id = $1 and deleted_at is null for update").bind(id).fetch_optional(&mut *tx.c).await?;
+    let (kind, object) = row.ok_or_else(|| not_found("Link"))?;
+    super::can_edit(&mut tx, &kind, object).await?;
+    sqlx::query("update share_links set deleted_at = now() where id = $1").bind(id).execute(&mut *tx.c).await?;
+    log(&mut tx, "unshared", &kind, object, json!({"link_id": id})).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+async fn log(tx: &mut Tx, verb: &str, kind: &str, id: Uuid, data: Value) -> Result<()> {
+    let title = super::title_of(tx, kind, id).await?;
+    events::emit(tx, Ev { verb, object_type: kind, object_id: id, board_id: (kind == "board").then_some(id), title: Some(&title), data }).await?;
+    Ok(())
+}
+
+// ── without an account ──
+struct Link { id: Uuid, kind: String, object: Uuid, access: String, view: Option<Uuid>, decided: bool }
+/// Finds the link in whichever organisation it belongs to, checks its password, and opens a transaction there.
+async fn resolve(app: &App, client: &Client, token: &str, password: Option<String>) -> Result<(Tx, Link)> {
+    app.limits.take("share", &client.ip, 120, 60)?;
+    type Row = (Uuid, Uuid, String, Uuid, String, Option<String>, Option<Uuid>, bool);
+    let row: Option<Row> = { let mut c = Tx::all_orgs(&app.pool).await?; sqlx::query_as("select org_id, id, object_type, object_id, access, password_hash, view_id, decided_at is not null from share_links where token = $1 and deleted_at is null and (expires_at is null or expires_at > now())").bind(token).fetch_optional(&mut *c).await? };
+    let (org, id, kind, object, access, hash, view, decided) = row.ok_or_else(|| not_found("Link"))?;
+    if hash.is_some() {
+        let Some(p) = password.filter(|p| !p.is_empty()) else { return field("password", "This link is protected. Enter its password.") };
+        let key = format!("{id}:{}", client.ip);
+        app.limits.take("share-password", &key, 10, 900)?;
+        if !auth::verify_password(p, hash).await? { return field("password", "That password is incorrect"); }
+        app.limits.refund("share-password", &key);
+    }
+    let mut tx = Tx::begin(&app.pool, Who::system(org, "system")).await?;
+    if !super::visible(&mut tx, &kind, object).await? { return Err(not_found("Link")); }
+    Ok((tx, Link { id, kind, object, access, view, decided }))
+}
+
+#[derive(Deserialize, Default)] struct Open { #[serde(default)] password: Option<String> }
+async fn open(State(app): State<App>, client: Client, Path(token): Path<String>, body: Option<Json<Open>>) -> Result<Json<Value>> {
+    let (mut tx, link) = resolve(&app, &client, &token, body.map(|b| b.0).unwrap_or_default().password).await?;
+    sqlx::query("update share_links set views = views + 1 where id = $1").bind(link.id).execute(&mut *tx.c).await?;
+    let object = match link.kind.as_str() {
+        "document" => { business::documents::mark_viewed(&mut tx, link.object).await?; document(&mut tx, link.object).await? }
+        "doc" => sqlx::query_scalar("select jsonb_build_object('title', title, 'icon', icon, 'cover', cover, 'kind', kind, 'content', content, 'updated_at', updated_at) from docs where id = $1").bind(link.object).fetch_one(&mut *tx.c).await?,
+        "dashboard" => sqlx::query_scalar("select jsonb_build_object('dashboard', jsonb_build_object('id', d.id, 'name', d.name, 'description', d.description), 'widgets', coalesce((select jsonb_agg(jsonb_build_object('id', w.id, 'type', w.type, 'title', w.title, 'settings', w.settings, 'x', w.x, 'y', w.y, 'w', w.w, 'h', w.h) order by w.y, w.x) from widgets w where w.dashboard_id = d.id and w.deleted_at is null), '[]')) from dashboards d where d.id = $1").bind(link.object).fetch_one(&mut *tx.c).await?,
+        _ => board(&mut tx, link.object, link.view).await?,
+    };
+    let org: Value = sqlx::query_scalar("select jsonb_build_object('name', name, 'logo', settings->'branding'->'logo', 'color', settings->'branding'->'color') from orgs where id = cur_org()").fetch_one(&mut *tx.c).await?;
+    tx.commit().await?;
+    Ok(Json(json!({"object_type": link.kind, "access": link.access, "decided": link.decided, "org": org, "object": object})))
+}
+
+/// The customer's copy of a quote or invoice: no unit costs, margins, hours, owners or internal references.
+async fn document(tx: &mut Tx, id: Uuid) -> Result<Value> {
+    Ok(sqlx::query_scalar("select jsonb_build_object(
+        'document', jsonb_build_object('id', d.id, 'kind', d.kind, 'number', d.number, 'title', d.title, 'status', d.status, 'issue_date', d.issue_date, 'due_date', d.due_date, 'currency', d.currency, 'discount_pct', d.discount_pct, 'subtotal', d.subtotal, 'tax_total', d.tax_total, 'total', d.total, 'paid_total', d.paid_total, 'balance', d.balance, 'intro', d.intro, 'terms', d.terms, 'reference', d.reference, 'accepted_at', d.accepted_at, 'accepted_by_name', d.accepted_by_name),
+        'lines', coalesce((select jsonb_agg(jsonb_build_object('id', l.id, 'section', l.section, 'name', l.name, 'description', l.description, 'quantity', l.quantity, 'unit', l.unit, 'unit_price', l.unit_price, 'discount_pct', l.discount_pct, 'tax_rate', l.tax_rate, 'amount', l.amount, 'tax_amount', l.tax_amount, 'optional', l.optional, 'selected', l.selected) order by l.position, l.created_at) from document_lines l where l.document_id = d.id and l.deleted_at is null), '[]'),
+        'company', (select jsonb_build_object('name', c.name, 'address', c.address, 'vat_number', c.vat_number) from companies c where c.id = d.company_id),
+        'contact', (select jsonb_build_object('name', c.name, 'email', c.email) from contacts c where c.id = d.contact_id),
+        'org', (select jsonb_build_object('name', o.name, 'address', o.settings->'branding'->'address', 'vat_number', o.settings->'branding'->'vat_number', 'bank_details', o.settings->'branding'->'bank_details') from orgs o where o.id = d.org_id)) from documents d where d.id = $1").bind(id).fetch_one(&mut *tx.c).await?)
+}
+
+/// Types whose value is computed from, or points at, things outside this board.
+const NOT_SHARED: &[&str] = &["relation", "record", "dependency", "mirror", "rollup", "formula", "file", "doc", "button", "time_tracking", "vote", "created_log", "updated_log"];
+async fn board(tx: &mut Tx, id: Uuid, view: Option<Uuid>) -> Result<Value> {
+    let view: Option<Value> = match view {
+        Some(v) => Some(sqlx::query_scalar("select jsonb_build_object('id', id, 'name', name, 'type', type, 'settings', settings) from views where id = $1 and deleted_at is null").bind(v).fetch_optional(&mut *tx.c).await?.ok_or_else(|| not_found("Link"))?),
+        None => None,
+    };
+    let settings = view.as_ref().map(|v| v["settings"].clone()).unwrap_or_default();
+    let hidden: Vec<String> = serde_json::from_value(settings["hidden_columns"].clone()).unwrap_or_default();
+    let columns: Vec<Value> = sqlx::query_scalar("select jsonb_build_object('id', id, 'key', key, 'name', name, 'type', type, 'settings', settings, 'width', width, 'position', position, 'scope', scope) from columns where board_id = $1 and deleted_at is null and not hidden and view_restricted_to is null and type <> all($2) and key <> all($3) order by position").bind(id).bind(NOT_SHARED).bind(&hidden).fetch_all(&mut *tx.c).await?;
+    let keys: Vec<&str> = columns.iter().filter_map(|c| c["key"].as_str()).collect();
+    let rows: Vec<Value> = sqlx::query_scalar("select to_jsonb(i) || jsonb_build_object('key', b.key_prefix || '-' || i.seq) from items i join boards b on b.id = i.board_id where i.board_id = $1 and i.deleted_at is null and i.archived_at is null order by i.position, i.id limit 2000").bind(id).fetch_all(&mut *tx.c).await?;
+    // A shared view shares what the view shows; if its filter can't be read, that is nothing.
+    let filter = Filter::parse(&settings["filter"]).map_err(|_| not_found("Link"))?;
+    let (_, today) = super::local_day(tx).await?;
+    let mut shown: Vec<Value> = vec![];
+    for i in &rows { if i["parent_id"].is_null() && filter_eval::matches(&filter, &|k| filter_eval::item_field(i, k), today).unwrap_or(false) { shown.push(i.clone()); } }
+    let parents: std::collections::HashSet<String> = shown.iter().filter_map(|i| i["id"].as_str().map(str::to_string)).collect();
+    shown.extend(rows.iter().filter(|i| i["parent_id"].as_str().is_some_and(|p| parents.contains(p))).cloned());
+    let items: Vec<Value> = shown.iter().map(|i| {
+        let cells: Map<String, Value> = i["cells"].as_object().into_iter().flatten().filter(|(k, _)| keys.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect();
+        json!({"id": i["id"], "group_id": i["group_id"], "parent_id": i["parent_id"], "name": i["name"], "key": i["key"], "position": i["position"], "cells": cells, "computed": {}})
+    }).collect();
+    let mut refs: Vec<(String, String)> = vec![];
+    for c in columns.iter().filter(|c| c["type"] == "people") { for i in &items { for p in i["cells"][c["key"].as_str().unwrap_or("")].as_array().into_iter().flatten() { if let Some(u) = p["id"].as_str() { refs.push((p["kind"].as_str().unwrap_or("user").into(), u.into())); } } } }
+    let ids: Vec<Uuid> = refs.iter().filter_map(|r| r.1.parse().ok()).collect();
+    let people: Value = sqlx::query_scalar("select coalesce(jsonb_agg(p), '[]') from (select jsonb_build_object('id', u.id, 'name', u.name, 'color', u.color) p from users u join memberships m on m.user_id = u.id and m.org_id = cur_org() where u.id = any($1) union all select jsonb_build_object('id', id, 'name', name, 'color', color) from teams where id = any($1)) x").bind(ids).fetch_one(&mut *tx.c).await?;
+    let mut out: Value = sqlx::query_scalar("select jsonb_build_object('board', jsonb_build_object('id', id, 'name', name, 'description', description, 'icon', icon, 'color', color, 'item_name', item_name), 'groups', coalesce((select jsonb_agg(jsonb_build_object('id', g.id, 'name', g.name, 'color', g.color, 'position', g.position) order by g.position) from groups g where g.board_id = b.id and g.deleted_at is null and g.archived_at is null), '[]')) from boards b where id = $1").bind(id).fetch_one(&mut *tx.c).await?;
+    let views: Vec<Value> = view.into_iter().map(|mut v| { if let Some(s) = v["settings"].as_object_mut() { s.remove("filter"); s.remove("color_rules"); } v }).collect();
+    out["columns"] = columns.into(); out["items"] = items.into(); out["people"] = people; out["views"] = views.into(); out["labels"] = json!({});
+    Ok(out)
+}
+
+#[derive(Deserialize)] struct Decision { decision: String, #[serde(default)] name: String, #[serde(default)] password: Option<String>, #[serde(default)] line_ids: Option<Vec<Uuid>> }
+async fn decide(State(app): State<App>, client: Client, Path(token): Path<String>, Json(b): Json<Decision>) -> Result<Json<Value>> {
+    if !matches!(b.decision.as_str(), "accepted" | "declined") { return field("decision", "Decision must be accepted or declined"); }
+    let name = b.name.trim();
+    if name.is_empty() || name.len() > 200 { return field("name", "Enter your full name"); }
+    let (mut tx, link) = resolve(&app, &client, &token, b.password).await?;
+    if link.kind != "document" || link.access != "approve" { return Err(Error::Forbidden("This link is for viewing only".into())); }
+    business::documents::public_decision(&mut tx, link.object, &b.decision, Some(name), b.line_ids.as_deref()).await?;
+    sqlx::query("update share_links set decided_at = now() where id = $1").bind(link.id).execute(&mut *tx.c).await?;
+    let v = document(&mut tx, link.object).await?;
+    tx.commit().await?;
+    Ok(Json(json!({"decision": b.decision, "object": v})))
+}
+

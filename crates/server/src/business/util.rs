@@ -76,11 +76,8 @@ pub async fn system_update(tx: &mut Tx, resource: &str, row: Uuid, values: Value
 }
 
 /// Tells a colleague something needs them. Never notifies people about their own actions.
-pub async fn notify(tx: &mut Tx, user: Uuid, kind: &str, title: &str, body: Option<&str>, object: (&str, Uuid), url: &str) -> Result<()> {
-    if tx.who.user == Some(user) { return Ok(()); }
-    sqlx::query("insert into notifications (user_id, kind, title, body, object_type, object_id, url) values ($1,$2,$3,$4,$5,$6,$7)")
-        .bind(user).bind(kind).bind(title).bind(body).bind(object.0).bind(object.1).bind(url).execute(&mut *tx.c).await?;
-    Ok(())
+pub async fn notify(tx: &mut Tx, user: Uuid, kind: &str, title: &str, body: Option<&str>, (object_type, object_id): (&str, Uuid), url: &str) -> Result<()> {
+    crate::platform::notify::notify_at(tx, &[user], crate::platform::notify::Notice { kind, title, body, object_type, object_id }, Some(url)).await.map(|_| ())
 }
 pub async fn email(tx: &mut Tx, to: &str, subject: &str, body: &str, related: (&str, Uuid)) -> Result<()> {
     if !crate::auth::valid_email(to) { return field("to", "Enter a valid email address"); }

@@ -3,7 +3,7 @@ use crate::boards;
 use super::{ext, run::{same, uuid_of}, values::{self, People, text}};
 use crate::{crud, ctx::{Ctx, Tx, Who}, error::{Error, Result, bad, field}};
 use axum::Json;
-use keystead_core::{infer::slug, registry::{self, Kind, Resource}};
+use keystead_core::{caps::{Access, Module}, infer::slug, registry::{self, Kind, Resource}};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashMap};
@@ -118,10 +118,22 @@ async fn write(tx: &mut Tx, source: &str, people: &People, r: &Record, force: bo
 /// A parent named in `refs`, or given directly by our id in `data`.
 fn the(refs: &Map<String, Value>, data: &Map<String, Value>, k: &str) -> Outcome<Uuid> { refs.get(k).or_else(|| data.get(k)).and_then(Value::as_str).and_then(|s| s.parse().ok()).ok_or_else(|| Error::Field { field: k.into(), message: format!("Say which one in refs.{k}") }.into()) }
 
+/// Adds the definition of a custom field the bundle uses for the first time. People who may not add fields get the usual error on writing it.
+async fn define(tx: &mut Tx, x: &Resource, key: &str, v: &Value) -> Outcome<()> {
+    if v.is_null() || !tx.who.can(Module::Admin, Access::Write) { return Ok(()); }
+    let known: bool = sqlx::query_scalar("select exists (select 1 from custom_fields where resource = $1 and key = $2 and deleted_at is null)").bind(x.key).bind(key).fetch_one(&mut *tx.c).await?;
+    if known { return Ok(()); }
+    let ty = match v { Value::Number(_) => "number", Value::Bool(_) => "checkbox", _ => "text" };
+    let mut name = key.replace('_', " "); if let Some(c) = name.get(..1) { let c = c.to_uppercase(); name.replace_range(..1, &c); }
+    crud::insert(tx, crud::resource("custom_fields")?, json!({"resource": x.key, "key": key, "name": name, "type": ty, "settings": {}})).await?;
+    Ok(())
+}
+
 async fn record(tx: &mut Tx, people: &People, x: &Resource, r: &Record, refs: Map<String, Value>, old: Option<Uuid>) -> Outcome<(Uuid, Did)> {
     let mut body = r.data.clone(); body.extend(refs);
     // People are given by email.
     for (k, v) in body.iter_mut() { if x.field(k).is_some_and(|f| f.kind == Kind::Ref("users")) && let Some(e) = v.as_str().filter(|s| s.contains('@')) { *v = json!(people.find(e).ok_or_else(|| Error::Field { field: k.clone(), message: format!("{e} isn't a member of this organisation") })?); } }
+    if let Some(m) = body.get("custom").and_then(Value::as_object) { for (k, v) in m.clone() { define(tx, x, &k, &v).await?; } }
     match old {
         Some(id) => {
             let o = crud::fetch(tx, x, id).await?; body.retain(|k, v| if k == "custom" { v.as_object().is_some_and(|m| m.iter().any(|(k, v)| !same(&o["custom"][k.as_str()], v))) } else { !same(&o[k.as_str()], v) });

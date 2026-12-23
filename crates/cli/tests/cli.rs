@@ -28,6 +28,7 @@ impl Cli {
 #[tokio::test(flavor = "multi_thread")]
 async fn records_from_creation_to_deletion() {
     let t = boot().await; let c = cli(&t, "write").await;
+    c.json(&["create", "custom_fields", "resource=companies", "key=tier", "name=Tier", "type=text"]).await;
     let v = c.json(&["create", "companies", "name=Globex", "phone=0123", "payment_terms_days=30", "tags=a, b", "custom.tier=gold"]).await; assert_eq!((&v["phone"], &v["payment_terms_days"], &v["tags"], &v["custom"]["tier"]), (&json!("0123"), &json!(30), &json!(["a", "b"]), &json!("gold"))); let id = v["id"].as_str().unwrap();
     let v = c.json(&["update", "companies", id, "phone="]).await; assert!(v["phone"].is_null());
     c.json(&["create", "companies", "--data", r#"{"name":"Evil \u001b[2J Corp"}"#]).await;

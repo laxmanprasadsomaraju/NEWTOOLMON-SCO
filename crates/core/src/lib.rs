@@ -2,10 +2,12 @@
 pub mod caps;
 pub mod columns;
 pub mod filter;
+pub mod filter_eval;
 pub mod formula;
 pub mod infer;
 pub mod matching;
 pub mod money;
+pub mod recur;
 pub mod registry;
 pub mod schedule;
 pub mod tools;

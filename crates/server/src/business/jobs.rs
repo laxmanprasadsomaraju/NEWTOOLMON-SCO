@@ -8,6 +8,7 @@ use uuid::Uuid;
 pub async fn run(app: App) {
     loop {
         if let Err(e) = run_due(&app).await { tracing::error!(error = ?e, "business jobs failed"); }
+        if let Err(e) = crate::insight::saved::run_due(&app).await { tracing::error!(error = ?e, "sending reports failed"); }
         tokio::time::sleep(std::time::Duration::from_secs(60)).await;
     }
 }

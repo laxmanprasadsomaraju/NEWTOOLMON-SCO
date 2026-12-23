@@ -10,6 +10,8 @@ pub fn absolute(path: &str) -> String { format!("{}{path}", PUBLIC_URL.get().map
 #[derive(Default)]
 pub struct Mail<'a> {
     pub to: &'a str, pub subject: &'a str, pub heading: &'a str, pub body: &'a str, pub button: Option<(&'a str, &'a str)>,
+    /// Column headings (and whether they hold figures) with rows, shown under the text.
+    pub table: Option<(Vec<(String, bool)>, Vec<Vec<String>>)>,
     /// Contains a link that signs someone in: hidden from admins and erased once sent.
     pub sensitive: bool, pub related: Option<(&'a str, Uuid)>,
 }
@@ -18,12 +20,17 @@ pub fn escape(s: &str) -> String { s.replace('&', "&amp;").replace('<', "&lt;").
 
 fn html(m: &Mail<'_>) -> String {
     let paragraphs: String = m.body.split("\n\n").map(|p| format!("<p style=\"margin:0 0 16px\">{}</p>", escape(p.trim()).replace('\n', "<br>"))).collect();
+    let side = |n: bool| if n { "right" } else { "left" };
+    let table = m.table.as_ref().map(|(h, rows)| format!("<table width=\"100%\" style=\"border-collapse:collapse;font-size:13px;margin:0 0 16px\"><tr>{}</tr>{}</table>", h.iter().map(|(t, n)| format!("<th style=\"text-align:{};padding:6px 8px;border-bottom:2px solid #d9d9e0\">{}</th>", side(*n), escape(t))).collect::<String>(),
+        rows.iter().map(|r| format!("<tr>{}</tr>", r.iter().zip(h).map(|(c, (_, n))| format!("<td style=\"text-align:{};padding:6px 8px;border-bottom:1px solid #e8e8ec\">{}</td>", side(*n), escape(c))).collect::<String>())).collect::<String>())).unwrap_or_default();
+    let paragraphs = paragraphs + &table;
     let button = m.button.map(|(label, url)| format!("<p style=\"margin:24px 0\"><a href=\"{}\" style=\"background:#5b5bd6;color:#ffffff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:600;display:inline-block\">{}</a></p>", escape(url), escape(label))).unwrap_or_default();
     format!("<!doctype html><html><body style=\"margin:0;background:#f7f7f8;padding:32px 16px;font:15px/1.6 -apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#1c2024\"><table role=\"presentation\" align=\"center\" width=\"100%\" style=\"max-width:560px;background:#ffffff;border:1px solid #e6e6ea;border-radius:12px\"><tr><td style=\"padding:32px\"><h1 style=\"margin:0 0 16px;font-size:20px;line-height:1.35\">{}</h1>{paragraphs}{button}</td></tr></table></body></html>", escape(m.heading))
 }
 fn text(m: &Mail<'_>) -> String {
     let button = m.button.map(|(label, url)| format!("\n\n{label}: {url}")).unwrap_or_default();
-    format!("{}\n\n{}{button}\n", m.heading, m.body)
+    let table = m.table.as_ref().map(|(h, rows)| format!("\n\n{}\n{}", h.iter().map(|x| x.0.as_str()).collect::<Vec<_>>().join(" | "), rows.iter().map(|r| r.join(" | ")).collect::<Vec<_>>().join("\n"))).unwrap_or_default();
+    format!("{}\n\n{}{table}{button}\n", m.heading, m.body)
 }
 
 pub async fn queue(tx: &mut Tx, m: Mail<'_>) -> Result<Uuid> {

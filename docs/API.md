@@ -22,6 +22,16 @@ Closed workspaces are visible only to their creator and members, and so are the 
 `GET /org/audit?object_type&actor_id&before&limit` · `GET /org/export` → full JSON bundle (owner, signed-in session only; no secrets) · `GET /org/outbox?status&limit` → `{configured,data:[{id,to_email,subject,status:queued|sent|failed|expired,attempts,error,sent_at,created_at,sensitive,body_text}]}` (admin; bodies of `sensitive` mail are withheld)
 With `org.require_2fa`, members without 2FA get 403 everywhere except the calls that set it up. Sign-in, password reset, invitations, public links and inbound hooks are limited per client address (429); behind a proxy set `PROXY_SECRET` and send it as `x-proxy-secret`, or `x-forwarded-for` is ignored.
 
+### Access bundles
+A bundle is a named set of rights: `grants` (`"crm:read"`, `"finance:write"`…) and optionally `reach` (`all`, `team`, `assigned`) with extra `reach_companies` and `reach_projects`. Rights add up over a person's role, their bundles and their teams' bundles; the widest reach wins; without one, `org.default_reach` applies. Owners and admins always see everything. Row security enforces reach in every endpoint, report, search and export. The role `custom` has only what bundles give.
+- `GET|POST /org/bundles`, `PATCH|DELETE /org/bundles/{id}` (409 while someone holds it), `PUT /org/bundles/{id}/holders`, `PUT /org/members/{user_id}/bundles`: admins.
+- `GET /org/members/{user_id}/access`: what they may do and a count and sample of what they see.
+
+### Client portal
+A seat ties a guest to one company: `finance` (sees sent quotes and invoices), `decide` (may accept quotes), `project_ids` (null = every shared project). A project shows nothing until `PUT /projects/{id}/portal {shares: ["tasks","messages","budget","time"] | null}`. Clients never get people, custom columns, descriptions, health, prices or cost.
+- Clients: `GET /portal` (projects, documents, boards shared with them), `GET /portal/projects/{id}`, `POST …/messages {body, file_ids}`, `POST /portal/files`, `GET /portal/files/{id}`, `GET /portal/documents/{id}`, `POST …/decision {decision, line_ids?}`.
+- Team: `GET /projects/{id}/portal`, `GET …/preview` (exactly what a client gets), `POST …/messages`, `GET|PUT /items/{id}/portal {hidden}`; managers: `GET|POST /companies/{id}/portal/people`, `PUT|DELETE …/{user_id}`, `DELETE /companies/{id}/portal/invites/{invite_id}`.
+
 ## Boards (module `boards`)
 `GET /boards?workspace_id&archived` · `POST /boards {name,workspace_id,folder_id?,template?:key|id,visibility?,item_name?,object_type_id?}` · `GET /boards/{id}` → `{board,access:owner|editor|viewer,can:{structure,items,manage},groups,columns,views,members}` · `PATCH|DELETE /boards/{id}` · `POST /boards/{id}/duplicate {with_items,name?}` · `POST /boards/{id}/archive|unarchive|restore` · `PUT /boards/{id}/members [{user_id,access}]` · `POST /boards/{id}/save-as-template {name,with_items?,category?}` · `GET /board-templates`. `template:"blank"` makes a board with nothing in it. `PATCH` merges `settings` (null removes): `dependency_mode:none|flexible|strict`, `skip_weekends`, `date_column`, `end_column`, `points_column`; `permissions:edit|content|assigned|view`.
 `POST /boards/{id}/groups` · `PATCH|DELETE /groups/{id}` · `POST /groups/{id}/duplicate|restore` · `PATCH {archived}` archives a group with its items
@@ -89,6 +99,10 @@ Widgets `{type:number|bar|line|area|pie|donut|stacked_bar|battery|table|progress
 `/metrics/{key}/value` → `{key,value,format}`, or the `/query` shape with `group_by` (comma-separated dimensions, `<date>:<bucket>`, or a bare bucket for the metric's own date). `measure` = `{agg,field?,date_field?}`. A metric runs with the reader's permissions.
 `links` are checked against their link type: types (including inherited ones), both endpoints, and cardinality. Types in use can't be deleted or re-keyed.
 `GET /ontology` → `{objects:[{key,name,plural,icon,color,description,synonyms,certified,source,properties,count}],links:[{key,name,inverse_name,from,to,cardinality,builtin,via}]}` · `GET /ontology/export?format=json-ld|json` · `GET /graph/{type}/{id}?depth=1..3` → `{nodes:[{id,type,title}],edges:[{from,to,key,name}]}`
+
+### Tasks and saved reports
+- `POST /query` with `source: "tasks"` covers every board the caller can open: `name board_id project_id status done overdue assignee due created_at updated_at created_by`.
+- `/r/saved_reports`: `{name, type, settings, visibility, every: never|day|week|month, recipients}`. `settings` holds one of `query`, `report {name, group_by}` or `source` + `columns`, plus `filters {period, from, to, users, project_id}` and the `date_field`/`person_field` they apply to. `GET /saved_reports/{id}/run` returns `{columns, rows, from, to, currency}`. Scheduled mail is worked out per recipient, with their rights; `POST …/send` mails the caller one now.
 
 ## Migration (module `migrate`)
 See `docs/MIGRATING.md`. Jobs are visible to their creator and admins. `status`: analyzing draft running done failed rolled_back.

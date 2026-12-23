@@ -6,12 +6,15 @@ import Placeholder from '@tiptap/extension-placeholder'
 import { TableKit } from '@tiptap/extension-table'
 import TaskItem from '@tiptap/extension-task-item'
 import TaskList from '@tiptap/extension-task-list'
-import { PluginKey } from '@tiptap/pm/state'
+import { Plugin, PluginKey } from '@tiptap/pm/state'
+import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { EditorContent, useEditor, useEditorState } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import Suggestion, { type SuggestionOptions, type SuggestionProps } from '@tiptap/suggestion'
 import { AtSign, Bold, Code, Heading2, Heading3, Italic, Link2, List, ListChecks, ListOrdered, Minus, Paperclip, Quote, Strikethrough, Table, Text, Underline as UnderlineIcon, type LucideIcon } from 'lucide-react'
 import { createElement, Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Tooltip } from 'radix-ui'
+import { createRoot, type Root } from 'react-dom/client'
 import { safeUrl } from '@/lib/boards/cells'
 import { embedFor, ownFile } from '@/lib/embeds'
 import { InlineFile, LinkCard } from '@/components/media'
@@ -46,7 +49,7 @@ export function RichEditor({ value, onChange, placeholder = 'Write something, or
   const editor = useEditor({
     immediatelyRender: false, editable, autofocus: autoFocus ? 'end' : false, content: isDoc(value) ? value : undefined,
     extensions: [
-      StarterKit.configure({ heading: { levels: [1, 2, 3] }, link: { openOnClick: false, defaultProtocol: 'https', HTMLAttributes: { rel: 'noopener noreferrer nofollow', target: '_blank' } } }), Placeholder.configure({ placeholder }), TaskList, TaskItem.configure({ nested: true }), TableKit.configure({ table: { resizable: false } }),
+      StarterKit.configure({ heading: { levels: [1, 2, 3] }, link: { openOnClick: false, defaultProtocol: 'https', HTMLAttributes: { rel: 'noopener noreferrer nofollow', target: '_blank' } } }), Placeholder.configure({ placeholder }), TaskList, TaskItem.configure({ nested: true }), TableKit.configure({ table: { resizable: false } }), Previews,
       Mention.configure({ HTMLAttributes: { class: 'mention' }, suggestion: { pluginKey: new PluginKey('people'), char: '@', items: ({ query }) => (live.current.members ?? []).filter((m) => m.active && m.name.toLowerCase().includes(query.toLowerCase())).slice(0, 8).map((m) => ({ id: m.user_id, label: m.name, avatar: { color: m.color, src: m.avatar_url } })), render: popup } }),
       Extension.create({ name: 'blocks', addProseMirrorPlugins() { return [Suggestion<Entry>({ editor: this.editor, pluginKey: new PluginKey('blocks'), char: '/', startOfLine: false, allow: ({ editor: e }) => !e.isActive('codeBlock'), items: ({ query }) => BLOCKS.filter((b) => b.label.toLowerCase().includes(query.toLowerCase())), command: ({ editor: e, range, props }) => props.run?.(e, range), render: popup })] }, addKeyboardShortcuts() { return { 'Mod-Enter': () => { if (!live.current.onSubmit) return false; live.current.onSubmit(); return true } } } }),
     ],
@@ -90,19 +93,27 @@ function LinkButton({ editor, href }: { editor: Editor; href?: string }) {
 }
 
 const TAGS: Record<string, string> = { paragraph: 'p', bulletList: 'ul', orderedList: 'ol', listItem: 'li', blockquote: 'blockquote', tableRow: 'tr', hardBreak: 'br', horizontalRule: 'hr' }, MARKS: Record<string, string> = { bold: 'strong', italic: 'em', underline: 'u', strike: 's', code: 'code' }
-/** A line holding nothing but a link is shown as what it points to, when that can be shown. */
-function alone(n: JSONDoc): ReactNode {
-  const parts = (n.content ?? []).filter((x) => x.type !== 'text' || x.text?.trim()), t = parts[0], href = parts.length === 1 && t?.type === 'text' ? safeUrl(String(t.marks?.find((m) => m.type === 'link')?.attrs?.href ?? '')) : null
-  if (!href || !t) return null
-  const f = ownFile(href, t.text ?? ''); if (f) return <InlineFile f={{ ...f, url: `/api/v1/files/${f.id}/content` }} />
-  return embedFor(href) ? <LinkCard href={href} label={t.text ?? undefined} /> : null
+/** A line holding nothing but links is shown as what they point to, when every one of them can be shown. */
+function alone(n: JSONDoc): { key: string; view: ReactNode } | null {
+  const parts = (n.content ?? []).filter((x) => x.type !== 'text' || x.text?.trim()), seen: ReactNode[] = [], keys: string[] = []
+  for (const t of parts) {
+    const href = t.type === 'text' ? safeUrl(String(t.marks?.find((m) => m.type === 'link')?.attrs?.href ?? '')) : '', f = href && ownFile(href, t.text ?? ''); if (!href || !(f || embedFor(href))) return null
+    keys.push(href); seen.push(f ? <InlineFile key={href} f={{ ...f, url: `/api/v1/files/${f.id}/content` }} /> : <LinkCard key={href} href={href} label={t.text ?? undefined} />)
+  }
+  return seen.length ? { key: keys.join(' '), view: seen } : null
 }
+/** The same previews while writing: drawn under the line, never part of the text. */
+const Previews = Extension.create({ name: 'previews', addProseMirrorPlugins() { const roots = new WeakMap<Node, Root>(); return [new Plugin({ key: new PluginKey('previews'), props: { decorations(state) {
+  const out: Decoration[] = []
+  state.doc.descendants((n, pos) => { if (n.type.name !== 'paragraph') return true; const p = alone(n.toJSON() as JSONDoc); if (p) out.push(Decoration.widget(pos + n.nodeSize, () => { const el = document.createElement('div'); el.contentEditable = 'false'; const r = createRoot(el); r.render(<Tooltip.Provider>{p.view}</Tooltip.Provider>); roots.set(el, r); return el }, { key: p.key, side: -1, ignoreSelection: true, stopEvent: () => true, destroy: (el) => { const r = roots.get(el); setTimeout(() => r?.unmount()) } })); return false })
+  return DecorationSet.create(state.doc, out)
+} } })] } })
 function node(n: JSONDoc, key: number | string): ReactNode {
   const kids = n.content?.map(node)
   if (n.type === 'text') return (n.marks ?? []).reduce<ReactNode>((c, m) => { if (m.type === 'link') { const h = safeUrl(String(m.attrs?.href ?? '')); return h ? <a href={h} target="_blank" rel="noopener noreferrer nofollow">{c}</a> : c } const t = MARKS[m.type]; return t ? createElement(t, null, c) : c }, <Fragment key={key}>{n.text}</Fragment>)
   switch (n.type) {
     case 'doc': return <Fragment key={key}>{kids}</Fragment>
-    case 'paragraph': { const only = alone(n); if (only) return <div key={key}>{only}</div>; return <p key={key}>{kids ?? <br />}</p> }
+    case 'paragraph': { const only = alone(n); if (only) return <div key={key}>{only.view}</div>; return <p key={key}>{kids ?? <br />}</p> }
     case 'heading': return createElement(`h${Math.min(3, Math.max(1, Number(n.attrs?.level) || 2))}`, { key }, kids)
     case 'codeBlock': return <pre key={key}><code>{kids}</code></pre>
     case 'mention': return <span key={key} className="mention">@{String(n.attrs?.label ?? 'someone')}</span>

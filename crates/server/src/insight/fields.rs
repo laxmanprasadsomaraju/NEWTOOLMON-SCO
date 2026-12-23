@@ -1,5 +1,5 @@
 //! What can be asked about a resource or a board: each field's SQL, type and how its values are labelled.
-use crate::{business::util::text, ctx::Tx, crud, error::{Error, Result, not_found}, sqlfilter::{Target, Ty}};
+use crate::{boards, business::util::text, ctx::Tx, crud, error::{Error, Result, not_found}, sqlfilter::{Target, Ty}};
 use keystead_core::{caps::Access, registry::{Kind, Resource}};
 use serde_json::{Map, Value};
 use sqlx::{Postgres, QueryBuilder};
@@ -9,7 +9,7 @@ use uuid::Uuid;
 #[derive(Clone)] pub enum Label { None, /** Row of this table. */ Row(String), People, Group, Options(Value), Words, YesNo }
 #[derive(Clone)] pub struct Field { pub name: String, pub target: Target, pub label: Label, pub format: Option<&'static str> }
 
-pub enum Source { Resource(&'static Resource, HashMap<String, Field>), Board(Uuid, HashMap<String, Field>) }
+pub enum Source { Resource(&'static Resource, HashMap<String, Field>), Board(Uuid, HashMap<String, Field>), /** Items of every open board, with what each board calls its status, people and date. */ Tasks(String) }
 
 pub fn humanise(s: &str) -> String { let s = s.trim_end_matches("_id").replace('_', " "); let mut c = s.chars(); c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default() }
 
@@ -20,6 +20,7 @@ impl Source {
             if !crud::check_ref(tx, "boards", board).await? || sqlx::query_scalar("select deleted_at is not null from boards where id = $1").bind(board).fetch_one(&mut *tx.c).await? { return Err(not_found("board")); }
             return Ok(Source::Board(board, board_fields(tx, board).await?));
         }
+        if source == "tasks" { return Ok(Source::Tasks(boards::roles(tx).await?.to_string().replace('\'', "''"))); }
         let r = keystead_core::registry::get(source).ok_or_else(|| Error::Bad(format!("Unknown source `{source}`")))?;
         tx.who.need(r.module, Access::Read)?;
         // Custom fields are typed by their definition; the generic resolver only knows them as text.
@@ -28,7 +29,7 @@ impl Source {
     }
     pub fn field(&self, tx: &Tx, name: &str) -> Option<Field> {
         match self {
-            Source::Board(_, f) => f.get(name).cloned(),
+            Source::Board(_, f) => f.get(name).cloned(), Source::Tasks(_) => task_field(name),
             Source::Resource(r, custom) => custom.get(name).cloned().or_else(|| {
                 let target = crud::visible_target(&tx.who, r, name)?;
                 let kind = r.field(name).map(|f| &f.kind);
@@ -42,8 +43,23 @@ impl Source {
     pub fn push_from(&self, q: &mut QueryBuilder<'_, Postgres>, tx: &Tx, joins: &str, subitems: bool) {
         match self {
             Source::Resource(r, _) => { q.push(format!(" from {} t {joins} where t.deleted_at is null", r.key)); crud::push_visible(q, tx, r); }
+            Source::Tasks(roles) => { q.push(format!(" from items t join jsonb_to_recordset('{roles}'::jsonb) as r(board uuid, status text, options jsonb, done jsonb, people text, date text, part text) on r.board = t.board_id {joins} where t.deleted_at is null and t.archived_at is null{}", if subitems { "" } else { " and t.parent_id is null" })); }
             Source::Board(b, _) => { q.push(format!(" from items t {joins} where t.deleted_at is null and t.archived_at is null{} and t.board_id = ", if subitems { "" } else { " and t.parent_id is null" })); q.push_bind(*b); }
         }
+    }
+}
+/// What can be asked about tasks wherever they live.
+fn task_field(name: &str) -> Option<Field> {
+    let f = |label: &str, expr: String, ty, l, format| Some(Field { name: label.into(), target: Target { expr, ty }, label: l, format });
+    let due = as_date("t.cells->r.date->>r.part"); let done = "coalesce(r.done ? (t.cells->>r.status), false)";
+    match name {
+        "id" => f("Id", "t.id".into(), Ty::Uuid, Label::None, None), "name" => f("Name", "t.name".into(), Ty::Text, Label::None, None), "board_id" => f("Board", "t.board_id".into(), Ty::Uuid, Label::Row("boards".into()), None),
+        "project_id" => f("Project", "(select p.id from projects p where p.board_id = t.board_id and p.deleted_at is null order by p.created_at limit 1)".into(), Ty::Uuid, Label::Row("projects".into()), None),
+        "status" => f("Status", "(r.options->>(t.cells->>r.status))".into(), Ty::Text, Label::None, None), "done" => f("Done", done.into(), Ty::Bool, Label::YesNo, None),
+        "assignee" => f("Person", "(select coalesce(jsonb_agg(case jsonb_typeof(e) when 'object' then e->'id' else e end), '[]') from jsonb_array_elements(case when jsonb_typeof(t.cells->r.people) = 'array' then t.cells->r.people else '[]' end) e)".into(), Ty::List, Label::People, None),
+        "due" => f("Due", due, Ty::Date, Label::None, Some("date")), "overdue" => f("Overdue", format!("coalesce({due} < org_today() and not {done}, false)"), Ty::Bool, Label::YesNo, None),
+        "created_at" => f("Created", "t.created_at".into(), Ty::Datetime, Label::None, Some("date")), "updated_at" => f("Updated", "t.updated_at".into(), Ty::Datetime, Label::None, Some("date")), "created_by" => f("Created by", "t.created_by".into(), Ty::Uuid, Label::People, None),
+        _ => None,
     }
 }
 fn safe(k: &str) -> bool { !k.is_empty() && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') }

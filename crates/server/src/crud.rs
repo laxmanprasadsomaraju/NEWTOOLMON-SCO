@@ -72,7 +72,7 @@ pub fn label_sql(who: &Who, to: &str, id: &str) -> Option<String> {
     let title = registry::title_of(to)?;
     let module = registry::get(to).map_or(Module::Work, |r| r.module);
     if !matches!(to, "job_roles" | "users" | "teams") && !who.can(module, Access::Read) { return None; }
-    let seen = match to { "boards" => " and board_access(x.id) <> 'none'", "items" => " and board_access(x.board_id) <> 'none'", "docs" | "dashboards" => " and (x.visibility <> 'private' or x.created_by = cur_user()) and sees_workspace(x.workspace_id)", "folders" => " and sees_workspace(x.workspace_id)", "workspaces" => " and sees_workspace(x.id)", _ => "" };
+    let seen = match to { "boards" => " and board_access(x.id) <> 'none'", "items" => " and board_access(x.board_id) <> 'none'", "docs" | "dashboards" => " and (x.visibility <> 'private' or x.created_by = cur_user()) and sees_workspace(x.workspace_id)", "saved_reports" => " and (x.visibility <> 'private' or x.created_by = cur_user())", "folders" => " and sees_workspace(x.workspace_id)", "workspaces" => " and sees_workspace(x.id)", _ => "" };
     Some(format!("(select x.{title}::text from {to} x where x.id = {id}{seen})"))
 }
 

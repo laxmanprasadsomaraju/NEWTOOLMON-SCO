@@ -92,7 +92,7 @@ async fn send_reset(app: &App, email: &str) -> Result<()> {
     sqlx::query("delete from password_resets where user_id = $1").bind(user).execute(&mut *tx.c).await?;
     sqlx::query("insert into password_resets (token_hash, user_id, expires_at) values ($1, $2, now() + interval '1 hour')").bind(hash_token(&token)).bind(user).execute(&mut *tx.c).await?;
     let url = format!("{}/reset/{token}", app.cfg.public_url);
-    mail::queue(&mut tx, Mail { to: email, subject: "Reset your password", heading: &format!("Hi {name}"), body: "Someone asked to reset the password for this account. The link works once and expires in an hour. If this wasn't you, ignore this email and nothing changes.", button: Some(("Choose a new password", &url)), sensitive: true, related: None }).await?;
+    mail::queue(&mut tx, Mail { to: email, subject: "Reset your password", heading: &format!("Hi {name}"), body: "Someone asked to reset the password for this account. The link works once and expires in an hour. If this wasn't you, ignore this email and nothing changes.", button: Some(("Choose a new password", &url)), table: None, sensitive: true, related: None }).await?;
     tx.commit().await
 }
 

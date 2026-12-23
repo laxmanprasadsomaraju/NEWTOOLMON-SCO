@@ -12,6 +12,16 @@ use uuid::Uuid;
 /// Every open board the caller can see, with columns.
 async fn open_boards(tx: &mut Tx) -> Result<HashMap<Uuid, Board>> { let ids: Vec<Uuid> = sqlx::query_scalar(&format!("select b.id from boards b where b.deleted_at is null and b.archived_at is null and {}", sees(tx, "b.id"))).fetch_all(&mut *tx.c).await?; Board::load_many(tx, &ids).await }
 
+/// For each board the caller can open: which column says its status, its people and its date, and which statuses mean done.
+pub async fn roles(tx: &mut Tx) -> Result<Value> {
+    Ok(open_boards(tx).await?.values().map(|b| {
+        let st = b.status(false, None); let options: Vec<&Value> = st.and_then(|c| c.settings["options"].as_array()).into_iter().flatten().collect(); let date = b.dates(false).and_then(|(s, e)| if !s.visible { None } else { Some(e.filter(|e| e.visible).unwrap_or(s)) });
+        json!({"board": b.id, "status": st.map(|c| &c.key), "options": options.iter().filter_map(|o| Some((o["id"].as_str()?.to_string(), o["label"].clone()))).collect::<Map<_, _>>(),
+            "done": options.iter().filter_map(|o| o["id"].as_str()).filter(|o| st.is_some_and(|c| keystead_core::columns::is_done(&c.settings, o))).collect::<Vec<_>>(),
+            "people": b.seen(false).find(|c| c.ty == T::People).map(|c| &c.key), "date": date.map(|c| &c.key), "part": if date.is_some_and(|c| c.ty == T::Timeline) { "end" } else { "date" }})
+    }).collect())
+}
+
 #[derive(Deserialize)] pub struct SearchQ { #[serde(default)] q: String, types: Option<String>, limit: Option<usize> }
 /// Record types that search covers: table, columns to look in, subtitle SQL, and the page that shows one.
 const RECORDS: &[(&str, &[&str], &str, &str)] = &[

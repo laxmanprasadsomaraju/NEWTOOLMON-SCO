@@ -27,9 +27,9 @@ export function LiveWidget({ widget, filters }: { widget: Draft; filters: DashFi
   if (q.reads && !q.data) return <Skeleton className="h-full min-h-8" />
   const src = s.source ?? s.query?.source, single = boardIdOf(src) ? 'item' : res?.find((r) => r.key === src)?.singular ?? ''
   return <><WidgetBody widget={widget} data={q.data?.data} prev={q.data?.prev} fields={q.fields} titleKey={q.titleKey} live={live} month={month} onMonth={setMonth} weekStart={week} open={(r) => recordUrl(single, r.id, res)}
-    onDrill={s.query && !s.metric ? (raw, label) => { const base = drillFilter(s.query!, raw), f = raw === undefined ? s.query!.filter ?? {} : base; setDrill({ source: s.query!.source, title: raw === undefined ? widget.title : `${widget.title}: ${label}`, filter: both(f, dashFilter(filters, rangeOf(filters, new Date(), week as 1), q.fields, s, s.query!.source).filter) }) } : undefined} /><DrillDialog target={drill} onClose={() => setDrill(null)} /></>
+    onDrill={s.query && !s.metric && s.query.source !== 'tasks' ? (raw, label) => { const base = drillFilter(s.query!, raw), f = raw === undefined ? s.query!.filter ?? {} : base; setDrill({ source: s.query!.source, title: raw === undefined ? widget.title : `${widget.title}: ${label}`, filter: both(f, dashFilter(filters, rangeOf(filters, new Date(), week as 1), q.fields, s, s.query!.source).filter) }) } : undefined} /><DrillDialog target={drill} onClose={() => setDrill(null)} /></>
 }
-function exportRows(data: unknown): string | null {
+export function exportRows(data: unknown): string | null {
   const d = data as Result & { data?: Row[]; items?: Row[]; columns?: { key: string; label: string }[] }
   if (d?.rows && d.columns) { const extra = d.columns.map((c) => (d.rows.some((r) => r[`${c.key}_label`] !== undefined) ? { key: `${c.key}_label`, label: c.label } : c)); return toCsv(extra, d.rows) }
   const rows = d?.items ?? rowsOf(data as Row[]); if (!Array.isArray(rows) || !rows.length) return null

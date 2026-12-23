@@ -78,3 +78,12 @@ Values and files move between boards only when everyone who will see the target 
 
 ## [2026-12-23] auth | Lockout is per address first
 Eight wrong passwords stop one address for one account. The account-wide stop is 60, because anyone who knows an email can trip it.
+
+## [2026-12-23] access | Reach is row security, not a filter in handlers
+Restrictive policies read per-transaction settings that `Who::enter` alone sets. A handler that forgets about reach is still safe.
+
+## [2026-12-23] portal | Clients are never given a row
+Portal answers are built field by field with system rights after a seat check, and the team's preview is the same function. A new column therefore stays private until someone adds it there.
+
+## [2026-12-23] reports | An emailed report is computed once per reader
+Recipients differ in what they may see, so the figures are worked out as each of them. Someone who may not see the subject gets no mail at all.

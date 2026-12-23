@@ -1,12 +1,25 @@
 'use client'
-import { ChartNoAxesCombined, ChevronRight } from 'lucide-react'
+import { CalendarClock, ChartNoAxesCombined, Lock, Plus, Search } from 'lucide-react'
 import Link from 'next/link'
-import { useCan, useMe } from '@/lib/data'
-import { REPORTS } from '@/lib/reports'
-import { Empty, ErrorState, PageFrame } from '@/components/ui'
-import { Rows } from '@/components/business'
+import { useState } from 'react'
+import { useCan, useList, useMe } from '@/lib/data'
+import { AREAS, LIBRARY, search, type Area } from '@/lib/report-library'
+import { WIDGETS, type WidgetType } from '@/lib/widgets'
+import { cn } from '@/lib/format'
+import { Icon } from '@/components/icon'
+import { Empty, ErrorState, Input, PageFrame, Tip } from '@/components/ui'
+import { Rows, useParam } from '@/components/business'
 
+export const EVERY: Record<string, string> = { day: 'Every day', week: 'Every week', month: 'Every month' }
+const Tile = ({ href, type, title, about, end }: { href: string; type: WidgetType; title: string; about?: string | null; end?: React.ReactNode }) => <li className="bg-surface"><Link href={href} className="flex h-full items-start gap-3 px-4 py-3.5 hover:bg-hover"><Icon name={WIDGETS[type]?.icon ?? 'chart-no-axes-combined'} className="mt-0.5 size-4.5 shrink-0 text-accent" /><span className="min-w-0 flex-1"><span className="block font-medium">{title}</span>{about && <span className="block text-sm text-ink-2">{about}</span>}</span>{end}</Link></li>
+const Grid = ({ children }: { children: React.ReactNode }) => <ul className="grid gap-px overflow-hidden rounded-lg border border-line bg-line sm:grid-cols-2 xl:grid-cols-3">{children}</ul>
 export function ReportsPage() {
-  const me = useMe(); const can = useCan(); const mine = REPORTS.filter((r) => can(r.needs))
-  return <PageFrame title="Reports" icon={ChartNoAxesCombined}>{me.error ? <ErrorState error={me.error} retry={() => me.refetch()} /> : !me.data ? <Rows /> : !mine.length ? <Empty title="No reports for you yet" body="Reports appear with access to time, sales or finance." /> : <div className="grid max-w-5xl gap-8">{(['Delivery', 'Money', 'Sales'] as const).map((g) => { const list = mine.filter((r) => r.group === g); return list.length > 0 && <section key={g} aria-labelledby={`r-${g}`}><h2 id={`r-${g}`} className="mb-2 text-base">{g}</h2><ul className="card grid gap-px overflow-hidden bg-line md:grid-cols-2">{list.map((r) => <li key={r.name} className="bg-surface last:odd:md:col-span-2"><Link href={`/reports/${r.name}`} className="group flex h-full items-center gap-3 px-4 py-3 hover:bg-hover"><span className="min-w-0 flex-1"><span className="block font-medium">{r.title}</span><span className="block text-sm text-ink-2">{r.about}</span></span><ChevronRight className="size-4 text-ink-3 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100" /></Link></li>)}</ul></section> })}</div>}</PageFrame>
+  const me = useMe(), can = useCan(), [text, setText] = useState(''), [area, setArea] = useParam('area'), own = useList('saved_reports', { limit: 500, sort: 'name' }, can('work')).data?.data ?? []
+  const mine = LIBRARY.filter((r) => can(r.needs)), found = search(mine, text), kept = own.filter((r) => `${r.name} ${r.description ?? ''}`.toLowerCase().includes(text.trim().toLowerCase())), areas = AREAS.filter((a) => mine.some((r) => r.area === a)), shown = (area ? [area as Area] : areas).filter((a) => found.some((r) => r.area === a))
+  return <PageFrame title="Reports" icon={ChartNoAxesCombined} actions={can('work', true) && <Link href="/reports/new" className="inline-flex h-7.5 items-center gap-1.5 rounded-md bg-accent px-3 text-sm font-medium text-on-accent hover:bg-accent-hover"><Plus className="size-4" />New report</Link>}
+    toolbar={<><span className="relative"><Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-ink-3" /><Input type="search" aria-label="Find a report" placeholder="Find a report" className="h-7.5 w-56 pl-8" value={text} onChange={(e) => setText(e.target.value)} /></span><div role="group" aria-label="Area" className="flex gap-1 overflow-x-auto">{['', ...areas].map((a) => <button key={a} aria-pressed={(area || '') === a} onClick={() => setArea(a)} className="h-7.5 shrink-0 rounded-full px-3 text-sm text-ink-2 hover:bg-hover aria-pressed:bg-accent-soft aria-pressed:font-medium aria-pressed:text-accent-ink">{a || 'All'}</button>)}</div></>}>
+    {me.error ? <ErrorState error={me.error} retry={() => me.refetch()} /> : !me.data ? <Rows /> : !mine.length ? <Empty title="No reports for you yet" body="Reports appear with access to work, time, sales or finance." /> : <div className="grid gap-8">
+      {!area && kept.length > 0 && <section aria-labelledby="r-own"><h2 id="r-own" className="mb-2 text-base">Yours and your team’s</h2><Grid>{kept.map((r) => <Tile key={r.id} href={`/reports/saved/${r.id}`} type={r.type} title={r.name} about={r.description} end={<span className={cn('flex gap-1.5 text-ink-3')}>{r.every !== 'never' && <Tip label={`Emailed ${EVERY[r.every]?.toLowerCase()}`}><CalendarClock className="size-4" aria-label={`Emailed ${EVERY[r.every]?.toLowerCase()}`} /></Tip>}{r.visibility === 'private' && <Tip label="Only you"><Lock className="size-4" aria-label="Only you" /></Tip>}</span>} />)}</Grid></section>}
+      {shown.map((a) => <section key={a} aria-labelledby={`r-${a}`}><h2 id={`r-${a}`} className="mb-2 text-base">{a}</h2><Grid>{found.filter((r) => r.area === a).map((r) => <Tile key={r.key} href={r.href} type={r.type} title={r.title} about={r.about} />)}</Grid></section>)}
+      {!shown.length && !(kept.length && !area) && <Empty title="No report matches that" body="Try fewer words, or build your own." />}</div>}</PageFrame>
 }

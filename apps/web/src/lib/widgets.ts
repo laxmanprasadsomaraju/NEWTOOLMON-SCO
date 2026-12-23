@@ -59,7 +59,7 @@ const DATE_FIRST = ['date', 'issue_date', 'starts_at', 'start_date', 'due_date',
 const dates = (fields: FieldDef[]) => fields.filter((f) => f.kind === 'date')
 /** Best date for a source: its own business date if it has one, otherwise when the record was made. */
 export const defaultDate = (fields: FieldDef[]) => DATE_FIRST.map((k) => dates(fields).find((f) => f.key === k)).find(Boolean)?.key ?? dates(fields).find((f) => !['created_at', 'updated_at', 'created_by'].includes(f.key))?.key ?? (fields.some((f) => f.key === 'created_at') ? 'created_at' : undefined)
-export const defaultPerson = (fields: FieldDef[]) => { const u = fields.filter((f) => f.kind === 'user'); return (['user_id', 'owner_id', 'manager_id'].map((k) => u.find((f) => f.key === k)).find(Boolean) ?? u.find((f) => f.key !== 'created_by') ?? u[0])?.key }
+export const defaultPerson = (fields: FieldDef[]) => { const u = fields.filter((f) => f.kind === 'user'); return (['assignee', 'user_id', 'owner_id', 'manager_id'].map((k) => u.find((f) => f.key === k)).find(Boolean) ?? u.find((f) => f.key !== 'created_by') ?? u[0])?.key }
 /** Dashboard filters that a source can answer. One it can't answer is skipped, and reported so the tile can say so. */
 export function dashFilter(f: DashFilters, range: Range | null, fields: FieldDef[], s: Pick<Settings, 'date_field' | 'person_field'>, source?: string): { filter: Filter; skipped: string[] } {
   const parts: Filter[] = [], skipped: string[] = []

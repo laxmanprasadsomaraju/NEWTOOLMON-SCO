@@ -213,7 +213,7 @@ async fn team_message(ctx: Ctx, Path(id): Path<Uuid>, Json(b): Json<Message>) ->
     let clients: Vec<(Uuid, String)> = sqlx::query_as("select u.id, u.email from portal_people p join users u on u.id = p.user_id join memberships m on m.user_id = u.id and m.org_id = p.org_id and m.active where p.company_id = $1 and (p.project_ids is null or $2 = any(p.project_ids)) and u.id <> $3").bind(company).bind(id).bind(ctx.user).fetch_all(&mut *tx.c).await?;
     let (org, by): (String, String) = sqlx::query_as("select o.name, u.name from orgs o, users u where o.id = cur_org() and u.id = $1").bind(ctx.user).fetch_one(&mut *tx.c).await?;
     let url = format!("{}/portal/projects/{id}", ctx.app.cfg.public_url.trim_end_matches('/'));
-    for (_, email) in clients { platform::mail::queue(&mut tx, platform::mail::Mail { to: &email, subject: &format!("{by} from {org} wrote about {name}"), heading: &name, body: if text.is_empty() { "You were sent a file." } else { &text }, button: Some(("Open and reply", &url)), sensitive: false, related: Some(("project", id)) }).await?; }
+    for (_, email) in clients { platform::mail::queue(&mut tx, platform::mail::Mail { to: &email, subject: &format!("{by} from {org} wrote about {name}"), heading: &name, body: if text.is_empty() { "You were sent a file." } else { &text }, button: Some(("Open and reply", &url)), table: None, sensitive: false, related: Some(("project", id)) }).await?; }
     tx.commit().await?; Ok((StatusCode::CREATED, Json(v)))
 }
 #[derive(Deserialize)] #[serde(deny_unknown_fields)] struct Hide { hidden: bool }

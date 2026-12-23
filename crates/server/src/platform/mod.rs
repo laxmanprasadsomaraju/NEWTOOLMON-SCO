@@ -122,7 +122,7 @@ pub async fn hidden_columns(tx: &mut Tx, board: Uuid) -> Result<Vec<String>> {
 pub fn path_of(object_type: &str, id: Uuid, board: Option<Uuid>) -> String {
     match (object_type, board) {
         ("board", _) => format!("/boards/{id}"), (_, Some(b)) => format!("/boards/{b}?item={id}"),
-        ("doc", _) => format!("/docs/{id}"), ("dashboard", _) => format!("/dashboards/{id}"), ("project", _) => format!("/projects/{id}"), ("document", _) => format!("/documents/{id}"), ("company", _) => format!("/companies/{id}"),
+        ("doc", _) => format!("/docs/{id}"), ("dashboard", _) => format!("/dashboards/{id}"), ("saved_report", _) => format!("/reports/saved/{id}"), ("project", _) => format!("/projects/{id}"), ("document", _) => format!("/documents/{id}"), ("company", _) => format!("/companies/{id}"),
         (t, _) => match resource_for(t) { Some(r) => format!("/r/{}/{id}", r.key), None => "/".into() },
     }
 }

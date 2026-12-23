@@ -34,7 +34,9 @@ export function boardFields(b: BoardDef): FieldDef[] {
   })
   return [{ key: 'name', label: b.board.item_name ? human(String(b.board.item_name)) : 'Name', kind: 'text' }, { key: 'group_id', label: 'Group', kind: 'option', options: b.groups.map((g) => ({ value: g.id, label: g.name, color: g.color })) }, ...cols, { key: 'created_at', label: 'Created', kind: 'date' }, { key: 'updated_at', label: 'Updated', kind: 'date' }, { key: 'created_by', label: 'Created by', kind: 'user' }]
 }
+/** Tasks wherever they live: what every board has, under one name. */
+const TASKS: FieldDef[] = [{ key: 'name', label: 'Name', kind: 'text' }, { key: 'board_id', label: 'Board', kind: 'ref', of: 'boards' }, { key: 'project_id', label: 'Project', kind: 'ref', of: 'projects' }, { key: 'status', label: 'Status', kind: 'text' }, { key: 'done', label: 'Done', kind: 'bool' }, { key: 'overdue', label: 'Overdue', kind: 'bool' }, { key: 'assignee', label: 'Person', kind: 'user' }, { key: 'due', label: 'Due', kind: 'date' }, { key: 'created_at', label: 'Created', kind: 'date' }, { key: 'updated_at', label: 'Updated', kind: 'date' }, { key: 'created_by', label: 'Created by', kind: 'user' }]
 export const boardIdOf = (source?: string | null) => (source?.startsWith('board:') ? source.slice(6) : null)
 export const useBoardDef = (id?: string | null) => useQuery({ queryKey: [`board`, id, 'def'], queryFn: () => api.get<BoardDef>(`/boards/${id}`), enabled: !!id, staleTime: 60_000 })
 /** Fields of a query source: `board:<id>` or a resource key. */
-export function useFields(source?: string | null): FieldDef[] { const b = useBoardDef(boardIdOf(source)), r = useSchema().data?.resources.find((x) => x.key === source); return b.data ? boardFields(b.data) : r ? resourceFields(r) : [] }
+export function useFields(source?: string | null): FieldDef[] { const b = useBoardDef(boardIdOf(source)), r = useSchema().data?.resources.find((x) => x.key === source); return source === 'tasks' ? TASKS : b.data ? boardFields(b.data) : r ? resourceFields(r) : [] }

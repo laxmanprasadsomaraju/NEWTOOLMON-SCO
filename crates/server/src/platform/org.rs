@@ -176,7 +176,7 @@ pub async fn send_invite(tx: &mut Tx, ctx: &Ctx, email: &str, role: &str, bundle
     let url = format!("{}/invite/{token}", ctx.app.cfg.public_url);
     let (org, by): (String, String) = sqlx::query_as("select o.name, u.name from orgs o, users u where o.id = cur_org() and u.id = $1").bind(ctx.user).fetch_one(&mut *tx.c).await?;
     let (heading, body) = match client { Some(c) => (format!("Your projects with {org}"), format!("{by} set up a page where you can follow {c}'s projects with {org}, send files and messages, and see what is waiting for you. The invitation is valid for 14 days.")), None => (format!("Join {org}"), format!("{by} invited you to work together in {org}. The invitation is valid for 14 days.")) };
-    mail::queue(tx, Mail { to: email, subject: &format!("{by} invited you to {org}"), heading: &heading, body: &body, button: Some(("Accept invitation", &url)), sensitive: true, related: Some(("invite", id)) }).await?;
+    mail::queue(tx, Mail { to: email, subject: &format!("{by} invited you to {org}"), heading: &heading, body: &body, button: Some(("Accept invitation", &url)), table: None, sensitive: true, related: Some(("invite", id)) }).await?;
     super::audit(tx, "created", "invite", id, email, json!({"role": role, "bundle_ids": bundles, "portal": portal})).await?;
     Ok(json!({"id": id, "url": url, "email": email, "role": role}))
 }

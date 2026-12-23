@@ -14,7 +14,7 @@ export function variablesIn(doc: JSONContent | null | undefined): string[] { con
 export const customKeys = (doc: JSONContent | null | undefined) => variablesIn(doc).filter((k) => k.startsWith('custom.')).map((k) => k.slice(7))
 export function nodeIds(doc: JSONContent | null | undefined): string[] { const out: string[] = []; walk(doc, (n) => { if (n.type === 'field' && n.attrs?.id) out.push(String(n.attrs.id)) }); return out }
 export const hasNode = (doc: JSONContent | null | undefined, type: string) => { let y = false; walk(doc, (n) => { if (n.type === type) y = true }); return y }
-export type Known = Partial<Record<'company' | 'contact' | 'deal' | 'project' | 'document' | 'org' | 'owner', Row | null>> & { custom?: Record<string, unknown>; today: string }
+export type Known = Partial<Record<'company' | 'contact' | 'deal' | 'project' | 'document' | 'org' | 'owner' | 'agreement', Row | null>> & { custom?: Record<string, unknown>; today: string }
 /** What a variable will say, for the preview while writing. The engine fills them in for real. */
 export function lookup(key: string, k: Known): string | null {
   if (key === 'today') return k.today; const [a, b] = key.split('.'); if (a === 'custom') { const v = k.custom?.[b ?? '']; return v === undefined || v === null || v === '' ? null : String(v) }

@@ -163,5 +163,11 @@
  "v_time": "Time confirmed",
  "v_time_by": "{date} by {name}",
  "v_no_time": "No independent time stamp",
- "v_more": "Check another file"
+ "v_more": "Check another file",
+ "code_wrong": "That isn’t right. Tries left: {n}",
+ "code_locked": "Too many wrong tries. Ask {org} for a new link.",
+ "too_many": "Too many tries. Wait a while and try again.",
+ "nothing_signed": "Nothing was signed. You can try again.",
+ "copy_soon": "Your copy is being made and appears here in a moment.",
+ "menu_doc": "Go to the document"
 }

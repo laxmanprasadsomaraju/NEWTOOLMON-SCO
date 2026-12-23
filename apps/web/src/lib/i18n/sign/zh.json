@@ -163,5 +163,11 @@
  "v_time": "时间已确认",
  "v_time_by": "{date},由{name}确认",
  "v_no_time": "没有独立的时间戳",
- "v_more": "检查其他文件"
+ "v_more": "检查其他文件",
+ "code_wrong": "不正确。剩余次数：{n}",
+ "code_locked": "错误次数过多。请向 {org} 索取新链接。",
+ "too_many": "尝试次数过多。请稍等片刻再试。",
+ "nothing_signed": "没有签署任何内容。您可以再试一次。",
+ "copy_soon": "您的副本正在生成，稍后会显示在这里。",
+ "menu_doc": "转到文档"
 }

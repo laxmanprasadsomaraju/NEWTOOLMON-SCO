@@ -1,0 +1,58 @@
+'use client'
+import type { Editor, JSONContent } from '@tiptap/react'
+import { useQuery } from '@tanstack/react-query'
+import { Braces, FileX, Pilcrow, ReceiptText, SeparatorHorizontal, TextCursorInput } from 'lucide-react'
+import { useMemo, useRef, useState } from 'react'
+import { api, type Row } from '@/lib/api'
+import { useList, useMe } from '@/lib/data'
+import { cn, date, human } from '@/lib/format'
+import { hasNode, nodeIds, VARIABLES, type Known } from '@/lib/agreements/content'
+import { KIND, KINDS } from '@/lib/agreements/fields'
+import type { Field, FieldKind, Quote } from '@/lib/agreements/types'
+import { RichEditor, type Entry } from '@/components/editor'
+import { Button, Dialog, Empty, Menu, SearchInput, Skeleton } from '@/components/ui'
+import { useManages } from '@/components/business'
+import { newField, type OwnerKey } from './field-panel'
+import { extensions, NodeContext } from './nodes'
+import { PdfPlacer, type Person } from './pdf-placer'
+
+type Props = {
+  format: 'rich' | 'pdf'; content: JSONContent | null | undefined; onContent: (c: JSONContent) => void; src: string | null; fields: Field[]; onFields: (f: Field[]) => void; people: Person[]; ownerKey?: OwnerKey; active: string | null
+  selected: string[]; onSelect: (ids: string[]) => void; known: Known; quote?: Quote | null; onQuote?: () => void; editable: boolean; adding: { kind: FieldKind; n: number } | null; editor: React.RefObject<Editor | null>
+}
+/** The document itself: text you write, or a PDF you put fields on. */
+export function DocArea(p: Props) { return p.format === 'pdf' ? p.src ? <PdfPlacer src={p.src} fields={p.fields} people={p.people} editable={p.editable} selected={p.selected} onSelect={p.onSelect} onChange={p.onFields} placing={p.adding} ownerKey={p.ownerKey} activePerson={p.active} /> : <Empty icon={FileX} title="There is no PDF yet" body="Start again with “A PDF you have”." /> : <Written {...p} /> }
+const id = () => `f${crypto.randomUUID().slice(0, 8)}`
+/** Puts a field where the cursor is, and gives it its settings. */
+export function insertField(e: Editor, kind: FieldKind, ownerKey: OwnerKey, owner: string | null, fields: Field[]): Field { const f = newField(kind, ownerKey, owner, fields.length, { node_id: id() }); e.chain().focus().insertContent([{ type: 'field', attrs: { id: f.node_id } }, { type: 'text', text: ' ' }]).run(); return f }
+function Written({ content, onContent, fields, onFields, people, ownerKey = 'recipient_id', active, selected, onSelect, known, quote, onQuote, editable, editor }: Props) {
+  const manages = useManages(), now = useRef({ known, fields, active, people }), gone = useRef(new Map<string, Field>()), [pick, setPick] = useState(false); now.current = { known, fields, active, people }
+  const ext = useMemo(() => extensions(() => now.current.known), []), add = (e: Editor, k: FieldKind) => { const f = insertField(e, k, ownerKey, now.current.active ?? now.current.people[0]?.id ?? null, now.current.fields); onFields([...now.current.fields, f]); onSelect([f.id]) }
+  // Read once when the editor starts, so these only use refs.
+  const blocks = useMemo<Entry[]>(() => [...(['signature', 'date', 'full_name', 'text', 'checkbox'] as FieldKind[]).map((k): Entry => ({ id: `f-${k}`, label: `${KIND[k].label} field`, icon: TextCursorInput, run: (e, r) => { e.chain().focus().deleteRange(r).run(); add(e, k) } })), { id: 'qt', label: 'Quote table', icon: ReceiptText, run: (e, r) => e.chain().focus().deleteRange(r).insertContent({ type: 'quote_table' }).run() }, { id: 'pb', label: 'Page break', icon: SeparatorHorizontal, run: (e, r) => e.chain().focus().deleteRange(r).insertContent({ type: 'page_break' }).run() }, { id: 'cl', label: 'Clause', icon: Pilcrow, run: (e, r) => { e.chain().focus().deleteRange(r).run(); setPick(true) } }], []) // eslint-disable-line react-hooks/exhaustive-deps
+  const change = (c: JSONContent) => {
+    onContent(c); const here = new Set(nodeIds(c)), f = now.current.fields, lost = f.filter((x) => x.node_id && !here.has(x.node_id)), back = [...here].filter((n) => !f.some((x) => x.node_id === n)).map((n) => gone.current.get(n)).filter((x): x is Field => !!x)
+    // A field cut from the text keeps its settings, so undo and paste bring it back whole.
+    lost.forEach((x) => gone.current.set(x.node_id!, x)); if (lost.length || back.length) { onFields([...f.filter((x) => !lost.includes(x)), ...back]); if (lost.some((x) => selected.includes(x.id))) onSelect([]) }
+  }
+  const put = (x: JSONContent | JSONContent[]) => editor.current?.chain().focus().insertContent(x).run()
+  return <NodeContext value={{ fields, people: people.map((x) => ({ ...x, role: 'signer' as const })), quote, selected: selected[0] ?? null, onSelect: (n) => { const f = fields.find((x) => x.node_id === n); if (f) onSelect([f.id]) }, onQuote, manages }}>
+    <div className="flex h-full min-h-0 flex-col">{editable && <div role="toolbar" aria-label="Insert" className="flex flex-wrap items-center gap-1 border-b border-line bg-surface px-3 py-1.5">
+      <Menu trigger={<Button variant="ghost" icon={Braces}>Variable</Button>} items={VARIABLES.flatMap((g) => [{ heading: g.group }, ...g.items.map((v) => ({ label: v.label, onSelect: () => put({ type: 'text', text: `{{${v.key}}}` }) }))]).concat([{ heading: 'Your own' }, { label: 'Something to fill in', onSelect: () => put({ type: 'text', text: '{{custom.name}}' }) }])} />
+      <Button variant="ghost" icon={Pilcrow} onClick={() => setPick(true)}>Clause</Button>{!hasNode(content, 'quote_table') && <Button variant="ghost" icon={ReceiptText} onClick={() => put({ type: 'quote_table' })}>Quote table</Button>}<Button variant="ghost" icon={SeparatorHorizontal} onClick={() => put({ type: 'page_break' })}>Page break</Button>
+      <Menu trigger={<Button variant="ghost" icon={TextCursorInput} className="lg:hidden">Field</Button>} items={KINDS.map((k) => ({ label: KIND[k].label, onSelect: () => editor.current && add(editor.current, k) }))} /></div>}
+      <div className="min-h-0 flex-1 overflow-auto bg-sunken px-3 py-4 sm:px-6 sm:py-6" onPointerDown={(e) => e.target === e.currentTarget && onSelect([])}><div className="mx-auto max-w-[820px] rounded-lg border border-line bg-surface px-5 py-6 shadow-1 sm:px-12 sm:py-10"><RichEditor value={content} onChange={change} editable={editable} extensions={ext} blocks={blocks} onEditor={(e) => { editor.current = e }} mentions={false} label="Agreement text" placeholder="Write the agreement, or press / to insert something" className="[&_.ProseMirror]:min-h-[50vh]" /></div></div></div>
+    {pick && <PickClause onClose={() => setPick(false)} onPick={(c) => { setPick(false); put({ type: 'clause', attrs: { clause_id: c.id, name: c.name, locked: !!c.locked }, content: c.content?.content ?? [{ type: 'paragraph', content: [{ type: 'text', text: c.content_text ?? c.name }] }] }) }} />}</NodeContext>
+}
+function PickClause({ onPick, onClose }: { onPick: (c: Row) => void; onClose: () => void }) {
+  const [q, setQ] = useState(''), list = useList('clauses', { q, limit: 100, sort: 'category,name' })
+  return <Dialog open onOpenChange={(o) => !o && onClose()} title="Insert a clause"><div className="grid gap-3"><SearchInput value={q} onChange={setQ} placeholder="Search clauses" />{list.isPending ? <Skeleton className="h-40" /> : list.data?.data.length ? <ul className="card divide-y divide-line">{list.data.data.map((c) => <li key={c.id}><button className="grid w-full gap-0.5 px-3 py-2 text-left hover:bg-hover" onClick={() => onPick(c)}><span className="text-sm font-medium">{c.name}{c.category && <span className="font-normal text-ink-3"> · {c.category}</span>}</span><span className="line-clamp-2 text-xs text-ink-2">{c.content_text}</span></button></li>)}</ul> : <p className="text-sm text-ink-2">{q ? 'No clause matches.' : 'No clauses yet. Add them under Agreements, More, Clauses.'}</p>}</div></Dialog>
+}
+const REF = { company: 'companies', contact: 'contacts', deal: 'deals', project: 'projects', document: 'documents' } as const
+/** The records an agreement points at, for the preview of its variables. */
+export function useKnown(a: Row, custom: Record<string, unknown>): Known {
+  const me = useMe().data, ids = Object.keys(REF).map((k) => a[`${k}_id`] ?? '')
+  const q = useQuery({ queryKey: ['agreements', 'known', ...ids], queryFn: async () => Object.fromEntries(await Promise.all(Object.entries(REF).map(async ([k, r]) => [k, a[`${k}_id`] ? await api.get<Row>(`/r/${r}/${a[`${k}_id`]}`).catch(() => null) : null]))) as Partial<Known> })
+  return { ...q.data, org: me?.org as unknown as Row, owner: a.owner_id === me?.user.id ? (me?.user as unknown as Row) : a._labels?.owner_id ? { id: a.owner_id, name: a._labels.owner_id } : null, custom, today: date(new Date()), agreement: a } as Known
+}
+export const labelOf = (key: string) => human(key.replace(/^custom\./, ''))

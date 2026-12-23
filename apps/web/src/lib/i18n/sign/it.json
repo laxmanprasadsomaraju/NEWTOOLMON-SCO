@@ -163,5 +163,11 @@
  "v_time": "Ora confermata",
  "v_time_by": "{date} da {name}",
  "v_no_time": "Nessuna marca temporale indipendente",
- "v_more": "Controlla un altro file"
+ "v_more": "Controlla un altro file",
+ "code_wrong": "Non è corretto. Tentativi rimasti: {n}",
+ "code_locked": "Troppi tentativi errati. Chieda un nuovo link a {org}.",
+ "too_many": "Troppi tentativi. Attenda un po’ e riprovi.",
+ "nothing_signed": "Non è stato firmato nulla. Può riprovare.",
+ "copy_soon": "La sua copia è in preparazione e apparirà qui tra poco.",
+ "menu_doc": "Vai al documento"
 }

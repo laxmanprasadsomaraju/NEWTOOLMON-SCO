@@ -163,5 +163,11 @@
  "v_time": "Waktu dikonfirmasi",
  "v_time_by": "{date} oleh {name}",
  "v_no_time": "Tidak ada stempel waktu independen",
- "v_more": "Periksa file lain"
+ "v_more": "Periksa file lain",
+ "code_wrong": "Itu tidak benar. Sisa percobaan: {n}",
+ "code_locked": "Terlalu banyak percobaan salah. Minta tautan baru kepada {org}.",
+ "too_many": "Terlalu banyak percobaan. Tunggu sebentar lalu coba lagi.",
+ "nothing_signed": "Tidak ada yang ditandatangani. Anda dapat mencoba lagi.",
+ "copy_soon": "Salinan Anda sedang dibuat dan akan muncul di sini sebentar lagi.",
+ "menu_doc": "Ke dokumen"
 }

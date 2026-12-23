@@ -163,5 +163,11 @@
  "v_time": "Hora confirmada",
  "v_time_by": "{date} por {name}",
  "v_no_time": "Sem carimbo de tempo independente",
- "v_more": "Verificar outro ficheiro"
+ "v_more": "Verificar outro ficheiro",
+ "code_wrong": "Não está correto. Tentativas restantes: {n}",
+ "code_locked": "Demasiadas tentativas erradas. Peça uma nova ligação a {org}.",
+ "too_many": "Demasiadas tentativas. Aguarde um pouco e tente novamente.",
+ "nothing_signed": "Nada foi assinado. Pode tentar novamente.",
+ "copy_soon": "A sua cópia está a ser preparada e aparece aqui dentro de momentos.",
+ "menu_doc": "Ir para o documento"
 }

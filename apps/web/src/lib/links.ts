@@ -2,7 +2,7 @@
 export function urlFor(type: string, id: string): string | null {
   switch (type) {
     case 'company': return `/companies/${id}`; case 'contact': return `/contacts?contact=${id}`; case 'deal': return `/deals?deal=${id}`; case 'project': return `/projects/${id}`; case 'document': return `/documents/${id}`
-    case 'item': return `/items/${id}`; case 'board': return `/boards/${id}`; case 'doc': return `/docs/${id}`; case 'dashboard': return `/dashboards/${id}`; case 'retainer': return `/retainers?retainer=${id}`
+    case 'item': return `/items/${id}`; case 'board': return `/boards/${id}`; case 'doc': return `/docs/${id}`; case 'dashboard': return `/dashboards/${id}`; case 'retainer': return `/retainers?retainer=${id}`; case 'agreement': return `/agreements/${id}`
     default: return null
   }
 }

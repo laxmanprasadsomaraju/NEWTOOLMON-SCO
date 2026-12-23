@@ -1,0 +1,32 @@
+'use client'
+import { useQuery } from '@tanstack/react-query'
+import { CircleCheckBig, CircleHelp, CircleX, ShieldCheck } from 'lucide-react'
+import { useState } from 'react'
+import { api } from '@/lib/api'
+import { AUTH_NAME, eventText, standalone } from '@/lib/agreements/status'
+import type { AgreementEvent, Auth, Verify } from '@/lib/agreements/types'
+import { ago, date } from '@/lib/format'
+import { device } from '@/components/settings/security'
+import { Button, Dialog, ErrorState, Skeleton } from '@/components/ui'
+import { nameOf } from '@/components/sign/verify-page'
+
+const extra = (e: AgreementEvent): string => {
+  const d = (e.data ?? {}) as Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
+  return [e.reason, e.kind === 'signed' && d.method && `by ${{ typed: 'typing', drawn: 'drawing', uploaded: 'uploading a picture' }[d.method as string] ?? d.method}`, e.kind === 'signed' && d.auth && AUTH_NAME[d.auth as Auth]?.label.toLowerCase(), e.kind === 'signed' && d.provider?.name && `${d.provider.level}, declared by ${d.provider.name}`, e.kind === 'extended' && d.to && `to ${date(d.to)}`, e.kind === 'unlock_failed' && d.tries && `try ${d.tries} of 5`, e.kind === 'downloaded' && d.file].filter(Boolean).join(', ')
+}
+/** Everything that happened, in order. The hash of each entry covers the one before it. */
+export function Evidence({ events }: { events: AgreementEvent[] }) {
+  const [open, setOpen] = useState<AgreementEvent | null>(null); if (!events.length) return <p className="text-sm text-ink-2">Nothing has happened yet.</p>
+  return <><ol className="relative grid gap-3 before:absolute before:inset-y-2 before:left-[5px] before:w-px before:bg-line">{[...events].reverse().map((e) => { const who = e.recipient_name ?? e.name ?? (e.recipient_id ? 'Someone' : e.actor_name ?? 'Keystead'), x = extra(e); return <li key={e.id} className="relative pl-6"><span aria-hidden className={`absolute top-1.5 left-0 size-[11px] rounded-full border-2 border-surface ${['signed', 'completed', 'sealed'].includes(e.kind) ? 'bg-ok' : ['declined', 'voided', 'expired', 'consent_withdrawn', 'unlock_failed'].includes(e.kind) ? 'bg-danger' : 'bg-line-strong'}`} /><button className="block w-full rounded text-left text-sm hover:underline" onClick={() => setOpen(e)}>{!standalone(e.kind) && <strong className="font-medium">{who} </strong>}{eventText(e.kind)}{x && <span className="text-ink-2">: {x}</span>}</button><p className="text-xs text-ink-3" title={date(e.at, 'd MMM yyyy, HH:mm:ss')}>{ago(e.at)}{e.ip && ` · ${e.ip}`}</p></li> })}</ol>
+    {open && <Dialog open onOpenChange={() => setOpen(null)} title={eventText(open.kind).replace(/^./, (c) => c.toUpperCase())}><dl className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-[8rem_minmax(0,1fr)]">{([['When', date(open.at, 'd MMM yyyy, HH:mm:ss')], ['Who', [open.name ?? open.recipient_name ?? open.actor_name, open.email].filter(Boolean).join(', ')], ['Reason', open.reason], ['Address', open.ip], ['Device', open.user_agent && device(open.user_agent)], ['Entry', open.seq], ['Hash', open.hash], ['Previous hash', open.prev_hash], ['Data', open.data && Object.keys(open.data).length ? JSON.stringify(open.data, null, 2) : null]] as [string, unknown][]).filter(([, v]) => v).map(([k, v]) => <div key={k} className="contents"><dt className="text-ink-2">{k}</dt><dd className={k.includes('ash') || k === 'Data' ? 'font-mono text-xs break-all whitespace-pre-wrap' : 'break-words'}>{String(v)}</dd></div>)}</dl>{open.erased && <p className="mt-3 text-sm text-ink-2">Personal details were erased on request. The hash still fits.</p>}</Dialog>}</>
+}
+type Answer = boolean | null | undefined
+const Row = ({ ok, children, unknown }: { ok: Answer; children: string; unknown: string }) => <li className="flex items-start gap-2 text-sm">{ok === true ? <CircleCheckBig className="mt-0.5 size-4 shrink-0 text-ok" aria-label="Yes" /> : ok === false ? <CircleX className="mt-0.5 size-4 shrink-0 text-danger" aria-label="No" /> : <CircleHelp className="mt-0.5 size-4 shrink-0 text-ink-3" aria-label="Not checked" />}<span>{ok === null || ok === undefined ? unknown : children}</span></li>
+/** Checks on demand, because it reads every byte again. */
+export function VerifyPanel({ id, done }: { id: string; done: boolean }) {
+  const [on, setOn] = useState(false), q = useQuery({ queryKey: ['agreements', 'verify', id], queryFn: () => api.get<Verify>(`/agreements/${id}/verify`), enabled: on, staleTime: 0, gcTime: 0 }), v = q.data, cert = typeof v?.seal?.certificate === 'string' ? { subject: v.seal.certificate } : v?.seal?.certificate
+  if (!on) return <div className="flex flex-wrap items-center gap-3"><p className="min-w-48 flex-1 text-sm text-ink-2">Recompute every hash and compare it with what was recorded.</p><Button icon={ShieldCheck} onClick={() => setOn(true)}>Check now</Button></div>
+  if (q.error) return <ErrorState error={q.error} retry={() => q.refetch()} />; if (!v) return <Skeleton className="h-24" />
+  return <div className="grid gap-3" role="status"><p className={`text-sm font-medium ${v.valid ? 'text-ok' : 'text-danger'}`}>{v.valid ? 'Nothing was changed.' : 'Something doesn’t match.'}</p><ul className="grid gap-1.5"><Row ok={!v.broken_at} unknown="">{v.broken_at ? `The evidence breaks at entry ${v.broken_at}` : `All ${v.events ?? ''} evidence entries fit together`}</Row><Row ok={v.content_hash_ok} unknown="Nothing was sent yet">{v.content_hash_ok ? 'What was sent and signed is unchanged' : 'What was sent no longer matches its hash'}</Row><Row ok={v.signed_file_ok} unknown={done ? 'The signed file is still being made' : 'There is no signed file yet'}>{v.signed_file_ok ? 'The signed file is the one that was sealed' : 'The signed file isn’t the one that was sealed'}</Row>{v.signed_file_ok != null && <Row ok={v.timestamp ? v.timestamp.ok : null} unknown="No independent time stamp was added">{v.timestamp?.ok ? `Time confirmed ${date(v.timestamp.at, 'd MMM yyyy, HH:mm')} by ${nameOf(v.timestamp.authority)}` : 'The time stamp doesn’t fit'}</Row>}</ul>
+    {cert?.subject && <p className="text-sm text-ink-2">Sealed by {nameOf(cert.subject)}. {v.seal?.self_made && 'The certificate was made here, so it shows that the file is unchanged, not who you are.'}</p>}{v.problems?.map((p) => <p key={p} className="text-sm text-danger">{p}</p>)}<div><Button loading={q.isFetching} onClick={() => q.refetch()}>Check again</Button></div></div>
+}

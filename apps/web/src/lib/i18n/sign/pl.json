@@ -163,5 +163,11 @@
  "v_time": "Czas potwierdzony",
  "v_time_by": "{date} przez {name}",
  "v_no_time": "Brak niezależnego znacznika czasu",
- "v_more": "Sprawdź inny plik"
+ "v_more": "Sprawdź inny plik",
+ "code_wrong": "To nie jest poprawne. Pozostałe próby: {n}",
+ "code_locked": "Zbyt wiele błędnych prób. Poproś {org} o nowy link.",
+ "too_many": "Zbyt wiele prób. Odczekaj chwilę i spróbuj ponownie.",
+ "nothing_signed": "Nic nie zostało podpisane. Możesz spróbować ponownie.",
+ "copy_soon": "Twoja kopia jest przygotowywana i za chwilę pojawi się tutaj.",
+ "menu_doc": "Przejdź do dokumentu"
 }

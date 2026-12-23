@@ -163,5 +163,11 @@
  "v_time": "Hora confirmada",
  "v_time_by": "{date} por {name}",
  "v_no_time": "Sin sello de tiempo independiente",
- "v_more": "Comprobar otro archivo"
+ "v_more": "Comprobar otro archivo",
+ "code_wrong": "No es correcto. Intentos restantes: {n}",
+ "code_locked": "Demasiados intentos incorrectos. Pida un enlace nuevo a {org}.",
+ "too_many": "Demasiados intentos. Espere un poco y vuelva a intentarlo.",
+ "nothing_signed": "No se ha firmado nada. Puede volver a intentarlo.",
+ "copy_soon": "Su copia se está preparando y aparecerá aquí en un momento.",
+ "menu_doc": "Ir al documento"
 }

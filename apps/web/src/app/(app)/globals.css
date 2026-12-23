@@ -58,3 +58,5 @@
 /* Agreements: variables read as chips, page breaks as a cut line. */
 .var { background: var(--accent-soft); color: var(--accent-ink); border-radius: 4px; padding: 1px 3px; box-decoration-break: clone } .var-missing { background: var(--warn-soft); color: var(--warn) }
 .page-break { height: 0; margin: 22px 0; border-top: 1px dashed var(--line-strong); &.ProseMirror-selectednode { outline: 2px solid var(--accent); outline-offset: 3px } }
+/* A typed signature. A system face, so nothing is loaded for it. */
+.signature { font-family: 'Segoe Script', 'Snell Roundhand', 'Apple Chancery', 'Brush Script MT', cursive; font-style: italic }

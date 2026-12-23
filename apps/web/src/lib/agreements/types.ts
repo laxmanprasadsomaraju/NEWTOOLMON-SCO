@@ -13,7 +13,7 @@ export type Field = {
 }
 export type Recipient = Row & { role: Role; role_key?: string | null; name: string; email: string; phone?: string | null; contact_id?: string | null; user_id?: string | null; sign_order: number; auth: Auth; country?: string | null; language?: string | null; meaning?: string | null; status: string }
 export type Agreement = Row & { kind: Kind; title: string; number?: string | null; status: Status; format: 'rich' | 'pdf'; content?: JSONContent | null; file_id?: string | null; ordered: boolean; signature_level: 'simple' | 'advanced' | 'qualified'; document_type: string; governing_law?: string | null; language?: string | null }
-export type AgreementEvent = { id: string | number; at: string; kind: string; recipient_id?: string | null; actor_name?: string | null; recipient_name?: string | null; name?: string | null; reason?: string | null; seq?: number; erased?: boolean; ip?: string | null; user_agent?: string | null; auth?: string | null; data?: Record<string, unknown> | null; hash?: string | null }
+export type AgreementEvent = { id: string | number; at: string; kind: string; recipient_id?: string | null; actor_name?: string | null; recipient_name?: string | null; name?: string | null; reason?: string | null; seq?: number; erased?: boolean; ip?: string | null; user_agent?: string | null; auth?: string | null; data?: Record<string, unknown> | null; hash?: string | null; prev_hash?: string | null; email?: string | null }
 export type Can = Partial<Record<'edit' | 'send' | 'sign' | 'approve' | 'request_approval' | 'remind' | 'void' | 'extend' | 'revise' | 'delete' | 'override', boolean>>
 /** A linked quote as it is printed. */
 export type Quote = Omit<Row, 'id'> & { lines: Row[] }

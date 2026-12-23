@@ -163,5 +163,11 @@
  "v_time": "Tijdstip bevestigd",
  "v_time_by": "{date} door {name}",
  "v_no_time": "Geen onafhankelijk tijdstempel",
- "v_more": "Een ander bestand controleren"
+ "v_more": "Een ander bestand controleren",
+ "code_wrong": "Dat klopt niet. Resterende pogingen: {n}",
+ "code_locked": "Te veel verkeerde pogingen. Vraag {org} om een nieuwe link.",
+ "too_many": "Te veel pogingen. Wacht even en probeer het opnieuw.",
+ "nothing_signed": "Er is niets ondertekend. U kunt het opnieuw proberen.",
+ "copy_soon": "Uw kopie wordt gemaakt en verschijnt hier zo.",
+ "menu_doc": "Naar het document"
 }

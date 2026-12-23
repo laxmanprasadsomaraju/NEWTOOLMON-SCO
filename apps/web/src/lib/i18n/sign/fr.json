@@ -163,5 +163,11 @@
  "v_time": "Heure confirmée",
  "v_time_by": "{date} par {name}",
  "v_no_time": "Pas d’horodatage indépendant",
- "v_more": "Vérifier un autre fichier"
+ "v_more": "Vérifier un autre fichier",
+ "code_wrong": "Ce n’est pas correct. Essais restants : {n}",
+ "code_locked": "Trop d’essais incorrects. Demandez un nouveau lien à {org}.",
+ "too_many": "Trop d’essais. Attendez un peu, puis réessayez.",
+ "nothing_signed": "Rien n’a été signé. Vous pouvez réessayer.",
+ "copy_soon": "Votre copie est en préparation et apparaîtra ici dans un instant.",
+ "menu_doc": "Aller au document"
 }

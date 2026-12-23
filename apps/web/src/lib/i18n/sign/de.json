@@ -163,5 +163,11 @@
  "v_time": "Zeitpunkt bestätigt",
  "v_time_by": "{date} durch {name}",
  "v_no_time": "Kein unabhängiger Zeitstempel",
- "v_more": "Weitere Datei prüfen"
+ "v_more": "Weitere Datei prüfen",
+ "code_wrong": "Das stimmt nicht. Verbleibende Versuche: {n}",
+ "code_locked": "Zu viele falsche Versuche. Bitten Sie {org} um einen neuen Link.",
+ "too_many": "Zu viele Versuche. Warten Sie etwas und versuchen Sie es noch einmal.",
+ "nothing_signed": "Es wurde nichts unterschrieben. Sie können es noch einmal versuchen.",
+ "copy_soon": "Ihre Kopie wird erstellt und erscheint gleich hier.",
+ "menu_doc": "Zum Dokument"
 }

@@ -1,0 +1,32 @@
+'use client'
+import { Trash2, X } from 'lucide-react'
+import Link from 'next/link'
+import { useEffect, useState } from 'react'
+import { useCan, useRemove, useRow } from '@/lib/data'
+import { cn, money } from '@/lib/format'
+import { probability } from '@/lib/pipeline'
+import { Confirm, Drawer, ErrorState, IconButton, TabPanel, Tabs } from '@/components/ui'
+import { UpdatesThread } from '@/components/updates'
+import { Connections, EventFeed, FilesPanel, Rows, useBase, useFinance } from '@/components/business'
+import { InlineFields } from '@/components/inline-fields'
+import { DocumentsPanel } from '@/components/finance/documents-panel'
+import { Activities } from './activities'
+import type { Closing } from './close-deal'
+import { useMoveDeal, usePipelines } from './use-pipeline'
+
+export function DealDrawer({ id, onClose, onCloseDeal }: { id: string; onClose: () => void; onCloseDeal: (c: Closing) => void }) {
+  const q = useRow('deals', id || null); const { stages } = usePipelines(); const move = useMoveDeal(); const del = useRemove('deals'); const can = useCan()('crm', true); const fin = useFinance(); const base = useBase(); const [tab, setTab] = useState('activities'); const [ask, setAsk] = useState(false)
+  useEffect(() => setTab('activities'), [id]); const d = q.data; const own = stages.filter((s) => s.pipeline_id === d?.pipeline_id), stage = own.find((s) => s.id === d?.stage_id), at = own.findIndex((x) => x.id === stage?.id)
+  const go = (sid: string) => { const s = own.find((x) => x.id === sid); if (!d || !s || s.id === d.stage_id) return; if (s.kind === 'open') move.mutate({ id: d.id, stage_id: s.id }); else onCloseDeal({ deal: d, stage: s }) }
+  return <Drawer open={!!id} onOpenChange={(v) => !v && onClose()} title={d?.name ?? 'Deal'}>
+    <header className="flex items-start gap-1 border-b border-line px-5 py-3"><div className="min-w-0 flex-1"><p className="truncate text-lg font-semibold">{d?.name ?? ' '}</p>{d && <p className="truncate text-sm text-ink-2">{money(d.value, d.currency ?? base)}{stage?.kind === 'open' && ` · ${probability(d, stage)}% likely`}{d.company_id && <> · <Link className="text-accent hover:underline" href={`/companies/${d.company_id}`}>{d._labels?.company_id}</Link></>}</p>}</div>{can && d && <IconButton label="Delete deal" icon={Trash2} onClick={() => setAsk(true)} />}<IconButton label="Close" icon={X} onClick={onClose} /></header>
+    <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{q.error ? <ErrorState error={q.error} retry={() => q.refetch()} /> : !d ? <Rows /> : <div className="grid gap-5">
+      <div role="radiogroup" aria-label="Stage" className="flex gap-1 overflow-x-auto p-0.5">{own.map((s, i) => { const on = s.id === stage?.id, past = stage?.kind === 'open' && s.kind === 'open' && i < at; return <button key={s.id} role="radio" aria-checked={on} disabled={!can} onClick={() => go(s.id)} className={cn('h-7.5 flex-1 rounded-md px-2.5 text-xs font-medium whitespace-nowrap', on ? s.kind === 'lost' ? 'bg-danger text-white dark:text-black' : 'bg-accent text-on-accent' : past ? 'bg-accent-soft text-accent-ink' : 'bg-sunken text-ink-2 hover:text-ink')}>{s.name}</button> })}</div>
+      {stage?.kind === 'lost' && d.lost_reason && <p className="rounded-md bg-danger-soft px-3 py-2 text-sm">Lost: {d.lost_reason}</p>}
+      <InlineFields resource="deals" row={d} fields={['name', 'value', 'currency', 'probability', 'expected_close', ['company_id', 'Company'], ['contact_id', 'Contact'], ['owner_id', 'Owner'], 'source', 'tags', 'notes']} />
+      <Tabs value={tab} onChange={setTab} tabs={[{ value: 'activities', label: 'Activities' }, ...(fin.see ? [{ value: 'quotes', label: 'Quotes' }] : []), { value: 'thread', label: 'Discussion' }, { value: 'files', label: 'Files' }, { value: 'links', label: 'Connections' }, { value: 'history', label: 'History' }]}><div className="pt-4">
+        <TabPanel value="activities"><Activities filter={{ field: 'deal_id', op: 'eq', value: d.id }} defaults={{ deal_id: d.id, company_id: d.company_id, contact_id: d.contact_id }} /></TabPanel>
+        {fin.see && <TabPanel value="quotes"><DocumentsPanel filter={{ field: 'deal_id', op: 'eq', value: d.id }} create={['quote']} defaults={{ deal_id: d.id, company_id: d.company_id, contact_id: d.contact_id, currency: d.currency, title: d.name, _labels: d._labels }} /></TabPanel>}
+        <TabPanel value="thread"><UpdatesThread objectType="deal" objectId={d.id} /></TabPanel><TabPanel value="files"><FilesPanel type="deal" id={d.id} canWrite={can} /></TabPanel><TabPanel value="links"><Connections type="deal" id={d.id} /></TabPanel><TabPanel value="history"><EventFeed type="deal" id={d.id} /></TabPanel></div></Tabs></div>}</div>
+    <Confirm open={ask} onOpenChange={setAsk} title="Delete this deal?" body="It moves to the trash and can be restored." action="Delete deal" loading={del.isPending} onConfirm={() => del.mutate(id, { onSuccess: () => { setAsk(false); onClose() } })} /></Drawer>
+}

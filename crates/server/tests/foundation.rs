@@ -35,6 +35,9 @@ async fn crud_filter_labels_and_events() {
     let hit = t.get(&format!("/r/companies?filter={}", enc(json!({"and": [{"field": "tags", "op": "contains", "value": "vip"}, {"field": "payment_terms_days", "op": "gte", "value": 30}, {"field": "created_at", "op": "within", "value": "today"}]})))).await;
     assert_eq!(hit["total"], 1);
     assert_eq!(t.get(&format!("/r/companies?filter={}", enc(json!({"field": "industry", "op": "ne", "value": "x"})))).await["total"], 1);
+    let slim = &t.get("/r/contacts?fields=first_name,company_id").await["data"][0];
+    assert_eq!(slim.as_object().unwrap().len(), 4, "{slim}"); assert_eq!(slim["_labels"]["company_id"], "Globex");
+    assert_eq!(t.req(Method::GET, "/r/contacts?fields=id,org_id", Value::Null).await.0, StatusCode::BAD_REQUEST);
     for (path, body) in [("/r/companies", json!({"name": "X", "nope": 1})), ("/r/companies", json!({})), ("/r/companies", json!({"name": "X", "kind": "alien"})), ("/r/contacts", json!({"first_name": "X", "company_id": uuid::Uuid::new_v4()})), ("/r/documents", json!({"kind": "invoice", "currency": "USD", "total": 5}))] {
         assert_eq!(t.req(Method::POST, path, body.clone()).await.0, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
     }

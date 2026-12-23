@@ -184,9 +184,14 @@ async fn fresh(ctx: Ctx, id: Uuid, rid: Uuid, kind: &str) -> Result<Json<Value>>
 }
 /// A member's own link, from inside Keystead. They are signed in, which is why no mail is needed; codes still apply.
 pub async fn my_link_h(ctx: Ctx, Path(id): Path<Uuid>) -> Result<Json<Value>> {
-    let mut tx = ctx.tx().await?; let a = access::lock(&mut tx, id).await?; let rs = access::recipients(&mut tx, id).await?;
-    let Some(r) = rs.iter().filter(|r| r.user_id == Some(ctx.user) && (a.status == "completed" || r.sent_at.is_some())).min_by_key(|r| (r.finished(), !access::active(&a, &rs, r))) else { return Err(Error::Forbidden("You aren't asked to sign this".into())) };
-    let url = links::issue(&mut tx, r, "sign", Some(60)).await?; tx.commit().await?; Ok(Json(json!({"url": url})))
+    let mut tx = ctx.tx().await?; let url = own_link(&mut tx, id, ctx.user, None).await?; tx.commit().await?; Ok(Json(json!({"url": url})))
+}
+/// `email` is given only for someone whose address an invitation has proved.
+pub async fn own_link(tx: &mut Tx, id: Uuid, user: Uuid, email: Option<&str>) -> Result<String> {
+    let a = access::lock(tx, id).await?; let rs = access::recipients(tx, id).await?;
+    let me = |r: &Recipient| r.user_id == Some(user) || r.user_id.is_none() && matches!((r.email.as_deref(), email), (Some(a), Some(b)) if a.eq_ignore_ascii_case(b));
+    let Some(r) = rs.iter().filter(|r| me(r) && (a.status == "completed" || r.sent_at.is_some())).min_by_key(|r| (r.finished(), !access::active(&a, &rs, r))) else { return Err(Error::Forbidden("You aren't asked to sign this".into())) };
+    links::issue(tx, r, "sign", Some(60)).await
 }
 #[derive(Deserialize)] pub struct Person { pub name: String, pub email: String, #[serde(default)] pub reason: Option<String> }
 /// Someone else signs instead. The old link stops at once and nothing the first person typed is passed on.

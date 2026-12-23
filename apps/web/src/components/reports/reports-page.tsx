@@ -12,7 +12,7 @@ import { Rows, useParam } from '@/components/business'
 
 export const EVERY: Record<string, string> = { day: 'Every day', week: 'Every week', month: 'Every month' }
 const Tile = ({ href, type, title, about, end }: { href: string; type: WidgetType; title: string; about?: string | null; end?: React.ReactNode }) => <li className="bg-surface"><Link href={href} className="flex h-full items-start gap-3 px-4 py-3.5 hover:bg-hover"><Icon name={WIDGETS[type]?.icon ?? 'chart-no-axes-combined'} className="mt-0.5 size-4.5 shrink-0 text-accent" /><span className="min-w-0 flex-1"><span className="block font-medium">{title}</span>{about && <span className="block text-sm text-ink-2">{about}</span>}</span>{end}</Link></li>
-const Grid = ({ children }: { children: React.ReactNode }) => <ul className="grid gap-px overflow-hidden rounded-lg border border-line bg-line sm:grid-cols-2 xl:grid-cols-3">{children}</ul>
+const Grid = ({ children }: { children: React.ReactNode }) => <ul className="grid overflow-hidden rounded-lg border border-line bg-raised sm:grid-cols-2 xl:grid-cols-3 [&>li]:-mr-px [&>li]:-mb-px [&>li]:border-r [&>li]:border-b [&>li]:border-line">{children}</ul>
 export function ReportsPage() {
   const me = useMe(), can = useCan(), [text, setText] = useState(''), [area, setArea] = useParam('area'), own = useList('saved_reports', { limit: 500, sort: 'name' }, can('work')).data?.data ?? []
   const mine = LIBRARY.filter((r) => can(r.needs)), found = search(mine, text), kept = own.filter((r) => `${r.name} ${r.description ?? ''}`.toLowerCase().includes(text.trim().toLowerCase())), areas = AREAS.filter((a) => mine.some((r) => r.area === a)), shown = (area ? [area as Area] : areas).filter((a) => found.some((r) => r.area === a))

@@ -15,6 +15,7 @@ pub fn routes() -> Router<App> {
         // For the team.
         .route("/projects/{id}/portal", get(settings).put(share)).route("/projects/{id}/portal/preview", get(preview)).route("/projects/{id}/portal/messages", post(team_message))
         .route("/companies/{id}/portal/people", get(people).post(invite)).route("/companies/{id}/portal/people/{user_id}", put(change).delete(remove)).route("/items/{id}/portal", get(item_shown).put(hide_item))
+        .route("/portal/agreements/{id}/link", post(agreement_link))
         .route("/companies/{id}/portal/invites/{invite_id}", delete(withdraw))
 }
 
@@ -85,7 +86,11 @@ async fn home(ctx: Ctx) -> Result<Json<Value>> {
     // Boards they were invited to, read with their own rights before anything else.
     let boards: Vec<Value> = { let mut tx = ctx.tx().await?; sqlx::query_scalar("select jsonb_build_object('id', b.id, 'name', b.name, 'icon', b.icon, 'color', b.color, 'items', (select count(*) from items i where i.board_id = b.id and i.parent_id is null and i.deleted_at is null and i.archived_at is null)) from boards b join board_members m on m.board_id = b.id and m.user_id = cur_user() where b.deleted_at is null order by b.name").fetch_all(&mut *tx.c).await? };
     let (mut tx, seats) = seated(&ctx).await?; let (mut projects, mut docs, mut companies) = (vec![], vec![], vec![]);
-    if seats.is_empty() && boards.is_empty() { return Err(Error::Forbidden("Nothing is shared with you here at the moment".into())); }
+    // What they were asked to sign, or signed, under the address their invitation went to.
+    let agreements: Vec<Value> = sqlx::query_scalar("select distinct on (a.id) jsonb_build_object('id', a.id, 'title', a.title, 'number', a.number, 'status', a.status, 'sent_at', r.sent_at, 'expires_at', a.expires_at, 'completed_at', a.completed_at, 'waiting', r.role in ('signer','approver') and r.status in ('sent','viewed') and a.status <> 'completed')
+        from agreements a join agreement_recipients r on r.agreement_id = a.id and r.deleted_at is null join users u on u.id = $1 where a.deleted_at is null and r.sent_at is not null and (r.user_id = u.id or r.user_id is null and lower(r.email) = lower(u.email))
+        and (a.status = 'completed' or a.status in ('sent','viewed','partially_signed') and (a.expires_at is null or a.expires_at > now())) order by a.id, r.status in ('sent','viewed') desc").bind(ctx.user).fetch_all(&mut *tx.c).await?;
+    if seats.is_empty() && boards.is_empty() && agreements.is_empty() { return Err(Error::Forbidden("Nothing is shared with you here at the moment".into())); }
     for s in &seats {
         let all: Vec<Shared> = sqlx::query_as(&format!("{PROJECT} and p.company_id = $1 order by p.status = 'completed', p.due_date nulls last, p.name")).bind(s.company_id).fetch_all(&mut *tx.c).await?;
         for p in all.into_iter().filter(|p| s.covers(p.id)) {
@@ -100,7 +105,12 @@ async fn home(ctx: Ctx) -> Result<Json<Value>> {
     sqlx::query("update portal_people set last_seen_at = now() where user_id = $1 and org_id = cur_org()").bind(ctx.user).execute(&mut *tx.c).await?;
     let org: Value = sqlx::query_scalar("select jsonb_build_object('name', name, 'logo', settings->'branding'->'logo', 'color', settings->'branding'->'color') from orgs where id = cur_org()").fetch_one(&mut *tx.c).await?;
     tx.commit().await?;
-    Ok(Json(json!({"org": org, "companies": companies, "projects": projects, "documents": docs, "boards": boards})))
+    Ok(Json(json!({"org": org, "companies": companies, "projects": projects, "documents": docs, "boards": boards, "agreements": agreements})))
+}
+/// Their own link to sign or read an agreement. Codes the sender asked for still apply.
+async fn agreement_link(ctx: Ctx, Path(id): Path<Uuid>) -> Result<Json<Value>> {
+    let (mut tx, _) = seated(&ctx).await?; let email: String = sqlx::query_scalar("select email from users where id = $1").bind(ctx.user).fetch_one(&mut *tx.c).await?;
+    let url = crate::agreements::send::own_link(&mut tx, id, ctx.user, Some(&email)).await?; tx.commit().await?; Ok(Json(json!({"url": url})))
 }
 async fn project(ctx: Ctx, Path(id): Path<Uuid>) -> Result<Json<Value>> {
     let (mut tx, seats) = enter(&ctx).await?; let p = shared(&mut tx, &seats, id).await?;

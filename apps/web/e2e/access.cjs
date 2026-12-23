@@ -26,7 +26,7 @@ const run = async () => {
 
 step('an admin makes a bundle and gives it to someone', 'owner', async (p) => {
   await p.goto(`${d.url}/settings/bundles`); await p.getByText('Consultant').first().waitFor(); await p.getByRole('button', { name: /new bundle/i }).first().click(); const f = p.getByRole('dialog')
-  await f.getByLabel('Name', { exact: true }).fill('Bookkeeping help'); await f.getByRole('button', { name: /^(save|create)/i }).click(); await f.waitFor({ state: 'hidden' }); await p.getByText('Bookkeeping help').first().waitFor()
+  await f.getByLabel('Name', { exact: true }).fill('Bookkeeping help'); await f.getByRole('button', { name: /^(save|create)/i }).click(); const who = p.getByRole('dialog', { name: 'Who has Bookkeeping help' }); await who.getByRole('button', { name: 'Save' }).click(); await who.waitFor({ state: 'hidden' }); await p.getByText('Bookkeeping help').first().waitFor()
 })
 step('a consultant sees their own clients only', 'consultant', async (p) => {
   await p.goto(`${d.url}/companies`); await p.getByRole('heading', { name: 'Companies' }).first().waitFor(); const seen = (await api(p, 'GET', '/r/companies?limit=50')).total, all = 4
@@ -39,13 +39,13 @@ step('a client reads their project and writes', 'client', async (p) => {
 step('a client reads an invoice', 'client', async (p) => { await p.goto(`${d.url}/portal/documents/${ids.invoice}`); await p.getByRole('button', { name: /print/i }).waitFor() })
 step('a client can open nothing else', 'client', async (p) => {
   for (const u of ['companies', 'reports', 'settings/members', `projects/${ids.project}`, 'planner']) { await p.goto(`${d.url}/${u}`); await p.waitForLoadState('networkidle'); is(!/Atlas Mobility|Fennel care plan/.test(await p.locator('body').innerText()), `${u} shows other clients`) }
-  const got = await p.evaluate(async () => Promise.all(['/r/companies', '/r/projects', '/r/documents', '/org/members', '/reports/profitability'].map(async (u) => { const r = await fetch(`/api/v1${u}`); return r.ok ? ((await r.json()).data ?? ['?']).length : 0 }))); is(got.every((n) => n === 0), `answers ${got}`)
+  const got = await p.evaluate(async () => Promise.all(['/r/companies', '/r/projects', '/r/documents', '/org/members', '/reports/profitability'].map(async (u) => { const r = await fetch(`/api/v1${u}`); return r.ok ? ((v) => (v.data ?? v.filter((x) => x.name !== 'Mina Okafor')).length)(await r.json()) : 0 }))); is(got.join() === '0,0,0,0,0', `answers ${got}`)
 })
 step('the team answers and previews what the client sees', 'owner', async (p) => {
   await p.goto(`${d.url}/projects/${ids.project}`); await p.getByRole('tab', { name: 'Client', exact: true }).click(); await p.getByText('Looks good to us.').waitFor(); await p.getByRole('button', { name: 'See what they see' }).click(); await p.getByRole('dialog').getByText(/tasks/i).first().waitFor()
 })
 step('a ready-made report opens and is kept', 'owner', async (p) => {
-  await p.goto(`${d.url}/reports`); await p.getByLabel('Find a report').fill('overdue'); await p.locator('a[href*="/reports/"]').first().click(); await p.waitForURL(/reports\/(ready|.)/); await p.getByRole('button', { name: 'Save report' }).click()
+  await p.goto(`${d.url}/reports`); await p.getByLabel('Find a report').fill('overdue'); await p.locator('a[href*="/reports/ready/"]').first().click(); await p.waitForURL(/reports\/(ready|.)/); await p.getByRole('button', { name: 'Save report' }).click()
   const f = p.getByRole('dialog'); await f.getByLabel('Name', { exact: true }).fill('Late work'); await f.getByRole('button', { name: 'Save report' }).click(); await p.waitForURL(/reports\/saved/); await p.goto(`${d.url}/reports`); await p.getByText('Late work').first().waitFor()
 })
 step('every ready-made report works', 'owner', async (p) => {
@@ -59,5 +59,11 @@ step('links and files show in place', 'owner', async (p) => {
   const doc = await api(p, 'POST', '/r/docs', { title: 'Links', content: { type: 'doc', content: [link('https://www.youtube.com/watch?v=aqz-KE-bpKQ'), link('https://example.com/clip.mp4'), link('https://www.figma.com/file/abc123/Design')] } })
   await p.goto(`${d.url}/docs/${doc.id}`); await p.getByText('YouTube').first().waitFor(); await p.getByText('Figma').first().waitFor(); is(!(await p.locator('iframe').count()), 'something outside loaded before anyone asked')
 })
+step('a client finds what waits for their signature', 'owner', async (p, page) => {
+  const who = '00000000-0000-4000-8000-000000000001', f = '00000000-0000-4000-8000-0000000000f1', a = await api(p, 'POST', '/r/agreements', { title: 'Working terms', company_id: ids.company, content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'We agree.' }] }, { type: 'paragraph', content: [{ type: 'field', attrs: { id: 's1' } }] }] } })
+  await api(p, 'PUT', `/agreements/${a.id}/recipients`, [{ id: who, name: 'Mina Okafor', email: d.client, sign_order: 1 }]); await api(p, 'PUT', `/agreements/${a.id}/fields`, [{ id: f, recipient_id: who, kind: 'signature', label: 'Sign', node_id: 's1' }]); await api(p, 'POST', `/agreements/${a.id}/send`, {})
+  const c = await page('client'); await c.goto(`${d.url}/portal`); await c.getByRole('button', { name: /review and sign working terms/i }).click(); await c.waitForURL(/\/sign\//); await c.getByText('We agree.').first().waitFor()
+})
+step('a link in a message is shown', 'client', async (p) => { await p.goto(`${d.url}/portal/projects/${ids.project}`); await p.getByLabel('Your message').fill('See https://www.youtube.com/watch?v=aqz-KE-bpKQ.'); await p.getByRole('button', { name: 'Send' }).click(); await p.getByRole('button', { name: 'Show here' }).first().waitFor() })
 step('the portal fits a phone', 'client', async (p) => { await p.setViewportSize({ width: 390, height: 800 }); for (const u of ['portal', `portal/projects/${ids.project}`, `portal/documents/${ids.invoice}`]) { await p.goto(`${d.url}/${u}`); await p.waitForLoadState('networkidle'); await fits(p) } })
 void run()

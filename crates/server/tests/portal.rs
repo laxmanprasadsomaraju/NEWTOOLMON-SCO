@@ -1,5 +1,7 @@
 //! The client portal: one view of what was shared, and no way to anything else.
 mod common; mod kit;
+#[path = "common/biz.rs"] mod biz;
+#[path = "common/sign.rs"] mod sign;
 use axum::http::{Method, StatusCode};
 use common::{T, boot};
 use kit::*;
@@ -40,6 +42,7 @@ async fn a_client_sees_their_shared_projects_and_nothing_else() {
     assert_eq!(status(&bo, "GET", &mine, Value::Null).await, StatusCode::NOT_FOUND); assert!(!bo.get("/portal").await.to_string().contains("Acme site"));
     for p in [format!("/r/projects/{}", id(&a.project)), "/r/companies".into(), format!("/boards/{}", a.board.id), format!("/items/{i}"), pa.clone(), format!("/companies/{}/portal/people", id(&a.company)), "/r/documents".into(), "/reports/profitability".into(), "/r/portal_people".into()] { assert!(status(&ana, "GET", &p, Value::Null).await.is_client_error(), "{p}"); }
     assert!(!ana.get("/org/members").await.to_string().contains("bolt"), "one client doesn't learn who the others are"); assert!(!ana.get("/org/members").await.to_string().contains("\"bo\""));
+    assert_eq!(ana.get("/org/members").await.as_array().unwrap().len(), 1, "nor who works here, beyond the people in their project");
     assert!(!ana.get("/search?q=a").await.to_string().contains("Acme site"));
     // Taking it back works at once.
     t.put(&pa, json!({"shares": null})).await; assert_eq!(status(&ana, "GET", &mine, Value::Null).await, StatusCode::NOT_FOUND);
@@ -94,4 +97,18 @@ async fn an_outsider_finds_everything_shared_with_them_in_one_place() {
     let ana = enter(&t, &a.company, json!({"email": "ana@acme.test"})).await; assert_eq!(ana.get("/portal").await["boards"], json!([]), "seeing a project is not being on its board");
     { let me = t.get("/auth/me").await["user"]["id"].clone(); t.put(&format!("/boards/{}/members", a.board.id), json!([{"user_id": me, "access": "owner"}, {"user_id": ana.user, "access": "editor"}])).await; }
     let v = ana.get("/portal").await; assert_eq!((&v["boards"][0]["name"].is_string(), &v["boards"][0]["items"], v["projects"].as_array().unwrap().len()), (&true, &json!(1), 1), "{v}");
+}
+
+#[tokio::test]
+async fn what_waits_for_a_clients_signature_is_in_their_portal() {
+    let t = boot().await; let (a, b) = (client(&t, "Acme").await, client(&t, "Bolt").await);
+    let ana = enter(&t, &a.company, json!({"email": "ana@sign.example"})).await; let bo = enter(&t, &b.company, json!({"email": "bo@sign.example"})).await;
+    let draft = t.draft(json!({"title": "Still a draft", "company_id": a.company["id"]}), &[sign::person("Ana", 1)]).await;
+    assert_eq!(ana.get("/portal").await["agreements"], json!([]), "a draft is nobody's business yet"); let at = |x: &Value| format!("/portal/agreements/{}/link", id(&x["agreement"]));
+    assert!(status(&ana, "POST", &at(&draft), json!({})).await.is_client_error());
+    let sent = t.sent(json!({"title": "Terms", "company_id": a.company["id"]}), &[sign::person("Ana", 1)]).await;
+    let v = ana.get("/portal").await; assert_eq!((&v["agreements"][0]["title"], &v["agreements"][0]["waiting"], v["agreements"].as_array().unwrap().len()), (&json!("Terms"), &json!(true), 1), "{v}");
+    let url = ana.post(&at(&sent), json!({})).await["url"].as_str().unwrap().to_string(); assert_eq!(t.req(Method::GET, &format!("/public/sign/{}", url.rsplit('/').next().unwrap()), Value::Null).await.0, StatusCode::OK);
+    // Being a client of someone else, or knowing the id, opens nothing.
+    assert_eq!(bo.get("/portal").await["agreements"], json!([])); assert_eq!(status(&bo, "POST", &at(&sent), json!({})).await, StatusCode::FORBIDDEN);
 }

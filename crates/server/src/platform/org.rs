@@ -66,12 +66,12 @@ pub(super) fn valid_grant(g: &str) -> bool { g.split_once(':').is_some_and(|(m, 
 async fn members(ctx: Ctx) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?;
     // Guests are outsiders: they see names so people columns make sense, not contact details or permissions.
-    let v: Value = sqlx::query_scalar("select coalesce(jsonb_agg(jsonb_build_object('user_id', u.id, 'name', u.name, 'email', case when $1 then null else u.email end, 'color', u.color, 'avatar_url', u.avatar_url, 'title', u.title, 'role', m.role,
-        'grants', case when $1 then '{}' else m.grants end, 'reach', case when $1 then null else m.reach end, 'bundle_ids', case when $1 then '{}' else array(select h.bundle_id from bundle_holders h join access_bundles b on b.id = h.bundle_id and b.deleted_at is null where h.user_id = u.id) end, 'active', m.active, 'totp_enabled', case when $2 then u.totp_enabled end, 'last_seen_at', case when $2 then u.last_seen_at end, 'created_at', m.created_at,
-        'team_ids', array(select tm.team_id from team_members tm join teams t on t.id = tm.team_id and t.deleted_at is null where tm.user_id = u.id), 'lead_team_ids', array(select team_id from team_members where user_id = u.id and lead)) order by u.name), '[]')
+    let v: Value = sqlx::query_scalar("select coalesce(jsonb_agg(jsonb_build_object('user_id', u.id, 'name', u.name, 'email', case when $1 then null else u.email end, 'color', u.color, 'avatar_url', u.avatar_url, 'title', case when $1 then null else u.title end, 'role', m.role,
+        'grants', case when $1 then '{}' else m.grants end, 'reach', case when $1 then null else m.reach end, 'bundle_ids', case when $1 then '{}' else array(select h.bundle_id from bundle_holders h join access_bundles b on b.id = h.bundle_id and b.deleted_at is null where h.user_id = u.id) end, 'active', m.active, 'totp_enabled', case when $2 then u.totp_enabled end, 'last_seen_at', case when $2 then u.last_seen_at end, 'created_at', case when $1 then null else m.created_at end,
+        'team_ids', case when $1 then '{}' else array(select tm.team_id from team_members tm join teams t on t.id = tm.team_id and t.deleted_at is null where tm.user_id = u.id) end, 'lead_team_ids', case when $1 then '{}' else array(select team_id from team_members where user_id = u.id and lead) end) order by u.name), '[]')
         from memberships m join users u on u.id = m.user_id where m.org_id = cur_org()
-        -- One client must not learn who the others are.
-        and (not $1 or m.role <> 'guest' or m.user_id = cur_user() or exists (select 1 from board_members a join board_members b on b.board_id = a.board_id where a.user_id = cur_user() and b.user_id = m.user_id))").bind(ctx.who.role == "guest").bind(ctx.who.admin().is_ok()).fetch_one(&mut *tx.c).await?;
+        -- One client must not learn who the others are, and someone with no board has no use for the team's names either.
+        and (not $1 or m.role <> 'guest' and exists (select 1 from board_members where user_id = cur_user()) or m.user_id = cur_user() or exists (select 1 from board_members a join board_members b on b.board_id = a.board_id where a.user_id = cur_user() and b.user_id = m.user_id))").bind(ctx.who.role == "guest").bind(ctx.who.admin().is_ok()).fetch_one(&mut *tx.c).await?;
     Ok(Json(v))
 }
 

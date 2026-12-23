@@ -1,7 +1,7 @@
 'use client'
 /** Our side of the client portal: what is shared, with whom, and the conversation. */
 import { useQuery } from '@tanstack/react-query'
-import { Eye, MoreHorizontal, UserPlus } from 'lucide-react'
+import { Eye, MoreHorizontal, UserPlus, X } from 'lucide-react'
 import { useState } from 'react'
 import { api, type Row } from '@/lib/api'
 import { useAction, useList, useMe } from '@/lib/data'
@@ -9,7 +9,7 @@ import { ago } from '@/lib/format'
 import type { MediaFile } from '@/components/media'
 import { MultiSelect } from '@/components/filter-builder'
 import { CopyField } from '@/components/settings/invite-dialog'
-import { Avatar, Button, Confirm, Dialog, Drawer, Empty, ErrorState, FormField, Input, Menu, Pill, Skeleton, Switch } from '@/components/ui'
+import { Avatar, Button, Confirm, Dialog, Drawer, Empty, ErrorState, FormField, IconButton, Input, Menu, Pill, Skeleton, Switch } from '@/components/ui'
 import type { ProjectView, Seat, Settings, Shares } from './api'
 import { Conversation, ProjectBody } from './project-view'
 
@@ -34,7 +34,7 @@ export function ClientTab({ project, canEdit }: { project: Row; canEdit: boolean
 }
 function Preview({ id, onClose }: { id: string; onClose: () => void }) {
   const q = useQuery({ queryKey: ['projects', id, 'portal', 'preview'], queryFn: () => api.get<ProjectView>(`/projects/${id}/portal/preview`), staleTime: 0 })
-  return <Drawer open onOpenChange={onClose} title="What the client sees" width="w-[min(1080px,100vw)]">{q.error ? <ErrorState error={q.error} /> : !q.data ? <Skeleton className="h-96" /> : <><h1 className="mb-6 text-2xl">{q.data.project.name}</h1><ProjectBody v={{ ...q.data, messages: q.data.messages.map((m) => ({ ...m, files: m.files.map((f) => ({ ...f, url: `/api/v1/files/${f.id}/content` })) })) }} preview /></>}</Drawer>
+  return <Drawer open onOpenChange={onClose} title="What the client sees" width="w-[min(1080px,100vw)]"><header className="flex items-center gap-3 border-b border-line px-6 py-3"><p className="flex-1 text-sm text-ink-2">What the client sees</p><IconButton label="Close" icon={X} onClick={onClose} /></header><div className="min-h-0 flex-1 overflow-y-auto px-6 py-6">{q.error ? <ErrorState error={q.error} /> : !q.data ? <Skeleton className="h-96" /> : <><h1 className="mb-6 text-2xl">{q.data.project.name}</h1><ProjectBody v={{ ...q.data, messages: q.data.messages.map((m) => ({ ...m, files: m.files.map((f) => ({ ...f, url: `/api/v1/files/${f.id}/content` })) })) }} preview /></>}</div></Drawer>
 }
 type Waiting = { id: string; email: string; created_at: string; expired: boolean }
 export function PortalPeople({ company, name, canEdit, only }: { company: string; name?: string; canEdit: boolean; only?: string }) {

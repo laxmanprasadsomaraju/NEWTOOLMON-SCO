@@ -29,7 +29,7 @@ A bundle is a named set of rights: `grants` (`"crm:read"`, `"finance:write"`…)
 
 ### Client portal
 A seat ties a guest to one company: `finance` (sees sent quotes and invoices), `decide` (may accept quotes), `project_ids` (null = every shared project). A project shows nothing until `PUT /projects/{id}/portal {shares: ["tasks","messages","budget","time"] | null}`. Clients never get people, custom columns, descriptions, health, prices or cost.
-- Clients: `GET /portal` (projects, documents, boards shared with them), `GET /portal/projects/{id}`, `POST …/messages {body, file_ids}`, `POST /portal/files`, `GET /portal/files/{id}`, `GET /portal/documents/{id}`, `POST …/decision {decision, line_ids?}`.
+- Clients: `GET /portal` (projects, documents, boards and agreements shared with them), `POST /portal/agreements/{id}/link` (their own signing link), `GET /portal/projects/{id}`, `POST …/messages {body, file_ids}`, `POST /portal/files`, `GET /portal/files/{id}`, `GET /portal/documents/{id}`, `POST …/decision {decision, line_ids?}`.
 - Team: `GET /projects/{id}/portal`, `GET …/preview` (exactly what a client gets), `POST …/messages`, `GET|PUT /items/{id}/portal {hidden}`; managers: `GET|POST /companies/{id}/portal/people`, `PUT|DELETE …/{user_id}`, `DELETE /companies/{id}/portal/invites/{invite_id}`.
 
 ## Boards (module `boards`)

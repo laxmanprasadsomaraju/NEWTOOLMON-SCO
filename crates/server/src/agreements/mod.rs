@@ -17,7 +17,7 @@ mod provider;
 mod public;
 pub mod rules;
 mod rooms;
-mod send;
+pub mod send;
 mod settings;
 pub mod templates;
 mod texts;

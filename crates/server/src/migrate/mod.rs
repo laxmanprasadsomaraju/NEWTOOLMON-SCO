@@ -87,7 +87,6 @@ impl Stage {
         let (mut t, mut n, mut d) = (vec![], vec![], vec![]);
         for (a, b, c) in self.buf.drain(..) { t.push(a); n.push(b); d.push(c); }
         sqlx::query("insert into import_rows (job_id, table_no, row_no, data) select $1, * from unnest($2::int[], $3::int[], $4::jsonb[])").bind(self.job).bind(t).bind(n).bind(d).execute(&mut *tx.c).await?;
-        // Doubles as the heartbeat that tells a slow import from a dead one.
         sqlx::query("update import_jobs set stats = jsonb_build_object('fetched', $2::int, 'total', $2::int) where id = $1").bind(self.job).bind(self.total as i32).execute(&mut *tx.c).await?;
         tx.commit().await
     }
@@ -190,7 +189,14 @@ enum Input { File(Vec<u8>), Api(services::Client) }
 
 /// Runs a job's work and records failure, including a panic, so no job is left hanging.
 async fn supervise(app: App, who: Who, job: Uuid, work: impl Future<Output = Result<()>> + Send + 'static) -> Result<()> {
-    let res = tokio::spawn(work).await.unwrap_or_else(|e| Err(Error::Internal(anyhow::anyhow!("import task: {e}"))));
+    let mut task = tokio::spawn(work); let mut beat = tokio::time::interval(Duration::from_secs(60)); beat.tick().await;
+    let res = loop {
+        tokio::select! {
+            r = &mut task => break r.unwrap_or_else(|e| Err(Error::Internal(anyhow::anyhow!("import task: {e}")))),
+            // Fetching a large account can go minutes without a row; `load` must not take that for a crash.
+            _ = beat.tick() => { let mut tx = Tx::begin(&app.pool, who.clone()).await?; sqlx::query("update import_jobs set updated_at = now() where id = $1").bind(job).execute(&mut *tx.c).await?; tx.commit().await?; }
+        }
+    };
     if let Err(e) = &res {
         let (st, _, message, _) = e.parts();
         if st.is_server_error() { tracing::error!(error = ?e, %job, "import failed"); }

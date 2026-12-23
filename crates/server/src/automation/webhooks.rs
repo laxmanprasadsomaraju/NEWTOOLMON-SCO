@@ -1,6 +1,6 @@
 //! Outgoing webhooks: subscriptions, signed deliveries, and a queue that retries. Calls made by automations share it.
 use super::worker::{Event, payload};
-use crate::{ctx::{App, Ctx, Tx, Who, new_token}, egress::{self, Req}, error::{Error, Result, field, not_found}, platform::{self, mail::backoff, notify::{self, Notice}}};
+use crate::{ctx::{App, Ctx, Tx, Who, new_token}, egress::{self, Req}, error::{Error, Result, field, not_found}, platform::{self, mail::backoff, notify::{self, Notice}}, sealed};
 use axum::{Json, Router, extract::{Path, Query}, http::StatusCode, routing::{get, patch, post}};
 use hmac::{Hmac, Mac};
 use serde::Deserialize;
@@ -48,7 +48,7 @@ async fn create(ctx: Ctx, Json(b): Json<New>) -> Result<(StatusCode, Json<Value>
     let mut tx = ctx.tx().await?;
     allowed(&mut tx, b.board_id).await?;
     let secret = new_token("whsec_");
-    let id: Uuid = sqlx::query_scalar("insert into webhooks (url, secret, events, board_id) values ($1,$2,$3,$4) returning id").bind(url.as_str()).bind(&secret).bind(&b.events).bind(b.board_id).fetch_one(&mut *tx.c).await?;
+    let id: Uuid = sqlx::query_scalar("insert into webhooks (url, secret, events, board_id) values ($1,$2,$3,$4) returning id").bind(url.as_str()).bind(sealed::seal(&ctx.app, &secret)?).bind(&b.events).bind(b.board_id).fetch_one(&mut *tx.c).await?;
     platform::audit(&mut tx, "created", "webhook", id, url.host_str().unwrap_or(""), json!({"events": b.events})).await?;
     let mut v = own(&mut tx, id).await?;
     v["secret"] = secret.into(); // shown this once
@@ -128,7 +128,7 @@ async fn call(app: &App, delivery: i64, url: &str, method: &str, secret: Option<
     let method = method.parse().map_err(|_| (None, "Bad method".to_string()))?;
     let mut r = Req::new(method, url).header("x-keystead-delivery", delivery.to_string());
     if r.method != reqwest::Method::GET { r = r.json(body); }
-    if let (Some(s), Some(b)) = (secret, &r.body) { let v = sign(s, chrono::Utc::now().timestamp(), b).map_err(|e| (None, e.to_string()))?; r = r.header("x-keystead-signature", v); }
+    if let (Some(s), Some(b)) = (secret, &r.body) { let v = sealed::open(app, s).and_then(|s| sign(&s, chrono::Utc::now().timestamp(), b)).map_err(|e| (None, e.to_string()))?; r = r.header("x-keystead-signature", v); }
     if let Some(e) = body["type"].as_str() { r = r.header("x-keystead-event", e); }
     match egress::send(app, r).await {
         Ok(res) if (200..300).contains(&res.status) => Ok(res.status.into()),

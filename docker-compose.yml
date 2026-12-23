@@ -16,6 +16,7 @@ services:
       DATABASE_URL: postgres://keystead:${APP_DB_PASSWORD}@db/keystead
       PUBLIC_URL: ${PUBLIC_URL:-http://localhost:3000}
       OPEN_SIGNUP: ${OPEN_SIGNUP:-false}
+      SECRET_KEY: ${SECRET_KEY:-}
       SMTP_URL: ${SMTP_URL:-}
       MAIL_FROM: ${MAIL_FROM:-keystead@localhost}
     volumes: [files:/data]

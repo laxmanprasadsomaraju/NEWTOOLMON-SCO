@@ -69,6 +69,7 @@ pub async fn access(tx: &mut Tx, ty: &str, id: Uuid, column: Option<&str>, write
         }
         "user" => { if write && Some(id) != tx.who.user { tx.who.admin()?; } Ok((None, titles(tx, "users", &[id]).await?.remove(&id).ok_or_else(gone)?)) }
         "agreement" if write => { let a = crate::agreements::access::edit(tx, id).await?; crate::agreements::access::need_draft(&a)?; Ok((None, a.title)) }
+        "agreement" => { let a = crate::agreements::access::load(tx, id).await?; crate::agreements::freeze::need_money(tx, &a)?; Ok((None, a.title)) } // its files show the quote's prices
         _ => { let r = registry::REGISTRY.iter().find(|r| r.singular == ty || r.key == ty).ok_or_else(gone)?; let t = titles(tx, r.key, &[id]).await?.remove(&id).ok_or_else(gone)?; if write { tx.who.need(r.module, Access::Write)?; } Ok((None, t)) }
     }
 }

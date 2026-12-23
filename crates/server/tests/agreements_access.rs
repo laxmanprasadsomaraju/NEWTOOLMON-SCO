@@ -68,7 +68,7 @@ async fn being_asked_to_sign_shows_the_document_not_the_work_on_it() {
 async fn prices_need_finance() {
     let t = boot().await; let c = t.company("Globex").await; let q = t.doc("quote", &c, &[("Secret work", 1.0, 4321.0, 0.0)]).await; let a = t.post(&format!("/agreements/from-document/{}", id(&q)), json!({})).await;
     t.patch(&format!("/r/agreements/{}", id(&a["agreement"])), json!({"visibility": "team"})).await; let m = t.member("max", "member", &[]).await;
-    let v = m.get(&at(&a, "/full")).await; assert!(v["document"].is_null() && !v.to_string().contains("4321") && !v.to_string().contains("Secret work")); m.fails(Method::GET, &at(&a, "/preview.pdf"), Value::Null, 403).await; m.fails(Method::POST, &at(&a, "/send"), json!({}), 403).await;
+    let v = m.get(&at(&a, "/full")).await; assert!(v["document"].is_null() && !v.to_string().contains("4321") && !v.to_string().contains("Secret work")); m.fails(Method::GET, &at(&a, "/preview.pdf"), Value::Null, 403).await; m.fails(Method::POST, &at(&a, "/send"), json!({}), 403).await; m.fails(Method::GET, &format!("/files?object_type=agreement&object_id={}", id(&a["agreement"])), Value::Null, 403).await;
     m.fails(Method::POST, "/r/agreements", json!({"title": "x", "document_id": q["id"]}), 403).await; m.fails(Method::POST, &format!("/agreements/from-document/{}", id(&q)), json!({}), 403).await;
     let ctx = m.get(&format!("/context/company/{}", id(&c))).await; assert!(ctx.get("money").is_none() && !ctx.to_string().contains("4321")); let ctx = t.get(&format!("/context/company/{}", id(&c))).await; assert!(ctx["money"]["currency"].is_string());
 }

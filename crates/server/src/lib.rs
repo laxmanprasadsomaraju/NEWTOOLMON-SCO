@@ -60,6 +60,7 @@ pub fn spawn_workers(app: &App) {
     tokio::spawn(listen(app.clone()));
     platform::spawn(app);
     automation::spawn(app);
+    privacy::spawn(app);
     tokio::spawn(business::jobs::run(app.clone()));
 }
 
@@ -74,7 +75,8 @@ pub fn router(app: App) -> Router {
         .merge(crud::routes())
         .merge(migrate::routes())
         .merge(business::routes())
-        .merge(insight::routes());
+        .merge(insight::routes())
+        .merge(privacy::routes());
     // Last: MCP tools call back into every route merged above.
     let api = mcp::attach(app.clone(), api.with_state(app));
     Router::new().nest("/api/v1", api)

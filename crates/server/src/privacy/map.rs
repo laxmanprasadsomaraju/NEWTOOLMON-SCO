@@ -1,0 +1,151 @@
+//! Where personal data can be. Every table is either described here or listed in [`NOTHING`]; a test compares this
+//! with the database, so a new table can't be forgotten.
+use std::sync::LazyLock;
+
+/// What a column can say about a person.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum K {
+    /// Their address; the row is about them.
+    Email,
+    /// Their address on a row that is about something else, or a list entry that has to outlive them as a hash.
+    Addr,
+    /// A member; the row is about them.
+    Who,
+    /// A member who is only named: creator, owner, approver.
+    User, Users,
+    /// A contact the row is about, or only linked to.
+    About, Contact,
+    /// Belongs to the person the row is about.
+    Own,
+    /// Text or JSON written by people, which can name anyone.
+    Text, Texts, Json,
+    /// Hashes, tokens and keys: never shown, never exported.
+    Secret,
+    /// Computed from other columns.
+    Computed,
+    Nothing,
+}
+
+/// What erasing does to rows that are about the person. Mentions elsewhere are always replaced.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Rows {
+    Delete,
+    /// SQL assignments that empty the personal columns.
+    Clear(&'static str),
+    /// Machine copies: a row that mentions the person anywhere goes as a whole.
+    DropMentions,
+    /// Only references and mentions are replaced.
+    Scrub,
+    /// Handled by its own code, never by the general pass.
+    Apart,
+}
+
+pub struct Table { pub name: &'static str, pub label: &'static str, pub rows: Rows, pub cols: Vec<(&'static str, K)> }
+impl Table {
+    pub fn of(&self, kinds: &[K]) -> Vec<&'static str> { self.cols.iter().filter(|c| kinds.contains(&c.1)).map(|c| c.0).collect() }
+}
+
+/// `column:kind`; a bare column holds nothing personal.
+fn t(name: &'static str, label: &'static str, rows: Rows, cols: &'static str) -> Table {
+    let cols = cols.split_whitespace().map(|c| { let (n, k) = c.split_once(':').unwrap_or((c, "")); (n, match k {
+        "email" => K::Email, "addr" => K::Addr, "who" => K::Who, "user" => K::User, "users" => K::Users, "about" => K::About, "contact" => K::Contact, "own" => K::Own,
+        "text" => K::Text, "texts" => K::Texts, "json" => K::Json, "secret" => K::Secret, "computed" => K::Computed, "" => K::Nothing, o => panic!("{name}.{n}: unknown kind {o}") }) }).collect();
+    Table { name, label, rows, cols }
+}
+
+/// Lists, settings and counters that aren't about people.
+pub const NOTHING: &[&str] = &["counters", "exchange_rates", "taxes", "ledger_accounts", "job_roles", "work_types", "holidays", "pipelines", "deal_stages", "link_types", "rate_cards", "file_orphans", "restricted_records"];
+/// Added to tenant tables by `std()`, so not repeated in every line below.
+pub const STANDARD: &[(&str, K)] = &[("custom", K::Json), ("created_by", K::User)];
+
+pub static MAP: LazyLock<Vec<Table>> = LazyLock::new(|| { use Rows::*; vec![
+    // ── people ──
+    t("contacts", "Contacts", Clear("first_name = 'Removed person', last_name = '', email = null, phone = null, position = null, birthday = null, tags = '{}', notes = null, custom = '{}', marketing_consent = false"),
+        "first_name:own last_name:own name:computed email:email phone:own position:own tags:own owner_id:user notes:own"),
+    t("users", "Account", Apart, "email:email name:own password_hash:secret avatar_url:own color title:own phone:own timezone locale totp_secret:secret settings:own recovery_codes:secret"),
+    t("memberships", "Membership", Delete, "user_id:who role grants"),
+    t("sessions", "Sign-ins", Delete, "token_hash:secret user_id:who user_agent:own ip:own"),
+    t("api_tokens", "Access tokens", Delete, "user_id:who name:own token_hash:secret prefix:secret scope"),
+    t("password_resets", "Password resets", Apart, "token_hash:secret user_id:who"),
+    t("invites", "Invitations", Delete, "email:email role token_hash:secret invited_by:user"),
+    t("people_profiles", "People profiles", Delete, "user_id:who skills:own department:own manager_id:user location:own bio:own"),
+    t("teams", "Teams", Scrub, "name description:text color icon"),
+    t("team_members", "Team membership", Delete, "user_id:who"),
+    t("workspace_members", "Workspace membership", Delete, "user_id:who access"),
+    t("board_members", "Board membership", Delete, "user_id:who access"),
+    t("subscriptions", "Followed items", Delete, "user_id:who object_type"),
+    t("favorites", "Favourites", Delete, "user_id:who object_type label:text url"),
+    t("notifications", "Notifications", Delete, "user_id:who kind title:text body:text object_type url"),
+    t("reactions", "Reactions", Delete, "user_id:who emoji"),
+    // ── work ──
+    t("workspaces", "Workspaces", Scrub, "name:text description:text icon color visibility"),
+    t("folders", "Folders", Scrub, "name:text color"),
+    t("boards", "Boards", Scrub, "name:text description:text icon color visibility item_name key_prefix permissions settings:json"),
+    t("groups", "Board groups", Scrub, "name:text color"),
+    t("columns", "Board columns", Scrub, "key name:text type description:text settings:json scope view_restricted_to:users"),
+    t("items", "Board items", Scrub, "name:text cells:json description:json updated_by:user"),
+    t("views", "Saved views", Scrub, "name:text type settings:json"),
+    t("updates", "Comments", Scrub, "object_type body:json body_text:text mentions:users assigned_to:user"),
+    t("files", "Files", Scrub, "object_type column_key name:text mime storage_key:secret sha256 annotations:json"),
+    t("tags", "Tags", Scrub, "name:text color"),
+    t("baselines", "Baselines", Scrub, "name:text snapshot:json"),
+    t("sprints", "Sprints", Scrub, "name:text goal:text state stats:json"),
+    t("templates", "Templates", Scrub, "kind name:text description:text category icon content:json"),
+    t("forms", "Forms", Scrub, "title:text description:text token:secret settings:json"),
+    t("share_links", "Share links", Scrub, "object_type token:secret password_hash:secret access"),
+    t("recurring_rules", "Recurring rules", Scrub, "kind name:text template:json rrule"),
+    t("docs", "Docs", Scrub, "kind title:text icon cover content:json content_text:text visibility object_type"),
+    t("doc_versions", "Older versions of docs", Scrub, "title:text content:json"),
+    t("dashboards", "Dashboards", Scrub, "name:text description:text visibility settings:json"),
+    t("widgets", "Dashboard widgets", Scrub, "type title:text settings:json"),
+    t("goals", "Goals", Scrub, "name:text description:text owner_id:user status color"),
+    t("key_results", "Key results", Scrub, "name:text kind source:json owner_id:user"),
+    // ── clients ──
+    t("companies", "Companies", Scrub, "name:text kind email:addr phone:text website:text vat_number reg_number industry size address:json currency owner_id:user tags:texts notes:text"),
+    t("deals", "Deals", Scrub, "name:text contact_id:contact currency lost_reason:text source:text owner_id:user tags:texts notes:text"),
+    t("activities", "Calls, meetings and notes", Clear("subject = 'Removed', body = null, custom = '{}'"), "kind subject:own body:own contact_id:about owner_id:user"),
+    // ── projects and time ──
+    t("projects", "Projects", Scrub, "name:text number contact_id:contact manager_id:user status health billing currency tags:texts color description:text"),
+    t("project_phases", "Project phases", Scrub, "name:text status"),
+    t("project_members", "Project members", Scrub, "user_id:user"),
+    t("risks", "Risks", Scrub, "kind title:text description:text owner_id:user mitigation:text status"),
+    t("bookings", "Bookings", Clear("note = null"), "user_id:who note:own"),
+    t("time_off", "Time off", Delete, "user_id:who kind:own status reviewed_by:user note:own"),
+    t("time_entries", "Time entries", Clear("note = null"), "user_id:who note:own status"),
+    t("timesheets", "Timesheets", Clear("note = null"), "user_id:who status reviewed_by:user note:own"),
+    t("retainers", "Retainers", Scrub, "name:text period currency"),
+    t("rates", "Rates", Scrub, "user_id:user"),
+    t("budget_targets", "Targets", Scrub, "scope user_id:user metric"),
+    // ── money ──
+    t("documents", "Quotes, invoices and other financial documents", Scrub, "kind number title:text status contact_id:contact currency intro:text terms:text reference:text owner_id:user approved_by:user accepted_by_name:text kept_contact:text"),
+    t("document_lines", "Document lines", Scrub, "section:text name:text description:text unit"),
+    t("payments", "Payments", Scrub, "method reference:text"),
+    t("expenses", "Expenses", Clear("note = null"), "name:text user_id:who currency category status note:own"),
+    t("products", "Products and services", Scrub, "name:text code kind unit category description:text components:json"),
+    t("approvals", "Approvals", Clear("note = null"), "object_type approver_id:who status note:own"),
+    // ── model ──
+    t("object_types", "Object types", Scrub, "key name plural description:text icon color parent_key synonyms properties:json owner_id:user"),
+    t("links", "Links", Scrub, "type_key from_type to_type data:json"),
+    t("metrics", "Metrics", Scrub, "key name:text description:text source measure:json dimensions filter:json format synonyms"),
+    t("custom_fields", "Custom fields", Scrub, "resource key name:text type settings:json"),
+    // ── machinery ──
+    t("orgs", "Organisation settings", Scrub, "name slug base_currency timezone settings:json"),
+    t("events", "Activity log", Scrub, "actor_id:user source verb object_type title:text data:json"),
+    t("email_outbox", "Sent and waiting email", Delete, "to_email:email subject:text body_text:text body_html:text status error:text related_type purpose"),
+    t("automations", "Automations", Scrub, "name:text description:text trigger:json conditions:json actions:json last_error:text run_as:user state:json hook_hash:secret"),
+    t("automation_runs", "Automation runs", Scrub, "dedupe_key status detail:json"),
+    t("webhooks", "Webhooks", Scrub, "url:text secret:secret events"),
+    t("webhook_deliveries", "Webhook deliveries", DropMentions, "payload:json error:text url:text method"),
+    t("import_jobs", "Imports", Scrub, "source name:text status mapping:json stats errors:json kind tables:json people:json"),
+    t("import_rows", "Rows waiting to be imported", DropMentions, "data:json"),
+    t("external_ids", "Ids in the tool data came from", DropMentions, "source external_type external_id:text object_type"),
+    // ── privacy ──
+    t("privacy_requests", "Privacy requests", Clear("subject_email = null, subject_name = null, message = null, decision = null, custom = '{}'"), "kind subject_email:email subject_name:own place message:own status source decision:own"),
+    t("privacy_codes", "Confirmation codes", Scrub, "email:addr email_hash:secret code_hash:secret tokens:secret"),
+    t("suppressions", "Do-not-contact list", Scrub, "email:addr email_hash:secret reason note:text"),
+    t("restrictions", "Restrictions", Delete, "email:email email_hash:secret reason:text"),
+    t("legal_holds", "Legal holds", Scrub, "name:text reason:text person_email:addr object_type"),
+    t("retention_rules", "Retention rules", Scrub, "name:text object_type counts_from action reason:text"),
+    t("processing_activities", "Processing register", Scrub, "key name:text purpose:text people:text data:text recipients:text kept_where:text keep_for:text legal_basis:text security:text"),
+    t("breaches", "Breach log", Scrub, "title:text description:text places data_kinds:text status actions:text"),
+] });

@@ -89,6 +89,11 @@ pub static TOOLS: LazyLock<Vec<Tool>> = LazyLock::new(|| {
     "list_comments" "List comments" Read "GET" "/updates" "Lists the comment thread on any object." { "object_type:string!" "item, project, deal, company, document, …" "object_id:string!" "Its id." }
     "add_comment" "Add a comment" Write "POST" "/updates" "Posts a comment on any object. People in mentions are notified." { "object_type:string!" "item, project, deal, company, document, …" "object_id:string!" "Its id." "body_text:string!" "The comment, plain text." "parent_id:string" "Comment id to reply to." "mentions:strings" "User ids to notify." }
     "get_activity" "Recent activity" Read "GET" "/events" defaults [("limit", 25)] "Who changed what, newest first, for one object or a whole board." { "object_type:string" "With object_id: history of one object." "object_id:string" "Object id." "board_id:string" "History of one board." "before:int" "Event id to page back from." "limit:int" "25 by default." }
+    // ── privacy: admins only ──
+    "find_person" "Find what is held about a person" Read "POST" "/privacy/find" "Counts everything the organisation holds about one person, by email address: their own records, links and mentions in text. Admins only." { "email:string!" "The person's email address." }
+    "preview_erase" "Preview erasing a person" Read "POST" "/privacy/erase-preview" "Shows what erasing this person would remove, what has to stay and why. Changes nothing. Always call it and show the result before erase_person. Admins only." { "email:string!" "The person's email address." }
+    "erase_person" "Erase a person" Destructive "POST" "/privacy/erase" "Erases a person for good: clears their records and replaces their name and address everywhere. It can't be undone. Call preview_erase first and send confirm only after a human has agreed. Admins only." { "email:string!" "The person's email address." "confirm:bool!" "Must be true." }
+    "carry_out_privacy_request" "Carry out a privacy request" Destructive "POST" "/privacy/requests/{id}/carry-out" "Does what an open privacy request asks and tells the person: releases their copy, erases, restricts, or stops messages. Erasing needs confirm: true. Admins only." { "id:string!" "Request id, from list_records with resource privacy_requests." "confirm:bool" "True to erase, after a human has agreed." "note:string" "Text for the person. Needed when their data was corrected." }
     "list_notifications" "Notifications" Read "GET" "/notifications" "Your notifications and the unread count." { "unread:bool" "Only unread ones." }
     "mark_notifications_read" "Mark notifications read" Write "POST" "/notifications/read" "Marks notifications as read." { "ids:strings" "Notification ids." "all:bool" "Mark everything read." }
     // ── docs ──
@@ -196,7 +201,7 @@ mod tests {
             assert!(seen.insert(t.name), "duplicate {}", t.name); assert!(t.description.len() > 25, "{}", t.name);
             for seg in t.path.split('/').filter_map(|s| s.strip_prefix('{')) { let n = seg.trim_end_matches('}'); assert!(t.params.iter().any(|p| p.name == n && p.required), "{} path {n}", t.name); }
             if let Body::Arg(a) = t.body { assert!(t.params.iter().any(|p| p.name == a && p.required), "{} body {a}", t.name); }
-            assert_eq!(t.effect == Effect::Read, t.method == "GET" || matches!(t.name, "query_items" | "query_data"), "{}", t.name);
+            assert_eq!(t.effect == Effect::Read, t.method == "GET" || matches!(t.name, "query_items" | "query_data" | "find_person" | "preview_erase"), "{}", t.name);
             assert!(t.params.iter().all(|p| !p.help.starts_with('$')), "{}", t.name);
         }
         assert!(TOOLS.len() >= 45);

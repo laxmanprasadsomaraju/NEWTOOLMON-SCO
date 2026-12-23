@@ -52,3 +52,24 @@ Autosave from two tabs otherwise overwrites silently. Without the header there i
 
 ## [2026-12-23] compliance | One two-tier signing model for every country
 Laws differ in detail but share a shape: plain signatures count on their evidence, a stronger tier needs an approved provider. The product makes sealed simple signatures and hands off for more. Rules live in data with their source and whether the text was read (`docs/COMPLIANCE.md`).
+
+## [2026-12-23] privacy | One map of personal data
+`privacy/map.rs` names every column that can hold personal data. Find, export and erase are generated from it, and `tests/privacy_map.rs` fails for a table or column that isn't in it. A new table goes into the map, or into `NOTHING` if it holds none.
+
+## [2026-12-23] privacy | The preview is the real thing, rolled back
+Erasing and its preview run the same code. A separate estimate would drift from what happens.
+
+## [2026-12-23] privacy | Members are replaced, not deleted from history
+Every reference to a former member moves to a new placeholder account. Hours, approvals and comments keep adding up. The shared sign-in account goes only when no organisation refers to it, and the answer reads the same either way.
+
+## [2026-12-23] privacy | A retention rule protects as soon as it is saved
+It erases only after a preview and a switch. So an issued invoice can't be erased just because nobody has switched the rule on yet.
+
+## [2026-12-23] privacy | Restriction is a database trigger
+Handlers, imports and automations all write to the same tables. Only the privacy code sets `app.privacy`, which passes it.
+
+## [2026-12-23] email | One way into the outbox
+`mail::store` decides whether an address may be written to, and the worker asks again before sending. Never insert into `email_outbox` directly.
+
+## [2026-12-23] secrets | Sealed with one server key
+Two-factor and webhook secrets are sealed with `SECRET_KEY`, or `data_dir/secret.key` when that is not set. Losing the key means members set up 2FA again and webhooks need new secrets. A password reset also revokes API tokens: whoever took over the mailbox or the password may have made one.

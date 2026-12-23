@@ -7,11 +7,19 @@ use uuid::Uuid;
 pub static PUBLIC_URL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 pub fn absolute(path: &str) -> String { format!("{}{path}", PUBLIC_URL.get().map(|u| u.trim_end_matches('/')).unwrap_or("")) }
 
+/// Why a message is sent, which decides whether someone who objected still gets it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Purpose { /** Codes and account security: always goes out. */ Essential, /** About something the person is part of: an invitation, an invoice. */ Transactional, #[default] Other }
+impl Purpose { pub fn key(self) -> &'static str { match self { Self::Essential => "essential", Self::Transactional => "transactional", Self::Other => "other" } } }
+
 #[derive(Default)]
 pub struct Mail<'a> {
     pub to: &'a str, pub subject: &'a str, pub heading: &'a str, pub body: &'a str, pub button: Option<(&'a str, &'a str)>,
     /// Contains a link that signs someone in: hidden from admins and erased once sent.
     pub sensitive: bool, pub related: Option<(&'a str, Uuid)>,
+    pub purpose: Purpose,
+    /// The row itself goes once the message has left: nobody needs to look it up later.
+    pub forget: bool,
 }
 
 pub fn escape(s: &str) -> String { s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&#39;") }
@@ -28,8 +36,14 @@ fn text(m: &Mail<'_>) -> String {
 
 pub async fn queue(tx: &mut Tx, m: Mail<'_>) -> Result<Uuid> {
     let subject: String = m.subject.chars().map(|c| if c.is_control() { ' ' } else { c }).take(250).collect();
-    Ok(sqlx::query_scalar("insert into email_outbox (to_email, subject, body_text, body_html, sensitive, related_type, related_id) values ($1,$2,$3,$4,$5,$6,$7) returning id")
-        .bind(m.to).bind(subject).bind(text(&m)).bind(html(&m)).bind(m.sensitive).bind(m.related.map(|r| r.0)).bind(m.related.map(|r| r.1)).fetch_one(&mut *tx.c).await?)
+    store(tx, &m, &subject, &text(&m), Some(&html(&m))).await
+}
+/// The only way into the outbox. An address that may not be written to leaves a note of that, without the message.
+pub async fn store(tx: &mut Tx, m: &Mail<'_>, subject: &str, body: &str, html: Option<&str>) -> Result<Uuid> {
+    let blocked: Option<String> = sqlx::query_scalar("select mail_blocked($1, $2)").bind(m.to).bind(m.purpose.key()).fetch_one(&mut *tx.c).await?;
+    let (body, html) = if blocked.is_some() { ("", None) } else { (body, html) };
+    Ok(sqlx::query_scalar("insert into email_outbox (to_email, subject, body_text, body_html, sensitive, related_type, related_id, purpose, forget, status, error) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,case when $10::text is null then 'queued' else 'suppressed' end,$10) returning id")
+        .bind(m.to).bind(subject).bind(body).bind(html).bind(m.sensitive).bind(m.related.map(|r| r.0)).bind(m.related.map(|r| r.1)).bind(m.purpose.key()).bind(m.forget).bind(blocked).fetch_one(&mut *tx.c).await?)
 }
 
 const MAX_ATTEMPTS: i32 = 8;
@@ -44,6 +58,9 @@ pub async fn run_due(app: &App) -> Result<usize> {
         let mut c = Tx::all_orgs(&app.pool).await?;
         // A notification nobody could be sent for a week is noise, not news.
         sqlx::query("update email_outbox set status = 'expired' where status = 'queued' and created_at < now() - interval '7 days'").execute(&mut *c).await?;
+        sqlx::query("delete from email_outbox where forget and status in ('expired','failed') and created_at < now() - interval '7 days'").execute(&mut *c).await?;
+        // Someone may have objected since the message was queued.
+        sqlx::query("update email_outbox set status = 'suppressed', body_text = '', body_html = null, error = mail_blocked(to_email, purpose, org_id) where status = 'queued' and next_attempt_at <= now() and mail_blocked(to_email, purpose, org_id) is not null").execute(&mut *c).await?;
         let batch: Vec<Row> = sqlx::query_as("update email_outbox set attempts = attempts + 1, next_attempt_at = now() + interval '2 minutes' where id in
             (select id from email_outbox where status = 'queued' and next_attempt_at <= now() order by next_attempt_at limit 20 for update skip locked) returning id, to_email, subject, body_text, body_html, attempts, sensitive").fetch_all(&mut *c).await?;
         c.commit().await?;
@@ -52,7 +69,7 @@ pub async fn run_due(app: &App) -> Result<usize> {
             let result = match build(&app.cfg.mail_from, &to, subject, body, body_html) { Ok(m) => smtp.send(m).await.map(|_| ()).map_err(|e| (e.is_permanent(), e.to_string())), Err(e) => Err((true, e.to_string())) };
             let mut c = Tx::all_orgs(&app.pool).await?;
             match result {
-                Ok(()) => { sent += 1; sqlx::query("update email_outbox set status = 'sent', sent_at = now(), error = null, body_text = case when $2 then '' else body_text end, body_html = case when $2 then null else body_html end where id = $1").bind(id).bind(sensitive).execute(&mut *c).await?; }
+                Ok(()) => { sent += 1; sqlx::query("update email_outbox set status = 'sent', sent_at = now(), error = null, body_text = case when $2 then '' else body_text end, body_html = case when $2 then null else body_html end where id = $1").bind(id).bind(sensitive).execute(&mut *c).await?; sqlx::query("delete from email_outbox where id = $1 and forget").bind(id).execute(&mut *c).await?; }
                 Err((permanent, e)) => { sqlx::query("update email_outbox set status = case when $2 then 'failed' else 'queued' end, error = $3, next_attempt_at = now() + make_interval(secs => $4) where id = $1").bind(id).bind(permanent || attempts >= MAX_ATTEMPTS).bind(e).bind(backoff(attempts)).execute(&mut *c).await?; }
             }
             c.commit().await?;

@@ -12,8 +12,8 @@ create table file_orphans (storage_key text primary key, seen_at timestamptz not
 
 -- ───────────── who an address belongs to, without the address ─────────────
 -- Recognises an address again after it was erased. Bound to the organisation, so lists can't be compared.
-create function person_hash(e text) returns text language sql stable as
-$$ select encode(sha256(convert_to(cur_org()::text || ':' || lower(trim(e)), 'UTF8')), 'hex') $$;
+create function person_hash(e text, org uuid default null) returns text language sql stable as
+$$ select encode(sha256(convert_to(coalesce(org, cur_org())::text || ':' || lower(trim(e)), 'UTF8')), 'hex') $$;
 create function keep_person_hash() returns trigger language plpgsql as $$
 begin
   if new.email is not null then
@@ -62,10 +62,10 @@ create table breaches (title text not null, description text, discovered_at time
 alter table email_outbox add column purpose text not null default 'other' check (purpose in ('essential','transactional','other')),
   add column forget boolean not null default false;                              -- the row goes once the mail has left
 -- Whether mail to this address must stay unsent, and why.
-create function mail_blocked(e text, purpose text) returns text language sql stable as $$
+create function mail_blocked(e text, purpose text, org uuid default null) returns text language sql stable as $$
   select case when purpose = 'essential' then null
-    when exists (select 1 from restrictions where email_hash = person_hash(e)) then 'This person''s data is restricted'
-    when purpose = 'other' and exists (select 1 from suppressions where email_hash = person_hash(e) and deleted_at is null) then 'On the do-not-contact list' end $$;
+    when exists (select 1 from restrictions where org_id = coalesce(org, cur_org()) and email_hash = person_hash(e, org)) then 'This person''s data is restricted'
+    when purpose = 'other' and exists (select 1 from suppressions where org_id = coalesce(org, cur_org()) and email_hash = person_hash(e, org) and deleted_at is null) then 'On the do-not-contact list' end $$;
 
 -- A document that has to be kept still names whoever it was addressed to after their contact was erased.
 alter table documents add column kept_contact text;
@@ -85,26 +85,32 @@ do $$ declare t text; begin
   end loop; end $$;
 
 -- ───────────── erasing ─────────────
-create function scrub_text(t text, pattern text) returns text language sql immutable as
-$$ select case when pattern is null then t else regexp_replace(t, pattern, 'Removed person', 'gi') end $$;
+create function scrub_text(t text, pattern text, word text default 'Removed person') returns text language sql immutable as
+$$ select case when pattern is null then t else regexp_replace(t, pattern, word, 'gi') end $$;
 -- Replaces the pattern in every string, and the label beside every reference to one of `ids`: {"id": …, "label": "Ann"}.
-create function scrub_json(j jsonb, pattern text, ids text[]) returns jsonb language plpgsql immutable as $$
+create function scrub_json(j jsonb, pattern text, ids text[], word text default 'Removed person') returns jsonb language plpgsql immutable as $$
 declare k text; v jsonb; mine boolean; out jsonb;
 begin
   case jsonb_typeof(j)
-  when 'string' then return to_jsonb(scrub_text(j #>> '{}', pattern));
-  when 'array' then return coalesce((select jsonb_agg(scrub_json(e, pattern, ids) order by n) from jsonb_array_elements(j) with ordinality a(e, n)), '[]');
+  when 'string' then return to_jsonb(scrub_text(j #>> '{}', pattern, word));
+  when 'array' then return coalesce((select jsonb_agg(scrub_json(e, pattern, ids, word) order by n) from jsonb_array_elements(j) with ordinality a(e, n)), '[]');
   when 'object' then
     out = '{}'; mine = coalesce(j->>'id' = any(ids), false);
     for k, v in select * from jsonb_each(j) loop
-      if mine and k in ('label','name','text','title') and jsonb_typeof(v) = 'string' then v = '"Removed person"';
+      if mine and k in ('label','name','text','title') and jsonb_typeof(v) = 'string' then v = to_jsonb(word);
       elsif k = '_labels' and jsonb_typeof(v) = 'object' then
-        select coalesce(jsonb_object_agg(e.key, case when j->>e.key = any(ids) then '"Removed person"' else scrub_json(e.value, pattern, ids) end), '{}') into v from jsonb_each(v) e;
-      else v = scrub_json(v, pattern, ids); end if;
+        select coalesce(jsonb_object_agg(e.key, case when j->>e.key = any(ids) then to_jsonb(word) else scrub_json(e.value, pattern, ids, word) end), '{}') into v from jsonb_each(v) e;
+      else v = scrub_json(v, pattern, ids, word); end if;
       out = out || jsonb_build_object(k, v);
     end loop;
     return out;
   else return j; end case; end $$;
+
+-- Points every mention of one of `ids` at `target` instead. Ids are unique, so replacing them in the text is exact.
+create function swap_ids(j jsonb, ids text[], target text) returns jsonb language plpgsql immutable as $$
+declare t text = j::text; i text; begin
+  foreach i in array ids loop t = replace(t, i, target); end loop;
+  return t::jsonb; end $$;
 
 -- ───────────── what every organisation starts with ─────────────
 create function privacy_seed() returns void language sql as $$

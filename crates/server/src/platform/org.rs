@@ -60,7 +60,7 @@ fn may_manage(actor: &str, target: &str) -> Result<()> {
     let r = rank(target).ok_or_else(|| Error::Field { field: "role".into(), message: "Unknown role".into() })?;
     if r > rank(actor).unwrap_or(0) { Err(Error::Forbidden(if target == "owner" { "Only an owner can do this" } else { "That role is above your own" }.into())) } else { Ok(()) }
 }
-fn valid_grant(g: &str) -> bool { g.split_once(':').is_some_and(|(m, a)| matches!(a, "read" | "write") && Module::ALL.iter().any(|x| x.key() == m)) }
+fn valid_grant(g: &str) -> bool { g.split_once(':').is_some_and(|(m, a)| matches!(a, "read" | "write") && Module::ALL.iter().any(|x| *x != Module::Privacy && x.key() == m)) }
 
 async fn members(ctx: Ctx) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?;
@@ -162,7 +162,7 @@ async fn invite(ctx: Ctx, Json(b): Json<NewInvite>) -> Result<impl IntoResponse>
     let id: Uuid = sqlx::query_scalar("insert into invites (org_id, email, role, token_hash, invited_by) values (cur_org(), $1, $2, $3, $4) returning id").bind(&email).bind(&role).bind(hash_token(&token)).bind(ctx.user).fetch_one(&mut *tx.c).await?;
     let url = format!("{}/invite/{token}", ctx.app.cfg.public_url);
     let (org, by): (String, String) = sqlx::query_as("select o.name, u.name from orgs o, users u where o.id = cur_org() and u.id = $1").bind(ctx.user).fetch_one(&mut *tx.c).await?;
-    mail::queue(&mut tx, Mail { to: &email, subject: &format!("{by} invited you to {org}"), heading: &format!("Join {org}"), body: &format!("{by} invited you to work together in {org}. The invitation is valid for 14 days."), button: Some(("Accept invitation", &url)), sensitive: true, related: Some(("invite", id)) }).await?;
+    mail::queue(&mut tx, Mail { to: &email, subject: &format!("{by} invited you to {org}"), heading: &format!("Join {org}"), body: &format!("{by} invited you to work together in {org}. The invitation is valid for 14 days."), button: Some(("Accept invitation", &url)), sensitive: true, related: Some(("invite", id)), purpose: mail::Purpose::Transactional, ..Default::default() }).await?;
     super::audit(&mut tx, "created", "invite", id, &email, json!({"role": role})).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(json!({"id": id, "url": url, "email": email, "role": role}))))

@@ -1,0 +1,51 @@
+//! Doc rules on top of generic CRUD: version checks, history snapshots, locks, safe links.
+use super::richtext;
+use crate::{crud, ctx::{App, Ctx, Tx}, error::{Error, Result, field, not_found}};
+use axum::{Json, Router, extract::Path, routing::{get, post}};
+use serde_json::{Map, Value, json};
+use uuid::Uuid;
+
+pub fn routes() -> Router<App> { Router::new().route("/docs/{id}/versions", get(versions)).route("/docs/{id}/versions/{version}/restore", post(restore)) }
+
+/// `version` in a PATCH is what the editor had loaded; a different current version means someone else saved in between.
+pub fn check_version(body: &Map<String, Value>, old: &Value) -> Result<()> {
+    match body.get("version") { None | Some(Value::Null) => Ok(()), Some(v) if v.as_i64().is_some() && v.as_i64() == old["version"].as_i64() => Ok(()), _ => Err(Error::Conflict("Someone else changed this doc. Reload to see their version.".into())) }
+}
+pub async fn before_write(tx: &mut Tx, body: &mut Map<String, Value>, old: Option<&Value>) -> Result<()> {
+    if let Some(u) = body.get("content").and_then(richtext::unsafe_link) { return field("content", format!("That link isn't allowed: {u}")); }
+    if let Some(c) = body.get("content") && !body.contains_key("content_text") && c["type"] == "doc" { let t = richtext::to_text(c); body.insert("content_text".into(), t.into()); }
+    let Some(old) = old else { return Ok(()) };
+    let mine = old["created_by"].as_str().map(str::to_string) == tx.who.user.map(|u| u.to_string());
+    if old["locked"] == true && !mine && tx.who.admin().is_err() { return Err(Error::Forbidden("This doc is locked by its author".into())); }
+    let edits = ["content", "title"].iter().any(|k| body.get(*k).is_some_and(|v| v != &old[*k]));
+    if !edits { return Ok(()); }
+    snapshot(tx, old, 5).await?;
+    let next = old["version"].as_i64().unwrap_or(1) + 1;
+    body.insert("version".into(), next.into());
+    Ok(())
+}
+/// Keeps the outgoing text, at most once per `minutes`: an autosaving editor would otherwise write one per keystroke.
+async fn snapshot(tx: &mut Tx, old: &Value, minutes: i32) -> Result<()> {
+    let id: Uuid = old["id"].as_str().and_then(|s| s.parse().ok()).ok_or_else(|| not_found("Doc"))?;
+    sqlx::query("insert into doc_versions (doc_id, version, title, content) select $1, $2, $3, $4 where not exists (select 1 from doc_versions where doc_id = $1 and (version = $2 or created_at > now() - make_interval(mins => $5)))")
+        .bind(id).bind(old["version"].as_i64().unwrap_or(1) as i32).bind(old["title"].as_str().unwrap_or("")).bind(&old["content"]).bind(minutes).execute(&mut *tx.c).await?;
+    Ok(())
+}
+
+async fn versions(ctx: Ctx, Path(id): Path<Uuid>) -> Result<Json<Value>> {
+    let mut tx = ctx.tx().await?;
+    crud::fetch(&mut tx, crud::resource("docs")?, id).await?;
+    let rows: Vec<Value> = sqlx::query_scalar("select jsonb_build_object('id', v.id, 'version', v.version, 'title', v.title, 'content', v.content, 'created_at', v.created_at, 'created_by', v.created_by, 'author_name', u.name) from doc_versions v left join users u on u.id = v.created_by where v.doc_id = $1 order by v.version desc limit 200").bind(id).fetch_all(&mut *tx.c).await?;
+    Ok(Json(json!({"total": rows.len(), "data": rows})))
+}
+async fn restore(ctx: Ctx, Path((id, version)): Path<(Uuid, i32)>) -> Result<Json<Value>> {
+    let mut tx = ctx.tx().await?;
+    let docs = crud::resource("docs")?;
+    let now = crud::fetch(&mut tx, docs, id).await?;
+    let row: Option<(String, Value)> = sqlx::query_as("select title, content from doc_versions where doc_id = $1 and version = $2").bind(id).bind(version).fetch_optional(&mut *tx.c).await?;
+    let (title, content) = row.ok_or_else(|| not_found("Version"))?;
+    snapshot(&mut tx, &now, 0).await?; // restoring must itself be undoable
+    let v = crud::update(&mut tx, docs, id, json!({"title": title, "content": content})).await?;
+    tx.commit().await?;
+    Ok(Json(v))
+}

@@ -1,0 +1,138 @@
+//! People, collaboration and everything objects have in common: visibility, comments, notifications, sharing.
+pub mod account; pub mod custom; pub mod docs; pub mod feed; pub mod limits; pub mod mail; pub mod notify; pub mod openapi; pub mod org; pub mod richtext; pub mod share; pub mod updates;
+
+use crate::{crud, ctx::{App, Tx, Who}, error::{Error, Result, not_found}, events::{self, Ev}};
+use axum::Router;
+use chrono::{NaiveDate, Utc};
+use chrono_tz::Tz;
+use keystead_core::{caps::Access, registry::{REGISTRY, Resource}};
+use serde_json::Value;
+use sqlx::QueryBuilder;
+use uuid::Uuid;
+
+pub fn routes() -> Router<App> {
+    Router::new().merge(account::routes()).merge(org::routes()).merge(updates::routes()).merge(notify::routes()).merge(feed::routes()).merge(docs::routes()).merge(share::routes()).merge(openapi::routes())
+}
+pub fn spawn(app: &App) { tokio::spawn(mail::run_loop(app.clone())); }
+
+/// Records an administrative act. The audit trail is the event log.
+pub async fn audit(tx: &mut Tx, verb: &str, object_type: &str, id: Uuid, title: &str, data: Value) -> Result<i64> {
+    events::emit(tx, Ev { verb, object_type, object_id: id, board_id: None, title: Some(title), data }).await
+}
+
+/// Registry resource by key (`companies`) or by the singular that events and comments use (`company`).
+pub fn resource_for(object_type: &str) -> Option<&'static Resource> { REGISTRY.iter().find(|r| r.singular == object_type || r.key == object_type) }
+
+/// Board-owned objects outside the registry, and the table each lives in.
+fn board_table(object_type: &str) -> Option<&'static str> {
+    Some(match object_type { "item" | "items" => "items", "group" | "groups" => "groups", "column" | "columns" => "columns", "view" | "views" => "views", "form" | "forms" => "forms", "baseline" => "baselines", "automation" => "automations", _ => return None })
+}
+
+/// What the caller may do with a board: none | viewer | editor | owner.
+pub async fn board_access(tx: &mut Tx, board: Uuid) -> Result<String> { Ok(sqlx::query_scalar("select board_access($1)").bind(board).fetch_one(&mut *tx.c).await?) }
+/// The board an item, group, view… sits on.
+pub async fn board_of(tx: &mut Tx, object_type: &str, id: Uuid) -> Result<Option<Uuid>> {
+    if matches!(object_type, "board" | "boards") { return Ok(Some(id)); }
+    let Some(t) = board_table(object_type).or((object_type == "sprint").then_some("sprints")) else { return Ok(None) };
+    Ok(sqlx::query_scalar(&format!("select board_id from {t} where id = $1")).bind(id).fetch_optional(&mut *tx.c).await?.flatten())
+}
+
+/// May the caller see this object? The one rule behind comments, files, notifications, sharing, activity and realtime.
+pub async fn visible(tx: &mut Tx, object_type: &str, id: Uuid) -> Result<bool> { check(tx, object_type, id, false).await }
+/// As [`visible`], but also answers for objects in the trash: history outlives the row.
+pub async fn visible_in_history(tx: &mut Tx, object_type: &str, id: Uuid) -> Result<bool> { check(tx, object_type, id, true).await }
+
+async fn check(tx: &mut Tx, object_type: &str, id: Uuid, trashed: bool) -> Result<bool> {
+    // Comments and files are as visible as what they hang on. They can't nest, so one hop is enough.
+    let (kind, id) = match object_type {
+        "update" | "updates" | "file" | "files" => {
+            let t = if object_type.starts_with("update") { "updates" } else { "files" };
+            let row: Option<(Option<String>, Option<Uuid>, Option<Uuid>)> = sqlx::query_as(&format!("select object_type, object_id, created_by from {t} where id = $1 and ($2 or deleted_at is null)")).bind(id).bind(trashed).fetch_optional(&mut *tx.c).await?;
+            match row { None => return Ok(false), Some((Some(k), Some(o), _)) if !k.starts_with("update") && !k.starts_with("file") => (k, o), Some((_, _, by)) => return Ok(tx.who.system || (by.is_some() && by == tx.who.user)) }
+        }
+        k => (k.to_string(), id),
+    };
+    if let Some(r) = resource_for(&kind) {
+        if !tx.who.can(r.module, Access::Read) { return Ok(false); }
+        let mut q = QueryBuilder::new(format!("select exists(select 1 from {} t where ", r.key));
+        q.push(if trashed { "true" } else { "t.deleted_at is null" }).push(" and t.id = ").push_bind(id);
+        crud::push_visible(&mut q, tx, r); q.push(")");
+        return Ok(q.build_query_scalar().fetch_one(&mut *tx.c).await?);
+    }
+    let live = if trashed { "" } else { " and deleted_at is null" };
+    let sql = match kind.as_str() {
+        "board" | "boards" => format!("select exists(select 1 from boards where id = $1 and board_access(id) <> 'none'{live})"),
+        "view" | "views" => format!("select exists(select 1 from views where id = $1 and board_access(board_id) <> 'none' and (not personal or created_by = cur_user()){live})"),
+        "automation" if tx.who.manages() => format!("select exists(select 1 from automations where id = $1 and (board_id is null or board_access(board_id) <> 'none'){live})"),
+        "notification" => "select exists(select 1 from notifications where id = $1 and user_id = cur_user())".into(),
+        "user" | "users" => "select exists(select 1 from memberships where user_id = $1 and org_id = cur_org())".into(),
+        k => match board_table(k) {
+            Some(t) => format!("select exists(select 1 from {t} where id = $1 and board_access(board_id) <> 'none'{live})"),
+            // Members, invitations, tokens, settings: administration.
+            None => return Ok(tx.who.admin().is_ok()),
+        },
+    };
+    Ok(sqlx::query_scalar(&sql).bind(id).fetch_one(&mut *tx.c).await?)
+}
+pub async fn need_visible(tx: &mut Tx, object_type: &str, id: Uuid) -> Result<()> { if visible(tx, object_type, id).await? { Ok(()) } else { Err(not_found("That")) } }
+
+/// May the caller take part in the conversation on this object?
+pub async fn can_comment(tx: &mut Tx, object_type: &str, id: Uuid) -> Result<()> {
+    need_visible(tx, object_type, id).await?;
+    let viewer = tx.who.role == "viewer" || match board_of(tx, object_type, id).await? { Some(b) => board_access(tx, b).await? == "viewer", None => false };
+    if viewer && !tx.who.system { Err(Error::Forbidden("You have view-only access here".into())) } else { Ok(()) }
+}
+/// May the caller change this object, and so hand out links to it?
+pub async fn can_edit(tx: &mut Tx, object_type: &str, id: Uuid) -> Result<()> {
+    need_visible(tx, object_type, id).await?;
+    if let Some(b) = board_of(tx, object_type, id).await? { return need_board_editor(tx, b).await; }
+    match resource_for(object_type) { Some(r) => tx.who.need(r.module, Access::Write), None => tx.who.admin() }
+}
+pub async fn need_board_editor(tx: &mut Tx, board: Uuid) -> Result<()> {
+    match board_access(tx, board).await?.as_str() { "owner" | "editor" => Ok(()), "viewer" => Err(Error::Forbidden("You have view-only access to this board".into())), _ => Err(not_found("Board")) }
+}
+
+/// Runs `f`-style checks as someone else in the same organisation: may *they* see it?
+pub async fn visible_to(tx: &mut Tx, user: Uuid, object_type: &str, id: Uuid) -> Result<bool> {
+    let row: Option<(String, Vec<String>)> = sqlx::query_as("select role, grants from memberships where user_id = $1 and org_id = cur_org() and active").bind(user).fetch_optional(&mut *tx.c).await?;
+    let Some((role, grants)) = row else { return Ok(false) };
+    let them = Who { org: tx.who.org, user: Some(user), role, grants, source: tx.who.source, depth: tx.who.depth, system: false };
+    let me = become_who(tx, them).await?;
+    let out = visible_in_history(tx, object_type, id).await;
+    become_who(tx, me).await?;
+    out
+}
+/// Swaps the transaction's identity and returns the previous one.
+pub async fn become_who(tx: &mut Tx, who: Who) -> Result<Who> {
+    if who.org != tx.who.org { return Err(anyhow::anyhow!("identity swap across organisations").into()); }
+    sqlx::query("select set_config('app.user_id',$1,true), set_config('app.role',$2,true), set_config('app.trusted',$3,true)")
+        .bind(who.user.map(|u| u.to_string()).unwrap_or_default()).bind(&who.role).bind(if who.system { "on" } else { "" }).execute(&mut *tx.c).await?;
+    Ok(std::mem::replace(&mut tx.who, who))
+}
+
+/// Columns of a board that were restricted to people other than the caller.
+pub async fn hidden_columns(tx: &mut Tx, board: Uuid) -> Result<Vec<String>> {
+    if tx.who.system { return Ok(vec![]); }
+    Ok(sqlx::query_scalar("select key from columns where board_id = $1 and view_restricted_to is not null and not coalesce(cur_user() = any(view_restricted_to), false)").bind(board).fetch_all(&mut *tx.c).await?)
+}
+
+/// Where the web app shows an object.
+pub fn path_of(object_type: &str, id: Uuid, board: Option<Uuid>) -> String {
+    match (object_type, board) {
+        ("board", _) => format!("/boards/{id}"), (_, Some(b)) => format!("/boards/{b}?item={id}"),
+        ("doc", _) => format!("/docs/{id}"), ("dashboard", _) => format!("/dashboards/{id}"), ("project", _) => format!("/projects/{id}"),
+        (t, _) => match resource_for(t) { Some(r) => format!("/r/{}/{id}", r.key), None => "/".into() },
+    }
+}
+pub async fn title_of(tx: &mut Tx, object_type: &str, id: Uuid) -> Result<String> {
+    let (table, col) = match resource_for(object_type) { Some(r) => (r.key, r.title), None => match object_type { "item" => ("items", "name"), "board" => ("boards", "name"), "file" => ("files", "name"), _ => return Ok(String::new()) } };
+    let t: Option<Option<String>> = sqlx::query_scalar(&format!("select {col}::text from {table} where id = $1")).bind(id).fetch_optional(&mut *tx.c).await?;
+    Ok(t.flatten().unwrap_or_default())
+}
+
+/// The organisation's time zone and what day it is there.
+pub async fn local_day(tx: &mut Tx) -> Result<(Tz, NaiveDate)> {
+    let tz: String = sqlx::query_scalar("select timezone from orgs where id = cur_org()").fetch_one(&mut *tx.c).await?;
+    let tz = tz.parse().unwrap_or(Tz::UTC);
+    Ok((tz, Utc::now().with_timezone(&tz).date_naive()))
+}

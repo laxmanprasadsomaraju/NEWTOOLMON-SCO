@@ -51,11 +51,12 @@ fn select_sql(r: &Resource) -> String {
 }
 
 /// Row visibility beyond tenancy: own-rows, private docs, and rows hanging off a board the caller can't open.
-fn push_visible(q: &mut QueryBuilder<'_, Postgres>, tx: &Tx, r: &Resource) {
+pub fn push_visible(q: &mut QueryBuilder<'_, Postgres>, tx: &Tx, r: &Resource) {
     if tx.who.system { return; }
     if let (Some(o), true) = (r.owner, r.private_rows) { if r.key == "favorites" || !tx.who.manages() { q.push(format!(" and t.{o} = cur_user()")); } }
     if matches!(r.field("visibility").map(|f| &f.kind), Some(Kind::Enum(v)) if v.contains(&"private")) { q.push(" and (t.visibility <> 'private' or t.created_by = cur_user())"); }
     if r.key == "widgets" { q.push(" and exists (select 1 from dashboards d where d.id = t.dashboard_id and (d.visibility <> 'private' or d.created_by = cur_user()))"); }
+    if r.key == "docs" { q.push(" and (t.object_type is distinct from 'item' or exists (select 1 from items i where i.id = t.object_id and board_access(i.board_id) <> 'none'))"); }
     if r.key == "sprints" { q.push(" and board_access(t.board_id) <> 'none'"); }
 }
 
@@ -181,6 +182,7 @@ pub async fn update(tx: &mut Tx, r: &Resource, id: Uuid, body: Value) -> Result<
     sqlx::query(&format!("select 1 from {} where id = $1 for update", r.key)).bind(id).execute(&mut *tx.c).await?;
     let old = fetch(tx, r, id).await?;
     own_row_rule(tx, r, &old)?;
+    hooks::precondition(r, &body, &old)?;
     // Forms PATCH the row they were given: unchanged read-only fields are not an attempt to set them.
     body.retain(|k, v| !(r.field(k).is_some_and(|f| f.readonly) && old.get(k) == Some(v)));
     validate(tx, r, &mut body, false).await?;

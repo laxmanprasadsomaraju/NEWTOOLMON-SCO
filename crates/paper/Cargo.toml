@@ -1,0 +1,28 @@
+[package]
+name = "keystead-paper"
+description = "Documents on paper: render, stamp, seal and check PDFs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+thiserror.workspace = true
+async-trait = "0.1"
+base64 = "0.22"
+flate2 = "1"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+sha2 = "0.10"
+url = "2"
+typst = "0.15.1"
+typst-layout = "0.15.1"
+typst-pdf = "0.15.1"
+ring = "0.17"
+rcgen = { version = "0.14", default-features = false, features = ["ring"] }
+x509-parser = "0.18"
+p12-keystore = "0.4.3"
+
+[dev-dependencies]
+tokio.workspace = true

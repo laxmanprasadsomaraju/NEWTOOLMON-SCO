@@ -36,14 +36,16 @@ async fn private_agreements_stay_private_everywhere() {
     let (ann, bob) = (t.member("ann", "member", &[]).await, t.member("bob", "member", &[]).await); let viewer = t.member("vic", "viewer", &[]).await; let guest = t.member("gus", "guest", &[]).await;
     let mut other = t.fork(); other.signup("else@example.com", "Other").await;
     // Someone listens live before anything happens.
-    let r = Request::get("/api/v1/events/stream").header("cookie", &bob.cookie).body(Body::empty()).unwrap(); let mut live = bob.router.clone().oneshot(r).await.unwrap().into_body().into_data_stream(); let listen = tokio::spawn(async move { let mut all = String::new(); while let Ok(Some(Ok(b))) = tokio::time::timeout(std::time::Duration::from_secs(25), live.next()).await { all += &String::from_utf8_lossy(&b); if all.contains("lastthing") { break; } } all });
+    let r = Request::get("/api/v1/events/stream").header("cookie", &bob.cookie).body(Body::empty()).unwrap(); let mut live = bob.router.clone().oneshot(r).await.unwrap().into_body().into_data_stream();
     tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
     let mut p = person("Zebra", 1); p["email"] = json!("zebra@sign.example"); let a = ann.sent(json!({"title": "Zebra secret", "company_id": c["id"]}), &[p]).await; assert_eq!(a["agreement"]["owner_id"], json!(ann.user));
     ann.post("/r/obligations", json!({"agreement_id": a["agreement"]["id"], "title": "Zebra duty"})).await;
-    t.post("/r/companies", json!({"name": "lastthing"})).await;
+    // The stream names records by id; a public one afterwards shows that everything before it was delivered or held back.
+    let last = id(&t.post("/r/companies", json!({"name": "Last"})).await).to_string(); let mut heard = String::new();
+    tokio::time::timeout(std::time::Duration::from_secs(60), async { while !heard.contains(&last) { heard += &String::from_utf8_lossy(&live.next().await.unwrap().unwrap()); } }).await.unwrap_or_else(|_| panic!("nothing was delivered"));
+    assert!(!heard.contains("Zebra") && !heard.contains(id(&a["agreement"])), "live events: {heard}"); drop(live);
     let own = leaks(&ann, &a, &c, "Zebra").await; assert!(own.len() > 20, "the check itself has to find things: {own:?}");
     for (who, m) in [("a colleague", &bob), ("a viewer", &viewer), ("a guest", &guest), ("another organisation", &other)] { let l = leaks(m, &a, &c, "Zebra").await; assert!(l.is_empty(), "{who} sees it through {l:?}"); }
-    let heard = listen.await.unwrap(); assert!(heard.contains("lastthing") && !heard.contains("Zebra"), "live events: {heard}");
     // Nor can they act on it, or point their own records at it.
     for (m, path, body) in [(Method::POST, "/void", json!({"reason": "x"})), (Method::POST, "/remind", json!({})), (Method::POST, "/duplicate", json!({})), (Method::PUT, "/recipients", json!([])), (Method::POST, "/save-as-template", json!({}))] { bob.fails(m, &at(&a, path), body, 404).await; }
     let room = bob.post("/r/rooms", json!({"name": "Bob's"})).await; bob.fails(Method::POST, "/r/room_entries", json!({"room_id": room["id"], "kind": "agreement", "ref_id": a["agreement"]["id"]}), 422).await;
@@ -66,7 +68,7 @@ async fn being_asked_to_sign_shows_the_document_not_the_work_on_it() {
 async fn prices_need_finance() {
     let t = boot().await; let c = t.company("Globex").await; let q = t.doc("quote", &c, &[("Secret work", 1.0, 4321.0, 0.0)]).await; let a = t.post(&format!("/agreements/from-document/{}", id(&q)), json!({})).await;
     t.patch(&format!("/r/agreements/{}", id(&a["agreement"])), json!({"visibility": "team"})).await; let m = t.member("max", "member", &[]).await;
-    let v = m.get(&at(&a, "/full")).await; assert!(v["document"].is_null() && !v.to_string().contains("4321") && !v.to_string().contains("Secret work")); m.fails(Method::GET, &at(&a, "/preview.pdf"), Value::Null, 403).await; m.fails(Method::POST, &at(&a, "/send"), json!({}), 403).await;
+    let v = m.get(&at(&a, "/full")).await; assert!(v["document"].is_null() && !v.to_string().contains("4321") && !v.to_string().contains("Secret work")); m.fails(Method::GET, &at(&a, "/preview.pdf"), Value::Null, 403).await; m.fails(Method::POST, &at(&a, "/send"), json!({}), 403).await; m.fails(Method::GET, &format!("/files?object_type=agreement&object_id={}", id(&a["agreement"])), Value::Null, 403).await;
     m.fails(Method::POST, "/r/agreements", json!({"title": "x", "document_id": q["id"]}), 403).await; m.fails(Method::POST, &format!("/agreements/from-document/{}", id(&q)), json!({}), 403).await;
     let ctx = m.get(&format!("/context/company/{}", id(&c))).await; assert!(ctx.get("money").is_none() && !ctx.to_string().contains("4321")); let ctx = t.get(&format!("/context/company/{}", id(&c))).await; assert!(ctx["money"]["currency"].is_string());
 }
@@ -145,4 +147,11 @@ async fn secrets_never_come_back() {
     let mut all = String::new(); for g in ["/r/signing_providers", "/org/signing", "/org/export", "/schema"] { all += &String::from_utf8_lossy(&t.bytes(g).await.bytes); } assert!(!all.contains("hush-hush") && !all.contains("quiet-please") && !all.contains("v1:"), "a secret came back");
     let mut tx = t.system().await; let raw: String = sqlx::query_scalar("select client_secret || (select sms_secret || identity from signing_settings) from signing_secrets").fetch_one(&mut *tx.c).await.unwrap(); assert!(!raw.contains("hush") && !raw.contains("quiet")); let _ = uid(&t.org);
     let m = t.member("max", "member", &[]).await; m.fails(Method::GET, "/org/signing", Value::Null, 403).await; m.fails(Method::PUT, &format!("/signing-providers/{}/secret", id(&p)), json!({"client_secret": "x"}), 403).await;
+}
+
+#[tokio::test]
+async fn pictures_need_to_be_yours_to_show() {
+    let t = boot().await; let m = t.member("max", "member", &[]).await; let up = async |w: &T| { let (ty, b) = sign::form(&[], "x.png", &base64::Engine::decode(&base64::engine::general_purpose::STANDARD, sign::PIXEL.split(',').nth(1).unwrap()).unwrap()); let r = Request::post("/api/v1/files").header("cookie", &w.cookie).header("x-keystead", "1").header("content-type", ty).body(Body::from(b)).unwrap(); let r = w.router.clone().oneshot(r).await.unwrap(); let v: Value = serde_json::from_slice(&axum::body::to_bytes(r.into_body(), 1 << 24).await.unwrap()).unwrap(); id(&v).to_string() };
+    let (hers, his) = (up(&t).await, up(&m).await); let with = |f: &str| json!({"title": "x", "content": {"type": "doc", "content": [{"type": "image", "attrs": {"src": format!("/api/v1/files/{f}/content")}}]}});
+    m.post("/r/agreements", with(&his)).await; m.fails(Method::POST, "/r/agreements", with(&hers), 422).await; m.fails(Method::POST, "/r/agreement_templates", json!({"name": "x", "content": with(&hers)["content"]}), 422).await;
 }

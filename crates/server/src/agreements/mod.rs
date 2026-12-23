@@ -7,7 +7,7 @@ pub mod evidence;
 mod fields;
 mod finish;
 mod fit;
-mod freeze;
+pub mod freeze;
 pub mod jobs;
 mod links;
 mod paper;

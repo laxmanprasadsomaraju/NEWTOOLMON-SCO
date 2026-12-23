@@ -107,13 +107,13 @@ pub async fn pdf(tx: &mut Tx, app: &App, a: &Agreement, d: &Draft, watermark: Op
     let brand = paper::brand(tx).await?; let images = images(tx, app, &d.content).await?;
     paper::render(paper::Doc { title: a.title.clone(), subtitle: a.number.clone(), language: a.language.clone(), content: paper::nodes(&d.content, &fs), quote: d.quote.as_ref().map(quote_on_paper), images, watermark: watermark.map(str::to_string), footer: Some([a.number.clone().unwrap_or_default(), brand.name.clone()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ")), ..Default::default() }, brand).await
 }
-/// Pictures in the text are files of ours; nothing is fetched from elsewhere.
+/// Pictures in the text are files of ours; nothing is fetched from elsewhere. Who may use them was checked when they were put in.
 async fn images(tx: &mut Tx, app: &App, v: &Value) -> Result<std::collections::BTreeMap<String, Vec<u8>>> {
     let mut out = std::collections::BTreeMap::new();
     for n in content::nodes(v, "image") {
         let Some(src) = n["attrs"]["src"].as_str() else { continue };
-        let Some(f) = src.split_once("/files/").and_then(|(_, r)| r.split('/').next()).and_then(|s| s.parse::<Uuid>().ok()) else { continue };
-        if files::may_open(tx, f).await? && let Ok(b) = files::bytes(tx, app, f).await { out.insert(src.to_string(), b); }
+        let Some(f) = content::picture(src) else { continue };
+        if let Ok(b) = files::bytes(tx, app, f).await { out.insert(src.to_string(), b); }
     }
     Ok(out)
 }

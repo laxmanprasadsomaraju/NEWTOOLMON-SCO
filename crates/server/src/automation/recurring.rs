@@ -7,14 +7,20 @@ use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 /// Save-time check. The rule later creates items unattended, so whoever saves it must be able to create them now.
-pub async fn check(tx: &mut Tx, body: &Map<String, Value>, old: Option<&Value>) -> Result<()> {
+pub async fn check(tx: &mut Tx, body: &mut Map<String, Value>, old: Option<&Value>) -> Result<()> {
     let get = |k: &str| body.get(k).or_else(|| old.and_then(|o| o.get(k))).cloned().unwrap_or_default();
     if get("kind") != "item" { return Ok(()); }
     let rule = get("rrule");
     if !rule.is_null() { recur::next_date(&rule, chrono::Utc::now().date_naive()).map_err(|m| Error::Field { field: "rrule".into(), message: m })?; }
+    let mut fixed = None;
+    // "Monthly" from the 31st means month ends. Without the day it would stick at the 28th after February.
+    if matches!(rule["freq"].as_str(), Some("monthly" | "yearly")) && rule["day"].is_null() && let Some(d) = get("next_run").as_str().and_then(|s| s.parse::<NaiveDate>().ok()) {
+        let mut r = rule.clone(); r["day"] = chrono::Datelike::day(&d).into(); fixed = Some(r);
+    }
     let t = get("template");
     let Some(board) = t["board_id"].as_str().and_then(|s| s.parse::<Uuid>().ok()) else { return field("template", "Choose a board") };
     if !t["name"].as_str().is_some_and(|n| !n.trim().is_empty()) { return field("template", "Name the item"); }
+    if let Some(r) = fixed { body.insert("rrule".into(), r); }
     platform::need_board_editor(tx, board).await
 }
 

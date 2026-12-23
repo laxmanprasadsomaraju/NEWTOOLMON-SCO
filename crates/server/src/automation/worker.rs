@@ -216,7 +216,10 @@ async fn schedules(app: &App) -> Result<()> {
         let Some((org, id, slot)) = row else { return Ok(()) };
         let mut tx = enter(c, Who { depth: 1, ..Who::system(org, "automation") }).await?;
         let auto = engine::load(&mut tx, id).await?;
-        let next = next_slot(&mut tx, &auto.trigger, Utc::now()).await?;
+        // Spaced from the slot that fired, not from when this got round to it. Slots missed while down are skipped.
+        let now = Utc::now(); let mut next = next_slot(&mut tx, &auto.trigger, slot).await?;
+        for _ in 0..500 { if next > now { break; } next = next_slot(&mut tx, &auto.trigger, next).await?; }
+        if next <= now { next = next_slot(&mut tx, &auto.trigger, now).await?; }
         // Moved on first and separately from the work's outcome, so a broken automation can't spin.
         sqlx::query("update automations set next_run_at = $2 where id = $1").bind(id).bind(next).execute(&mut *tx.c).await?;
         sqlx::query("savepoint slot").execute(&mut *tx.c).await?;

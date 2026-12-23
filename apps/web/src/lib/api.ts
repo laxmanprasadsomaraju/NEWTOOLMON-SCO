@@ -13,7 +13,7 @@ async function call<T>(method: string, path: string, body?: unknown, headers?: R
 }
 export const api = {
   get: <T>(p: string) => call<T>('GET', p), post: <T>(p: string, b?: unknown) => call<T>('POST', p, b), patch: <T>(p: string, b: unknown, h?: Record<string, string>) => call<T>('PATCH', p, b, h),
-  put: <T>(p: string, b?: unknown) => call<T>('PUT', p, b), del: <T = void>(p: string) => call<T>('DELETE', p),
+  put: <T>(p: string, b?: unknown, h?: Record<string, string>) => call<T>('PUT', p, b, h), del: <T = void>(p: string) => call<T>('DELETE', p),
 }
 /** Query string from an object; skips empty values and JSON-encodes objects such as filters. */
 export function qs(o: Record<string, unknown>) {

@@ -48,7 +48,7 @@ pub async fn before_write(tx: &mut Tx, b: &mut Body, old: Option<&Value>) -> Res
         if !changes(b, old, "minutes") && (old.is_none() || changes(b, old, "started_at") || changes(b, old, "ended_at")) { b.insert("minutes".into(), json!((t - f).num_minutes())); }
     }
     range(b, "minutes", 0, 100_000)?;
-    if old.is_none() && !b.contains_key("date") { let d: NaiveDate = sqlx::query_scalar("select org_date(coalesce($1, now()))").bind(from.map(|f| f.with_timezone(&Utc))).fetch_one(&mut *tx.c).await?; b.insert("date".into(), json!(d)); }
+    if !b.contains_key("date") && (old.is_none() || (from.is_some() && changes(b, old, "started_at"))) { let d: NaiveDate = sqlx::query_scalar("select org_date(coalesce($1, now()))").bind(from.map(|f| f.with_timezone(&Utc))).fetch_one(&mut *tx.c).await?; b.insert("date".into(), json!(d)); }
     let (Some(user), Some(on)) = (id(after(b, old, "user_id")), date(after(b, old, "date"))) else { return field("date", "A person and a date are required") };
     if old.is_none() || changes(b, old, "user_id") || changes(b, old, "date") { open_period(tx, user, on).await?; }
 

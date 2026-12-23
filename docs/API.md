@@ -70,8 +70,15 @@ Widgets `{type:number|bar|line|area|pie|donut|stacked_bar|battery|table|progress
 `GET /ontology` → `{objects:[{key,name,plural,icon,color,description,synonyms,certified,source,properties,count}],links:[{key,name,inverse_name,from,to,cardinality,builtin,via}]}` · `GET /ontology/export?format=json-ld|json` · `GET /graph/{type}/{id}?depth=1..3` → `{nodes:[{id,type,title}],edges:[{from,to,key,name}]}`
 
 ## Migration (module `migrate`)
-`POST /import/analyze` multipart `{file,source?}` or `{source,credentials}` → `{job_id,kind,tables:[{name,columns:[{name,sample,suggested_type,suggested_target}],rows}]}`
-`POST /import/{job_id}/run {mapping}` → `{job_id}` · `GET /import/{job_id}` progress · `POST /import/{job_id}/rollback` · `GET /import/sources`
-`POST /import/bundle` idempotent JSON upsert by external id: `{source,records:[{type:"company"|"item"|…,external_id,data,refs?:{company_id:{type,external_id}}}]}`
+See `docs/MIGRATING.md`. Jobs are visible to their creator and admins. `status`: analyzing draft running done failed rolled_back.
+`GET /import/sources` → `[{key,label,description,kind:file|api,accept?,help?,fields?:[{name,label,type:text|password,required,help}]}]`
+`POST /import/analyze` multipart `{file,source?}` or `{source,credentials:{…},options?:{include_comments?}}` → Job. Long pulls answer `analyzing`; poll.
+`GET /import/{id}` → Job `{id,job_id,source,name,kind,status,tables:[{name,rows,suggested_target,columns:[{name,sample:[…],suggested_type,suggested_target}]}],people:[{value,user_id,name}],mapping,stats:{total,processed,created,updated,skipped,failed,warnings},errors:[{table,row,column,message,severity:error|warning}],created_at,finished_at}` · `GET /import?limit` → `{data:[Job without tables, people and mapping],total}`
+`POST /import/{id}/suggest {table,target,board_id?}` → `{columns:{name:{target,type?}}}`
+`POST /import/{id}/run {mapping:{tables?:{name:{target:"board"|"skip"|resource,board_id?,workspace_id?,board_name?,match_by?,month_first?,columns:{name:target|{target,type?}}}},people?:{value:user_id|null}}}` → 202 `{job_id}`. Anything left out uses the suggestion; if `tables` is given, only those are imported.
+Column targets — board: `name group parent id description comment new skip` or a column key (`field:<key>` if the key is one of those words); resource: a field, `id new skip`, `new` creates a custom field, admins only, `name` (contacts), `hours` (time_entries), `line:<field> paid` (documents).
+`POST /import/{id}/rollback` → `{deleted:{type:n},kept}`; 409 unless done or failed. Updates to records that already existed are not undone.
+`POST /import/bundle {source,records:[{type,external_id,data,refs?:{field:{type,external_id}}}],dry_run?}` → `{created,updated,unchanged,failed,errors:[{index,type,external_id,field,message,severity}],ids:[{type,external_id,id}],dry_run}`. Idempotent, any order, ≤5000 records. Types: any resource, plus `board group column item comment`.
 
-`GET /openapi.json` · `POST /mcp` Model Context Protocol (streamable HTTP)
+`POST /mcp` Model Context Protocol, streamable HTTP, stateless JSON. Protocol versions 2026-07-28 (per-request `_meta`), 2025-11-25, 2025-06-18, 2025-03-26. Tools run with the caller's own token. Read-only tokens may also POST to `/mcp`, `/query` and `/boards/{id}/items/query`.
+`GET /openapi.json`

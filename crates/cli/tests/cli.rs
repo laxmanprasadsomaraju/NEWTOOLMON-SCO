@@ -1,0 +1,91 @@
+//! Runs the real binary against a real server on a free port.
+#[path = "../../server/tests/common/mod.rs"] mod common;
+use axum::{Json, Router, routing::{get, post}};
+use common::{T, boot};
+use serde_json::{Value, json};
+use std::{path::PathBuf, process::Stdio};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+struct Cli { url: String, token: String, dir: PathBuf }
+impl Drop for Cli { fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.dir); } }
+struct Out { code: i32, out: String, err: String }
+async fn listen(r: Router) -> String { let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap(); let u = format!("http://{}", l.local_addr().unwrap()); tokio::spawn(async move { axum::serve(l, r).await.unwrap() }); u }
+async fn cli(t: &T, scope: &str) -> Cli {
+    let token = format!("ks_pat_{}", uuid::Uuid::new_v4().simple());
+    let mut tx = keystead_server::ctx::Tx::begin(&t.app.pool, keystead_server::ctx::Who::system(t.org.parse().unwrap(), "system")).await.unwrap();
+    sqlx::query("insert into api_tokens (org_id, user_id, name, token_hash, prefix, scope) values (cur_org(),$1::uuid,'t',$2,'ks_pat',$3)").bind(&t.user).bind(keystead_server::ctx::hash_token(&token)).bind(scope).execute(&mut *tx.c).await.unwrap(); tx.commit().await.unwrap();
+    Cli { url: listen(t.router.clone()).await, token, dir: dir() }
+}
+fn dir() -> PathBuf { let d = std::env::temp_dir().join(format!("ks_cli_{}", uuid::Uuid::new_v4().simple())); std::fs::create_dir(&d).unwrap(); d }
+impl Cli {
+    fn cmd(&self, args: &[&str]) -> tokio::process::Command { let mut c = tokio::process::Command::new(env!("CARGO_BIN_EXE_keystead")); c.args(args).env("KEYSTEAD_CONFIG_DIR", &self.dir).env_remove("KEYSTEAD_ALLOW_HTTP").env("KEYSTEAD_URL", &self.url).env("KEYSTEAD_TOKEN", &self.token).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true); c }
+    async fn finish(mut c: tokio::process::Command, input: &str) -> Out { let mut p = c.spawn().unwrap(); let _ = p.stdin.take().unwrap().write_all(input.as_bytes()).await; let o = p.wait_with_output().await.unwrap(); Out { code: o.status.code().unwrap(), out: String::from_utf8(o.stdout).unwrap(), err: String::from_utf8(o.stderr).unwrap() } }
+    async fn run(&self, args: &[&str]) -> Out { Self::finish(self.cmd(args), "").await }
+    async fn json(&self, args: &[&str]) -> Value { let mut a = vec!["--json"]; a.extend(args); let o = self.run(&a).await; assert_eq!(o.code, 0, "{args:?}: {}", o.err); serde_json::from_str(&o.out).unwrap() }
+    fn file(&self, name: &str, body: &str) -> String { let p = self.dir.join(name); std::fs::write(&p, body).unwrap(); p.display().to_string() }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn records_from_creation_to_deletion() {
+    let t = boot().await; let c = cli(&t, "write").await;
+    let v = c.json(&["create", "companies", "name=Globex", "phone=0123", "payment_terms_days=30", "tags=a, b", "custom.tier=gold"]).await; assert_eq!((&v["phone"], &v["payment_terms_days"], &v["tags"], &v["custom"]["tier"]), (&json!("0123"), &json!(30), &json!(["a", "b"]), &json!("gold"))); let id = v["id"].as_str().unwrap();
+    let v = c.json(&["update", "companies", id, "phone="]).await; assert!(v["phone"].is_null());
+    c.json(&["create", "companies", "--data", r#"{"name":"Evil \u001b[2J Corp"}"#]).await;
+    let o = c.run(&["list", "companies", "--sort", "-name"]).await; assert!(o.out.starts_with("NAME") && o.out.contains(id) && !o.out.contains('\u{1b}'), "{}", o.out);
+    let v = c.json(&["list", "companies", "--filter", r#"{"field":"name","op":"eq","value":"Globex"}"#]).await; assert_eq!(v["total"], 1);
+    assert!(c.run(&["schema", "companies"]).await.out.contains("required")); assert!(c.run(&["get", "companies", id]).await.out.contains("Globex"));
+    assert_eq!(c.run(&["delete", "companies", id]).await.code, 0); let o = c.run(&["get", "companies", id]).await; assert_eq!((o.code, o.out.as_str()), (4, "")); assert!(o.err.contains("not found"));
+    let v = c.json(&["call", "list_records", "--args", r#"{"resource":"companies"}"#]).await; assert_eq!(v["total"], 1); assert!(c.run(&["tools"]).await.out.contains("query_items")); assert_eq!(c.json(&["tools", "search"]).await["effect"], "read");
+    c.json(&["time", "log", "1h30m", "--note", "Review", "--date", "2026-01-05"]).await; assert_eq!(t.get("/r/time_entries").await["data"][0]["minutes"], 90);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn exit_codes_and_sign_in() {
+    let t = boot().await; let c = cli(&t, "read").await;
+    assert_eq!(c.run(&["create", "companies", "name=X"]).await.code, 1); assert_eq!(c.run(&["create", "companies", "nme=X"]).await.code, 2); assert_eq!(c.run(&["frobnicate"]).await.code, 2); assert_eq!(c.run(&["list", "nothings"]).await.code, 4);
+    let o = Cli { url: c.url.clone(), token: "bad".into(), dir: dir() }.run(&["whoami"]).await; assert_eq!(o.code, 3); let o = Cli { url: "http://127.0.0.1:1".into(), token: "x".into(), dir: dir() }.run(&["whoami"]).await; assert_eq!(o.code, 5, "{}", o.err);
+    let bare = |args: &[&str]| { let mut k = c.cmd(args); k.env_remove("KEYSTEAD_URL").env_remove("KEYSTEAD_TOKEN"); k };
+    assert_eq!(Cli::finish(bare(&["whoami"]), "").await.code, 3);
+    let o = Cli::finish(bare(&["login", "--url", "http://work.example.com"]), "tok\n").await; assert_eq!(o.code, 2); assert!(o.err.contains("isn't encrypted"));
+    let o = Cli::finish(bare(&["login", "--url", &c.url]), &format!("{}\n", c.token)).await; assert_eq!(o.code, 0, "{}", o.err); assert!(!o.out.contains(&c.token));
+    #[cfg(unix)] { use std::os::unix::fs::PermissionsExt; assert_eq!(std::fs::metadata(c.dir.join("config.json")).unwrap().permissions().mode() & 0o777, 0o600); }
+    let o = Cli::finish(bare(&["whoami"]), "").await; assert_eq!(o.code, 0); assert!(o.out.contains("owner@example.com") && o.out.contains("Acme"), "{}", o.out);
+    // A saved token never goes to a server named by the environment.
+    let mut k = bare(&["whoami"]); k.env("KEYSTEAD_URL", "http://127.0.0.1:1"); assert_eq!(Cli::finish(k, "").await.code, 3);
+    assert_eq!(Cli::finish(bare(&["logout"]), "").await.code, 0); assert_eq!(Cli::finish(bare(&["whoami"]), "").await.code, 3); assert!(Cli::finish(bare(&["completions", "bash"]), "").await.out.contains("keystead"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn imports_files_and_bundles() {
+    let t = boot().await; let c = cli(&t, "write").await; let f = c.file("people.csv", "First name,Last name,Email\nAda,Lovelace,ada@x.io\nAlan,Turing,alan@x.io\n");
+    let o = c.run(&["import", "file", &f, "--preview"]).await; assert_eq!(o.code, 0, "{}", o.err); assert!(o.out.contains("first_name") && o.err.contains("2 rows")); assert_eq!(t.get("/r/contacts").await["total"], 0);
+    let v = c.json(&["import", "file", &f, "--yes"]).await; assert_eq!(v["stats"]["created"], 2); let id = v["id"].as_str().unwrap(); assert!(c.run(&["import", "list"]).await.out.contains(id)); assert!(c.run(&["import", "status", id]).await.out.contains("created 2"));
+    let o = c.run(&["import", "rollback", id]).await; assert!(o.out.contains("2 contact"), "{}", o.out); assert_eq!(t.get("/r/contacts").await["total"], 0);
+    let bad = c.file("time.csv", "User,Date,Hours,Description\nghost@x.io,2026-01-05,2,Boo\n"); let o = c.run(&["import", "file", &bad, "--into", "time_entries", "-y"]).await; assert_eq!(o.code, 1); assert!(o.err.contains("isn't a member"), "{}", o.err);
+    let b = c.file("b.json", r#"{"source":"old","records":[{"type":"company","external_id":1,"data":{"name":"Acme"}}]}"#);
+    assert!(c.run(&["import", "bundle", &b, "--dry-run"]).await.out.contains("Dry run. Created 1")); assert_eq!(c.run(&["import", "bundle", &b]).await.code, 0); assert_eq!(c.json(&["import", "bundle", &b]).await["unchanged"], 1); assert!(c.run(&["import", "sources"]).await.out.contains("csv"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn agent_over_pipes() {
+    let t = boot().await; let c = cli(&t, "write").await; let mut p = c.cmd(&["mcp"]).spawn().unwrap(); let mut i = p.stdin.take().unwrap(); let mut o = BufReader::new(p.stdout.take().unwrap()).lines();
+    let mut ask = async |m: Value| { i.write_all(format!("{m}\n").as_bytes()).await.unwrap(); serde_json::from_str::<Value>(&o.next_line().await.unwrap().unwrap()).unwrap() };
+    let v = ask(json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "c", "version": "1"}}})).await; assert_eq!(v["result"]["serverInfo"]["name"], "keystead");
+    let v = ask(json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "create_record", "arguments": {"resource": "companies", "data": {"name": "Pipe"}}}})).await; assert_eq!(v["result"]["structuredContent"]["name"], "Pipe");
+    let v = ask(json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "get_schema", "arguments": {}, "_meta": {"io.modelcontextprotocol/protocolVersion": "2026-07-28"}}})).await; assert_eq!((&v["id"], &v["result"]["resultType"]), (&json!(3), &json!("complete")));
+    i.write_all(b"not json\n").await.unwrap(); drop(i); let v: Value = serde_json::from_str(&o.next_line().await.unwrap().unwrap()).unwrap(); assert_eq!(v["error"]["code"], -32700); assert!(o.next_line().await.unwrap().is_none()); assert!(p.wait().await.unwrap().success());
+    let c = Cli { url: c.url.clone(), token: "revoked".into(), dir: dir() }; let o = Cli::finish(c.cmd(&["mcp"]), "{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"ping\"}\n").await; let v: Value = serde_json::from_str(&o.out).unwrap(); assert_eq!((&v["id"], &v["error"]["code"]), (&json!(9), &json!(-32603)));
+}
+
+/// Board routes belong to another module, so this checks the client against the shapes in docs/API.md.
+#[tokio::test(flavor = "multi_thread")]
+async fn board_commands_translate_names_to_ids() {
+    let b = json!({"board": {"id": "b1", "name": "Website"}, "groups": [{"id": "g1", "name": "Doing"}], "columns": [{"key": "status", "name": "Status", "type": "status", "scope": "item", "settings": {"options": [{"id": "o1", "label": "Done"}]}}, {"key": "due", "name": "Due date", "type": "date", "scope": "item", "settings": {}}, {"key": "owner", "name": "Owner", "type": "people", "scope": "item", "settings": {"multiple": true}}]});
+    let r = Router::new().route("/api/v1/boards", get(|| async { Json(json!([{"id": "b1", "name": "Website"}, {"id": "b2", "name": "Twin"}, {"id": "b3", "name": "twin"}])) })).route("/api/v1/boards/b1", get(move || async move { Json(b) }))
+        .route("/api/v1/org/members", get(|| async { Json(json!([{"user_id": "u1", "email": "a@x.io", "name": "Ann"}])) })).route("/api/v1/boards/b1/items", post(|Json(b): Json<Value>| async { Json(b) }))
+        .route("/api/v1/boards/b1/items/query", post(|Json(b): Json<Value>| async move { assert_eq!(b["group_id"], "g1"); Json(json!({"data": [{"id": "i1", "name": "Header", "cells": {"status": "o1", "due": {"date": "2026-02-01"}}}], "total": 1})) }));
+    let c = Cli { url: listen(r).await, token: "t".into(), dir: dir() };
+    let v = c.json(&["items", "create", "website", "Fix header", "status=done", "Due date=2026-02-01", "owner=a@x.io", "--group", "doing"]).await; assert_eq!(v, json!({"name": "Fix header", "cells": {"status": "o1", "due": {"date": "2026-02-01"}, "owner": [{"id": "u1", "kind": "user"}]}, "group_id": "g1"}));
+    let o = c.run(&["items", "list", "Website", "--group", "Doing"]).await; assert!(o.out.contains("Done") && o.out.contains("2026-02-01") && o.out.contains("i1"), "{}{}", o.out, o.err);
+    let o = c.run(&["items", "create", "Website", "X", "status=Nope"]).await; assert_eq!(o.code, 2); assert!(o.err.contains("Options: Done")); assert_eq!(c.run(&["items", "list", "Twin"]).await.code, 2); assert_eq!(c.run(&["boards", "Missing"]).await.code, 4); assert!(c.run(&["boards", "b1"]).await.out.contains("Due date"));
+}

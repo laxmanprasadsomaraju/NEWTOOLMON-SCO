@@ -1,0 +1,214 @@
+//! The agent tool table. One entry per tool says what it does, what it takes and which HTTP call it is,
+//! so the MCP server, `keystead mcp` and `keystead call` can never disagree with the API or each other.
+//!
+//! Parameter DSL: `name:type` with `!` = required. Types: string int number bool object any strings objects enum(a|b).
+//! `{name}` in the path takes that argument; the rest go to the query string for GET/DELETE, else the JSON body.
+//! `$resource`, `$filter` and `$cells` stand for the long shared descriptions.
+use serde_json::{Map, Value, json};
+use std::sync::LazyLock;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Effect { Read, /** Adds or changes data. */ Write, /** Can remove or overwrite data. */ Destructive }
+
+#[derive(Debug, Clone, Copy)]
+pub enum Body { /** Every remaining argument, by name. */ Rest, /** This argument's value is the whole body. */ Arg(&'static str) }
+
+#[derive(Debug, Clone)]
+pub struct Param { pub name: &'static str, pub ty: Ty, pub required: bool, pub help: &'static str }
+#[derive(Debug, Clone, PartialEq)]
+pub enum Ty { String, Int, Number, Bool, Object, Any, Strings, Objects, Enum(Vec<&'static str>) }
+
+#[derive(Debug, Clone)]
+pub struct Tool {
+    pub name: &'static str, pub title: &'static str, pub description: &'static str,
+    pub method: &'static str, pub path: &'static str, pub effect: Effect, pub idempotent: bool,
+    pub body: Body, pub params: Vec<Param>,
+    /// Arguments the tool always sends, e.g. a small page size that suits a model's context.
+    pub defaults: &'static [(&'static str, i64)],
+}
+
+/// An HTTP call relative to `/api/v1`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Call { pub method: &'static str, pub path: String, pub body: Option<Value> }
+
+fn params(spec: &'static [(&'static str, &'static str)]) -> Vec<Param> {
+    spec.iter().map(|(sig, help)| {
+        let (name, ty) = sig.split_once(':').unwrap_or_else(|| panic!("bad parameter `{sig}`"));
+        let (ty, required) = match ty.strip_suffix('!') { Some(t) => (t, true), None => (ty, false) };
+        let ty = match ty {
+            "string" => Ty::String, "int" => Ty::Int, "number" => Ty::Number, "bool" => Ty::Bool, "object" => Ty::Object, "any" => Ty::Any, "strings" => Ty::Strings, "objects" => Ty::Objects,
+            o => Ty::Enum(o.strip_prefix("enum(").and_then(|x| x.strip_suffix(')')).unwrap_or_else(|| panic!("bad type `{o}`")).split('|').collect()),
+        };
+        Param { name, ty, required, help }
+    }).collect()
+}
+
+macro_rules! tools { ($( $name:literal $title:literal $effect:ident $method:literal $path:literal $(body $arg:literal)? $(defaults $d:tt)? $desc:literal { $($sig:literal $help:literal)* } )*) => {
+    vec![$({
+        #[allow(unused_mut, unused_assignments)] let (mut body, mut defaults) = (Body::Rest, &[] as &'static [(&'static str, i64)]);
+        $( body = Body::Arg($arg); )?
+        $( defaults = &$d; )?
+        Tool { name: $name, title: $title, description: $desc, method: $method, path: $path, effect: Effect::$effect,
+            idempotent: matches!($method, "GET" | "PATCH" | "PUT" | "DELETE") || matches!(Effect::$effect, Effect::Read), body, params: params(&[$(($sig, $help)),*]), defaults }
+    }),*]
+}}
+
+const FILTER: &str = r#"Filter tree, e.g. {"and":[{"field":"status","op":"eq","value":"active"},{"or":[…]}]}. A single {"field","op","value"} also works; {"not":…} negates. ops: eq ne gt gte lt lte contains not_contains starts_with in not_in (value: list) empty not_empty (no value) between ([from,to]) within (dates: today tomorrow yesterday overdue this_week next_week last_week this_month next_month last_month this_year, {"next_days":7}, {"last_days":30})."#;
+const RESOURCE: &str = "Resource key such as companies, contacts, deals, projects, time_entries, documents, products, goals. get_schema lists them all.";
+const CELLS: &str = r#"Values keyed by column key (from get_board). Shapes: text/long_text/link/email/phone "string"; number/rating/progress 12.5; status or single dropdown "optionId" (ids are in the column's settings.options, not the label); tags and multi dropdown ["optionId"]; checkbox true; date {"date":"2026-01-31","time":"09:00"}; timeline {"start","end"}; people [{"id":"userId","kind":"user"}]; relation ["itemId"]; dependency [{"id":"itemId","type":"FS","lag":0}]; record ["recordId"]. null clears a value. Formula, mirror, rollup and time_tracking columns are read-only."#;
+
+pub static TOOLS: LazyLock<Vec<Tool>> = LazyLock::new(|| {
+    let mut t = tools! {
+    // ── orientation ──
+    "whoami" "Who am I" Read "GET" "/auth/me" "Returns the signed-in user, organisation (currency, timezone, work week), role and which modules can be read or written. Call this first to learn whose data you are working with and to get your own user id." {}
+    "get_schema" "List record types and fields" Read "GET" "/schema" "Lists every record type (resource) you can read with its fields, types, required and read-only flags, and whether you may write it. Call it before creating or filtering records so field names and enum values are right." {}
+    "search" "Search everything" Read "GET" "/search" "Full-text search across items, boards, docs, companies, contacts, deals, projects and documents. Use it to turn a name the user mentions into an id." { "q:string!" "Words to look for." "types:string" "Comma-separated types to limit to, e.g. item,company,project." }
+    "list_people" "List people" Read "GET" "/people" "Lists the people in the organisation with their ids. Use it to resolve a name to a user id before assigning work." {}
+    // ── records ──
+    "list_records" "List records" Read "GET" "/r/{resource}" defaults [("limit", 25)] "Lists records of one type with filtering, search, sorting and paging. Returns {data,total}. References are ids; their names are in each row's `_labels`." { "resource:string!" "$resource" "filter:object" "$filter" "q:string" "Text search over the record's text fields." "sort:string" "Comma-separated fields, `-` prefix for descending, e.g. -created_at,name." "limit:int" "Page size, 25 by default, 1000 at most." "offset:int" "Rows to skip." "trashed:bool" "List deleted records instead." }
+    "get_record" "Get a record" Read "GET" "/r/{resource}/{id}" "Gets one record by id, with the names of referenced records in `_labels`." { "resource:string!" "$resource" "id:string!" "Record id." }
+    "create_record" "Create a record" Write "POST" "/r/{resource}" body "data" "Creates one record. Check get_schema for the fields. Dates are YYYY-MM-DD, date-times RFC 3339, money plain numbers, references ids of existing records. Custom field values go under `custom`. For board items use create_item instead." { "resource:string!" "$resource" "data:object!" "Field values, e.g. {\"name\":\"Globex\",\"kind\":\"client\"}." }
+    "update_record" "Update a record" Destructive "PATCH" "/r/{resource}/{id}" body "data" "Changes the given fields of one record and leaves the rest alone. null clears an optional field." { "resource:string!" "$resource" "id:string!" "Record id." "data:object!" "Only the fields to change." }
+    "delete_record" "Delete a record" Destructive "DELETE" "/r/{resource}/{id}" "Moves one record to the trash. It can be brought back with restore_record." { "resource:string!" "$resource" "id:string!" "Record id." }
+    "restore_record" "Restore a record" Write "POST" "/r/{resource}/{id}/restore" "Brings a deleted record back from the trash." { "resource:string!" "$resource" "id:string!" "Record id." }
+    // ── boards ──
+    "list_boards" "List boards" Read "GET" "/boards" "Lists the boards you can open, with ids and workspace." { "workspace_id:string" "Only boards in this workspace." "archived:bool" "List archived boards instead." }
+    "get_board" "Get a board's structure" Read "GET" "/boards/{id}" "Returns a board with its groups, columns (key, type and settings, including status option ids), views and members. Always call this before reading or writing cells: cells are keyed by column key and statuses are option ids." { "id:string!" "Board id." }
+    "create_board" "Create a board" Write "POST" "/boards" "Creates a board, optionally from a template key or id." { "name:string!" "Board name." "workspace_id:string!" "Workspace id; list_records with resource=workspaces shows them." "template:string" "Template key or id." "visibility:enum(main|private|shareable)" "main = everyone in the workspace, private = invited people only." "item_name:string" "What a row is called, e.g. Task, Bug, Candidate." "folder_id:string" "Folder id." "object_type_id:string" "Ontology object type the rows represent." }
+    "create_group" "Add a group to a board" Write "POST" "/boards/{board_id}/groups" "Adds a group (a section of rows) to a board." { "board_id:string!" "Board id." "name:string!" "Group name." "color:string" "Hex colour, e.g. #30a46c." }
+    "create_column" "Add a column to a board" Write "POST" "/boards/{board_id}/columns" "Adds a column. Types: text long_text number status dropdown tags people date timeline checkbox link email phone rating progress relation dependency record formula mirror rollup time_tracking file country location color hour week timezone vote doc button auto_number created_log updated_log." { "board_id:string!" "Board id." "name:string!" "Column name." "type:string!" "Column type." "settings:object" "status: {\"options\":[{\"id\",\"label\",\"color\",\"done\"}]}; dropdown: the same plus \"multiple\"; number: {\"unit\",\"decimals\",\"footer\"}; relation: {\"board_ids\":[…],\"multiple\":true}; formula: {\"expression\"}." "scope:enum(item|subitem)" "Whether rows or subitems get the column. Default item." "after:string" "Id of the column to insert after." }
+    "query_items" "Query board items" Read "POST" "/boards/{board_id}/items/query" defaults [("limit", 25)] "Finds items on one board. Returns {data,total}; each item has cells and computed values keyed by column key. Filter on column keys or name, group_id, created_at, updated_at, created_by, parent_id." { "board_id:string!" "Board id." "filter:object" "$filter" "q:string" "Text to find in names and text cells." "sort:objects" "[{\"field\":\"due\",\"desc\":false}]" "group_id:string" "Only this group." "parent_id:string" "Only subitems of this item." "include_subitems:bool" "Return subitems as rows too." "archived:bool" "Archived items instead." "limit:int" "Page size, 25 by default." "offset:int" "Rows to skip." }
+    "get_item" "Get an item" Read "GET" "/items/{id}" "Gets one item with cells, computed values and its version number." { "id:string!" "Item id." }
+    "create_item" "Create an item" Write "POST" "/boards/{board_id}/items" "Creates an item (task, bug, …) on a board, or a subitem when parent_id is given. Call get_board first for column keys and option ids." { "board_id:string!" "Board id." "name:string!" "Item name." "group_id:string" "Group to put it in; the first group by default." "parent_id:string" "Parent item id, to create a subitem." "cells:object" "$cells" }
+    "update_item" "Update an item" Destructive "PATCH" "/items/{id}" "Changes an item. Cells are merged: only the keys you send change." { "id:string!" "Item id." "name:string" "New name." "group_id:string" "Move to this group of the same board." "cells:object" "$cells" "version:int" "Version you read; the call fails with a conflict if someone changed the item since." }
+    "batch_update_items" "Update many items" Destructive "POST" "/items/batch" "Applies one action to up to 1000 items: update (with patch), move (patch {board_id,group_id}), archive, duplicate or delete." { "ids:strings!" "Item ids." "action:enum(update|delete|archive|move|duplicate)!" "What to do." "patch:object" "For update: {\"name\",\"group_id\",\"cells\"}. For move: {\"board_id\",\"group_id\"}." }
+    "move_item" "Move an item to another board" Destructive "POST" "/items/{id}/move" "Moves an item to another board. Values are carried over by matching columns; pass map to choose." { "id:string!" "Item id." "board_id:string!" "Destination board id." "group_id:string!" "Destination group id." "map:object" "Source column key → destination column key." }
+    "archive_item" "Archive an item" Destructive "POST" "/items/{id}/archive" "Hides an item from its board without deleting it." { "id:string!" "Item id." }
+    "my_work" "My work" Read "GET" "/my-work" "Everything assigned to you across boards, bucketed into overdue, today, this_week, next_week, later and no_date." {}
+    // ── collaboration ──
+    "list_comments" "List comments" Read "GET" "/updates" "Lists the comment thread on any object." { "object_type:string!" "item, project, deal, company, document, …" "object_id:string!" "Its id." }
+    "add_comment" "Add a comment" Write "POST" "/updates" "Posts a comment on any object. People in mentions are notified." { "object_type:string!" "item, project, deal, company, document, …" "object_id:string!" "Its id." "body_text:string!" "The comment, plain text." "parent_id:string" "Comment id to reply to." "mentions:strings" "User ids to notify." }
+    "get_activity" "Recent activity" Read "GET" "/events" defaults [("limit", 25)] "Who changed what, newest first, for one object or a whole board." { "object_type:string" "With object_id: history of one object." "object_id:string" "Object id." "board_id:string" "History of one board." "before:int" "Event id to page back from." "limit:int" "25 by default." }
+    "list_notifications" "Notifications" Read "GET" "/notifications" "Your notifications and the unread count." { "unread:bool" "Only unread ones." }
+    "mark_notifications_read" "Mark notifications read" Write "POST" "/notifications/read" "Marks notifications as read." { "ids:strings" "Notification ids." "all:bool" "Mark everything read." }
+    // ── docs ──
+    "create_doc" "Write a doc" Write "POST" "/r/docs" "Creates a document (meeting notes, brief, wiki page)." { "title:string!" "Title." "content_text:string" "Plain text, used for search and previews." "content:object" "Rich body as {\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"…\"}]}]}. Headings: {\"type\":\"heading\",\"attrs\":{\"level\":2},…}. Send the same words in content_text." "workspace_id:string" "Workspace to file it in." "parent_id:string" "Parent doc." "object_type:string" "Attach to an object of this type…" "object_id:string" "…with this id." "visibility:enum(main|private)" "private = only you." }
+    "read_doc" "Read a doc" Read "GET" "/r/docs/{id}" "Returns a doc with its rich content and plain text." { "id:string!" "Doc id." }
+    // ── time ──
+    "start_timer" "Start a timer" Write "POST" "/time/start" "Starts your timer on an item or project. A running timer is stopped and saved first." { "item_id:string" "Item to track." "project_id:string" "Project to track." "work_type_id:string" "Kind of work." "note:string" "What you are doing." }
+    "stop_timer" "Stop the timer" Write "POST" "/time/stop" "Stops your running timer and saves the time entry." {}
+    "current_timer" "Running timer" Read "GET" "/time/current" "Your running timer, if any." {}
+    "log_time" "Log time" Write "POST" "/r/time_entries" "Records time already spent. Defaults to you and today." { "minutes:int!" "Minutes worked, e.g. 90." "date:string" "YYYY-MM-DD." "item_id:string" "Item worked on." "project_id:string" "Project worked on." "work_type_id:string" "Kind of work." "note:string" "What was done." "billable:bool" "Default true." "user_id:string" "Someone else (managers only)." }
+    "get_planner" "Team capacity" Read "GET" "/planner" "Capacity, bookings, tasks and time off per person per day. Use it to answer who is free or overbooked." { "from:string!" "First day, YYYY-MM-DD." "to:string!" "Last day, YYYY-MM-DD." }
+    // ── sales documents & money ──
+    "get_document" "Get a quote, invoice or bill" Read "GET" "/documents/{id}/full" "A financial document with its lines, payments, company, project and the documents it came from or became. List documents with list_records resource=documents and a filter on kind and status." { "id:string!" "Document id." }
+    "set_document_lines" "Replace document lines" Destructive "PUT" "/documents/{id}/lines" body "lines" "Replaces all lines of a draft document and recalculates totals. Create the document first with create_record resource=documents and {\"kind\":\"quote\",\"company_id\"}." { "id:string!" "Document id." "lines:objects!" "[{\"name\",\"quantity\",\"unit\",\"unit_price\",\"unit_cost\",\"discount_pct\",\"tax_rate\",\"section\",\"description\",\"product_id\"}]. Percentages are whole numbers: 20 = 20%." }
+    "send_document" "Send a document" Destructive "POST" "/documents/{id}/send" "Emails the document to its contact and marks it sent. This contacts someone outside the organisation: confirm with the user first." { "id:string!" "Document id." }
+    "convert_document" "Convert a document" Write "POST" "/documents/{id}/convert" "Creates the next document from this one, e.g. quote → order or invoice, keeping the lineage." { "id:string!" "Source document id." "to:enum(quote|order|contract|invoice|prepayment_invoice|credit_note|purchase_order|bill)!" "Kind to create." "line_ids:strings" "Only these lines." "percent:number" "Only this share, e.g. 50 for a deposit." }
+    "record_payment" "Record a payment" Write "POST" "/documents/{id}/payments" "Records money received for an invoice or paid on a bill. The balance and status follow." { "id:string!" "Document id." "amount:number!" "Amount in the document's currency." "date:string" "YYYY-MM-DD, today by default." "method:enum(bank|card|cash|online|credit|other)" "How it was paid." "reference:string" "Bank reference." }
+    "invoice_from_work" "Invoice tracked work" Write "POST" "/invoices/from-work" "Drafts an invoice from a project's uninvoiced billable time and, optionally, expenses." { "project_id:string!" "Project id." "from:string!" "First day, YYYY-MM-DD." "to:string!" "Last day, YYYY-MM-DD." "group_by:enum(person|work_type|item|none)" "One line per…" "include_expenses:bool" "Add billable expenses." }
+    "get_project_financials" "Project financials" Read "GET" "/projects/{id}/financials" "Budget, quoted, hours, labour cost, expenses, invoiced, paid, work in progress and margin for one project, with breakdown by phase and person." { "id:string!" "Project id." }
+    // ── insight ──
+    "run_report" "Run a report" Read "GET" "/reports/{name}" "Runs a prebuilt business report. Returns columns, rows and totals." { "name:enum(utilization|billable|profitability|wip|revenue-forecast|revenue-recognition|receivables-aging|cash-flow|sales-pipeline|sales-performance|quoted-vs-actual|supplier-costs|time|team-performance|targets|detailed-financial)!" "Report." "from:string" "First day, YYYY-MM-DD." "to:string" "Last day, YYYY-MM-DD." "group_by:string" "Dimension, e.g. user, project, company, month." "project_id:string" "Only this project." "company_id:string" "Only this company." "user_id:string" "Only this person." }
+    "query_data" "Aggregate data" Read "POST" "/query" "Answers how many / how much questions over a board or record type: one measure, optional grouping and filter. E.g. {\"source\":\"deals\",\"measure\":{\"agg\":\"sum\",\"field\":\"value\"},\"group_by\":[{\"field\":\"stage_id\"}]}. Prefer it to listing rows and adding them up." { "source:string!" "Resource key, or board:<board id>." "measure:object!" "{\"agg\":\"count|sum|avg|min|max|median|count_distinct\",\"field\":\"…\"}; field is not needed for count." "group_by:objects" "[{\"field\":\"…\",\"bucket\":\"day|week|month|quarter|year\"}]; bucket is for dates." "filter:object" "$filter" "sort:any" "Order of the rows." "limit:int" "Rows to return." }
+    "metric_value" "Value of a defined metric" Read "GET" "/metrics/{key}/value" "Computes a metric the organisation has defined, so your number matches everyone else's. List them with list_records resource=metrics; prefer certified ones." { "key:string!" "Metric key." "group_by:string" "One of the metric's dimensions." "from:string" "First day, YYYY-MM-DD." "to:string" "Last day, YYYY-MM-DD." }
+    "get_ontology" "Business ontology" Read "GET" "/ontology" "The organisation's vocabulary: object types with synonyms and descriptions, and how they link (project belongs to company, item blocks item, …). Read it when the user's words don't match record type names." {}
+    "traverse_graph" "Explore connections" Read "GET" "/graph/{type}/{id}" "Walks the links around one object: a company's deals, projects, invoices, people. Returns nodes and edges." { "type:string!" "Object type, e.g. company, item, project." "id:string!" "Object id." "depth:int" "1 to 3 hops, 1 by default." }
+    "link_records" "Link two objects" Write "POST" "/r/links" "Creates a typed link between any two objects. Link types are in get_ontology." { "type_key:string!" "Link type key." "from_type:string!" "Type of the source object." "from_id:string!" "Its id." "to_type:string!" "Type of the target object." "to_id:string!" "Its id." }
+    // ── automation & import ──
+    "automation_catalog" "What automations can do" Read "GET" "/automations/catalog" "Trigger and action types with their fields, plus ready-made recipes. Read it before create_automation." {}
+    "create_automation" "Create an automation" Write "POST" "/automations" "Creates a rule: when trigger, if conditions, then actions in order. E.g. trigger {\"type\":\"status_changed\",\"column\":\"status\",\"to\":\"done\"}, actions [{\"type\":\"notify\",\"to\":\"…\",\"message\":\"{item.name} is done\"}]." { "name:string!" "Short name." "board_id:string" "Board it runs on; leave out for record triggers." "trigger:object!" "{\"type\",…} from automation_catalog." "conditions:object" "$filter" "actions:objects!" "[{\"type\",…}] in order. Text may use {item.name}, {column.key}, {user.name}, {today}." "enabled:bool" "Default true." }
+    "import_bundle" "Import records from another system" Destructive "POST" "/import/bundle" "Creates or updates many records of mixed types in one call, matched by your own ids, so sending the same bundle twice changes nothing. References between records use those ids in any order. Use dry_run to check first." { "source:string!" "Name of the system the ids come from; keep it the same every time." "records:objects!" "[{\"type\":\"company\",\"external_id\":\"C1\",\"data\":{\"name\":\"Acme\"}},{\"type\":\"contact\",\"external_id\":\"P1\",\"data\":{\"first_name\":\"Ann\"},\"refs\":{\"company_id\":{\"type\":\"company\",\"external_id\":\"C1\"}}}]. Also board, group, column, item (cells by column name, labels instead of option ids) and comment." "dry_run:bool" "Validate and report without saving." }
+};
+    for x in &mut t { for p in &mut x.params { p.help = match p.help { "$resource" => RESOURCE, "$filter" => FILTER, "$cells" => CELLS, o => o }; } }
+    t
+});
+
+pub fn get(name: &str) -> Option<&'static Tool> { TOOLS.iter().find(|t| t.name == name) }
+
+impl Tool {
+    /// JSON Schema (2020-12) of the arguments.
+    pub fn input_schema(&self) -> Value {
+        let props: Map<String, Value> = self.params.iter().map(|p| {
+            let mut v = match &p.ty {
+                Ty::String => json!({"type": "string"}), Ty::Int => json!({"type": "integer"}), Ty::Number => json!({"type": "number"}), Ty::Bool => json!({"type": "boolean"}),
+                Ty::Object => json!({"type": "object"}), Ty::Any => json!({}), Ty::Strings => json!({"type": "array", "items": {"type": "string"}}), Ty::Objects => json!({"type": "array", "items": {"type": "object"}}),
+                Ty::Enum(o) => json!({"type": "string", "enum": o}),
+            };
+            v["description"] = p.help.into(); (p.name.to_string(), v)
+        }).collect();
+        json!({"type": "object", "properties": props, "required": self.params.iter().filter(|p| p.required).map(|p| p.name).collect::<Vec<_>>(), "additionalProperties": false})
+    }
+
+    /// Checks the arguments and builds the HTTP call. Errors are written for the model that made the mistake.
+    pub fn call(&self, args: &Value) -> Result<Call, String> {
+        let empty = Map::new();
+        let args = match args { Value::Null => &empty, Value::Object(m) => m, _ => return Err("Arguments must be a JSON object".into()) };
+        if let Some(k) = args.keys().find(|k| !self.params.iter().any(|p| p.name == *k)) {
+            return Err(format!("Unknown argument `{k}`. {} takes: {}", self.name, if self.params.is_empty() { "no arguments".into() } else { self.params.iter().map(|p| p.name).collect::<Vec<_>>().join(", ") }));
+        }
+        let mut rest = Map::new();
+        for p in &self.params {
+            let v = args.get(p.name).filter(|v| !v.is_null());
+            let Some(v) = v else { if p.required { return Err(format!("Missing argument `{}`: {}", p.name, p.help)); } continue };
+            let ok = match &p.ty {
+                Ty::String => v.is_string(), Ty::Int => v.is_i64() || v.is_u64(), Ty::Number => v.is_number(), Ty::Bool => v.is_boolean(), Ty::Object => v.is_object(), Ty::Any => true,
+                Ty::Strings => v.as_array().is_some_and(|a| a.iter().all(Value::is_string)), Ty::Objects => v.as_array().is_some_and(|a| a.iter().all(Value::is_object)),
+                Ty::Enum(o) => v.as_str().is_some_and(|s| o.contains(&s)),
+            };
+            if !ok { return Err(format!("`{}` has the wrong type. {}{}", p.name, if let Ty::Enum(o) = &p.ty { format!("Use one of {}. ", o.join(", ")) } else { String::new() }, p.help)); }
+            rest.insert(p.name.into(), v.clone());
+        }
+        for (k, v) in self.defaults { rest.entry(*k).or_insert_with(|| (*v).into()); }
+        let mut path = String::new();
+        for (i, seg) in self.path.split('/').enumerate() {
+            if i > 0 { path.push('/'); }
+            match seg.strip_prefix('{').and_then(|s| s.strip_suffix('}')) {
+                Some(name) => {
+                    let v = rest.shift_remove(name).unwrap_or_default(); let s = v.as_str().unwrap_or_default();
+                    // Dot segments would be normalised into a different route.
+                    if s.is_empty() || s == "." || s == ".." { return Err(format!("`{name}` can't be `{s}`")); }
+                    path.push_str(&encode(s));
+                }
+                None => path.push_str(seg),
+            }
+        }
+        if matches!(self.method, "GET" | "DELETE") {
+            let q: Vec<String> = rest.iter().map(|(k, v)| format!("{k}={}", encode(&v.as_str().map(String::from).unwrap_or_else(|| v.to_string())))).collect();
+            if !q.is_empty() { path = format!("{path}?{}", q.join("&")); }
+            return Ok(Call { method: self.method, path, body: None });
+        }
+        let body = match self.body { Body::Rest => Value::Object(rest), Body::Arg(a) => rest.shift_remove(a).unwrap_or_default() };
+        Ok(Call { method: self.method, path, body: Some(body) })
+    }
+}
+
+/// Percent-encodes everything but unreserved characters.
+pub fn encode(s: &str) -> String { s.bytes().map(|b| if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') { (b as char).to_string() } else { format!("%{b:02X}") }).collect() }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn every_tool_is_well_formed() {
+        let mut seen = std::collections::HashSet::new();
+        for t in TOOLS.iter() {
+            assert!(seen.insert(t.name), "duplicate {}", t.name); assert!(t.description.len() > 25, "{}", t.name);
+            for seg in t.path.split('/').filter_map(|s| s.strip_prefix('{')) { let n = seg.trim_end_matches('}'); assert!(t.params.iter().any(|p| p.name == n && p.required), "{} path {n}", t.name); }
+            if let Body::Arg(a) = t.body { assert!(t.params.iter().any(|p| p.name == a && p.required), "{} body {a}", t.name); }
+            assert_eq!(t.effect == Effect::Read, t.method == "GET" || matches!(t.name, "query_items" | "query_data"), "{}", t.name);
+            assert!(t.params.iter().all(|p| !p.help.starts_with('$')), "{}", t.name);
+        }
+        assert!(TOOLS.len() >= 45);
+    }
+    #[test]
+    fn arguments_become_requests() {
+        let c = get("list_records").unwrap().call(&json!({"resource": "companies", "filter": {"field": "name", "op": "eq", "value": "A&B"}})).unwrap();
+        assert_eq!((c.method, c.path.as_str(), c.body), ("GET", "/r/companies?filter=%7B%22field%22%3A%22name%22%2C%22op%22%3A%22eq%22%2C%22value%22%3A%22A%26B%22%7D&limit=25", None));
+        let c = get("update_record").unwrap().call(&json!({"resource": "companies", "id": "1", "data": {"name": "B"}})).unwrap();
+        assert_eq!(c, Call { method: "PATCH", path: "/r/companies/1".into(), body: Some(json!({"name": "B"})) });
+        let c = get("get_record").unwrap().call(&json!({"resource": "a/../b", "id": "x?y"})).unwrap(); assert_eq!(c.path, "/r/a%2F..%2Fb/x%3Fy");
+        assert!(get("get_record").unwrap().call(&json!({"resource": "..", "id": "x"})).is_err());
+        for bad in [json!({"resource": "x"}), json!({"resource": "x", "id": 5}), json!({"resource": "x", "id": "1", "nope": 1}), json!([1])] { assert!(get("get_record").unwrap().call(&bad).is_err(), "{bad}"); }
+    }
+}

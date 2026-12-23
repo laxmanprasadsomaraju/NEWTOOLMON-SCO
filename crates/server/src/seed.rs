@@ -12,5 +12,5 @@ pub async fn org_defaults(tx: &mut Tx) -> Result<()> {
         insert into job_roles (name, bill_rate, cost_rate, color) values ('Consultant', 120, 60, '#5b5bd6'), ('Designer', 110, 55, '#e93d82'), ('Developer', 130, 65, '#30a46c'), ('Project manager', 125, 62, '#f5a524');
         insert into people_profiles (user_id) values (cur_user());
     ").await?;
-    Ok(())
+    crate::insight::metrics::seed(tx).await
 }

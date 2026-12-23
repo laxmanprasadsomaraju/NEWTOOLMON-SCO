@@ -1,5 +1,5 @@
 //! Generic REST for every registry resource. Domain rules plug in through [`crate::hooks`].
-use crate::{ctx::{App, Ctx, Tx}, error::{Error, Result, bad, field, not_found}, events::{self, Ev}, hooks, sqlfilter::{self, Target, Ty}};
+use crate::{ctx::{App, Ctx, Tx, Who}, error::{Error, Result, bad, field, not_found}, events::{self, Ev}, hooks, sqlfilter::{self, Target, Ty}};
 use axum::{Json, Router, extract::{Path, Query}, http::StatusCode, routing::{get, post}};
 use keystead_core::{caps::{Access, Module}, filter::Filter, registry::{self, Kind, REGISTRY, Resource}};
 use serde::Deserialize;
@@ -41,21 +41,50 @@ pub fn target(r: &Resource, name: &str) -> Option<Target> {
     })
 }
 
-/// SELECT of the row as JSON plus `_labels` for its references.
-fn select_sql(r: &Resource) -> String {
-    let labels: Vec<String> = r.fields.iter().filter_map(|f| match f.kind {
-        Kind::Ref(to) => Some(format!("'{0}', (select x.{1}::text from {to} x where x.id = t.{0})", f.name, registry::title_of(to)?)),
-        _ => None,
-    }).collect();
-    format!("(to_jsonb(t) - 'org_id' || jsonb_build_object('_labels', jsonb_strip_nulls(jsonb_build_object({}))))", labels.join(","))
+/// Rates and budgets the caller may neither see, filter, sort nor set.
+pub fn hides(who: &Who, r: &Resource, name: &str) -> bool { !who.manages() && !who.can(Module::Finance, Access::Read) && registry::commercial(r.key).contains(&name) }
+/// [`target`], limited to what the caller may see: sorting by a hidden field would reveal it.
+pub fn visible_target(who: &Who, r: &Resource, name: &str) -> Option<Target> { if hides(who, r, name) { None } else { target(r, name) } }
+/// Events are read by people with different access than whoever caused them, so they never carry commercial fields.
+pub(crate) fn public(r: &Resource, mut row: Value) -> Value {
+    for f in registry::commercial(r.key) { if let Some(m) = row.as_object_mut() { m.shift_remove(*f); } if let Some(m) = row.get_mut("_labels").and_then(Value::as_object_mut) { m.shift_remove(*f); } }
+    row
 }
 
+/// Title of the row `x.id = {id}` in `to`, or null when the caller may not know it. `None` when they never may.
+pub fn label_sql(who: &Who, to: &str, id: &str) -> Option<String> {
+    let title = registry::title_of(to)?;
+    let module = registry::get(to).map_or(Module::Work, |r| r.module);
+    if to != "job_roles" && to != "users" && !who.can(module, Access::Read) { return None; }
+    let seen = match to { "boards" => " and board_access(x.id) <> 'none'", "items" => " and board_access(x.board_id) <> 'none'", "docs" | "dashboards" => " and (x.visibility <> 'private' or x.created_by = cur_user())", _ => "" };
+    Some(format!("(select x.{title}::text from {to} x where x.id = {id}{seen})"))
+}
+
+/// SELECT of the row as JSON plus `_labels` for its references.
+fn select_sql(r: &Resource, who: &Who) -> String {
+    let labels: Vec<String> = r.fields.iter().filter(|f| !hides(who, r, f.name)).filter_map(|f| match f.kind {
+        Kind::Ref(to) => Some(format!("'{}', {}", f.name, label_sql(who, to, &format!("t.{}", f.name))?)),
+        _ => None,
+    }).collect();
+    let hidden: String = r.fields.iter().filter(|f| hides(who, r, f.name)).map(|f| format!(" - '{}'", f.name)).collect();
+    format!("(to_jsonb(t) - 'org_id'{hidden} || jsonb_build_object('_labels', jsonb_strip_nulls(jsonb_build_object({}))))", labels.join(","))
+}
+
+/// Rows that stop existing when their parent is deleted: (table, parent, column).
+const PARENTS: &[(&str, &str, &str)] = &[
+    ("document_lines", "documents", "document_id"), ("payments", "documents", "document_id"), ("project_phases", "projects", "project_id"), ("project_members", "projects", "project_id"),
+    ("deal_stages", "pipelines", "pipeline_id"), ("rates", "rate_cards", "rate_card_id"), ("retainer_periods", "retainers", "retainer_id"), ("key_results", "goals", "goal_id"), ("widgets", "dashboards", "dashboard_id"),
+];
+
 /// Row visibility beyond tenancy: own-rows, private docs, and rows hanging off a board the caller can't open.
-fn push_visible(q: &mut QueryBuilder<'_, Postgres>, tx: &Tx, r: &Resource) {
+pub(crate) fn push_visible(q: &mut QueryBuilder<'_, Postgres>, tx: &Tx, r: &Resource) {
+    if let Some((_, p, c)) = PARENTS.iter().find(|p| p.0 == r.key) { q.push(format!(" and exists (select 1 from {p} p where p.id = t.{c} and p.deleted_at is null)")); }
     if tx.who.system { return; }
-    if let (Some(o), true) = (r.owner, r.private_rows) { if r.key == "favorites" || !tx.who.manages() { q.push(format!(" and t.{o} = cur_user()")); } }
+    let finance = tx.who.can(Module::Finance, Access::Read);
+    if let (Some(o), true) = (r.owner, r.private_rows) { if r.key == "favorites" || !(tx.who.manages() || r.key == "time_entries" && finance) { q.push(format!(" and t.{o} = cur_user()")); } }
     if matches!(r.field("visibility").map(|f| &f.kind), Some(Kind::Enum(v)) if v.contains(&"private")) { q.push(" and (t.visibility <> 'private' or t.created_by = cur_user())"); }
     if r.key == "widgets" { q.push(" and exists (select 1 from dashboards d where d.id = t.dashboard_id and (d.visibility <> 'private' or d.created_by = cur_user()))"); }
+    if matches!(r.key, "recurring_rules" | "templates") && !finance { q.push(" and t.kind <> 'document'"); }
     if r.key == "sprints" { q.push(" and board_access(t.board_id) <> 'none'"); }
 }
 
@@ -65,7 +94,7 @@ pub async fn list(tx: &mut Tx, r: &Resource, lq: &ListQ) -> Result<Value> {
     let build = |q: &mut QueryBuilder<'_, Postgres>, tx: &Tx| -> Result<()> {
         q.push(format!(" from {} t where t.deleted_at is {}", r.key, if lq.trashed { "not null" } else { "null" }));
         push_visible(q, tx, r);
-        q.push(" and "); sqlfilter::push(q, &filter, &|n| target(r, n))?;
+        q.push(" and "); sqlfilter::push(q, &filter, &|n| visible_target(&tx.who, r, n))?;
         if let Some(s) = lq.q.as_deref().filter(|s| !s.trim().is_empty()) {
             let s = format!("%{}%", s.trim().replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
             q.push(" and (false");
@@ -76,11 +105,11 @@ pub async fn list(tx: &mut Tx, r: &Resource, lq: &ListQ) -> Result<Value> {
     };
     let mut cq = QueryBuilder::new("select count(*)"); build(&mut cq, tx)?;
     let total: i64 = cq.build_query_scalar().fetch_one(&mut *tx.c).await?;
-    let mut q = QueryBuilder::new(format!("select {}", select_sql(r))); build(&mut q, tx)?;
+    let mut q = QueryBuilder::new(format!("select {}", select_sql(r, &tx.who))); build(&mut q, tx)?;
     q.push(" order by ");
     for s in lq.sort.as_deref().filter(|s| !s.is_empty()).unwrap_or(r.sort).split(',') {
         let (n, desc) = s.strip_prefix('-').map(|n| (n, true)).unwrap_or((s, false));
-        let t = target(r, n).ok_or_else(|| Error::Bad(format!("Unknown sort field `{n}`")))?;
+        let t = visible_target(&tx.who, r, n).ok_or_else(|| Error::Bad(format!("Unknown sort field `{n}`")))?;
         q.push(format!("{} {} nulls last, ", t.expr, if desc { "desc" } else { "asc" }));
     }
     q.push("t.id limit "); q.push_bind(lq.limit.unwrap_or(100).clamp(1, 1000)); q.push(" offset "); q.push_bind(lq.offset.unwrap_or(0).max(0));
@@ -90,7 +119,7 @@ pub async fn list(tx: &mut Tx, r: &Resource, lq: &ListQ) -> Result<Value> {
 
 pub async fn fetch(tx: &mut Tx, r: &Resource, id: Uuid) -> Result<Value> {
     tx.who.need(r.module, Access::Read)?;
-    let mut q = QueryBuilder::new(format!("select {} from {} t where t.deleted_at is null and t.id = ", select_sql(r), r.key));
+    let mut q = QueryBuilder::new(format!("select {} from {} t where t.deleted_at is null and t.id = ", select_sql(r, &tx.who), r.key));
     q.push_bind(id); push_visible(&mut q, tx, r);
     q.build_query_scalar().fetch_optional(&mut *tx.c).await?.ok_or_else(|| not_found(r.singular))
 }
@@ -104,13 +133,14 @@ pub async fn check_ref(tx: &mut Tx, to: &str, id: Uuid) -> Result<bool> {
     Ok(sqlx::query_scalar(&sql).bind(id).fetch_one(&mut *tx.c).await?)
 }
 
-async fn validate(tx: &mut Tx, r: &Resource, body: &mut Map<String, Value>, creating: bool) -> Result<()> {
+pub(crate) async fn validate(tx: &mut Tx, r: &Resource, body: &mut Map<String, Value>, creating: bool) -> Result<()> {
     // Rows round-tripped from a GET carry these; ignore rather than reject.
     for k in ["id", "_labels", "created_at", "updated_at", "created_by", "deleted_at", "org_id"] { body.remove(k); }
     let keys: Vec<String> = body.keys().cloned().collect();
     for k in keys {
         if k == "custom" { hooks::validate_custom(tx, r.key, &body[&k], creating).await?; continue; }
         let Some(f) = r.field(&k) else { return field(&k, format!("Unknown field `{k}`")) };
+        if hides(&tx.who, r, f.name) { return Err(Error::Forbidden(format!("You don't have access to `{k}`"))); }
         if f.readonly { return field(&k, format!("`{k}` is calculated and can't be set")); }
         let v = &body[&k];
         if v.is_null() { if f.required { return field(&k, format!("`{k}` is required")); } continue; }
@@ -171,7 +201,7 @@ pub async fn insert(tx: &mut Tx, r: &Resource, body: Value) -> Result<Value> {
     hooks::after_write(tx, r, id, None).await?;
     let row = fetch(tx, r, id).await?;
     let title = row.get(r.title).and_then(Value::as_str);
-    events::emit(tx, Ev { verb: "created", object_type: r.singular, object_id: id, board_id: board_of(&row), title, data: json!({"after": row}) }).await?;
+    events::emit(tx, Ev { verb: "created", object_type: r.singular, object_id: id, board_id: board_of(&row), title, data: json!({"after": public(r, row.clone())}) }).await?;
     Ok(row)
 }
 
@@ -189,8 +219,8 @@ pub async fn update(tx: &mut Tx, r: &Resource, id: Uuid, body: Value) -> Result<
     write_raw(tx, r, Some(id), &body).await?;
     hooks::after_write(tx, r, id, Some(&old)).await?;
     let row = fetch(tx, r, id).await?;
-    let changes = events::diff(&old, &row);
-    if changes.as_object().is_some_and(|c| !c.is_empty()) {
+    let changes = events::diff(&public(r, old.clone()), &public(r, row.clone()));
+    if changes != json!({}) || events::diff(&old, &row) != json!({}) {
         events::emit(tx, Ev { verb: "updated", object_type: r.singular, object_id: id, board_id: board_of(&row), title: row.get(r.title).and_then(Value::as_str), data: json!({"changes": changes}) }).await?;
     }
     Ok(row)
@@ -203,7 +233,7 @@ pub async fn delete(tx: &mut Tx, r: &Resource, id: Uuid) -> Result<()> {
     hooks::before_delete(tx, r, id, &old).await?;
     sqlx::query(&format!("update {} set deleted_at = now() where id = $1", r.key)).bind(id).execute(&mut *tx.c).await?;
     hooks::after_delete(tx, r, id, &old).await?;
-    events::emit(tx, Ev { verb: "deleted", object_type: r.singular, object_id: id, board_id: board_of(&old), title: old.get(r.title).and_then(Value::as_str), data: json!({"before": old}) }).await?;
+    events::emit(tx, Ev { verb: "deleted", object_type: r.singular, object_id: id, board_id: board_of(&old), title: old.get(r.title).and_then(Value::as_str), data: json!({"before": public(r, old.clone())}) }).await?;
     Ok(())
 }
 
@@ -242,6 +272,6 @@ async fn bulk_h(ctx: Ctx, Path(res): Path<String>, Json(b): Json<Bulk>) -> Resul
 
 /// Machine-readable description of every resource the caller may read. Drives generic UI, CLI and MCP.
 pub async fn schema_h(ctx: Ctx) -> Json<Value> {
-    let rs: Vec<Value> = REGISTRY.iter().filter(|r| ctx.who.can(r.module, Access::Read)).map(|r| { let mut v = serde_json::to_value(r).unwrap(); v["can_write"] = ctx.who.can(r.module, Access::Write).into(); v }).collect();
+    let rs: Vec<Value> = REGISTRY.iter().filter(|r| ctx.who.can(r.module, Access::Read)).map(|r| { let mut v = serde_json::to_value(r).unwrap(); if let Some(f) = v["fields"].as_array_mut() { f.retain(|f| !hides(&ctx.who, r, f["name"].as_str().unwrap_or_default())); } v["can_write"] = ctx.who.can(r.module, Access::Write).into(); v }).collect();
     Json(json!({"resources": rs, "modules": Module::ALL.iter().map(|m| json!({"key": m.key(), "read": ctx.who.can(*m, Access::Read), "write": ctx.who.can(*m, Access::Write)})).collect::<Vec<_>>()}))
 }

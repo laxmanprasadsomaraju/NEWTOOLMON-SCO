@@ -36,6 +36,7 @@ impl Error {
                 Some("23503") => (S::CONFLICT, "in_use", "This record is linked to others, or a linked record is missing".into(), None),
                 Some("23514") => (S::UNPROCESSABLE_ENTITY, "invalid_field", "A value is outside what is allowed".into(), d.constraint().map(Into::into)),
                 Some("23502") => (S::UNPROCESSABLE_ENTITY, "invalid_field", "A required value is missing".into(), None),
+                Some("40P01" | "40001") => (S::CONFLICT, "conflict", "Someone else changed this at the same moment. Try again.".into(), None),
                 Some(c) if c.starts_with("22") => (S::BAD_REQUEST, "bad_request", d.message().to_string(), None),
                 _ => (S::INTERNAL_SERVER_ERROR, "internal", "Something went wrong on our side".into(), None),
             },

@@ -1,0 +1,77 @@
+//! The business side: finance documents, time, planning, retainers and reports.
+//! CRUD rules for these resources are dispatched from here; each arm calls the module that owns them.
+pub mod actions; pub mod billing; pub mod convert; pub mod crm; pub mod documents; pub mod expenses; pub mod financials; pub mod jobs; pub mod kickoff; pub mod lines; pub mod payments; pub mod people;
+pub mod planner; pub mod rates; pub mod recur; pub mod recurring; pub mod reports; pub mod retainers; pub mod time; pub mod timesheets; pub mod util;
+use crate::{ctx::{App, Tx}, error::Result};
+use axum::Router;
+use keystead_core::registry::Resource;
+use serde_json::Value;
+use util::Body;
+use uuid::Uuid;
+
+pub fn routes() -> Router<App> {
+    Router::new().merge(actions::routes()).merge(convert::routes()).merge(kickoff::routes()).merge(billing::routes()).merge(financials::routes()).merge(time::routes()).merge(timesheets::routes())
+        .merge(planner::routes()).merge(people::routes()).merge(retainers::routes()).merge(reports::routes())
+}
+
+pub async fn before_write(tx: &mut Tx, r: &Resource, b: &mut Body, old: Option<&Value>) -> Result<()> {
+    match r.key {
+        "documents" => documents::before_write(tx, b, old).await,
+        "document_lines" => lines::before_write(tx, b, old).await,
+        "payments" => payments::before_write(tx, b, old).await,
+        "expenses" => expenses::before_write(tx, b, old).await,
+        "time_entries" => time::before_write(tx, b, old).await,
+        "timesheets" => timesheets::before_write(tx, b, old).await,
+        "time_off" => planner::time_off_rules(tx, b, old).await,
+        "bookings" => planner::booking_rules(b, old),
+        "retainers" => retainers::before_write(b, old),
+        "retainer_periods" => retainers::period_rules(b, old),
+        "recurring_rules" => recurring::before_write(tx, b, old).await,
+        "deals" => crm::deal(tx, b, old).await,
+        "deal_stages" => crm::stage(tx, b, old).await,
+        "projects" => crm::project(tx, b, old).await,
+        "budget_targets" => reports::targets::rules(b, old),
+        "exchange_rates" => rates::exchange_rate(tx, b).await,
+        "rate_cards" => rates::card(tx, b, old).await,
+        "companies" => util::currency(b, "currency"),
+        "taxes" => util::range(b, "rate", 0, 100),
+        "project_phases" => util::in_order(b, old, "start_date", "due_date"),
+        _ => Ok(()),
+    }
+}
+pub async fn after_write(tx: &mut Tx, r: &Resource, id: Uuid, old: Option<&Value>) -> Result<()> {
+    // Restoring from the trash arrives here without an old row; only then does the row predate this transaction.
+    let restored = old.is_none() && matches!(r.key, "document_lines" | "time_entries") && sqlx::query_scalar(&format!("select created_at < now() from {} where id = $1", r.key)).bind(id).fetch_one(&mut *tx.c).await?;
+    match r.key {
+        "document_lines" if restored => Err(crate::error::Error::Conflict("Deleted lines can't be restored. Add the line again.".into())),
+        "documents" => documents::after_write(tx, id, old).await,
+        "document_lines" => lines::after_write(tx, id).await,
+        "payments" => payments::after_write(tx, id).await,
+        "time_entries" if restored => time::restored(tx, id).await,
+        "rate_cards" | "taxes" | "pipelines" => rates::single_default(tx, r.key, id).await,
+        "exchange_rates" => crm::revalue(tx, id).await,
+        "retainers" => retainers::after_write(tx, id).await,
+        _ => Ok(()),
+    }
+}
+pub async fn before_delete(tx: &mut Tx, r: &Resource, id: Uuid, old: &Value) -> Result<()> {
+    match r.key {
+        "documents" => documents::before_delete(tx, id).await,
+        "document_lines" => lines::before_delete(tx, old).await,
+        "payments" => payments::before_delete(old).await,
+        "expenses" => expenses::unbilled(old),
+        "time_entries" => time::unlocked(tx, old).await,
+        "timesheets" => timesheets::before_delete(old),
+        "deal_stages" => crm::stage_in_use(tx, id).await,
+        "retainer_periods" => retainers::period_deletable(old),
+        _ => Ok(()),
+    }
+}
+pub async fn after_delete(tx: &mut Tx, r: &Resource, id: Uuid, old: &Value) -> Result<()> {
+    match r.key {
+        "documents" => documents::after_delete(tx, id).await,
+        "document_lines" => lines::after_delete(tx, id, old).await,
+        "payments" => payments::after_delete(tx, old).await,
+        _ => Ok(()),
+    }
+}

@@ -1,0 +1,56 @@
+'use client'
+import { Archive, Check, CheckCheck, Clock, MailOpen, X } from 'lucide-react'
+import { useRouter, useSearchParams } from 'next/navigation'
+import { useEffect, useRef, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { api, qs } from '@/lib/api'
+import { useApprovals, type Approval } from '@/lib/approvals'
+import { useAction, useSchema } from '@/lib/data'
+import { ago, cn, date } from '@/lib/format'
+import { recordUrl } from '@/lib/record-url'
+import { useRows } from '@/lib/rows'
+import { Button, Confirm, Empty, ErrorState, IconButton, Menu, PageFrame, Skeleton, Tabs, Textarea, UserAvatar } from '@/components/ui'
+import { inTab, snoozeTimes, type Note, type Tab } from './types'
+
+const EMPTY: Record<Tab, [string, string]> = { all: ['Nothing here yet', 'Mentions, assignments and replies arrive here.'], unread: ["You're all caught up", 'New notifications land here first.'], mentions: ['No mentions', 'When someone writes @ and your name, it shows up here.'], assigned: ['Nothing assigned', 'Work given to you shows up here.'], snoozed: ['Nothing snoozed', 'Snooze a notification and it comes back when you asked.'], archive: ['The archive is empty', 'Archived notifications stay here.'], approvals: ['Nothing waits for you', 'Timesheets, time off, quotes and expenses that need your sign-off appear here.'] }
+export function Inbox() {
+  const router = useRouter(), params = useSearchParams(), tab = ((params.get('tab') as Tab) in EMPTY ? params.get('tab') : 'all') as Tab; const approvals = useApprovals()
+  const setTab = (t: string) => router.replace(t === 'all' ? '/inbox' : `/inbox?tab=${t}`)
+  const tabs = [{ value: 'all', label: 'All' }, { value: 'unread', label: 'Unread' }, { value: 'mentions', label: 'Mentions' }, { value: 'assigned', label: 'Assigned' }, ...(approvals.allowed ? [{ value: 'approvals', label: 'Approvals', count: approvals.rows.length }] : []), { value: 'snoozed', label: 'Snoozed' }, { value: 'archive', label: 'Archive' }]
+  const all = useAction(() => api.post('/notifications/read', { all: true }), ['notifications'])
+  return <PageFrame title="Inbox" actions={<Button icon={CheckCheck} loading={all.isPending} onClick={() => all.mutate(undefined)}>Mark all as read</Button>}><Tabs value={tab} onChange={setTab} tabs={tabs} className="mb-3" />{tab === 'approvals' ? <ApprovalList a={approvals} /> : <NoteList key={tab} tab={tab} />}</PageFrame>
+}
+function NoteList({ tab }: { tab: Tab }) {
+  const router = useRouter(), qc = useQueryClient(), schema = useSchema().data?.resources, key = ['notifications', 'list', tab]
+  const q = useRows<Note>(key, `/notifications${qs({ limit: 200, unread: tab === 'unread' || undefined, snoozed: tab === 'snoozed' || undefined, archived: tab === 'archive' || undefined })}`)
+  // Opening an unread message marks it read; keep it listed until the tab is left so rows don't jump under the pointer.
+  const [keep, setKeep] = useState<Set<string>>(new Set()), rows = (q.data ?? []).filter((n) => inTab(n, tab) || (keep.has(n.id) && !n.archived_at)); const [at, setAt] = useState(0), i = Math.min(at, Math.max(0, rows.length - 1)); const list = useRef<HTMLUListElement>(null)
+  const edit = (id: string, patch: Partial<Note>) => qc.setQueryData<Note[]>(key, (o) => o?.map((n) => (n.id === id ? { ...n, ...patch } : n)))
+  const read = useAction(({ id, on }: { id: string; on: boolean }) => api.post('/notifications/read', on ? { ids: [id] } : { ids: [id], read: false }), ['notifications']), archive = useAction((id: string) => api.post(`/notifications/${id}/archive`), ['notifications']), snooze = useAction(({ id, until }: { id: string; until: Date }) => api.post(`/notifications/${id}/snooze`, { until: until.toISOString() }), ['notifications'])
+  const mark = (n: Note, on: boolean) => { setKeep((s) => new Set(s).add(n.id)); edit(n.id, { read_at: on ? new Date().toISOString() : null }); read.mutate({ id: n.id, on }) }
+  const open = (n: Note) => { if (!n.read_at) mark(n, true); const url = n.url || (n.object_type && n.object_id ? recordUrl(n.object_type, n.object_id, schema) : null); if (url) router.push(url) }
+  const file = (n: Note) => { setKeep((s) => { const x = new Set(s); x.delete(n.id); return x }); edit(n.id, { archived_at: new Date().toISOString() }); archive.mutate(n.id) }
+  const later = (n: Note, until: Date) => { setKeep((s) => { const x = new Set(s); x.delete(n.id); return x }); edit(n.id, { snoozed_until: until.toISOString() }); snooze.mutate({ id: n.id, until }) }
+  const keys = useRef<(e: KeyboardEvent) => void>(() => {})
+  keys.current = (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement).closest('input,textarea,[contenteditable=true],[role=menu],[role=dialog]')) return
+    const n = rows[i], move = (to: number) => { e.preventDefault(); setAt(to); list.current?.querySelectorAll<HTMLElement>('[data-row]')[to]?.focus() }
+    if (e.key === 'j' || e.key === 'ArrowDown') move(Math.min(i + 1, rows.length - 1)); else if (e.key === 'k' || e.key === 'ArrowUp') move(Math.max(i - 1, 0)); else if (!n) return; else if (e.key === 'e' && tab !== 'archive') file(n); else if (e.key === 'u') mark(n, !n.read_at)
+  }
+  useEffect(() => { const f = (e: KeyboardEvent) => keys.current(e); addEventListener('keydown', f); return () => removeEventListener('keydown', f) }, [])
+  if (q.error) return <ErrorState error={q.error} retry={() => q.refetch()} />
+  if (q.isPending) return <div className="grid gap-2">{Array.from({ length: 7 }, (_, k) => <Skeleton key={k} className="h-13" />)}</div>
+  if (!rows.length) return <Empty title={EMPTY[tab][0]} body={EMPTY[tab][1]} />
+  return <><ul ref={list} className="card divide-y divide-line overflow-hidden">{rows.map((n, k) => <li key={n.id} className={cn('group flex items-center gap-1 pr-2', k === i && 'bg-hover')} onMouseEnter={() => setAt(k)}>
+    <button data-row onClick={() => open(n)} onFocus={() => setAt(k)} className="flex min-w-0 flex-1 items-start gap-3 px-3 py-2.5 text-left -outline-offset-2"><span aria-label={n.read_at ? undefined : 'Unread'} className={cn('mt-1.5 size-2 shrink-0 rounded-full', n.read_at ? 'bg-transparent' : 'bg-signal')} /><span className="min-w-0 flex-1"><span className={cn('block truncate text-sm', !n.read_at && 'font-semibold')}>{n.title}</span>{n.body && <span className="line-clamp-2 text-sm text-ink-2">{n.body}</span>}</span><time dateTime={n.created_at} title={date(n.created_at, 'd MMM yyyy HH:mm')} className="shrink-0 pt-0.5 text-xs text-ink-3">{n.snoozed_until && tab === 'snoozed' ? `Back ${date(n.snoozed_until, 'EEE d MMM HH:mm')}` : ago(n.created_at)}</time></button>
+    <div className="flex shrink-0"><IconButton label={n.read_at ? 'Mark as unread' : 'Mark as read'} icon={MailOpen} onClick={() => mark(n, !n.read_at)} className="max-sm:hidden" />{tab !== 'archive' && <><Menu align="end" trigger={<Button variant="ghost" size="icon" aria-label="Snooze" icon={Clock} />} items={snoozeTimes().map((t) => ({ label: t.label, shortcut: date(t.until, 'EEE HH:mm'), onSelect: () => later(n, t.until) }))} /><IconButton label="Archive" icon={Archive} onClick={() => file(n)} /></>}</div></li>)}</ul>
+    <p className="mt-3 text-xs text-ink-3 max-sm:hidden"><kbd className="font-mono">j</kbd> and <kbd className="font-mono">k</kbd> move, <kbd className="font-mono">Enter</kbd> opens, <kbd className="font-mono">e</kbd> archives, <kbd className="font-mono">u</kbd> marks unread</p></>
+}
+function ApprovalList({ a }: { a: ReturnType<typeof useApprovals> }) {
+  const [no, setNo] = useState<Approval | null>(null), [note, setNote] = useState(''); const noted = no?.kind === 'timesheet' || no?.kind === 'time_off'
+  if (a.error) return <ErrorState error={a.error} retry={a.retry} />
+  if (a.loading) return <div className="grid gap-2">{Array.from({ length: 4 }, (_, k) => <Skeleton key={k} className="h-13" />)}</div>
+  if (!a.rows.length) return <Empty title={EMPTY.approvals[0]} body={EMPTY.approvals[1]} />
+  return <><ul className="card divide-y divide-line overflow-hidden">{a.rows.map((r) => <li key={r.key} className="flex flex-wrap items-center gap-3 px-3 py-2.5 hover:bg-hover"><UserAvatar id={r.who} size={28} /><a href={r.url} className="min-w-40 flex-1"><span className="block truncate text-sm font-medium hover:underline">{r.title}</span><span className="block truncate text-sm text-ink-2">{r.detail}</span></a><div className="ml-auto flex gap-2"><Button icon={X} onClick={() => { setNote(''); setNo(r) }}>Reject</Button><Button icon={Check} variant="primary" loading={a.decide.isPending && a.decide.variables?.a.key === r.key} onClick={() => a.decide.mutate({ a: r, ok: true })}>Approve</Button></div></li>)}</ul>
+    <Confirm open={!!no} onOpenChange={(v) => !v && setNo(null)} title={`Reject ${no?.title.toLowerCase() ?? ''}?`} action={no?.kind === 'document' ? 'Return to draft' : 'Reject'} loading={a.decide.isPending} onConfirm={() => no && a.decide.mutate({ a: no, ok: false, note: note.trim() || undefined }, { onSuccess: () => setNo(null) })} body={noted ? <Textarea aria-label="Reason" autoFocus placeholder="What needs to change? They'll see this." value={note} onChange={(e) => setNote(e.target.value)} /> : no?.kind === 'document' ? 'It goes back to draft so the owner can change it.' : 'The person who submitted it will see it was rejected.'} /></>
+}

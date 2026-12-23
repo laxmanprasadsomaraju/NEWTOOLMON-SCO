@@ -23,7 +23,7 @@ export function ColumnPick({ label, value, columns, onChange, none }: { label: s
 }
 /** A view that needs a column the board doesn't have offers to add it. */
 export function NeedsColumn({ type, title, body }: { type: ColumnType; title: string; body: string }) {
-  const { can, shared } = useBoard(), { addColumn } = useSchemaActions(), types = useColumnTypes().data, t = types?.find((x) => x.type === type), [busy, setBusy] = useState(false)
+  const { can, shared } = useBoard(), { addColumn } = useSchemaActions(), types = useColumnTypes(!shared).data, t = types?.find((x) => x.type === type), [busy, setBusy] = useState(false)
   return <Empty icon={Table2} title={title} body={body} action={can.structure && !shared && t && <Button variant="primary" icon={Plus} loading={busy} onClick={async () => { setBusy(true); await addColumn({ name: t.label, type, settings: t.default_settings ?? {} }); setBusy(false) }}>Add {t.label.toLowerCase()} column</Button>} />
 }
 export const NothingHere = ({ v }: { v: ViewState }) => { const filtered = v.filters > 0 || !!v.q || v.people.length > 0; return <Empty title={filtered ? 'Nothing matches' : 'No items yet'} body={filtered ? 'Change the filter or search to see more.' : 'Items you add to this board show up here.'} action={filtered ? <Button onClick={() => { v.set({ filter: {} }); v.setQ(''); v.setPeople([]) }}>Clear filters</Button> : undefined} /> }

@@ -1,8 +1,8 @@
 /** Building, cleaning and evaluating the shared filter language (docs/API.md) for boards. */
 import type { Filter, Op } from '@/lib/api'
-import { asList, asPeople, isEmpty, spanOf, valueOf } from './cells'
+import { asList, asPeople, cellText, isDateLike, isEmpty, options, spanOf, valueOf } from './cells'
 import { addDays, addMonths, startOfMonth, startOfWeek, today } from './dates'
-import type { Column, ColumnType, Item } from './types'
+import type { Column, ColumnType, Item, Names, SortRule } from './types'
 
 export type Cond = { field: string; op: Op; value?: unknown }
 export type Group = { and: Filter[] } | { or: Filter[] }
@@ -126,3 +126,9 @@ export function relativeRange(v: unknown, now = today()): [string | null, string
   }
 }
 export const isOverdue = (iso?: string | null) => !!iso && iso < today()
+/** The same search, filter and sort the server does, for boards whose items are all here already. */
+export function queryLocal(all: Item[], q: { filter?: Filter; sort?: SortRule[]; q?: string; include_subitems?: boolean; parent_id?: string }, columns: Column[], names: Names): Item[] {
+  const by = new Map(columns.map((c) => [c.key, c])), text = q.q?.trim().toLowerCase(), list = all.filter((i) => (q.parent_id ? i.parent_id === q.parent_id : q.include_subitems || !i.parent_id) && matches(i, q.filter, by) && (!text || i.name.toLowerCase().includes(text) || columns.some((c) => cellText(c, valueOf(i, c), names).toLowerCase().includes(text))))
+  const rank = (i: Item, f: string): number | string | null => { const own = BUILTIN_VALUE[f]; if (own) return String(own(i) ?? '').toLowerCase() || null; const c = by.get(f), v = c && valueOf(i, c); if (!c || isEmpty(v)) return null; if (c.type === 'status' || c.type === 'dropdown') { const n = options(c).findIndex((o) => o.id === asList(v)[0]); return n < 0 ? null : n } if (isDateLike(c)) return spanOf(i, c)?.start ?? null; return typeof v === 'number' ? v : cellText(c, v, names).toLowerCase() }
+  return list.sort((a, b) => { for (const s of q.sort ?? []) { const x = rank(a, s.field), y = rank(b, s.field); if (x === y) continue; if (x === null || y === null) return x === null ? 1 : -1; const d = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), undefined, { numeric: true }); if (d) return s.desc ? -d : d } return a.position - b.position || a.seq - b.seq })
+}

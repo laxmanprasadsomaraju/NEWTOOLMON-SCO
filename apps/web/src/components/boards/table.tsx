@@ -21,7 +21,7 @@ import { INLINE, opensEditor } from './cell'
 import { makeColorer } from './coloring'
 import { AddColumn } from './column-form'
 import { ColumnHeader, Resizer } from './column-header'
-import { fetchItems, useBoard } from './context'
+import { byPos, fetchItems, useBoard, useSharedItems } from './context'
 import { createGrid, GridContext, spotKey, togglePick, type GridState, type Spot } from './grid-store'
 import { AddRow, FooterRow, GroupHeader } from './group-row'
 import { useSchemaActions } from './schema'
@@ -31,8 +31,8 @@ import type { ViewState } from './view-state'
 const HEAD = 36, colW = (c: Column) => Math.max(64, c.width || 150)
 /** Subitems of every open row, loaded on demand and kept live like any other list. */
 export function useSubitems(ids: string[]): Map<string, Item[]> {
-  const { boardId } = useBoard(), { ops, fresh, added, gone } = useOverlay(), qs = useQueries({ queries: ids.map((id) => ({ queryKey: ['board', boardId, 'items', { parent_id: id }], queryFn: () => fetchItems(boardId, { parent_id: id }) })) }), stamp = qs.map((q) => q.dataUpdatedAt).join()
-  return useMemo(() => new Map(ids.map((id, i) => [id, overlay(qs[i]?.data?.items ?? [], { ops, fresh, added, gone }, qs[i]?.dataUpdatedAt, (x) => x.parent_id === id).sort((a, b) => a.position - b.position || a.seq - b.seq)])), [ids.join(), stamp, ops, fresh, added, gone]) // eslint-disable-line react-hooks/exhaustive-deps
+  const { boardId } = useBoard(), fixed = useSharedItems(), { ops, fresh, added, gone } = useOverlay(), qs = useQueries({ queries: ids.map((id) => ({ enabled: !fixed, queryKey: ['board', boardId, 'items', { parent_id: id }], queryFn: () => fetchItems(boardId, { parent_id: id }) })) }), stamp = qs.map((q) => q.dataUpdatedAt).join()
+  return useMemo(() => new Map(ids.map((id, i) => [id, fixed ? byPos(fixed.filter((x) => x.parent_id === id)) : overlay(qs[i]?.data?.items ?? [], { ops, fresh, added, gone }, qs[i]?.dataUpdatedAt, (x) => x.parent_id === id).sort((a, b) => a.position - b.position || a.seq - b.seq)])), [ids.join(), stamp, ops, fresh, added, gone, fixed]) // eslint-disable-line react-hooks/exhaustive-deps
 }
 const collide: CollisionDetection = (a) => { const kind = a.active.data.current?.kind as string, droppableContainers = a.droppableContainers.filter((d) => (d.data.current?.kind === 'column') === (kind === 'column')), hit = pointerWithin({ ...a, droppableContainers }); return hit.length ? hit : closestCenter({ ...a, droppableContainers }) }
 type Drop = { key: string; after: boolean } | null

@@ -3,7 +3,7 @@ import { chartData, reduce, summarize } from './aggregate'
 import { asLink, bucketsFor, cellText, groupKeys, moveBucket, NONE, parseCell, parseNumber, safeUrl, spanOf, spanPatch } from './cells'
 import { parseTsv, pasteTargets, toTsv } from './clipboard'
 import { addDays, addMonths, dragRange, isoWeek, monthGrid, packLanes, parseDate, parseTime, startOfWeek } from './dates'
-import { clean, matches, personFilter, relativeRange, resolveMe } from './filters'
+import { clean, matches, personFilter, relativeRange, resolveMe, queryLocal } from './filters'
 import { checkFormula } from './formula'
 import { axisFor, barOf, dateAt, depPath, depType, makesCycle, ticks, xOf } from './gantt'
 import { fit, parseLatLng, project, tilesFor, unproject } from './map'
@@ -118,4 +118,7 @@ describe('table rows', () => {
     expect(r.filter((x) => x.t === 'item')).toHaveLength(2); expect(new Set(r.map((x) => x.key)).size).toBe(r.length)
   })
   it('shows open subitems and hides closed groups', () => { const s = sectionsOf([item({}, '1', { group_id: 'x' })], [g('x')], undefined, names), o = { open: new Set(['1']), subs: new Map([['1', [item({}, 's')]]]), canAdd: true, canAddSub: true }; expect(flatten(s, { ...o, closed: new Set() }).map((r) => r.t)).toEqual(['group', 'item', 'subhead', 'sub', 'addsub', 'add', 'foot', 'gap']); expect(flatten(s, { ...o, closed: new Set(['x']) }).map((r) => r.t)).toEqual(['group', 'foot', 'gap']) })
+})
+describe('local queries', () => {
+  it('searches, sorts and keeps empty values last', () => { const n = col('number'), l = [item({ number: 5 }, '1', { name: 'Beta' }), item({}, '2', { name: 'Gamma' }), item({ number: 2 }, '3', { name: 'Alpha' }), item({}, '4', { name: 'Sub', parent_id: '1' })]; expect(queryLocal(l, { sort: [{ field: 'number', desc: true }] }, [n], names).map((i) => i.id)).toEqual(['1', '3', '2']); expect(queryLocal(l, { sort: [{ field: 'name', desc: false }] }, [n], names).map((i) => i.id)).toEqual(['3', '1', '2']); expect(queryLocal(l, { q: 'gam' }, [n], names).map((i) => i.id)).toEqual(['2']); expect(queryLocal(l, { parent_id: '1' }, [n], names)).toHaveLength(1) })
 })

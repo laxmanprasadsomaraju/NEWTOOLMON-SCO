@@ -3,6 +3,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { createContext, useCallback, useContext, useMemo, type ReactNode } from 'react'
 import { api, type Filter } from '@/lib/api'
+import { queryLocal } from '@/lib/boards/filters'
 import { addLabels, overlay, useOverlay } from '@/lib/boards/overlay'
 import type { Access, Board, BoardFull, Column, ColumnTypeInfo, Group, Item, Names, PersonRef, SortRule, View } from '@/lib/boards/types'
 import { useList, useMe, useMembers } from '@/lib/data'
@@ -24,7 +25,7 @@ export const byPos = <T extends { position: number }>(l: T[]) => [...l].sort((a,
 export const sortColumns = (l: Column[], scope: 'item' | 'subitem') => byPos(l.filter((c) => (c.scope ?? 'item') === scope && !c.hidden).map((c) => (c.settings ? c : { ...c, settings: {} })))
 
 export const useBoardMeta = (id: string) => useQuery({ queryKey: ['board', id, 'meta'], queryFn: () => api.get<BoardFull>(`/boards/${id}`), staleTime: 60_000 })
-export const useColumnTypes = () => useQuery({ queryKey: ['column-types'], queryFn: () => api.get<ColumnTypeInfo[] | { data: ColumnTypeInfo[] }>('/column-types').then(rows), staleTime: Infinity })
+export const useColumnTypes = (enabled = true) => useQuery({ enabled, queryKey: ['column-types'], queryFn: () => api.get<ColumnTypeInfo[] | { data: ColumnTypeInfo[] }>('/column-types').then(rows), staleTime: Infinity })
 export function useNames(): { names: Names; people: Map<string, PersonInfo> } {
   const members = useMembers().data, teams = useList('teams', { limit: 500 }).data?.data, tags = useList('tags', { limit: 1000 }).data?.data, labels = useOverlay((s) => s.labels), me = useMe().data?.user.id
   return useMemo(() => {
@@ -60,13 +61,18 @@ export async function fetchItems(board: string, q: ItemQuery) {
   // Rows can shift between pages while others edit; keep the first copy of each.
   return { items: pages.flatMap((p) => p.data).filter((i) => !seen.has(i.id) && !!seen.add(i.id)), total: first.total }
 }
+const Static = createContext<Item[] | null>(null)
+/** Items of a public page. They came with the page, so searching and sorting happen here. */
+export const SharedItems = Static.Provider
+export const useSharedItems = () => useContext(Static)
 export function useItems(q: ItemQuery, enabled = true) {
-  const { boardId } = useBoard(), s = useOverlay(), r = useQuery({ queryKey: ['board', boardId, 'items', q], queryFn: () => fetchItems(boardId, q), enabled, placeholderData: (prev, pq) => (pq?.queryKey[1] === boardId && !q.parent_id ? prev : undefined) })
+  const { boardId, columns, names } = useBoard(), fixed = useContext(Static), s = useOverlay(), r = useQuery({ queryKey: ['board', boardId, 'items', q], queryFn: () => fetchItems(boardId, q), enabled: enabled && !fixed, placeholderData: (prev, pq) => (pq?.queryKey[1] === boardId && !q.parent_id ? prev : undefined) })
   const sorted = !!q.sort?.length, { ops, fresh, added, gone } = s, items = useMemo(() => {
+    if (fixed) return queryLocal(fixed, q, columns, names)
     const list = overlay(r.data?.items ?? [], { ops, fresh, added, gone }, r.dataUpdatedAt, (i) => i.board_id === boardId && !q.archived && (q.parent_id ? i.parent_id === q.parent_id : !!q.include_subitems || !i.parent_id))
     return sorted ? list : list.sort((a, b) => a.position - b.position || a.seq - b.seq)
-  }, [r.data, r.dataUpdatedAt, ops, fresh, added, gone, sorted, boardId, q.parent_id, q.include_subitems, q.archived])
-  return { ...r, items, total: r.data?.total ?? 0 }
+  }, [r.data, r.dataUpdatedAt, ops, fresh, added, gone, sorted, boardId, q.parent_id, q.include_subitems, q.archived, fixed, columns, names, fixed ? q : null])
+  return { ...r, items, total: fixed ? items.length : r.data?.total ?? 0 }
 }
 export function useItem(id: string | null | undefined) {
   const s = useOverlay(), r = useQuery({ queryKey: ['item', id], queryFn: () => api.get<Item>(`/items/${id}`).then((i) => { addLabels(i.labels); return i }), enabled: !!id && !id.startsWith('tmp-') })

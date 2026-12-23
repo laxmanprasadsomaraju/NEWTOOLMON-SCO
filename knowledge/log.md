@@ -49,3 +49,6 @@ It resolves once, checks every address and pins the connection. A plain `reqwest
 
 ## [2026-12-23] docs | Conflicts are detected with If-Match
 Autosave from two tabs otherwise overwrites silently. Without the header there is no check, so simple API clients keep working.
+
+## [2026-12-23] compliance | One two-tier signing model for every country
+Laws differ in detail but share a shape: plain signatures count on their evidence, a stronger tier needs an approved provider. The product makes sealed simple signatures and hands off for more. Rules live in data with their source and whether the text was read (`docs/COMPLIANCE.md`).

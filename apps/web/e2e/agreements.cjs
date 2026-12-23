@@ -42,8 +42,12 @@ const sign = async (p, url, name, look) => {
   }
 }
 
-step('start an agreement from a template', 'owner', async (p) => {
+step('start an agreement', 'owner', async (p) => {
   await p.goto(`${d.url}/agreements`); await p.getByRole('button', { name: /new agreement/i }).first().click(); const f = p.getByRole('dialog'); await f.getByRole('radio', { name: 'An empty page' }).click(); await looks(p, 'new'); await f.getByLabel('Title').fill('Website care plan'); await f.getByRole('button', { name: 'Create draft' }).click(); await p.waitForURL(/agreements\/[0-9a-f-]{36}/); at.id = p.url().split('/').pop()
+})
+step('a supplied template becomes a draft with its fields', 'owner', async (p) => {
+  await p.goto(`${d.url}/agreements`); await p.getByRole('button', { name: /new agreement/i }).first().click(); const f = p.getByRole('dialog'); await f.getByRole('radio', { name: /Mutual NDA/ }).click(); await looks(p, 'new-template'); await f.getByRole('button', { name: 'Create draft' }).click(); await p.waitForURL(/agreements\/[0-9a-f-]{36}/)
+  const x = await api(p, 'GET', `/agreements/${p.url().split('/').pop()}/full`); if (!x.fields.length || !x.agreement.content) throw new Error('the draft is empty'); await p.locator('[data-node-field]').first().waitFor(); await looks(p, 'from-template'); await p.goto(`${d.url}/agreements/${at.id}`)
 })
 step('add two people who sign in order', 'owner', async (p) => {
   for (const [name, mail] of [['Dana Whitfield', 'dana@example.com'], ['Omar Reyes', 'omar@example.com']]) { await p.getByRole('button', { name: 'Add person', exact: true }).click(); const f = p.getByRole('dialog'); await f.getByLabel(/^Name/).fill(name); await f.getByLabel(/^Email/).fill(mail); await f.getByRole('button', { name: 'Add person' }).click(); await f.waitFor({ state: 'hidden' }) }
@@ -99,7 +103,7 @@ step('a room shows the client what matters', 'owner', async (p, page) => {
 })
 step('a public form sends the document to whoever filled it in', 'owner', async (p, page) => {
   const t = await api(p, 'POST', '/r/agreement_templates', { name: 'Photo consent', format: 'rich', roles: [{ key: 'guest', name: 'Guest', order: 1, auth: 'link', role: 'signer' }], fields: [{ id: 'f1', node_id: 'f1', role_key: 'guest', kind: 'signature', label: 'Signature', required: true }], settings: { kind: 'form' }, content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Photos taken at {{custom.event}} may be used. ' }, { type: 'field', attrs: { id: 'f1' } }] }] } })
-  await p.goto(`${d.url}/agreements/templates/${t.id}`); await looks(p, 'template'); await p.getByRole('button', { name: 'More', exact: true }).click(); await p.getByRole('menuitem', { name: 'Public form link' }).click(); await p.getByRole('button', { name: 'Create link' }).click(); const url = await p.getByLabel('Form link').inputValue(), v = await page('signer3'); await v.goto(url); await v.getByRole('button', { name: 'Continue' }).click(); await v.getByText('Please fill this in').first().waitFor(); await clean(v, 'form'); await looks(v, 'form')
+  await p.goto(`${d.url}/agreements/templates/${t.id}`); await looks(p, 'template'); await p.getByRole('button', { name: 'More', exact: true }).click(); await p.getByRole('menuitem', { name: 'Public form link' }).click(); await p.getByRole('button', { name: 'Create link' }).click(); const url = await p.getByRole('textbox', { name: 'Form link' }).inputValue(), v = await page('signer3'); await v.goto(url); await v.getByRole('button', { name: 'Continue' }).click(); await v.getByText('Please fill this in').first().waitFor(); await clean(v, 'form'); await looks(v, 'form')
   await v.getByLabel('Name').fill('Gia Guest'); await v.getByLabel('Email').fill('gia@example.com'); await v.getByLabel('Event').fill('Summer party'); await v.getByRole('button', { name: 'Continue' }).click(); await v.getByRole('heading', { name: 'Check your email' }).waitFor()
 })
 step('a spreadsheet goes out as one agreement per row', 'owner', async (p) => {

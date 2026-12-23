@@ -1,4 +1,5 @@
 pub mod auth;
+pub mod boards;
 pub mod business;
 pub mod config;
 pub mod crud;
@@ -53,6 +54,7 @@ pub fn router(app: App) -> Router {
         .route("/health", get(|| async { Json(json!({"ok": true, "version": env!("CARGO_PKG_VERSION")})) }))
         .route("/schema", get(crud::schema_h))
         .merge(auth::routes())
+        .merge(boards::routes())
         .merge(crud::routes())
         .merge(migrate::routes())
         .merge(business::routes())

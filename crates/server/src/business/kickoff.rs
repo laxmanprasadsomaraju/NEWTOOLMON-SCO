@@ -1,6 +1,6 @@
 //! Starting a project from an accepted quote.
 use super::{actions::Maybe, convert::id_of, documents::load, lines::{self, Line}, util::*};
-use crate::{ctx::{App, Ctx, Tx}, crud, error::{Error, Result, field}};
+use crate::{boards, ctx::{App, Ctx, Tx}, crud, error::{Error, Result, field}};
 use axum::{Json, Router, extract::Path, routing::post};
 use chrono::Days;
 use keystead_core::caps::{Access, Module};
@@ -68,25 +68,24 @@ async fn create_h(ctx: Ctx, Path(doc): Path<Uuid>, Maybe(b): Maybe<Create>) -> R
     tx.commit().await?; Ok(Json(v))
 }
 
-/// A board with one group per phase and one item per task. The only place outside the boards module that writes boards.
+/// A board with one group per phase and one item per task.
 async fn project_board(tx: &mut Tx, name: &str, phases: &[Phase]) -> Result<Uuid> {
     let workspace: Option<Uuid> = sqlx::query_scalar("select w.id from workspaces w where w.deleted_at is null and (w.visibility = 'open' or w.created_by = cur_user() or exists (select 1 from workspace_members m where m.workspace_id = w.id and m.user_id = cur_user())) order by w.position, w.created_at limit 1").fetch_optional(&mut *tx.c).await?;
     let Some(workspace) = workspace else { return Err(Error::Conflict("Create a workspace first".into())) };
-    let board: Uuid = sqlx::query_scalar("insert into boards (name, workspace_id, item_name) values ($1, $2, 'Task') returning id").bind(name).bind(workspace).fetch_one(&mut *tx.c).await?;
+    let board = made(&boards::create_board(tx, json!({"name": name, "workspace_id": workspace, "item_name": "Task", "template": "blank"})).await?)?;
     let status = json!({"options": [{"id": "todo", "label": "To do", "color": "#8b8d98", "position": 0}, {"id": "doing", "label": "In progress", "color": "#f5a524", "position": 1}, {"id": "stuck", "label": "Stuck", "color": "#e5484d", "position": 2}, {"id": "done", "label": "Done", "color": "#30a46c", "done": true, "position": 3}]});
-    for (i, (key, label, ty, settings)) in [("status", "Status", "status", status), ("people", "People", "people", json!({})), ("timeline", "Timeline", "timeline", json!({})), ("estimate", "Estimate", "number", json!({"unit": "h", "unit_position": "right", "decimals": 2, "footer": "sum"})), ("time", "Time tracked", "time_tracking", json!({}))].into_iter().enumerate() {
-        sqlx::query("insert into columns (board_id, key, name, type, settings, position) values ($1,$2,$3,$4,$5,$6)").bind(board).bind(key).bind(label).bind(ty).bind(settings).bind(i as f64).execute(&mut *tx.c).await?;
+    let mut keys = vec![];
+    for (label, ty, settings) in [("Status", "status", status), ("People", "people", json!({})), ("Timeline", "timeline", json!({})), ("Estimate", "number", json!({"unit": "h", "unit_position": "right", "decimals": 2, "footer": "sum"})), ("Time tracked", "time_tracking", json!({}))] {
+        keys.push(boards::create_column(tx, board, json!({"name": label, "type": ty, "settings": settings})).await?["key"].as_str().unwrap_or_default().to_string());
     }
-    sqlx::query("insert into views (board_id, name, type, is_default, position) values ($1, 'Table', 'table', true, 0), ($1, 'Board', 'kanban', false, 1)").bind(board).execute(&mut *tx.c).await?;
-    let mut seq = 0i64;
-    for (g, p) in phases.iter().enumerate() {
-        let group: Uuid = sqlx::query_scalar("insert into groups (board_id, name, position) values ($1,$2,$3) returning id").bind(board).bind(&p.name).bind(g as f64).fetch_one(&mut *tx.c).await?;
+    for p in phases {
+        let group = made(&boards::create_group(tx, board, json!({"name": p.name})).await?)?;
         for t in &p.tasks {
-            seq += 1;
-            let mut cells = json!({"status": "todo"}); if !t.hours.is_zero() { cells["estimate"] = keystead_core::money::json(t.hours); }
-            sqlx::query("insert into items (board_id, group_id, name, seq, position, cells) values ($1,$2,$3,$4,$5,$6)").bind(board).bind(group).bind(&t.name).bind(seq).bind(seq as f64).bind(cells).execute(&mut *tx.c).await?;
+            let mut cells = serde_json::Map::from_iter([(keys[0].clone(), json!("todo"))]);
+            if !t.hours.is_zero() { cells.insert(keys[3].clone(), keystead_core::money::json(t.hours)); }
+            boards::items::create(tx, board, json!({"name": t.name, "group_id": group, "cells": cells})).await?;
         }
     }
-    crate::events::emit(tx, crate::events::Ev { verb: "created", object_type: "board", object_id: board, board_id: Some(board), title: Some(name), data: json!({"items": seq}) }).await?;
     Ok(board)
 }
+fn made(v: &Value) -> Result<Uuid> { v["id"].as_str().and_then(|s| s.parse().ok()).ok_or_else(|| Error::Internal(anyhow::anyhow!("created row has no id"))) }

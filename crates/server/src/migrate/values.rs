@@ -125,3 +125,21 @@ pub fn field(kind: &Kind, v: &Value, f: Format) -> Result<Value, String> {
 pub fn rich(t: &str) -> Value {
     json!({"type": "doc", "content": t.lines().map(|l| if l.trim().is_empty() { json!({"type": "paragraph"}) } else { json!({"type": "paragraph", "content": [{"type": "text", "text": l}]}) }).collect::<Vec<_>>()})
 }
+
+/// Any colour a source may use (`#abc`, `#aabbcc`, `done-green`) as `#rrggbb`; `None` when it can't be read.
+pub fn hex(v: &Value) -> Option<String> {
+    let c = v.as_str()?.trim().to_lowercase();
+    if let Some(h) = c.strip_prefix('#') {
+        if !h.bytes().all(|b| b.is_ascii_hexdigit()) { return None; }
+        return match h.len() { 6 => Some(c), 3 => Some(h.chars().fold("#".into(), |s, x| format!("{s}{x}{x}"))), _ => None };
+    }
+    [("green", "#30a46c"), ("red", "#e5484d"), ("orange", "#f76b15"), ("yellow", "#ffc53d"), ("purple", "#8e4ec6"), ("indigo", "#5b5bd6"), ("blue", "#0091ff"), ("pink", "#e93d82"), ("teal", "#12a594"), ("brown", "#ad7f58"), ("black", "#1c2024"), ("gray", "#8b8d98"), ("grey", "#8b8d98")]
+        .iter().find(|(n, _)| c.contains(n)).map(|(_, h)| h.to_string())
+}
+#[cfg(test)]
+mod colour_tests {
+    #[test]
+    fn colours_are_normalised() {
+        for (from, to) in [("#FFF", Some("#ffffff")), ("#00C875", Some("#00c875")), ("done-green", Some("#30a46c")), ("#12", None), ("#é1", None), ("sunset", None)] { assert_eq!(super::hex(&from.into()).as_deref(), to, "{from}"); }
+    }
+}

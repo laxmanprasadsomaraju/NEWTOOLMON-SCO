@@ -1,7 +1,8 @@
 //! Writes staged rows. Structure first (boards, groups, columns), then rows in short transactions with a savepoint
 //! each, then links between rows that may have been created in any order. Rerunning finds earlier rows through
 //! `external_ids` and only touches what differs.
-use super::{Col, Comment, Row, Table, boards_port as boards, ext, suggest, values::{self, CELL_TYPES, People, text}};
+use crate::boards;
+use super::{Col, Comment, Row, Table, ext, suggest, values::{self, CELL_TYPES, People, text}};
 use crate::{crud, ctx::{App, Tx, Who, hash_token}, error::{Error, Result, field}};
 use keystead_core::{caps::{Access, Module}, infer::slug, registry::{self, Kind, Resource}};
 use serde::{Deserialize, Serialize};
@@ -239,7 +240,7 @@ impl Run {
         let found: Option<Uuid> = sqlx::query_scalar("select id from groups where board_id = $1 and lower(name) = lower($2) and deleted_at is null order by position limit 1").bind(board).bind(&name).fetch_optional(&mut *tx.c).await?;
         // Two source groups may share a name; only adopt one that existed before when importing into the user's board.
         if let Some(id) = found.filter(|_| p.map.board_id.is_some() || g["id"].is_null()) { return Ok(id); }
-        let v = boards::create_group(tx, board, json!({"name": if name.is_empty() { "Items" } else { &name }, "color": g["color"].as_str()})).await?;
+        let v = boards::create_group(tx, board, json!({"name": if name.is_empty() { "Items" } else { &name }, "color": values::hex(&g["color"])})).await?;
         let id = uuid_of(&v)?; ext::put(tx, &self.source, "group", &key, "group", id, Some(self.job)).await?; Ok(id)
     }
     #[allow(clippy::too_many_arguments)]
@@ -267,7 +268,7 @@ impl Run {
             let mut opts = bc.settings["options"].as_array().cloned().unwrap_or_default(); let before = opts.len();
             for l in labels {
                 let label = text(&l["label"]); if label.is_empty() || bc.options.contains_key(&label.to_lowercase()) || opts.len() >= MAX_OPTIONS { continue; }
-                let id = Uuid::new_v4().simple().to_string()[..8].to_string(); let color = l["color"].as_str().filter(|c| c.starts_with('#')).map(String::from).unwrap_or_else(|| guess_color(&label, opts.len()));
+                let id = Uuid::new_v4().simple().to_string()[..8].to_string(); let color = values::hex(&l["color"]).unwrap_or_else(|| guess_color(&label, opts.len()));
                 let mut o = json!({"id": id, "label": label, "color": color, "position": opts.len()}); if bc.ty == "status" { o["done"] = json!(l["done"].as_bool().unwrap_or_else(|| is_done(&label))); }
                 bc.options.insert(label.to_lowercase(), id); opts.push(o);
             }

@@ -1,5 +1,6 @@
 //! `POST /import/bundle`: the format for writing your own importer. One request, one transaction, any record order.
-use super::{boards_port as boards, ext, run::{same, uuid_of}, values::{self, People, text}};
+use crate::boards;
+use super::{ext, run::{same, uuid_of}, values::{self, People, text}};
 use crate::{crud, ctx::{Ctx, Tx, Who}, error::{Error, Result, bad, field}};
 use axum::Json;
 use keystead_core::{infer::slug, registry::{self, Kind, Resource}};

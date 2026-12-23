@@ -1,7 +1,12 @@
 //! Pure domain logic. No IO: everything here is a function of its inputs and unit-testable.
 pub mod caps;
+pub mod columns;
 pub mod filter;
+pub mod formula;
 pub mod infer;
+pub mod matching;
 pub mod money;
 pub mod registry;
+pub mod schedule;
 pub mod tools;
+pub mod value;

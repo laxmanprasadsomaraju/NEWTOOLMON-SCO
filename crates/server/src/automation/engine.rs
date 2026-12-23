@@ -20,6 +20,15 @@ impl Auto {
     }
 }
 
+/// Stops a flood: an automation that ran very often in the last minute sits this one out.
+pub async fn throttled(tx: &mut Tx, id: Uuid) -> Result<bool> {
+    const PER_MINUTE: i64 = 300;
+    let recent: i64 = sqlx::query_scalar("select count(*) from automation_runs where automation_id = $1 and created_at > now() - interval '1 minute'").bind(id).fetch_one(&mut *tx.c).await?;
+    if recent < PER_MINUTE { return Ok(false); }
+    sqlx::query("update automations set last_error = $2 where id = $1").bind(id).bind(format!("Paused briefly: more than {PER_MINUTE} runs in a minute")).execute(&mut *tx.c).await?;
+    Ok(true)
+}
+
 pub struct Run<'a> {
     pub app: &'a App, pub auto: Auto,
     /// The triggering item, or the triggering registry record; `Null` when there is none.
@@ -62,12 +71,6 @@ impl<'a> Run<'a> {
     }
     /// Runs once per `key`, however often the cause is delivered, and writes down what happened.
     pub async fn execute(&mut self, tx: &mut Tx, event: Option<i64>, key: &str) -> Result<()> {
-        const PER_MINUTE: i64 = 300;
-        let recent: i64 = sqlx::query_scalar("select count(*) from automation_runs where automation_id = $1 and created_at > now() - interval '1 minute'").bind(self.auto.id).fetch_one(&mut *tx.c).await?;
-        if recent >= PER_MINUTE {
-            sqlx::query("update automations set last_error = $2 where id = $1").bind(self.auto.id).bind(format!("Paused briefly: more than {PER_MINUTE} runs in a minute")).execute(&mut *tx.c).await?;
-            return Ok(());
-        }
         let started = std::time::Instant::now();
         let id: Option<i64> = sqlx::query_scalar("insert into automation_runs (automation_id, event_id, dedupe_key, status) values ($1,$2,$3,'running') on conflict (automation_id, dedupe_key) where dedupe_key is not null do nothing returning id").bind(self.auto.id).bind(event).bind(key).fetch_optional(&mut *tx.c).await?;
         let Some(id) = id else { return Ok(()) };

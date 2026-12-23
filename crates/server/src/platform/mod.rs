@@ -92,11 +92,14 @@ pub async fn need_board_editor(tx: &mut Tx, board: Uuid) -> Result<()> {
     match board_access(tx, board).await?.as_str() { "owner" | "editor" => Ok(()), "viewer" => Err(Error::Forbidden("You have view-only access to this board".into())), _ => Err(not_found("Board")) }
 }
 
-/// Runs `f`-style checks as someone else in the same organisation: may *they* see it?
-pub async fn visible_to(tx: &mut Tx, user: Uuid, object_type: &str, id: Uuid) -> Result<bool> {
+/// Another active member, with the rights they hold right now. `None` once they have left.
+pub async fn member(tx: &mut Tx, user: Uuid) -> Result<Option<Who>> {
     let row: Option<(String, Vec<String>)> = sqlx::query_as("select role, grants from memberships where user_id = $1 and org_id = cur_org() and active").bind(user).fetch_optional(&mut *tx.c).await?;
-    let Some((role, grants)) = row else { return Ok(false) };
-    let them = Who { org: tx.who.org, user: Some(user), role, grants, source: tx.who.source, depth: tx.who.depth, system: false };
+    Ok(row.map(|(role, grants)| Who { org: tx.who.org, user: Some(user), role, grants, source: tx.who.source, depth: tx.who.depth, system: false }))
+}
+/// As [`visible_in_history`], asked on behalf of someone else in the same organisation.
+pub async fn visible_to(tx: &mut Tx, user: Uuid, object_type: &str, id: Uuid) -> Result<bool> {
+    let Some(them) = member(tx, user).await? else { return Ok(false) };
     let me = become_who(tx, them).await?;
     let out = visible_in_history(tx, object_type, id).await;
     become_who(tx, me).await?;

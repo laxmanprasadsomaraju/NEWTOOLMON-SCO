@@ -95,9 +95,8 @@ async fn shared(tx: &mut Tx, r: &Run<'_>) -> Result<Value> {
 }
 /// Business records are written with the rights the author has now, not the ones they had when they saved.
 async fn as_author(tx: &mut Tx, r: &Run<'_>) -> Result<Who> {
-    let row: Option<(String, Vec<String>)> = sqlx::query_as("select role, grants from memberships where org_id = cur_org() and user_id = $1 and active").bind(r.auto.run_as).fetch_optional(&mut *tx.c).await?;
-    let Some((role, grants)) = row else { return bad("Whoever set this automation up has left. Save it again to take it over.") };
-    let who = Who { org: tx.who.org, user: r.auto.run_as, role, grants, source: tx.who.source, depth: tx.who.depth, system: false };
+    let who = match r.auto.run_as { Some(u) => platform::member(tx, u).await?, None => None };
+    let Some(who) = who else { return bad("Whoever set this automation up has left. Save it again to take it over.") };
     platform::become_who(tx, who).await
 }
 

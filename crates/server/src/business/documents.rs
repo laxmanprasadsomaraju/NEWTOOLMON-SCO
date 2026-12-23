@@ -49,6 +49,8 @@ pub fn allowed(kind: &str, from: &str, to: &str) -> bool {
         // A draft that already took a statutory number can't be deleted, only voided.
         ("draft", "void") => statutory(kind),
         ("approved" | "sent" | "viewed" | "accepted" | "declined" | "received" | "overdue", "void") => true,
+        // Its own credit is what settled it; refunds that were really paid out still block this in `transition`.
+        ("partially_paid" | "paid", "void") => kind == "credit_note",
         _ => false,
     }
 }

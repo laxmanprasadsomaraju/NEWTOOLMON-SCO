@@ -65,3 +65,16 @@ async fn cookie_writes_need_the_csrf_header_and_logins_lock() {
     for _ in 0..8 { assert_eq!(t.req(Method::POST, "/auth/login", json!({"email": "owner@example.com", "password": "wrong"})).await.0, StatusCode::UNPROCESSABLE_ENTITY); }
     assert_eq!(t.req(Method::POST, "/auth/login", json!({"email": "owner@example.com", "password": "correct horse battery"})).await.0, StatusCode::TOO_MANY_REQUESTS);
 }
+
+#[tokio::test]
+async fn members_read_teams_and_custom_field_definitions_but_only_admins_change_them() {
+    let t = boot().await; let mut m = t.fork();
+    m.signup("member@example.com", "Elsewhere").await;
+    for (role, read) in [("member", 200), ("viewer", 200), ("guest", 403)] {
+        sqlx::query("update memberships set role = $1 where user_id = $2::uuid and org_id = $3::uuid").bind(role).bind(&m.user).bind(&m.org).execute(&t.app.pool).await.unwrap();
+        for r in ["teams", "custom_fields"] {
+            assert_eq!(m.req(Method::GET, &format!("/r/{r}"), Value::Null).await.0, read, "{role} reading {r}");
+            assert_eq!(m.req(Method::POST, &format!("/r/{r}"), json!({"name": "x", "resource": "companies", "key": "x", "type": "text"})).await.0, 403, "{role} writing {r}");
+        }
+    }
+}

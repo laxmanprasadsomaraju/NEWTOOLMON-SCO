@@ -12,10 +12,14 @@ pub async fn boot() -> T {
     let base = std::env::var("TEST_DATABASE_URL").unwrap_or_else(|_| "postgres://keystead:keystead@localhost/postgres".into());
     let name = format!("ks_test_{}", uuid::Uuid::new_v4().simple());
     let admin = sqlx::PgPool::connect(&base).await.expect("test Postgres");
-    admin.execute(format!("create database {name}").as_str()).await.unwrap(); admin.close().await;
+    admin.execute(format!("create database {name}").as_str()).await.unwrap();
+    // The first migration locks thousands of objects. Four at a time, across all test processes, fits a default Postgres.
+    let mut gate = admin.acquire().await.unwrap();
+    sqlx::query("select pg_advisory_lock(7411, $1)").bind((uuid::Uuid::new_v4().as_u128() % 4) as i32).execute(&mut *gate).await.unwrap();
     let url = format!("{}/{name}", base.rsplit_once('/').unwrap().0);
     let cfg = Config { database_url: url, bind: String::new(), public_url: "http://localhost:3000".into(), data_dir: std::env::temp_dir().join(&name).display().to_string(), secure_cookies: false, open_signup: true, smtp_url: None, mail_from: "t@example.com".into(), proxy_secret: None, allow_private_egress: true };
     let app = keystead_server::connect(cfg).await.unwrap();
+    drop(gate); admin.close().await;
     let router = keystead_server::router(app.clone());
     let mut t = T { app, router, cookie: String::new(), org: String::new(), user: String::new() };
     t.signup("owner@example.com", "Acme").await; t

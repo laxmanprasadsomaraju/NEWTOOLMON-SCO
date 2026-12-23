@@ -142,7 +142,7 @@ fn scoro(path: &str, _: &str, _: &HeaderMap, b: &Value) -> Reply {
 }
 #[tokio::test]
 async fn a_whole_business_with_links_between_everything() {
-    let t = boot().await; let (url, _) = mock(scoro).await; let creds = json!({"subdomain": "acme", "company_account_id": "acme", "api_key": "SK-secret"}); let (_, d) = import(&t, "scoro", &url, creds.clone()).await;
+    let t = boot().await; t.post("/r/exchange_rates", json!({"currency": "EUR", "date": "2025-01-01", "rate": 1.1})).await; let (url, _) = mock(scoro).await; let creds = json!({"subdomain": "acme", "company_account_id": "acme", "api_key": "SK-secret"}); let (_, d) = import(&t, "scoro", &url, creds.clone()).await;
     assert_eq!((&d["stats"]["created"], &d["stats"]["failed"], &d["errors"]), (&json!(2 + 26 + 1 + 1 + 2 + 2 + 1), &json!(0), &json!([])), "{d}");
     let c = t.get("/r/companies").await; assert_eq!(c["total"], 1); let c = &c["data"][0]; assert_eq!((&c["email"], &c["custom"]["segment"], &c["address"]["city"]), (&json!("hi@acme.io"), &json!("A"), &json!("Tallinn"))); assert_eq!(t.get("/r/contacts").await["data"][0]["_labels"]["company_id"], "Acme"); assert_eq!(t.get("/r/products").await["total"], 26);
     let p = &t.get("/r/projects").await["data"][0]; assert_eq!((&p["status"], &p["_labels"]["company_id"]), (&json!("active"), &json!("Acme"))); assert_eq!(t.get("/r/project_phases").await["data"][0]["project_id"], p["id"]);

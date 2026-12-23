@@ -1,4 +1,16 @@
-pub mod auth; pub mod config; pub mod crud; pub mod ctx; pub mod error; pub mod events; pub mod hooks; pub mod mcp; pub mod migrate; pub mod seed; pub mod sqlfilter;
+pub mod auth;
+pub mod business;
+pub mod config;
+pub mod crud;
+pub mod ctx;
+pub mod error;
+pub mod events;
+pub mod hooks;
+pub mod insight;
+pub mod mcp;
+pub mod migrate;
+pub mod seed;
+pub mod sqlfilter;
 
 use anyhow::{Context, Result, bail};
 use axum::{Json, Router, extract::DefaultBodyLimit, http::{HeaderValue, header}, routing::get};
@@ -34,7 +46,7 @@ pub async fn listen(app: App) {
 }
 
 /// Background loops. Each claims work with `for update skip locked`, so running several servers is safe.
-pub fn spawn_workers(app: &App) { tokio::spawn(listen(app.clone())); }
+pub fn spawn_workers(app: &App) { tokio::spawn(listen(app.clone())); tokio::spawn(business::jobs::run(app.clone())); }
 
 pub fn router(app: App) -> Router {
     let api = Router::new()
@@ -42,7 +54,9 @@ pub fn router(app: App) -> Router {
         .route("/schema", get(crud::schema_h))
         .merge(auth::routes())
         .merge(crud::routes())
-        .merge(migrate::routes());
+        .merge(migrate::routes())
+        .merge(business::routes())
+        .merge(insight::routes());
     // Last: MCP tools call back into every route merged above.
     let api = mcp::attach(app.clone(), api.with_state(app));
     Router::new().nest("/api/v1", api)

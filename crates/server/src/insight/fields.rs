@@ -1,0 +1,123 @@
+//! What can be asked about a resource or a board: each field's SQL, type and how its values are labelled.
+use crate::{business::util::text, ctx::Tx, crud, error::{Error, Result, not_found}, sqlfilter::{Target, Ty}};
+use keystead_core::{caps::Access, registry::{Kind, Resource}};
+use serde_json::{Map, Value};
+use sqlx::{Postgres, QueryBuilder};
+use std::collections::HashMap;
+use uuid::Uuid;
+
+#[derive(Clone)] pub enum Label { None, /** Row of this table. */ Row(String), People, Group, Options(Value), Words, YesNo }
+#[derive(Clone)] pub struct Field { pub name: String, pub target: Target, pub label: Label, pub format: Option<&'static str> }
+
+pub enum Source { Resource(&'static Resource, HashMap<String, Field>), Board(Uuid, HashMap<String, Field>) }
+
+pub fn humanise(s: &str) -> String { let s = s.trim_end_matches("_id").replace('_', " "); let mut c = s.chars(); c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default() }
+
+impl Source {
+    pub async fn open(tx: &mut Tx, source: &str) -> Result<Source> {
+        if let Some(b) = source.strip_prefix("board:") {
+            let board: Uuid = b.parse().map_err(|_| Error::Bad("`board:` needs a board id".into()))?;
+            if !crud::check_ref(tx, "boards", board).await? || sqlx::query_scalar("select deleted_at is not null from boards where id = $1").bind(board).fetch_one(&mut *tx.c).await? { return Err(not_found("board")); }
+            return Ok(Source::Board(board, board_fields(tx, board).await?));
+        }
+        let r = keystead_core::registry::get(source).ok_or_else(|| Error::Bad(format!("Unknown source `{source}`")))?;
+        tx.who.need(r.module, Access::Read)?;
+        // Custom fields are typed by their definition; the generic resolver only knows them as text.
+        let custom: Vec<(String, String, String, Value)> = sqlx::query_as("select key, name, type, settings from custom_fields where resource = $1 and deleted_at is null").bind(r.key).fetch_all(&mut *tx.c).await?;
+        Ok(Source::Resource(r, custom.into_iter().filter(|c| safe(&c.0)).map(|(k, n, t, s)| (format!("custom.{k}"), column("t.custom", &k, &n, &t, &s))).collect()))
+    }
+    pub fn field(&self, tx: &Tx, name: &str) -> Option<Field> {
+        match self {
+            Source::Board(_, f) => f.get(name).cloned(),
+            Source::Resource(r, custom) => custom.get(name).cloned().or_else(|| {
+                let target = crud::visible_target(&tx.who, r, name)?;
+                let kind = r.field(name).map(|f| &f.kind);
+                let label = match kind { Some(Kind::Ref(to)) => Label::Row(to.to_string()), Some(Kind::Enum(_)) => Label::Words, Some(Kind::Bool) => Label::YesNo, None if name == "created_by" => Label::People, _ => Label::None };
+                let format = match kind { Some(Kind::Money) => Some("money"), Some(Kind::Pct) => Some("percent"), Some(Kind::Int) if name == "minutes" => Some("minutes"), Some(Kind::Num) if name.contains("hours") => Some("hours"), Some(Kind::Int | Kind::Num) => Some("number"), Some(Kind::Date | Kind::Datetime) => Some("date"), _ => None };
+                Some(Field { name: humanise(name), target, label, format })
+            }),
+        }
+    }
+    /// ` from … where …` limited to rows the caller may see.
+    pub fn push_from(&self, q: &mut QueryBuilder<'_, Postgres>, tx: &Tx, joins: &str, subitems: bool) {
+        match self {
+            Source::Resource(r, _) => { q.push(format!(" from {} t {joins} where t.deleted_at is null", r.key)); crud::push_visible(q, tx, r); }
+            Source::Board(b, _) => { q.push(format!(" from items t {joins} where t.deleted_at is null and t.archived_at is null{} and t.board_id = ", if subitems { "" } else { " and t.parent_id is null" })); q.push_bind(*b); }
+        }
+    }
+}
+fn safe(k: &str) -> bool { !k.is_empty() && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') }
+
+/// Columns the caller may see on a board. Restricted ones are simply absent, except for the board's owners.
+pub const VISIBLE: &str = "(c.view_restricted_to is null or cur_user() = any(c.view_restricted_to) or board_access(c.board_id) = 'owner')";
+
+async fn board_fields(tx: &mut Tx, board: Uuid) -> Result<HashMap<String, Field>> {
+    let f = |name: &str, expr: &str, ty, label, format| Field { name: name.into(), target: Target { expr: expr.into(), ty }, label, format };
+    let mut m: HashMap<String, Field> = [
+        ("name", f("Name", "t.name", Ty::Text, Label::None, None)), ("group_id", f("Group", "t.group_id", Ty::Uuid, Label::Group, None)), ("parent_id", f("Parent", "t.parent_id", Ty::Uuid, Label::Row("items".into()), None)), ("id", f("Id", "t.id", Ty::Uuid, Label::None, None)),
+        ("created_by", f("Created by", "t.created_by", Ty::Uuid, Label::People, None)), ("created_at", f("Created", "t.created_at", Ty::Datetime, Label::None, Some("date"))), ("updated_at", f("Updated", "t.updated_at", Ty::Datetime, Label::None, Some("date"))),
+    ].into_iter().map(|(k, v)| (k.to_string(), v)).collect();
+    let cols: Vec<(String, String, String, Value)> = sqlx::query_as(&format!("select key, name, type, settings from columns c where board_id = $1 and scope = 'item' and deleted_at is null and {VISIBLE}")).bind(board).fetch_all(&mut *tx.c).await?;
+    for (key, name, ty, settings) in cols {
+        if !safe(&key) || matches!(ty.as_str(), "formula" | "mirror" | "rollup" | "button" | "file") { continue; }
+        for (suffix, part) in if matches!(ty.as_str(), "timeline" | "week") { vec![("", "start"), (".start", "start"), (".end", "end")] } else { vec![("", "")] } {
+            let mut fd = column("t.cells", &key, &name, &ty, &settings);
+            if !part.is_empty() { fd.target.expr = as_date(&format!("t.cells->'{key}'->>'{part}'")); }
+            m.entry(format!("{key}{suffix}")).or_insert_with(|| fd.clone()); m.insert(format!("cells.{key}{suffix}"), fd);
+        }
+    }
+    Ok(m)
+}
+
+/// Text that isn't a date counts as empty rather than failing the whole query.
+fn as_date(e: &str) -> String { format!("(case when pg_input_is_valid({e}, 'date') then ({e})::date end)") }
+
+/// One typed value inside a jsonb column. `key` has been checked with [`safe`].
+fn column(json: &str, key: &str, name: &str, ty: &str, settings: &Value) -> Field {
+    let v = format!("{json}->'{key}'");
+    let list = |inner: &str| format!("(select coalesce(jsonb_agg({inner}), '[]') from jsonb_array_elements(case when jsonb_typeof({v}) = 'array' then {v} else '[]' end) e)");
+    let multiple = settings.get("multiple") == Some(&Value::Bool(true));
+    let options = || Label::Options(settings["options"].clone());
+    let plain = |expr: String, ty, label, format| Field { name: name.into(), target: Target { expr, ty }, label, format };
+    match ty {
+        "number" | "rating" | "progress" | "money" | "num" | "int" | "pct" | "currency" => plain(format!("(case when jsonb_typeof({v}) = 'number' then ({json}->>'{key}')::numeric end)"), Ty::Num, Label::None, Some(if matches!(ty, "money" | "currency") { "money" } else if matches!(ty, "progress" | "pct") { "percent" } else { "number" })),
+        "checkbox" | "bool" => plain(format!("coalesce({v} = 'true'::jsonb, false)"), Ty::Bool, Label::YesNo, None),
+        "date" | "timeline" | "week" => plain(as_date(&format!("case jsonb_typeof({v}) when 'object' then {v}->>'date' when 'string' then {json}->>'{key}' end")), Ty::Date, Label::None, Some("date")),
+        "status" => plain(format!("({json}->>'{key}')"), Ty::Text, options(), None),
+        "dropdown" if multiple => plain(format!("(case when jsonb_typeof({v}) = 'array' then {v} else '[]' end)"), Ty::List, options(), None),
+        "dropdown" => plain(format!("(case jsonb_typeof({v}) when 'array' then {v}->>0 else {json}->>'{key}' end)"), Ty::Text, options(), None),
+        "tags" => plain(list("e"), Ty::List, Label::Row("tags".into()), None),
+        "people" => plain(list("case jsonb_typeof(e) when 'object' then e->'id' else e end"), Ty::List, Label::People, None),
+        "vote" => plain(list("e"), Ty::List, Label::People, None),
+        "relation" => plain(list("e"), Ty::List, Label::Row("items".into()), None),
+        "dependency" => plain(list("e->'id'"), Ty::List, Label::Row("items".into()), None),
+        "record" => plain(list("e"), Ty::List, settings["resource"].as_str().filter(|r| keystead_core::registry::get(r).is_some()).map_or(Label::None, |r| Label::Row(r.into())), None),
+        "time_tracking" => plain("(select coalesce(sum(x.minutes), 0)::numeric from time_entries x where x.item_id = t.id and x.deleted_at is null)".into(), Ty::Num, Label::None, Some("minutes")),
+        "auto_number" | "item_id" => plain("t.seq::numeric".into(), Ty::Num, Label::None, Some("number")),
+        "created_log" => plain("t.created_at".into(), Ty::Datetime, Label::None, Some("date")), "updated_log" => plain("t.updated_at".into(), Ty::Datetime, Label::None, Some("date")),
+        _ => plain(format!("(case jsonb_typeof({v}) when 'object' then coalesce({v}->>'text', {v}->>'url', {v}->>'email', {v}->>'phone', {v}->>'address') else {json}->>'{key}' end)"), Ty::Text, Label::None, None),
+    }
+}
+
+/// SQL giving the readable name of `id` (a uuid or text expression), or null when the caller may not know it.
+pub fn label_sql(tx: &Tx, l: &Label, id: &str) -> Option<String> {
+    let uuid = format!("(case when ({id})::text ~ '^[0-9a-f-]{{36}}$' then ({id})::text::uuid end)");
+    match l {
+        Label::Row(t) => crud::label_sql(&tx.who, t, &uuid),
+        Label::People => Some(format!("coalesce((select name from users where id = {uuid} and exists (select 1 from memberships m where m.user_id = {uuid} and m.org_id = cur_org())), (select name from teams where id = {uuid}))")),
+        Label::Group => Some(format!("(select name from groups where id = {uuid})")),
+        _ => None,
+    }
+}
+/// Adds `<key>_label` and `<key>_color` for values whose names live in settings rather than tables.
+pub fn decorate(row: &mut Map<String, Value>, key: &str, l: &Label) {
+    let Some(v) = row.get(key).cloned() else { return };
+    let mut put = |k: &str, x: Value| { row.insert(format!("{key}_{k}"), x); };
+    match l {
+        Label::Options(o) => if let Some(o) = o.as_array().into_iter().flatten().filter_map(Value::as_object).find(|o| o.get("id") == Some(&v)) { put("label", text(o, "label").unwrap_or_default().into()); if let Some(c) = text(o, "color") { put("color", c.into()); } } else if v.is_null() { put("label", "Empty".into()); } else { put("label", v); },
+        Label::Words => put("label", v.as_str().map(humanise).map_or("Empty".into(), Into::into)),
+        Label::YesNo => put("label", if v == true { "Yes" } else { "No" }.into()),
+        Label::None => {}
+        _ => if row.get(&format!("{key}_label")).is_none_or(Value::is_null) { row.insert(format!("{key}_label"), if v.is_null() { "Empty" } else { "Unavailable" }.into()); }
+    }
+}

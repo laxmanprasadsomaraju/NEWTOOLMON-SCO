@@ -2,5 +2,6 @@
 pub mod caps;
 pub mod filter;
 pub mod infer;
+pub mod money;
 pub mod registry;
 pub mod tools;

@@ -563,7 +563,7 @@ impl Run {
                 }
             }
         }
-        if let Some(s) = status { let cur = crud::fetch(tx, docs, id).await?; if cur["status"] != s.as_str() { crud::update(tx, docs, id, json!({"status": s})).await?; } }
+        if let Some(s) = status { let cur = crud::fetch(tx, docs, id).await?; for step in steps(cur["kind"].as_str().unwrap_or_default(), cur["status"].as_str().unwrap_or("draft"), &s) { crud::update(tx, docs, id, json!({"status": step})).await?; } }
         let after = crud::fetch(tx, docs, id).await?; Ok(["status", "total", "paid_total"].iter().any(|k| before[k] != after[k]))
     }
     #[allow(clippy::too_many_arguments)]
@@ -667,6 +667,20 @@ fn hours(v: &Value, c: &Col) -> Option<i64> {
     if let Some((h, m)) = s.split_once('h') { let h: f64 = h.trim().parse().ok()?; let m = m.trim().trim_end_matches(|c: char| c.is_alphabetic()).trim(); return Some((h * 60.0).round() as i64 + if m.is_empty() { 0 } else { m.parse().ok()? }); }
     Some((values::field(&Kind::Num, v, c.format).ok()?.as_f64()? * 60.0).round() as i64)
 }
+/// The shortest legal way from one document status to another, so history arrives through the same rules people follow.
+/// With no way through, the target alone is returned and the update explains why it is refused.
+fn steps(kind: &str, from: &str, to: &str) -> Vec<String> {
+    if from == to { return vec![]; }
+    let all = ["approved", "sent", "accepted", "declined", "received", "closed", "void"];
+    let mut paths: std::collections::VecDeque<Vec<&str>> = [vec![from]].into(); let mut seen = HashSet::from([from]);
+    while let Some(p) = paths.pop_front() {
+        let last = p[p.len() - 1];
+        if crate::business::documents::allowed(kind, last, to) { return p[1..].iter().copied().chain([to]).map(String::from).collect(); }
+        // Voiding or closing on the way would be a different history.
+        for next in all { if !matches!(next, "void" | "closed") && crate::business::documents::allowed(kind, last, next) && seen.insert(next) { let mut q = p.clone(); q.push(next); paths.push_back(q); } }
+    }
+    vec![to.into()]
+}
 fn is_done(l: &str) -> bool { matches!(slug(l).as_str(), "done" | "complete" | "completed" | "closed" | "finished" | "resolved" | "shipped" | "cancelled" | "canceled") }
 fn guess_color(l: &str, i: usize) -> String {
     let s = slug(l);
@@ -679,6 +693,8 @@ fn guess_color(l: &str, i: usize) -> String {
 
 /// Removes what a job created, leaving anything that has since gained other people's work. Updates it made stay.
 pub async fn rollback(tx: &mut Tx, job: Uuid) -> Result<Value> {
+    // Lets issued documents this import created be removed; anything built on them since still keeps them.
+    tx.who.source = "rollback";
     let made: Vec<(String, Uuid)> = sqlx::query_as("select object_type, object_id from external_ids where job_id = $1").bind(job).fetch_all(&mut *tx.c).await?;
     let mut by: HashMap<&str, Vec<Uuid>> = HashMap::new(); for (t, id) in &made { by.entry(t).or_default().push(*id); }
     let (mut gone, mut deleted): (Vec<Uuid>, Map<String, Value>) = (vec![], Map::new());

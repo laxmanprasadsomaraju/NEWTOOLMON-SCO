@@ -1,0 +1,34 @@
+'use client'
+import { useQuery } from '@tanstack/react-query'
+import { Command } from 'cmdk'
+import { Dialog as RDialog } from 'radix-ui'
+import { useRouter } from 'next/navigation'
+import { useDeferredValue, useEffect, useState } from 'react'
+import { api, qs } from '@/lib/api'
+import { useCan, useSchema, type Resource } from '@/lib/data'
+import { human } from '@/lib/format'
+import { Icon } from '@/components/icon'
+import { RecordDialog } from '@/components/records'
+import { NewBoardDialog } from '@/components/boards/new-board'
+import { FOOT, NAV } from './nav'
+export type Hit = { type: string; id: string; title: string; subtitle?: string; url: string }
+const CREATE = ['companies', 'contacts', 'deals', 'projects', 'documents', 'expenses', 'time_entries', 'goals', 'docs', 'dashboards', 'workspaces', 'folders']
+/** ⌘K: jump anywhere, search everything, create anything. */
+export function CommandPalette() {
+  const [open, setOpen] = useState(false); const [creating, setCreating] = useState(false); const [q, setQ] = useState(''); const dq = useDeferredValue(q.trim()); const router = useRouter(); const can = useCan(); const { data } = useSchema(); const [form, setForm] = useState<Resource | null>(null); const [board, setBoard] = useState(false)
+  useEffect(() => { const key = (e: KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setCreating(false); setOpen((o) => !o) } }; const ev = (e: Event) => { setCreating((e as CustomEvent).detail === 'create'); setOpen(true) }; addEventListener('keydown', key); addEventListener('ks:palette', ev); return () => { removeEventListener('keydown', key); removeEventListener('ks:palette', ev) } }, [])
+  useEffect(() => { if (!open) setQ('') }, [open])
+  const hits = useQuery({ queryKey: ['search', dq], queryFn: () => api.get<{ results: Hit[] }>(`/search${qs({ q: dq })}`), enabled: open && !creating && dq.length > 1 })
+  const go = (u: string) => { setOpen(false); router.push(u) }; const row = 'flex h-9 cursor-default items-center gap-2.5 rounded-md px-2.5 text-sm data-[selected=true]:bg-hover [&_svg]:size-4 [&_svg]:text-ink-3'
+  const group = '[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:pt-2 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:text-ink-3'
+  const creatable = (data?.resources ?? []).filter((r) => CREATE.includes(r.key) && r.can_write)
+  return <><RDialog.Root open={open} onOpenChange={setOpen}><RDialog.Portal><RDialog.Overlay className="fixed inset-0 z-50 bg-black/35 animate-in" /><RDialog.Content aria-describedby={undefined} className="fixed top-[14vh] left-1/2 z-50 w-[min(600px,calc(100vw-24px))] -translate-x-1/2 overflow-hidden rounded-xl border border-line bg-raised shadow-2 animate-in"><RDialog.Title className="sr-only">{creating ? 'Create' : 'Search'}</RDialog.Title>
+    <Command loop><Command.Input value={q} onValueChange={setQ} placeholder={creating ? 'What do you want to create?' : 'Search or jump to…'} className="h-12 w-full border-b border-line bg-transparent px-4 text-lg outline-none placeholder:text-ink-3" />
+      <Command.List className="max-h-[52vh] overflow-y-auto p-1.5"><Command.Empty className="py-8 text-center text-sm text-ink-3">{hits.isFetching ? 'Searching…' : 'Nothing found'}</Command.Empty>
+        {!!hits.data?.results.length && <Command.Group heading="Results" className={group}>{hits.data.results.map((h) => <Command.Item key={`${h.type}${h.id}`} value={`${h.title} ${h.id}`} keywords={[dq]} onSelect={() => go(h.url)} className={row}><Icon name={data?.resources.find((r) => r.singular === h.type)?.icon ?? ({ item: 'square-check', board: 'table', file: 'paperclip' } as Record<string, string>)[h.type]} /><span className="truncate">{h.title}</span><span className="ml-auto max-w-48 truncate text-xs text-ink-3">{h.subtitle ?? human(h.type)}</span></Command.Item>)}</Command.Group>}
+        {(creating || q) && <Command.Group heading="Create" className={group}>{can('work', true) && <Command.Item value="create new board" onSelect={() => { setOpen(false); setBoard(true) }} className={row}><Icon name="table" />New board</Command.Item>}{creatable.map((r) => <Command.Item key={r.key} value={`create new ${human(r.singular)}`} onSelect={() => { setOpen(false); setForm(r) }} className={row}><Icon name={r.icon} />New {human(r.singular).toLowerCase()}</Command.Item>)}</Command.Group>}
+        {!creating && <Command.Group heading="Go to" className={group}>{[...NAV.flatMap((s) => s.links), ...FOOT].filter((l) => !l.needs || can(l.needs, l.write)).map((l) => <Command.Item key={l.href} value={`go ${l.label}`} keywords={l.keywords?.split(' ')} onSelect={() => go(l.href)} className={row}><l.icon />{l.label}</Command.Item>)}</Command.Group>}
+      </Command.List></Command></RDialog.Content></RDialog.Portal></RDialog.Root>
+    {form && <RecordDialog resource={form.key} open onOpenChange={(v) => !v && setForm(null)} onSaved={(r) => { const u = ({ companies: `/companies/${r.id}`, projects: `/projects/${r.id}`, documents: `/documents/${r.id}`, docs: r.kind === 'canvas' ? `/canvas/${r.id}` : `/docs/${r.id}`, dashboards: `/dashboards/${r.id}` } as Record<string, string>)[form.key]; if (u) router.push(u) }} />}
+    <NewBoardDialog open={board} onOpenChange={setBoard} /></>
+}

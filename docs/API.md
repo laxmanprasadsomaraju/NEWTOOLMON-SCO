@@ -7,7 +7,7 @@ Filter AST: `{"and":[{"field","op","value"},{"or":[…]}]}`; ops `eq ne gt gte l
 ## Generic resources
 `GET /schema` → `{resources:[{key,singular,label,module,icon,title,fields:[{name,type,of?,required,readonly}],can_write}],modules}`
 `GET|POST /r/{resource}` · `GET|PATCH|DELETE /r/{resource}/{id}` · `POST /r/{resource}/{id}/restore` · `POST /r/{resource}/bulk {create,update,delete}`
-Query: `filter`(JSON) `q` `sort`(`-field,field`) `limit`(≤1000) `offset` `trashed`. Rows carry `_labels:{company_id:"Acme"}` for refs and `custom:{}`.
+Query: `filter`(JSON) `q` `sort`(`-field,field`) `limit`(≤1000) `offset` `trashed` `fields`(comma list; returns only those plus `id` and `_labels`). Rows carry `_labels:{company_id:"Acme"}` for refs and `custom:{}`.
 Resources: teams job_roles people_profiles holidays workspaces folders tags sprints goals key_results docs dashboards widgets templates recurring_rules favorites companies contacts pipelines deal_stages deals activities projects project_phases project_members risks bookings time_off work_types time_entries timesheets documents document_lines payments expenses products taxes ledger_accounts exchange_rates rate_cards rates retainers retainer_periods budget_targets object_types link_types links metrics custom_fields
 
 ## Auth & organisation (module `platform`)

@@ -1,0 +1,33 @@
+# Copy .env.example to .env, set the secrets, then: docker compose up -d --build
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env}
+    volumes: [db:/var/lib/postgresql/data, ./deploy/init-db.sh:/docker-entrypoint-initdb.d/init.sh:ro]
+    healthcheck: { test: ["CMD-SHELL", "psql -U postgres -d keystead -c 'select 1'"], interval: 5s, retries: 20 }
+  api:
+    build: { context: ., dockerfile: deploy/server.Dockerfile }
+    restart: unless-stopped
+    depends_on: { db: { condition: service_healthy } }
+    environment:
+      DATABASE_URL: postgres://keystead:${APP_DB_PASSWORD}@db/keystead
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:3000}
+      OPEN_SIGNUP: ${OPEN_SIGNUP:-false}
+      SMTP_URL: ${SMTP_URL:-}
+      MAIL_FROM: ${MAIL_FROM:-keystead@localhost}
+    volumes: [files:/data]
+  web:
+    build: { context: ., dockerfile: deploy/web.Dockerfile }
+    restart: unless-stopped
+    depends_on: { api: { condition: service_healthy } }
+    environment:
+      API_URL: http://api:8080
+      DATABASE_URL: postgres://keystead:${APP_DB_PASSWORD}@db/keystead
+      PAYLOAD_SECRET: ${PAYLOAD_SECRET:?set PAYLOAD_SECRET in .env}
+      OPEN_SIGNUP: ${OPEN_SIGNUP:-false}
+    ports: ["${PORT:-3000}:3000"]
+    volumes: [media:/data]
+volumes: { db: {}, files: {}, media: {} }

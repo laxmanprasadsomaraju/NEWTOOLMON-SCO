@@ -7,7 +7,9 @@ use subtle::ConstantTimeEq;
 
 /// Fixed-window counters. Per process: several servers each allow their own quota, which is fine for slowing guesses.
 #[derive(Default)]
-pub struct Limits(Mutex<HashMap<(&'static str, String), (u32, Instant)>>);
+pub struct Limits(Mutex<HashMap<Key, Window>>);
+type Key = (&'static str, String);
+type Window = (u32, Instant);
 impl Limits {
     pub fn take(&self, kind: &'static str, key: &str, max: u32, secs: u64) -> Result<()> {
         let mut m = self.0.lock().unwrap_or_else(|e| e.into_inner());

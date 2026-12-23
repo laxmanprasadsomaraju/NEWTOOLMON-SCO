@@ -33,5 +33,4 @@ tokio-stream = { version = "0.1", features = ["sync"] }
 chrono-tz = "0.10"
 url = "2"
 subtle = "2"
-percent-encoding = "2"
 lettre = { version = "0.11", default-features = false, features = ["builder", "pool", "rustls-native-certs", "smtp-transport", "tokio1", "tokio1-rustls-tls"] }

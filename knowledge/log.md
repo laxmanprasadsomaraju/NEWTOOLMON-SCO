@@ -74,6 +74,14 @@ Handlers, imports and automations all write to the same tables. Only the privacy
 ## [2026-12-23] secrets | Sealed with one server key
 Two-factor and webhook secrets are sealed with `SECRET_KEY`, or `data_dir/secret.key` when that is not set. Losing the key means members set up 2FA again and webhooks need new secrets. A password reset also revokes API tokens: whoever took over the mailbox or the password may have made one.
 
+## [2026-12-23] access | Visibility has one home
+Closed workspaces leaked their folders and docs because three places each spelled out who may see a row. `crud::push_visible` is now the only one; lists, titles, search, trash and activity all call it.
+
+## [2026-12-23] realtime | Event streams must say no-transform
+The web proxy compressed the event stream and held events back. Engine tests can't see this; `apps/web/e2e/core.cjs` does.
+
+## [2026-12-23] limits | The web server vouches for each visitor's address
+Everything reaches the engine through the web app, so without this all visitors shared one sign-in limit. `instrumentation-node.ts` stamps the socket's address and the shared `PROXY_SECRET`; `TRUSTED_PROXIES` says how many hops in front are ours.
 ## [2026-12-23] paper | Pages come from Typst, people's text goes in as data
 It shapes every script and writes tagged PDF without a browser. The template is the only source; its world denies files, so nothing typed into an agreement can run or read anything.
 
@@ -85,3 +93,9 @@ The reader Typst uses returns no glyph for ids above 32767 in format 4, so a cut
 
 ## [2026-12-23] paper | Signing is split into prepare and finish
 A provider binds the person's approval to the hash, so the file must exist before they go to the browser and wait for them.
+
+## [2026-12-23] access | "Restricted" on both sides is not enough
+Values and files move between boards only when everyone who will see the target column could already see the source (`transfer::no_wider`). A mover could otherwise restrict the target to themselves. Automations move items through the same function.
+
+## [2026-12-23] auth | Lockout is per address first
+Eight wrong passwords stop one address for one account. The account-wide stop is 60, because anyone who knows an email can trip it.

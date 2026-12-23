@@ -112,8 +112,9 @@ pub async fn trash_h(ctx: Ctx) -> Result<Json<Value>> {
     add("columns", sqlx::query_as("select t.id, t.name, t.deleted_at, b.id, b.name from columns t join boards b on b.id = t.board_id where t.deleted_at is not null and t.board_id = any($1) and (coalesce(cardinality(t.view_restricted_to), 0) = 0 or t.board_id = any($2)) order by t.deleted_at desc limit 200").bind(&shape).bind(&own).fetch_all(&mut *tx.c).await?);
     for r in registry::REGISTRY.iter() {
         if !tx.who.can(r.module, Access::Write) || r.title == "id" || r.key == "sprints" { continue; }
-        let mut x = String::new(); if let (Some(o), false) = (r.owner, tx.who.manages()) { x += &format!(" and t.{o} = cur_user()"); } if matches!(r.key, "docs" | "dashboards") && !sys { x += " and (t.visibility <> 'private' or t.created_by = cur_user())"; }
-        add(r.key, sqlx::query_as(&format!("select t.id, coalesce(nullif(t.{}::text, ''), $1), t.deleted_at, null::uuid, null::text from {} t where t.deleted_at is not null{x} order by t.deleted_at desc limit 100", r.title, r.key)).bind(r.label).fetch_all(&mut *tx.c).await?);
+        let mut q = sqlx::QueryBuilder::new(format!("select t.id, coalesce(nullif(t.{}::text, ''), ", r.title)); q.push_bind(r.label).push(format!("), t.deleted_at, null::uuid, null::text from {} t where t.deleted_at is not null", r.key));
+        crate::crud::push_visible(&mut q, &tx, r); if let (Some(o), false) = (r.owner, tx.who.manages()) { q.push(format!(" and t.{o} = cur_user()")); }
+        q.push(" order by t.deleted_at desc limit 100"); add(r.key, q.build_query_as().fetch_all(&mut *tx.c).await?);
     }
     out.sort_by_key(|x| std::cmp::Reverse(x.0)); out.truncate(500); Ok(Json(json!({"total": out.len(), "data": out.into_iter().map(|x| x.1).collect::<Vec<_>>()})))
 }

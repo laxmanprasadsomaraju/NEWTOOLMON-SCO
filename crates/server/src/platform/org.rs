@@ -196,8 +196,13 @@ async fn outbox(ctx: Ctx, Query(q): Query<OutboxQ>) -> Result<Json<Value>> {
     ctx.who.admin()?;
     let mut tx = ctx.tx().await?;
     // A message carrying a sign-in link would let whoever reads this list become its recipient.
-    let rows: Vec<Value> = sqlx::query_scalar("select jsonb_build_object('id', id, 'to_email', to_email, 'subject', subject, 'status', status, 'attempts', attempts, 'error', error, 'sent_at', sent_at, 'created_at', created_at, 'sensitive', sensitive, 'body_text', case when sensitive then null else body_text end, 'related_type', related_type, 'related_id', related_id)
+    let mut rows: Vec<Value> = sqlx::query_scalar("select jsonb_build_object('id', id, 'to_email', to_email, 'subject', subject, 'status', status, 'attempts', attempts, 'error', error, 'sent_at', sent_at, 'created_at', created_at, 'sensitive', sensitive, 'body_text', case when sensitive then null else body_text end, 'related_type', related_type, 'related_id', related_id)
         from email_outbox where deleted_at is null and ($1::text is null or status = $1) order by created_at desc limit $2").bind(q.status).bind(q.limit.unwrap_or(100).clamp(1, 500)).fetch_all(&mut *tx.c).await?;
+    // As in the audit log: admins see that a mail went out about a private object, not what it said.
+    for r in &mut rows {
+        let (Some(kind), Some(id)) = (r["related_type"].as_str().map(str::to_string), r["related_id"].as_str().and_then(|s| s.parse().ok())) else { continue };
+        if !super::visible_in_history(&mut tx, &kind, id).await? { r["subject"] = "About something private".into(); r["body_text"] = Value::Null; }
+    }
     Ok(Json(json!({"data": rows, "configured": ctx.app.cfg.smtp_url.is_some()})))
 }
 

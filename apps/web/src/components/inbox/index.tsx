@@ -1,4 +1,5 @@
 'use client'
+import Link from 'next/link'
 import { Archive, Check, CheckCheck, Clock, MailOpen, X } from 'lucide-react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useEffect, useRef, useState } from 'react'
@@ -51,6 +52,6 @@ function ApprovalList({ a }: { a: ReturnType<typeof useApprovals> }) {
   if (a.error) return <ErrorState error={a.error} retry={a.retry} />
   if (a.loading) return <div className="grid gap-2">{Array.from({ length: 4 }, (_, k) => <Skeleton key={k} className="h-13" />)}</div>
   if (!a.rows.length) return <Empty title={EMPTY.approvals[0]} body={EMPTY.approvals[1]} />
-  return <><ul className="card divide-y divide-line overflow-hidden">{a.rows.map((r) => <li key={r.key} className="flex flex-wrap items-center gap-3 px-3 py-2.5 hover:bg-hover"><UserAvatar id={r.who} size={28} /><a href={r.url} className="min-w-40 flex-1"><span className="block truncate text-sm font-medium hover:underline">{r.title}</span><span className="block truncate text-sm text-ink-2">{r.detail}</span></a><div className="ml-auto flex gap-2"><Button icon={X} onClick={() => { setNote(''); setNo(r) }}>Reject</Button><Button icon={Check} variant="primary" loading={a.decide.isPending && a.decide.variables?.a.key === r.key} onClick={() => a.decide.mutate({ a: r, ok: true })}>Approve</Button></div></li>)}</ul>
+  return <><ul className="card divide-y divide-line overflow-hidden">{a.rows.map((r) => <li key={r.key} className="flex flex-wrap items-center gap-3 px-3 py-2.5 hover:bg-hover"><UserAvatar id={r.who} size={28} /><Link href={r.url} className="min-w-40 flex-1"><span className="block truncate text-sm font-medium hover:underline">{r.title}</span><span className="block truncate text-sm text-ink-2">{r.detail}</span></Link><div className="ml-auto flex gap-2"><Button icon={X} onClick={() => { setNote(''); setNo(r) }}>Reject</Button><Button icon={Check} variant="primary" loading={a.decide.isPending && a.decide.variables?.a.key === r.key} onClick={() => a.decide.mutate({ a: r, ok: true })}>Approve</Button></div></li>)}</ul>
     <Confirm open={!!no} onOpenChange={(v) => !v && setNo(null)} title={`Reject ${no?.title.toLowerCase() ?? ''}?`} action={no?.kind === 'document' ? 'Return to draft' : 'Reject'} loading={a.decide.isPending} onConfirm={() => no && a.decide.mutate({ a: no, ok: false, note: note.trim() || undefined }, { onSuccess: () => setNo(null) })} body={noted ? <Textarea aria-label="Reason" autoFocus placeholder="What needs to change? They'll see this." value={note} onChange={(e) => setNote(e.target.value)} /> : no?.kind === 'document' ? 'It goes back to draft so the owner can change it.' : 'The person who submitted it will see it was rejected.'} /></>
 }

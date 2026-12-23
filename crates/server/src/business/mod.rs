@@ -59,7 +59,7 @@ pub async fn before_delete(tx: &mut Tx, r: &Resource, id: Uuid, old: &Value) -> 
         "documents" => documents::before_delete(tx, id).await,
         "document_lines" => lines::before_delete(tx, old).await,
         "payments" => payments::before_delete(old).await,
-        "expenses" => expenses::unbilled(old),
+        "expenses" => expenses::deletable(tx, old),
         "time_entries" => time::unlocked(tx, old).await,
         "timesheets" => timesheets::before_delete(old),
         "deal_stages" => crm::stage_in_use(tx, id).await,

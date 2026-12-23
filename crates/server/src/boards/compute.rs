@@ -188,7 +188,12 @@ pub async fn titles(tx: &mut Tx, table: &str, ids: &[Uuid]) -> Result<HashMap<Uu
     let (extra, col) = match table {
         "users" => return Ok(sqlx::query_as::<_, (Uuid, String)>("select u.id, u.name from users u join memberships m on m.user_id = u.id where m.org_id = cur_org() and u.id = any($1)").bind(ids).fetch_all(&mut *tx.c).await?.into_iter().collect()),
         "items" => (format!(" and {}", sees(tx, "t.board_id")), "name"), "boards" => (format!(" and {}", sees(tx, "t.id")), "name"), "files" => return Ok(HashMap::new()),
-        _ => { let Some(r) = registry::get(table) else { return Ok(HashMap::new()) }; if !tx.who.can(r.module, Access::Read) { return Ok(HashMap::new()); } let mut x = String::new(); if let (Some(o), true, false) = (r.owner, r.private_rows, tx.who.manages()) { x += &format!(" and t.{o} = cur_user()"); } if matches!(table, "docs" | "dashboards") && !tx.who.system { x += " and (t.visibility <> 'private' or t.created_by = cur_user())"; } (x, title) }
+        _ => {
+            let Some(r) = registry::get(table).filter(|r| tx.who.can(r.module, Access::Read)) else { return Ok(HashMap::new()) };
+            let mut q = sqlx::QueryBuilder::new(format!("select t.id, coalesce(t.{title}::text, '') from {table} t where t.deleted_at is null and t.id = any("));
+            q.push_bind(ids).push(")"); crate::crud::push_visible(&mut q, tx, r);
+            return Ok(q.build_query_as::<(Uuid, String)>().fetch_all(&mut *tx.c).await?.into_iter().collect());
+        }
     };
     Ok(sqlx::query_as::<_, (Uuid, String)>(&format!("select t.id, coalesce(t.{col}::text, '') from {table} t where t.id = any($1) and t.deleted_at is null{extra}")).bind(ids).fetch_all(&mut *tx.c).await?.into_iter().collect())
 }

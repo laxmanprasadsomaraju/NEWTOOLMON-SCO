@@ -52,3 +52,23 @@ Autosave from two tabs otherwise overwrites silently. Without the header there i
 
 ## [2026-12-23] compliance | One two-tier signing model for every country
 Laws differ in detail but share a shape: plain signatures count on their evidence, a stronger tier needs an approved provider. The product makes sealed simple signatures and hands off for more. Rules live in data with their source and whether the text was read (`docs/COMPLIANCE.md`).
+
+## [2026-12-23] access | Visibility has one home
+Closed workspaces leaked their folders and docs because three places each spelled out who may see a row. `crud::push_visible` is now the only one; lists, titles, search, trash and activity all call it.
+
+## [2026-12-23] realtime | Event streams must say no-transform
+The web proxy compressed the event stream and held events back. Engine tests can't see this; `apps/web/e2e/core.cjs` does.
+
+## [2026-12-23] limits | The web server vouches for each visitor's address
+Everything reaches the engine through the web app, so without this all visitors shared one sign-in limit. `instrumentation-node.ts` stamps the socket's address and the shared `PROXY_SECRET`; `TRUSTED_PROXIES` says how many hops in front are ours.
+## [2026-12-23] paper | Pages come from Typst, people's text goes in as data
+It shapes every script and writes tagged PDF without a browser. The template is the only source; its world denies files, so nothing typed into an agreement can run or read anything.
+
+## [2026-12-23] paper | Our own small PDF reader
+Overlay and sealing must keep the original bytes, and checking must refuse files that need guessing. General libraries rewrite files or repair silently. Checking uses the strict reader; uploads may be repaired.
+
+## [2026-12-23] paper | Font files need a format 12 character map
+The reader Typst uses returns no glyph for ids above 32767 in format 4, so a cut-down CJK font silently printed boxes for some names (﨑).
+
+## [2026-12-23] paper | Signing is split into prepare and finish
+A provider binds the person's approval to the hash, so the file must exist before they go to the browser and wait for them.

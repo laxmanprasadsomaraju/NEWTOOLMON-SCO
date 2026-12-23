@@ -5,6 +5,10 @@ use keystead_core::money;
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
 
+pub fn deletable(tx: &Tx, old: &Value) -> Result<()> {
+    if !tx.who.manages() && !matches!(old["status"].as_str(), Some("draft" | "rejected")) { return Err(Error::Conflict("This expense was submitted. Take it back to draft first.".into())); }
+    unbilled(old)
+}
 pub fn unbilled(old: &Value) -> Result<()> { if old["document_line_id"].is_null() { Ok(()) } else { Err(Error::Conflict("This expense is on an invoice. Remove it there first.".into())) } }
 
 pub async fn before_write(tx: &mut Tx, b: &mut Body, old: Option<&Value>) -> Result<()> {
@@ -19,8 +23,12 @@ pub async fn before_write(tx: &mut Tx, b: &mut Body, old: Option<&Value>) -> Res
         let ok = matches!((from.as_str(), to.as_str()), ("draft" | "rejected", "submitted") | ("submitted" | "rejected", "draft") | ("draft" | "submitted", "approved") | ("submitted", "rejected") | ("approved", "reimbursed" | "draft"));
         if !ok { return Err(Error::Conflict(format!("An expense that is {from} can't become {to}"))); }
         if matches!(to.as_str(), "approved" | "rejected" | "reimbursed") && !tx.who.manages() { return Err(Error::Forbidden("Only managers can decide on expenses".into())); }
+        if to == "draft" && from == "approved" && !tx.who.manages() { return Err(Error::Forbidden("Ask a manager to reopen this expense".into())); }
         if to == "draft" && let Some(o) = old { unbilled(o)?; }
     }
+    if old.is_none() && !b.contains_key("user_id") && let Some(u) = tx.who.user { b.insert("user_id".into(), json!(u)); }
+    // What was submitted is what gets decided: its owner takes it back to draft to change it.
+    if let Some(o) = old && !tx.who.manages() && !matches!(from.as_str(), "draft" | "rejected") && to != "draft" && b.iter().any(|(k, v)| k != "status" && &o[k.as_str()] != v) { return Err(Error::Conflict("This expense was submitted. Take it back to draft to change it.".into())); }
     let (cur, on) = (after(b, old, "currency").as_str().unwrap_or(&org.base).to_string(), date(after(b, old, "date")).unwrap_or(org.today));
     if cur == org.base { b.insert("fx_rate".into(), 1.into()); }
     else if !changes(b, old, "fx_rate") && (changes(b, old, "currency") || changes(b, old, "date")) { match fx(tx, Some(&cur), on).await? { Some(r) => { b.insert("fx_rate".into(), json!(r.to_string())); } None => return no_rate("currency", &cur) } }

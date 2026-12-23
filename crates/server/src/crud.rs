@@ -72,7 +72,7 @@ pub fn label_sql(who: &Who, to: &str, id: &str) -> Option<String> {
     let title = registry::title_of(to)?;
     let module = registry::get(to).map_or(Module::Work, |r| r.module);
     if !matches!(to, "job_roles" | "users" | "teams") && !who.can(module, Access::Read) { return None; }
-    let seen = match to { "boards" => " and board_access(x.id) <> 'none'", "items" => " and board_access(x.board_id) <> 'none'", "docs" | "dashboards" => " and (x.visibility <> 'private' or x.created_by = cur_user())", _ => "" };
+    let seen = match to { "boards" => " and board_access(x.id) <> 'none'", "items" => " and board_access(x.board_id) <> 'none'", "docs" | "dashboards" => " and (x.visibility <> 'private' or x.created_by = cur_user()) and sees_workspace(x.workspace_id)", "folders" => " and sees_workspace(x.workspace_id)", "workspaces" => " and sees_workspace(x.id)", _ => "" };
     Some(format!("(select x.{title}::text from {to} x where x.id = {id}{seen})"))
 }
 
@@ -97,9 +97,10 @@ pub(crate) fn push_visible(q: &mut QueryBuilder<'_, Postgres>, tx: &Tx, r: &Reso
     if let Some((_, p, c)) = PARENTS.iter().find(|p| p.0 == r.key) { q.push(format!(" and exists (select 1 from {p} p where p.id = t.{c} and p.deleted_at is null)")); }
     if tx.who.system { return; }
     let finance = tx.who.can(Module::Finance, Access::Read);
-    if let (Some(o), true) = (r.owner, r.private_rows) && (r.key == "favorites" || !(tx.who.manages() || r.key == "time_entries" && finance)) { q.push(format!(" and t.{o} = cur_user()")); }
+    if let (Some(o), true) = (r.owner, r.private_rows) && (r.key == "favorites" || !(tx.who.manages() || matches!(r.key, "time_entries" | "expenses") && finance)) { q.push(format!(" and t.{o} = cur_user()")); }
     if matches!(r.field("visibility").map(|f| &f.kind), Some(Kind::Enum(v)) if v.contains(&"private")) { q.push(" and (t.visibility <> 'private' or t.created_by = cur_user())"); }
-    if r.key == "widgets" { q.push(" and exists (select 1 from dashboards d where d.id = t.dashboard_id and (d.visibility <> 'private' or d.created_by = cur_user()))"); }
+    if r.key == "widgets" { q.push(" and exists (select 1 from dashboards d where d.id = t.dashboard_id and (d.visibility <> 'private' or d.created_by = cur_user()) and sees_workspace(d.workspace_id))"); }
+    if r.key == "workspaces" { q.push(" and sees_workspace(t.id)"); } else if r.field("workspace_id").is_some() { q.push(" and sees_workspace(t.workspace_id)"); }
     if matches!(r.key, "recurring_rules" | "templates") && !finance { q.push(" and t.kind <> 'document'"); }
     if r.key == "docs" { q.push(" and (t.object_type is distinct from 'item' or exists (select 1 from items i where i.id = t.object_id and board_access(i.board_id) <> 'none'))"); }
     if r.key == "sprints" { q.push(" and board_access(t.board_id) <> 'none'"); }
@@ -146,6 +147,7 @@ pub async fn check_ref(tx: &mut Tx, to: &str, id: Uuid) -> Result<bool> {
     let sql = if to == "users" { "select exists(select 1 from memberships where user_id = $1 and org_id = cur_org())".to_string() }
         else if to == "boards" { "select exists(select 1 from boards where id = $1 and board_access(id) <> 'none')".into() }
         else if to == "items" { "select exists(select 1 from items where id = $1 and board_access(board_id) <> 'none')".into() }
+        else if to == "workspaces" && !tx.who.system { "select exists(select 1 from workspaces where id = $1 and sees_workspace(id))".into() }
         else { registry::title_of(to).ok_or_else(|| Error::Bad(format!("Unknown reference {to}")))?; format!("select exists(select 1 from {to} where id = $1)") };
     Ok(sqlx::query_scalar(&sql).bind(id).fetch_one(&mut *tx.c).await?)
 }

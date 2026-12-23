@@ -1,0 +1,53 @@
+// The main journeys, clicked through in a real browser. Needs a running app and the output of tools/demo.mjs:
+//   node tools/demo.mjs http://localhost:3000 > demo.json && node apps/web/e2e/core.cjs demo.json [screenshot-dir]
+const { chromium } = require('playwright')
+const d = JSON.parse(require('node:fs').readFileSync(process.argv[2], 'utf8')), shots = process.argv[3]
+const steps = []; let failed = 0
+const step = (name, who, fn) => steps.push({ name, who, fn })
+const run = async () => {
+  const b = await chromium.launch(); const people = {}
+  const page = async (who) => {
+    if (people[who]) return people[who]
+    const c = await b.newContext({ viewport: { width: 1360, height: 860 }, acceptDownloads: true }); c.setDefaultTimeout(8000); const p = await c.newPage(); p.bad = []
+    p.on('pageerror', (e) => p.bad.push(e.message)); p.on('response', (r) => r.status() >= 500 && p.bad.push(`${r.status()} ${r.url()}`))
+    if (who !== 'visitor') { await p.goto(`${d.url}/login`); await p.getByLabel(/email/i).fill(d[who]); await p.getByLabel(/password/i).first().fill(d.password); await p.keyboard.press('Enter'); await p.waitForURL(/home/) }
+    return (people[who] = p)
+  }
+  for (const s of steps) {
+    const p = await page(s.who); p.bad.length = 0
+    try { await s.fn(p, page); if (p.bad.length) throw new Error(p.bad.join(' | ')); console.log('ok  ', s.name) } catch (e) { failed++; console.log('FAIL', s.name, '\n     ', e.message.split('\n').slice(0, 6).join('\n      ').slice(0, 900)) }
+    if (shots) await p.screenshot({ path: `${shots}/${s.name.replace(/\W+/g, '-')}.png` })
+  }
+  await b.close(); process.exit(failed ? 1 : 0)
+}
+const api = (p, method, path, body) => p.evaluate(async ([m, u, x]) => { const r = await fetch(`/api/v1${u}`, { method: m, headers: { 'x-keystead': '1', 'content-type': 'application/json' }, body: x && JSON.stringify(x) }); return r.json().catch(() => null) }, [method, path, body])
+
+step('member claims an expense', 'member', async (p) => {
+  await p.goto(`${d.url}/expenses`); await p.getByRole('button', { name: /new expense/i }).first().click(); const f = p.getByRole('dialog')
+  await f.getByLabel(/what for/i).fill('Client lunch'); await f.getByLabel(/^amount/i).fill('38.50'); await f.getByRole('button', { name: /submit for approval/i }).click(); await p.getByRole('button', { name: /back to draft/i }).waitFor()
+})
+step('manager approves it from Home', 'manager', async (p) => { await p.goto(`${d.url}/home`); const row = p.getByText('Client lunch').first(); await row.waitFor(); await p.getByRole('button', { name: /^approve/i }).first().click(); await row.waitFor({ state: 'hidden' }) })
+step('member sees the decision', 'member', async (p) => { await p.reload(); await p.getByText(/approved/i).first().waitFor() })
+step('a change shows on a colleague’s screen without reload', 'member', async (p, page) => {
+  await p.goto(`${d.url}/boards/${d.ids.board}`); await p.getByText('Proofread menu pages').first().waitFor(); const o = await page('owner'); await o.goto(`${d.url}/boards/${d.ids.board}`)
+  await o.getByRole('button', { name: /add task/i }).or(o.getByPlaceholder(/add task/i)).first().click(); await o.keyboard.type('Typed live'); await o.keyboard.press('Enter'); await p.getByText('Typed live').first().waitFor()
+})
+step('open an item and comment', 'owner', async (p) => {
+  const it = (await api(p, 'POST', `/boards/${d.ids.board}/items/query`, { q: 'Typed live' })).data[0]; await p.goto(`${d.url}/boards/${d.ids.board}?item=${it.id}`)
+  await p.getByText(/write an update/i).last().click(); await p.locator('[contenteditable=true]').last().waitFor()
+  await p.keyboard.type('Looks good to me'); await p.getByRole('button', { name: /^(post|send|update|comment)/i }).last().click(); await p.getByText('Looks good to me').first().waitFor(); if (!(await api(p, 'GET', `/updates?object_type=item&object_id=${it.id}`)).data.length) throw new Error('the comment was not saved')
+})
+let link
+step('client accepts a quote from a link', 'visitor', async (p, page) => {
+  const o = await page('owner'); const q = (await api(o, 'GET', '/r/documents?filter=' + encodeURIComponent(JSON.stringify({ field: 'title', op: 'eq', value: 'Brand refresh' })))).data[0]; await api(o, 'POST', `/documents/${q.id}/send`, { silent: true })
+  link = (await api(o, 'POST', '/share-links', { object_type: 'document', object_id: q.id, access: 'approve' })).url; await p.goto(link); await p.getByText('Brand workshop').waitFor()
+  await p.getByLabel(/name/i).fill('Jonas Brandt'); await p.getByRole('button', { name: /accept/i }).click(); await p.getByText(/you accepted this quote/i).waitFor()
+  const deal = (await api(o, 'GET', `/r/deals/${q.deal_id}`)); if (deal._labels.stage_id !== 'Won') throw new Error('the deal was not won')
+})
+step('turn a quote into a project', 'owner', async (p) => { const q = (await api(p, 'GET', '/r/documents?filter=' + encodeURIComponent(JSON.stringify({ field: 'title', op: 'eq', value: 'Brand refresh' })))).data[0]; await p.goto(`${d.url}/documents/${q.id}`); await p.getByRole('button', { name: /convert|create project/i }).first().click(); const m = p.getByRole('menuitem', { name: /project/i }); if (await m.isVisible({ timeout: 1500 }).catch(() => false)) await m.click(); await p.getByRole('dialog').getByRole('button', { name: /create|start/i }).last().click(); await p.waitForURL(/projects\//) })
+step('log time in the week grid', 'member', async (p) => { await p.goto(`${d.url}/time`); await p.getByRole('grid').or(p.locator('table')).first().waitFor(); const cell = p.locator('table input, [role=grid] input').first(); await cell.fill('1:30'); await cell.press('Enter'); await p.waitForTimeout(800); const w = await api(p, 'GET', '/time/week'); if (!JSON.stringify(w).includes('90')) throw new Error('90 minutes not saved') })
+step('start and stop the timer', 'member', async (p) => { await p.getByRole('button', { name: /start a timer/i }).click(); const stop = p.getByRole('button', { name: /stop/i }).first(); await stop.waitFor(); await stop.click(); await p.getByRole('button', { name: /start a timer/i }).waitFor() })
+step('find things with the keyboard', 'owner', async (p) => { await p.goto(`${d.url}/home`); await p.getByText(/^Good /).waitFor(); await p.keyboard.press('Control+k'); await p.keyboard.type('Harbour'); await p.getByRole('option', { name: /^harbour coffee/i }).first().click(); await p.waitForURL(/companies\//) })
+step('build a dashboard widget', 'owner', async (p) => { await p.goto(`${d.url}/dashboards`); await p.getByRole('button', { name: /new dashboard/i }).first().click(); const g = p.getByRole('dialog'); await g.waitFor(); await g.getByRole('button').filter({ hasText: /create|blank|sales|team|money|project/i }).last().click(); await p.waitForURL(/dashboards\/./) })
+step('import a spreadsheet', 'owner', async (p) => { await p.goto(`${d.url}/import`); await p.locator('input[type=file]').first().setInputFiles({ name: 'clients.csv', mimeType: 'text/csv', buffer: Buffer.from('Name,Website,Industry\nBlue Bakery,https://blue.example.com,Food\nGreen Gym,https://gym.example.com,Sport\n') }); await p.getByText('clients').first().waitFor(); await p.getByRole('button', { name: /^(import|start import|run)/i }).last().click(); await p.getByText(/done|finished|imported|created/i).first().waitFor({ timeout: 15000 }) })
+run()

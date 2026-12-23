@@ -13,6 +13,7 @@ pub mod insight;
 pub mod mcp;
 pub mod migrate;
 pub mod platform;
+pub mod sealed;
 pub mod seed;
 pub mod sqlfilter;
 
@@ -35,9 +36,12 @@ pub async fn connect(cfg: config::Config) -> Result<App> {
     let pool = PgPoolOptions::new().max_connections(20).connect_with(base.options([("search_path", "core,public")])).await?;
     sqlx::migrate!("./migrations").run(&pool).await?;
     let _ = platform::mail::PUBLIC_URL.set(cfg.public_url.clone());
+    let key = sealed::key(cfg.secret_key.as_deref(), &cfg.data_dir)?;
     let (live, _) = tokio::sync::broadcast::channel(4096);
     let http = reqwest::Client::builder().timeout(std::time::Duration::from_secs(30)).redirect(reqwest::redirect::Policy::none()).user_agent("Keystead").build()?;
-    Ok(App { limits: Default::default(), pool, cfg: Arc::new(cfg), http, live })
+    let app = App { limits: Default::default(), pool, cfg: Arc::new(cfg), http, live, key };
+    sealed::migrate(&app).await?;
+    Ok(app)
 }
 
 /// Fans Postgres notifications out to in-process subscribers. Works across several server instances.

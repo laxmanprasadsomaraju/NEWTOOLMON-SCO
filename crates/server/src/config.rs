@@ -7,6 +7,8 @@ pub struct Config {
     pub secure_cookies: bool, pub open_signup: bool, pub smtp_url: Option<String>, pub mail_from: String,
     /// Shared with the web app so it may forward the real client IP.
     pub proxy_secret: Option<String>,
+    /// Encrypts stored secrets. Without it a key is generated in `data_dir`.
+    pub secret_key: Option<String>,
     /// Lets webhooks and importers reach private addresses. Development and tests only.
     pub allow_private_egress: bool,
 }
@@ -22,7 +24,7 @@ impl Config {
             secure_cookies: flag("SECURE_COOKIES", public_url.starts_with("https://")),
             open_signup: flag("OPEN_SIGNUP", false),
             smtp_url: var("SMTP_URL"), mail_from: var("MAIL_FROM").unwrap_or_else(|| "keystead@localhost".into()),
-            proxy_secret: var("PROXY_SECRET"),
+            proxy_secret: var("PROXY_SECRET"), secret_key: var("SECRET_KEY"),
             allow_private_egress: flag("ALLOW_PRIVATE_EGRESS", false),
             public_url,
         })

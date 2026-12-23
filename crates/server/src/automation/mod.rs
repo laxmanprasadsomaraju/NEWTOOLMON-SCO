@@ -1,0 +1,153 @@
+//! Automations: "when this happens, and these conditions hold, do that". Also outgoing and incoming webhooks, and
+//! recurring items. Everything reacts to the event spine.
+pub mod actions; pub mod catalog; pub mod engine; pub mod items; pub mod recurring; pub mod validate; pub mod webhooks; pub mod worker;
+
+use crate::{ctx::{App, Ctx, Tx, Who, new_token}, error::{Error, Result, bad, field, not_found}, events::{self, Ev}, platform::{self, limits::Client}};
+use axum::{Json, Router, body::Bytes, extract::{Path, Query, State}, http::StatusCode, routing::{get, patch, post}};
+use engine::{Auto, Run};
+use serde::Deserialize;
+use serde_json::{Map, Value, json};
+use uuid::Uuid;
+
+pub fn routes() -> Router<App> {
+    Router::new().route("/automations", get(list).post(create)).route("/automations/catalog", get(|_: Ctx| async { Json(catalog::CATALOG.clone()) }))
+        .route("/automations/{id}", patch(update).delete(remove)).route("/automations/{id}/test", post(test)).route("/automations/{id}/runs", get(runs))
+        .route("/items/{id}/buttons/{column}/click", post(click)).route("/public/hooks/{token}", post(receive))
+        .merge(webhooks::routes())
+}
+pub fn spawn(app: &App) { tokio::spawn(worker::run_loop(app.clone())); tokio::spawn(webhooks::run_loop(app.clone())); }
+/// Does everything that is due right now, once. Tests call this instead of waiting for the loops.
+pub async fn run_due(app: &App) -> Result<()> { worker::run_due(app).await?; webhooks::run_due(app).await?; Ok(()) }
+
+/// Loads an automation the caller may change.
+async fn editable(tx: &mut Tx, id: Uuid) -> Result<Auto> {
+    let a = engine::load(tx, id).await?;
+    match a.board_id { Some(b) => validate::may_automate(tx, b).await?, None => if !tx.who.manages() { return Err(not_found("Automation")); } }
+    Ok(a)
+}
+async fn show(app: &App, tx: &mut Tx, id: Uuid, editor: bool) -> Result<Value> {
+    let mut v: Value = sqlx::query_scalar("select to_jsonb(a) - 'org_id' - 'custom' - 'state' - 'deleted_at' from automations a where id = $1").bind(id).fetch_one(&mut *tx.c).await?;
+    // The address is a credential: whoever has it can start the automation.
+    let token = v.as_object_mut().and_then(|m| m.remove("hook_token")).unwrap_or_default();
+    if let (true, Some(t)) = (editor, token.as_str()) { v["hook_token"] = t.into(); v["hook_url"] = format!("{}/api/v1/public/hooks/{t}", app.cfg.public_url.trim_end_matches('/')).into(); }
+    Ok(v)
+}
+
+#[derive(Deserialize)] struct ListQ { board_id: Option<Uuid> }
+async fn list(ctx: Ctx, Query(q): Query<ListQ>) -> Result<Json<Value>> {
+    let mut tx = ctx.tx().await?;
+    if let Some(b) = q.board_id { platform::need_visible(&mut tx, "board", b).await?; }
+    let rows: Vec<(Uuid, Option<String>)> = sqlx::query_as("select id, access from (select id, created_at, case when board_id is null then case when $2 then 'owner' else 'none' end else board_access(board_id) end as access from automations where deleted_at is null and ($1::uuid is null or board_id = $1)) a where access <> 'none' order by created_at").bind(q.board_id).bind(ctx.who.manages()).fetch_all(&mut *tx.c).await?;
+    let mut out = vec![];
+    for (id, access) in rows { out.push(show(&ctx.app, &mut tx, id, matches!(access.as_deref(), Some("owner" | "editor"))).await?); }
+    Ok(Json(json!({"total": out.len(), "data": out})))
+}
+
+#[derive(Deserialize)] struct New { #[serde(default)] board_id: Option<Uuid>, name: String, #[serde(default)] description: Option<String>, #[serde(default)] enabled: Option<bool>, trigger: Value, #[serde(default)] conditions: Value, actions: Value }
+async fn create(ctx: Ctx, Json(b): Json<New>) -> Result<(StatusCode, Json<Value>)> {
+    if b.name.trim().is_empty() || b.name.len() > 300 { return field("name", "Name this automation"); }
+    let mut tx = ctx.tx().await?;
+    let conditions = if b.conditions.is_null() { json!({}) } else { b.conditions };
+    let d = validate::check(&ctx.app, &mut tx, b.board_id, validate::Definition { trigger: b.trigger, conditions, actions: b.actions }).await?;
+    let id: Uuid = sqlx::query_scalar("insert into automations (board_id, name, description, enabled, trigger, conditions, actions, run_as) values ($1,$2,$3,$4,$5,$6,$7,cur_user()) returning id")
+        .bind(b.board_id).bind(b.name.trim()).bind(b.description).bind(b.enabled.unwrap_or(true)).bind(&d.trigger).bind(&d.conditions).bind(&d.actions).fetch_one(&mut *tx.c).await?;
+    arm(&mut tx, id, &d.trigger).await?;
+    log(&mut tx, "created", id, b.board_id, b.name.trim(), json!({"trigger": d.trigger["type"]})).await?;
+    let v = show(&ctx.app, &mut tx, id, true).await?;
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, Json(v)))
+}
+/// Sets up what the trigger needs to fire: a schedule slot, or an address.
+async fn arm(tx: &mut Tx, id: Uuid, trigger: &Value) -> Result<()> {
+    let next = if trigger["type"] == "every" { Some(worker::next_slot(tx, trigger, chrono::Utc::now()).await?) } else { None };
+    let token = (trigger["type"] == "webhook_received").then(|| new_token("hook_"));
+    sqlx::query("update automations set next_run_at = $2, armed_at = now(), hook_token = case when $3::text is null then null else coalesce(hook_token, $3) end where id = $1").bind(id).bind(next).bind(token).execute(&mut *tx.c).await?;
+    Ok(())
+}
+async fn log(tx: &mut Tx, verb: &str, id: Uuid, board: Option<Uuid>, title: &str, data: Value) -> Result<()> { events::emit(tx, Ev { verb, object_type: "automation", object_id: id, board_id: board, title: Some(title), data }).await?; Ok(()) }
+
+/// What the editor may send back unchanged because it was given it; these are ours to maintain.
+const OURS: &[&str] = &["id", "board_id", "created_at", "created_by", "updated_at", "runs", "last_run_at", "last_error", "next_run_at", "armed_at", "run_as", "hook_token", "hook_url"];
+async fn update(ctx: Ctx, Path(id): Path<Uuid>, Json(b): Json<Map<String, Value>>) -> Result<Json<Value>> {
+    let mut tx = ctx.tx().await?;
+    let old = editable(&mut tx, id).await?;
+    if let Some(k) = b.keys().find(|k| !["name", "description", "enabled", "trigger", "conditions", "actions"].contains(&k.as_str()) && !OURS.contains(&k.as_str())) { return field(k, format!("Unknown field `{k}`")); }
+    if let Some(n) = b.get("name") && !n.as_str().is_some_and(|n| !n.trim().is_empty() && n.len() <= 300) { return field("name", "Name this automation"); }
+    if let Some(e) = b.get("enabled") && !e.is_boolean() { return field("enabled", "Must be true or false"); }
+    let part = |k: &str, old: &Value| b.get(k).filter(|v| !v.is_null()).unwrap_or(old).clone();
+    let d = validate::Definition { trigger: part("trigger", &old.trigger), conditions: part("conditions", &old.conditions), actions: part("actions", &old.actions) };
+    let changed = d.trigger != old.trigger || d.conditions != old.conditions || d.actions != old.actions;
+    let on = b.get("enabled").and_then(Value::as_bool).unwrap_or(old.enabled);
+    // Switching one back on is a decision to let it run, so it is checked like a save.
+    if changed || (on && !old.enabled) {
+        let d = validate::check(&ctx.app, &mut tx, old.board_id, d).await?;
+        sqlx::query("update automations set trigger = $2, conditions = $3, actions = $4, run_as = cur_user(), last_error = null where id = $1").bind(id).bind(&d.trigger).bind(&d.conditions).bind(&d.actions).execute(&mut *tx.c).await?;
+        arm(&mut tx, id, &d.trigger).await?;
+    }
+    sqlx::query("update automations set name = coalesce($2, name), description = case when $3 then $4 else description end, enabled = $5 where id = $1").bind(id).bind(b.get("name").and_then(Value::as_str).map(str::trim)).bind(b.contains_key("description")).bind(b.get("description").and_then(Value::as_str)).bind(on).execute(&mut *tx.c).await?;
+    log(&mut tx, "updated", id, old.board_id, &old.name, json!({"changes": {"enabled": {"from": old.enabled, "to": on}}, "definition_changed": changed})).await?;
+    let v = show(&ctx.app, &mut tx, id, true).await?;
+    tx.commit().await?;
+    Ok(Json(v))
+}
+async fn remove(ctx: Ctx, Path(id): Path<Uuid>) -> Result<StatusCode> {
+    let mut tx = ctx.tx().await?;
+    let a = editable(&mut tx, id).await?;
+    sqlx::query("update automations set deleted_at = now(), enabled = false, hook_token = null, next_run_at = null where id = $1").bind(id).execute(&mut *tx.c).await?;
+    log(&mut tx, "deleted", id, a.board_id, &a.name, json!({})).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize, Default)] struct Test { #[serde(default)] item_id: Option<Uuid>, #[serde(default)] record_id: Option<Uuid>, #[serde(default)] payload: Value }
+/// Performs the automation for real and rolls it back, so the preview can't drift from what will happen.
+async fn test(ctx: Ctx, Path(id): Path<Uuid>, Json(b): Json<Test>) -> Result<Json<Value>> {
+    let mut tx = ctx.tx().await?;
+    let a = editable(&mut tx, id).await?;
+    let mut run = Run::new(&ctx.app, &mut tx, a, Some(ctx.user)).await?;
+    run.dry = true; run.payload = b.payload;
+    if let Some(i) = b.item_id {
+        if platform::board_of(&mut tx, "item", i).await? != run.auto.board_id { return field("item_id", "That item is on another board"); }
+        run.item = items::fetch(&mut tx, i).await?;
+    }
+    if let (Some(r), Some(res)) = (b.record_id, run.auto.trigger["resource"].as_str().and_then(keystead_core::registry::get)) { run.record = crate::crud::fetch(&mut tx, res, r).await?; run.resource = Some(res); }
+    if run.auto.needs_item() && run.item.is_null() { return field("item_id", "Choose an item to try this on"); }
+    let matched = run.conditions_hold()?;
+    let org = tx.who.org;
+    platform::become_who(&mut tx, Who { depth: 1, ..Who::system(org, "automation") }).await?;
+    let failed = run.perform(&mut tx).await?.is_some();
+    drop(tx);
+    Ok(Json(json!({"matched": matched, "status": if failed { "failed" } else { "ok" }, "actions": run.steps})))
+}
+#[derive(Deserialize)] struct RunsQ { limit: Option<i64>, before: Option<i64> }
+async fn runs(ctx: Ctx, Path(id): Path<Uuid>, Query(q): Query<RunsQ>) -> Result<Json<Value>> {
+    let mut tx = ctx.tx().await?;
+    editable(&mut tx, id).await?;
+    let rows: Vec<Value> = sqlx::query_scalar("select to_jsonb(r) - 'org_id' - 'dedupe_key' from automation_runs r where automation_id = $1 and ($2::bigint is null or id < $2) order by id desc limit $3").bind(id).bind(q.before).bind(q.limit.unwrap_or(50).clamp(1, 200)).fetch_all(&mut *tx.c).await?;
+    Ok(Json(json!({"data": rows})))
+}
+
+async fn click(ctx: Ctx, Path((id, column)): Path<(Uuid, String)>) -> Result<Json<Value>> {
+    let mut tx = ctx.tx().await?;
+    let item = items::fetch(&mut tx, id).await?;
+    let Some(board) = platform::board_of(&mut tx, "item", id).await? else { return Err(not_found("Item")) };
+    platform::need_board_editor(&mut tx, board).await?;
+    if !validate::columns(&mut tx, board).await?.iter().any(|c| c.key == column && c.ty == "button") { return Err(not_found("Button")); }
+    let event = events::emit(&mut tx, Ev { verb: "button_clicked", object_type: "item", object_id: id, board_id: Some(board), title: item["name"].as_str(), data: json!({"column": column}) }).await?;
+    tx.commit().await?;
+    Ok(Json(json!({"event_id": event})))
+}
+
+/// Another system calling in. Unknown and disabled addresses look the same from outside.
+async fn receive(State(app): State<App>, client: Client, Path(token): Path<String>, body: Bytes) -> Result<StatusCode> {
+    app.limits.take("hook-ip", &client.ip, 300, 60)?;
+    if body.len() > 256 * 1024 { return bad("Send at most 256 KB"); }
+    let row: Option<(Uuid, Uuid, Option<Uuid>, String)> = { let mut c = Tx::all_orgs(&app.pool).await?; sqlx::query_as("select org_id, id, board_id, name from automations where hook_token = $1 and enabled and deleted_at is null").bind(&token).fetch_optional(&mut *c).await? };
+    let (org, id, board, name) = row.ok_or_else(|| not_found("Webhook"))?;
+    app.limits.take("hook", &id.to_string(), 120, 60)?;
+    let payload: Value = if body.is_empty() { json!({}) } else { serde_json::from_slice(&body).map_err(|_| Error::Bad("Send JSON".into()))? };
+    let mut tx = Tx::begin(&app.pool, Who::system(org, "api")).await?;
+    log(&mut tx, "webhook_received", id, board, &name, json!({"payload": payload})).await?;
+    tx.commit().await?;
+    Ok(StatusCode::ACCEPTED)
+}

@@ -1,15 +1,20 @@
 //! Doc rules on top of generic CRUD: version checks, history snapshots, locks, safe links.
 use super::richtext;
 use crate::{crud, ctx::{App, Ctx, Tx}, error::{Error, Result, field, not_found}};
-use axum::{Json, Router, extract::Path, routing::{get, post}};
+use axum::{Json, Router, extract::Path, http::{HeaderMap, header}, routing::{get, post}};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 pub fn routes() -> Router<App> { Router::new().route("/docs/{id}/versions", get(versions)).route("/docs/{id}/versions/{version}/restore", post(restore)) }
 
-/// `version` in a PATCH is what the editor had loaded; a different current version means someone else saved in between.
-pub fn check_version(body: &Map<String, Value>, old: &Value) -> Result<()> {
-    match body.get("version") { None | Some(Value::Null) => Ok(()), Some(v) if v.as_i64().is_some() && v.as_i64() == old["version"].as_i64() => Ok(()), _ => Err(Error::Conflict("Someone else changed this doc. Reload to see their version.".into())) }
+/// `If-Match: <version>` is what the editor had loaded; a different current version means someone else saved in between.
+/// The row stays locked until this save is done, so two editors can't both pass.
+pub async fn if_match(tx: &mut Tx, id: Uuid, headers: &HeaderMap) -> Result<()> {
+    let Some(h) = headers.get(header::IF_MATCH) else { return Ok(()) };
+    let want = h.to_str().ok().and_then(|s| s.trim().trim_start_matches("W/").trim_matches('"').parse::<i32>().ok());
+    let now: Option<i32> = sqlx::query_scalar("select version from docs where id = $1 for update").bind(id).fetch_optional(&mut *tx.c).await?;
+    if now.is_some() && now != want { return Err(Error::Conflict("Someone else changed this doc. Reload to see their version.".into())); }
+    Ok(())
 }
 pub async fn before_write(tx: &mut Tx, body: &mut Map<String, Value>, old: Option<&Value>) -> Result<()> {
     if let Some(u) = body.get("content").and_then(richtext::unsafe_link) { return field("content", format!("That link isn't allowed: {u}")); }

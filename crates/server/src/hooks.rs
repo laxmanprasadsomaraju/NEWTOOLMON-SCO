@@ -4,8 +4,6 @@ use keystead_core::registry::Resource;
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
-/// Optimistic locking: runs before unchanged read-only fields are dropped.
-pub fn precondition(r: &Resource, body: &Map<String, Value>, old: &Value) -> Result<()> { if r.key == "docs" { docs::check_version(body, old)?; } Ok(()) }
 pub async fn before_write(tx: &mut Tx, r: &Resource, body: &mut Map<String, Value>, old: Option<&Value>) -> Result<()> {
     match r.key {
         "docs" => docs::before_write(tx, body, old).await?,

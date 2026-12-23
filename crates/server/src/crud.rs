@@ -182,7 +182,6 @@ pub async fn update(tx: &mut Tx, r: &Resource, id: Uuid, body: Value) -> Result<
     sqlx::query(&format!("select 1 from {} where id = $1 for update", r.key)).bind(id).execute(&mut *tx.c).await?;
     let old = fetch(tx, r, id).await?;
     own_row_rule(tx, r, &old)?;
-    hooks::precondition(r, &body, &old)?;
     // Forms PATCH the row they were given: unchanged read-only fields are not an attempt to set them.
     body.retain(|k, v| !(r.field(k).is_some_and(|f| f.readonly) && old.get(k) == Some(v)));
     validate(tx, r, &mut body, false).await?;
@@ -223,7 +222,7 @@ fn board_of(row: &Value) -> Option<Uuid> { row.get("board_id").and_then(Value::a
 async fn list_h(ctx: Ctx, Path(res): Path<String>, Query(q): Query<ListQ>) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; Ok(Json(list(&mut tx, resource(&res)?, &q).await?)) }
 async fn get_h(ctx: Ctx, Path((res, id)): Path<(String, Uuid)>) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; Ok(Json(fetch(&mut tx, resource(&res)?, id).await?)) }
 async fn create_h(ctx: Ctx, Path(res): Path<String>, Json(b): Json<Value>) -> Result<(StatusCode, Json<Value>)> { let mut tx = ctx.tx().await?; let v = insert(&mut tx, resource(&res)?, b).await?; tx.commit().await?; Ok((StatusCode::CREATED, Json(v))) }
-async fn update_h(ctx: Ctx, Path((res, id)): Path<(String, Uuid)>, Json(b): Json<Value>) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; let v = update(&mut tx, resource(&res)?, id, b).await?; tx.commit().await?; Ok(Json(v)) }
+async fn update_h(ctx: Ctx, Path((res, id)): Path<(String, Uuid)>, headers: axum::http::HeaderMap, Json(b): Json<Value>) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; if res == "docs" { crate::platform::docs::if_match(&mut tx, id, &headers).await?; } let v = update(&mut tx, resource(&res)?, id, b).await?; tx.commit().await?; Ok(Json(v)) }
 async fn delete_h(ctx: Ctx, Path((res, id)): Path<(String, Uuid)>) -> Result<StatusCode> { let mut tx = ctx.tx().await?; delete(&mut tx, resource(&res)?, id).await?; tx.commit().await?; Ok(StatusCode::NO_CONTENT) }
 async fn restore_h(ctx: Ctx, Path((res, id)): Path<(String, Uuid)>) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; let v = restore(&mut tx, resource(&res)?, id).await?; tx.commit().await?; Ok(Json(v)) }
 

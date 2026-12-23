@@ -28,6 +28,7 @@ alter table sessions add column id uuid not null default gen_random_uuid() uniqu
 -- ───────────── events ─────────────
 -- Which automation caused this event: an automation never re-triggers itself.
 alter table events add column cause_id uuid default nullif(current_setting('app.cause', true), '')::uuid;
+alter table events add column attempts int not null default 0;                  -- an event that keeps failing must not block the queue
 create index on events (org_id, id desc);
 
 -- Notifications reach the browser over the same channel, addressed to one person.
@@ -44,6 +45,7 @@ alter table share_links add column view_id uuid references views on delete casca
 alter table automations add column hook_token text unique,                      -- inbound webhook trigger
   add column next_run_at timestamptz,                                           -- `every` trigger
   add column armed_at timestamptz not null default now(),                       -- moments before this never fire
+  add column run_as uuid references users on delete set null,                   -- whoever last saved the definition; their rights apply
   add column state jsonb not null default '{}';                                 -- round-robin positions
 create index on automations (board_id);
 create index automations_due on automations (next_run_at) where next_run_at is not null and enabled;

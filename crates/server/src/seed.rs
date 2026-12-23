@@ -14,5 +14,6 @@ pub async fn org_defaults(tx: &mut Tx) -> Result<()> {
         select privacy_seed();
         insert into people_profiles (user_id) values (cur_user());
     ").await?;
+    crate::agreements::templates::seed(tx).await?;
     crate::insight::metrics::seed(tx).await
 }

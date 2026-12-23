@@ -18,7 +18,7 @@ pub async fn sweep(app: &App) -> Result<usize> {
     let mut c = Tx::all_orgs(&app.pool).await?;
     // One server at a time; the others skip this round.
     if !sqlx::query_scalar::<_, bool>("select pg_try_advisory_xact_lock(7202)").fetch_one(&mut *c).await? { return Ok(0); }
-    sqlx::query("delete from files f where deleted_at < now() - make_interval(days => $1) and not exists (select 1 from legal_holds h where h.org_id = f.org_id and h.deleted_at is null) and not exists (select 1 from restricted_records r where r.object_id = f.id)").bind(TRASH_DAYS).execute(&mut *c).await?;
+    sqlx::query("delete from files f where deleted_at < now() - make_interval(days => $1) and not exists (select 1 from legal_holds h where h.org_id = f.org_id and h.deleted_at is null) and not exists (select 1 from restricted_records r where r.object_id = f.id) and not exists (select 1 from agreements a where f.id in (a.file_id, a.signed_file_id, a.certificate_file_id)) and not exists (select 1 from agreement_versions v where v.pdf_file_id = f.id)").bind(TRASH_DAYS).execute(&mut *c).await?;
     let used: Vec<String> = REFERENCES.iter().map(|(t, col)| format!("select {col} as k from {t} where {col} is not null")).collect();
     let used = used.join(" union all ");
     let keys = tokio::task::spawn_blocking(move || on_disk(&root)).await.map_err(anyhow::Error::from)?.map_err(io)?;

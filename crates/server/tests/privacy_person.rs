@@ -146,3 +146,16 @@ async fn agents_need_to_confirm() {
     call("erase_person", json!({"email": ANN, "confirm": true})).await;
     assert_eq!(t.get(&format!("/r/contacts/{}", w.ann)).await["name"], "Removed person");
 }
+
+#[tokio::test]
+async fn the_content_admin_copy_is_covered() {
+    let w = world().await; let t = &w.t; let max = join(t, "max@example.com", "member").await; let org = one(t, "select id from orgs limit 1").await["id"].as_str().unwrap().to_string();
+    // As Payload's own migration makes it.
+    sql(t, "create schema payload").await; sql(t, "create table payload.users (id serial primary key, core_id varchar not null, org_id varchar not null, email varchar not null, name varchar, role varchar, updated_at timestamptz not null default now(), created_at timestamptz not null default now())").await;
+    for (id, o, e) in [(max.user.to_string(), org.clone(), "max@example.com"), (max.user.to_string(), uuid::Uuid::new_v4().to_string(), "max@example.com"), (t.user.to_string(), org, "someone@example.com")] { sql(t, &format!("insert into payload.users (core_id, org_id, email, name) values ('{id}', '{o}', '{e}', 'Content copy')")).await; }
+    let me = json!({"email": "max@example.com"});
+    assert!(t.post("/privacy/find", me.clone()).await.to_string().contains("Content admin accounts")); assert!(t.post("/privacy/export", me).await.to_string().contains("Content copy"));
+    assert!(t.post("/privacy/erase-preview", json!({"email": "max@example.com"})).await["goes"].to_string().contains("Content admin accounts")); assert_eq!(one(t, "select count(*) n from payload.users").await["n"], 3);
+    t.post("/privacy/erase", json!({"email": "max@example.com", "confirm": true})).await;
+    assert_eq!(one(t, "select count(*) n, count(*) filter (where email = 'someone@example.com') other from payload.users").await, json!({"n": 2, "other": 1}), "another organisation's copy and other people stay");
+}

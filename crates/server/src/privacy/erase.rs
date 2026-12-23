@@ -1,6 +1,6 @@
 //! Erasing a person: one transaction that clears their own records, points every reference at a placeholder and
 //! replaces mentions everywhere else. The preview is the same run, rolled back, so it can't differ from the real thing.
-use super::{keep::{self, Held, Kept}, map::{K, MAP, Rows}, person::{Catalog, Keys, Person, about, linked, mentioned}};
+use super::{signers, keep::{self, Held, Kept}, map::{K, MAP, Rows}, person::{Catalog, Keys, Person, about, linked, mentioned}};
 use crate::{ctx::Tx, error::{Error, Result}};
 use serde::Serialize;
 use uuid::Uuid;
@@ -13,7 +13,9 @@ use uuid::Uuid;
 fn guard(cat: &Catalog, t: &str) -> (String, String) {
     let list = |cols: &[&str], p: &str| { let v: Vec<String> = cols.iter().filter(|c| cat.ty(t, c) == Some("uuid")).map(|c| format!("t.{c} = any({p})")).collect(); if v.is_empty() { "false".to_string() } else { format!("coalesce({}, false)", v.join(" or ")) } };
     let rule: &[&str] = if t == "files" { &["id", "object_id"] } else { &["id", "document_id", "agreement_id"] };
-    (list(rule, "$8"), list(&["id", "document_id", "agreement_id", "object_id", "related_id"], "$9"))
+    // Sent agreements are covered by hashes; their signers are cleared separately.
+    let sent = match t { "agreements" => " or t.version > 0", "agreement_fields" | "agreement_recipients" => " or t.agreement_id in (select id from agreements where version > 0)", _ => "" };
+    (format!("({}{sent})", list(rule, "$8")), list(&["id", "document_id", "agreement_id", "object_id", "related_id"], "$9"))
 }
 
 struct Pass<'a> { cat: &'a Catalog, keys: &'a Keys, stand_in: Option<Uuid>, ids: Vec<String>, kept: Vec<Uuid>, held: Vec<Uuid> }
@@ -41,9 +43,11 @@ pub async fn erase(tx: &mut Tx, p: &Person) -> Result<Report> {
     // A document that stays must still say who it was for.
     sqlx::query("update documents d set kept_contact = coalesce(kept_contact, c.name) from contacts c where c.id = d.contact_id and c.id = any($1) and (d.id = any($2) or d.id = any($3))").bind(&p.contacts).bind(&pass.kept).bind(&pass.held).execute(&mut *tx.c).await?;
     sole_trader(tx, p, &pass, &mut out).await?;
+    signers::erase(tx, &keys, &pass.kept, &pass.held, &mut out).await?;
     own_rows(tx, &pass, &mut out).await?;
     history(tx, &pass, &p.contacts, &mut out).await?;
     references(tx, &pass, &mut out).await?;
+    super::mirror::erase(tx, p, &mut out).await?;
     accounts(tx, p, &mut out).await?;
     sqlx::query("select set_config('app.privacy', '', true), set_config('app.erase', '', true)").execute(&mut *tx.c).await?;
     Ok(out)
@@ -52,9 +56,9 @@ pub async fn erase(tx: &mut Tx, p: &Person) -> Result<Report> {
 /// Works out what stays, adds it to the report and returns the ids a rule protects.
 async fn protected(tx: &mut Tx, cat: &Catalog, keys: &Keys, held: &Held, out: &mut Report) -> Result<Vec<Uuid>> {
     let mut ids = vec![];
-    for (table, rows) in [("documents", keep::documents(tx).await?)] {
+    for (table, rows) in [("documents", keep::documents(tx).await?), ("agreements", keep::agreements(tx).await?)] {
         let t = MAP.iter().find(|t| t.name == table).expect("in the map");
-        let theirs: Vec<Uuid> = keys.on_scalar(sqlx::query_scalar(&format!("select t.id from {table} t where {} or {}", linked(cat, t), mentioned(cat, t)))).fetch_all(&mut *tx.c).await?;
+        let theirs: Vec<Uuid> = keys.on_scalar(sqlx::query_scalar(&format!("select t.id from {table} t where {} or {}{}", linked(cat, t), mentioned(cat, t), if table == "agreements" { format!(" or t.id in (select t.agreement_id from agreement_recipients t where {})", about(MAP.iter().find(|t| t.name == "agreement_recipients").expect("in the map"))) } else { String::new() }))).fetch_all(&mut *tx.c).await?;
         report_kept(t.label, rows.into_iter().filter(|r| theirs.contains(&r.id)).collect(), &mut ids, out);
     }
     if !held.ids.is_empty() {
@@ -152,7 +156,7 @@ async fn references(tx: &mut Tx, pass: &Pass<'_>, out: &mut Report) -> Result<()
         let mut n = 0;
         // What a rule protects keeps its content; only the link to the account changes.
         for (set, filter) in [(all, format!("not {rule}")), (only_ids, rule.clone())] {
-            if set.is_empty() || (filter == "false") { continue; }
+            if set.is_empty() || (filter == "(false)") { continue; }
             n += pass.run(tx, &format!("update {} t set {} where {} and {hit} and {filter} and not {hold} returning null::text", t.name, set.join(", "), cat.scope(t.name))).await?.len();
         }
         if n > 0 && !out.goes.iter().any(|g| g.what == t.label) { out.goes.push(Goes { what: t.label, how: "mentions replaced", count: n as u64 }); }

@@ -10,6 +10,7 @@ const KINDS: &[Kind] = &[
     Kind { table: "contacts", from: &[("last_activity", "greatest(t.updated_at, (select max(coalesce(a.starts_at, a.created_at)) from activities a where a.contact_id = t.id), (select max(d.issue_date) from documents d where d.contact_id = t.id))"), ("created", "t.created_at")], anonymise: true, erase: true },
     Kind { table: "activities", from: &[("created", "coalesce(t.starts_at, t.created_at)")], anonymise: true, erase: true },
     Kind { table: "documents", from: &[("issued", "case when t.status <> 'draft' then t.issue_date end")], anonymise: true, erase: false },
+    Kind { table: "agreements", from: &[("completed", keep::AGREEMENT_OVER)], anonymise: false, erase: true },
     Kind { table: "events", from: &[("created", "t.created_at")], anonymise: true, erase: true },
     Kind { table: "email_outbox", from: &[("created", "t.created_at")], anonymise: false, erase: true },
     Kind { table: "notifications", from: &[("created", "t.created_at")], anonymise: false, erase: true },
@@ -76,7 +77,7 @@ async fn run(app: &App, org: Uuid, r: &Rule) -> Result<i64> {
     // Read again under a lock: it may have been switched off or taken by another server since.
     if sqlx::query_scalar::<_, Uuid>("select id from retention_rules where id = $1 and active and deleted_at is null and (last_run_at is null or last_run_at < now() - interval '1 day') for update skip locked").bind(r.id).fetch_optional(&mut *tx.c).await?.is_none() { return Ok(0); }
     let (k, cond, skip, _) = due(&mut tx, r).await?;
-    sqlx::query("select set_config('app.privacy', 'on', true)").execute(&mut *tx.c).await?;
+    sqlx::query("select set_config('app.privacy', 'on', true), set_config('app.erase', 'on', true)").execute(&mut *tx.c).await?;
     let mut n = 0i64;
     if k.table == "contacts" {
         let ids: Vec<Uuid> = sqlx::query_scalar(&format!("select t.id from contacts t where {cond} limit 200")).bind(&skip).bind(r.months).fetch_all(&mut *tx.c).await?;
@@ -98,6 +99,8 @@ async fn run(app: &App, org: Uuid, r: &Rule) -> Result<i64> {
         };
         let which = format!("ctid = any(array(select t.ctid from {} t where {cond} limit {BATCH}))", k.table);
         let sql = if r.action == "erase" { format!("delete from {} where {which}", k.table) } else { format!("update {} set {set} where {which}", k.table) };
+        // The files of an agreement hold the same names and signatures.
+        if k.table == "agreements" { sqlx::query(&format!("delete from files where object_type like 'agreement%' and object_id in (select x.id from agreements x where x.{which} union all select r.id from agreement_recipients r join agreements x on x.id = r.agreement_id where x.{which})")).bind(&skip).bind(r.months).execute(&mut *tx.c).await?; }
         n = sqlx::query(&sql).bind(&skip).bind(r.months).execute(&mut *tx.c).await?.rows_affected() as i64;
     }
     // A full batch means there is more, so it stays due.

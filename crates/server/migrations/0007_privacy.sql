@@ -120,13 +120,17 @@ create function privacy_seed() returns void language sql as $$
     ('work', 'Boards, docs and comments', 'Planning and carrying out work', 'Members, and anyone named in items, docs, forms and files', 'Names, assignments, text and files people add', null, 'This server''s database and file storage', 'Until deleted', 'Access per board; each change is logged'),
     ('staff', 'Time, leave and capacity', 'Planning work, billing and approving leave', 'Members', 'Hours, leave with its kind, working hours, cost rate, skills', null, 'This server''s database', 'Until deleted', 'Only managers see cost rates and the reason for leave'),
     ('money', 'Quotes, invoices and payments', 'Selling, billing and bookkeeping', 'People named on financial documents', 'Name, company, address, amounts, payments', null, 'This server''s database', 'As long as your bookkeeping rules say', 'Only people with finance access'),
+    ('signing', 'Agreements and signatures', 'Agreeing contracts and proving who signed what', 'Signers, approvers and visitors of rooms', 'Name, email, phone, signature, answers, IP address and device, times', 'A signing provider, timestamp or text message service, if you switched one on', 'This server''s database and file storage', 'Set a retention rule', 'Links are long random codes; evidence can''t be edited and shows changes'),
     ('email', 'Email', 'Invitations, notifications, documents and automated messages', 'Members and contacts', 'Address, subject, text, whether it was sent', 'Your mail server', 'This server''s database', 'Set a retention rule', 'Messages with sign-in links are erased once sent'),
     ('log', 'Activity log', 'Showing who changed what, and security', 'Members, and people whose records changed', 'Who, when, what changed from and to', null, 'This server''s database', 'Set a retention rule', 'Can''t be edited in the product'),
     ('privacy', 'Privacy requests', 'Answering requests and showing how they were handled', 'Anyone who sends a request', 'Name, email, the request, dates and decision', null, 'This server''s database', 'Set a retention rule', 'Only admins')
   on conflict do nothing;
   insert into retention_rules (name, object_type, counts_from, months, action, reason)
     select 'Invoices and other issued documents', 'documents', 'issued', 120, 'anonymise', 'A starting point. Check how long your country asks you to keep bookkeeping records.'
-    where not exists (select 1 from retention_rules);
+    where not exists (select 1 from retention_rules where object_type = 'documents');
+  insert into retention_rules (name, object_type, counts_from, months, action, reason)
+    select 'Signed agreements', 'agreements', 'completed', 120, 'erase', 'A starting point. Counts from the end of the agreement. Check how long you may need to prove what was signed.'
+    where not exists (select 1 from retention_rules where object_type = 'agreements');
 $$;
 do $$ declare o uuid; begin
   for o in select id from orgs loop perform set_config('app.org_id', o::text, true); perform privacy_seed(); end loop;

@@ -63,13 +63,13 @@ impl Person {
     }
     async fn complete(mut self, tx: &mut Tx) -> Result<Self> {
         self.member = sqlx::query_scalar("select exists(select 1 from memberships where org_id = cur_org() and active and user_id = any($1))").bind(&self.users).fetch_one(&mut *tx.c).await?;
-        let names: Vec<String> = sqlx::query_scalar("select distinct trim(n) from (select name n from contacts where id = any($1) union all select name from users where id = any($2)) x where trim(n) <> 'Removed person'").bind(&self.contacts).bind(&self.users).fetch_all(&mut *tx.c).await?;
+        let names: Vec<String> = sqlx::query_scalar("select distinct trim(n) from (select name n from contacts where id = any($1) union all select name from users where id = any($2) union all select name from agreement_recipients where lower(email) = any($3)) x where trim(n) <> 'Removed person'").bind(&self.contacts).bind(&self.users).bind(&self.emails).fetch_all(&mut *tx.c).await?;
         for n in names.into_iter().filter(|n| distinctive(n)) {
             // Replacing a name two people share would damage the other one's records.
             let shared: bool = sqlx::query_scalar("select exists(select 1 from contacts where lower(name) = lower($1) and id <> all($2)) or exists(select 1 from users u join memberships m on m.user_id = u.id and m.org_id = cur_org() where lower(u.name) = lower($1) and u.id <> all($3))").bind(&n).bind(&self.contacts).bind(&self.users).fetch_one(&mut *tx.c).await?;
             if shared { self.notes.push("Someone else has the same name, so mentions by name are left alone. Search for the name and check them by hand.".into()); } else { self.names.push(n); }
         }
-        let phones: Vec<String> = sqlx::query_scalar("select distinct trim(p) from (select phone p from contacts where id = any($1) union all select phone from users where id = any($2)) x where p is not null").bind(&self.contacts).bind(&self.users).fetch_all(&mut *tx.c).await?;
+        let phones: Vec<String> = sqlx::query_scalar("select distinct trim(p) from (select phone p from contacts where id = any($1) union all select phone from users where id = any($2) union all select phone from agreement_recipients where lower(email) = any($3)) x where p is not null").bind(&self.contacts).bind(&self.users).bind(&self.emails).fetch_all(&mut *tx.c).await?;
         for p in phones.into_iter().filter(|p| p.chars().filter(char::is_ascii_digit).count() >= 7) {
             let shared: bool = sqlx::query_scalar("select exists(select 1 from contacts where phone = $1 and id <> all($2)) or exists(select 1 from companies where phone = $1)").bind(&p).bind(&self.contacts).fetch_one(&mut *tx.c).await?;
             if !shared { self.phones.push(p); }
@@ -98,7 +98,7 @@ pub fn about(t: &Table) -> String {
 }
 /// Rows about something else that point at the person.
 pub fn linked(cat: &Catalog, t: &Table) -> String {
-    let mut c: Vec<String> = cat.cols(t).iter().filter_map(|(n, k)| Some(match k { K::User => format!("t.{n} = any($2)"), K::Users => format!("t.{n} && $2"), K::Contact => format!("t.{n} = any($3)"), K::Addr => format!("lower(t.{n}) = any($1)"), _ => return None })).collect();
+    let mut c: Vec<String> = cat.cols(t).iter().filter_map(|(n, k)| Some(match k { K::User | K::Trace => format!("t.{n} = any($2)"), K::Users => format!("t.{n} && $2"), K::Contact => format!("t.{n} = any($3)"), K::Addr => format!("lower(t.{n}) = any($1)"), _ => return None })).collect();
     if t.name == "events" { c.push("t.object_id = any($2) or t.object_id = any($3)".into()); }
     any(c)
 }
@@ -132,6 +132,7 @@ pub async fn find(tx: &mut Tx, p: &Person) -> Result<Value> {
         }
         tables.push(json!({"table": t.name, "label": t.label, "about": n, "linked": links, "mentions": mentions, "sample": sample}));
     }
+    tables.extend(super::mirror::find(tx, p).await?);
     let (restricted, blocked): (bool, bool) = match p.emails.first() { Some(e) => sqlx::query_as("select exists(select 1 from restrictions where email_hash = person_hash($1)), exists(select 1 from suppressions where email_hash = person_hash($1) and deleted_at is null)").bind(e).fetch_one(&mut *tx.c).await?, None => (false, false) };
     Ok(json!({"found": !tables.is_empty(), "email": p.emails.first(), "names": p.names, "contacts": p.contacts, "member": p.member, "restricted": restricted, "do_not_contact": blocked, "tables": tables, "notes": p.notes}))
 }

@@ -84,7 +84,7 @@ async fn retention_of_logs_and_documents() {
     let t = boot().await; let c = contact(&t, "Ann", ANN).await;
     for n in 1..3 { let d = t.post("/r/documents", json!({"kind": "invoice", "title": format!("D{n}"), "contact_id": c})).await["id"].as_str().unwrap().to_string(); sql(&t, &format!("update documents set status = 'sent', issue_date = current_date - {} where id = '{d}'", n * 3000)).await; }
     sql(&t, "update events set created_at = now() - interval '2 years'").await;
-    let first = one(&t, "select id from retention_rules").await["id"].as_str().unwrap().to_string();
+    let first = one(&t, "select id from retention_rules where object_type = 'documents'").await["id"].as_str().unwrap().to_string();
     let ev = t.post("/r/retention_rules", json!({"name": "Log", "object_type": "events", "counts_from": "created", "months": 12, "action": "erase"})).await["id"].as_str().unwrap().to_string();
     assert!(t.req(Method::PATCH, &format!("/r/retention_rules/{first}"), json!({"action": "erase"})).await.0.is_client_error(), "documents stay, without the person");
     for id in [&first, &ev] { t.post(&format!("/privacy/retention/{id}/preview"), json!({})).await; t.patch(&format!("/r/retention_rules/{id}"), json!({"active": true})).await; }
@@ -99,7 +99,7 @@ async fn breaches_show_clocks_and_the_register_starts_filled() {
     t.post("/r/breaches", json!({"title": "Lost laptop", "discovered_at": "2026-01-01T10:00:00Z", "places": ["EU", "SG", "JP"], "people_affected": 600})).await;
     assert!(t.req(Method::POST, "/r/breaches", json!({"title": "x", "discovered_at": "2026-01-01T10:00:00Z", "places": ["Mars"]})).await.0.is_client_error());
     let c = t.get("/privacy/breaches").await["data"][0]["clocks"].clone(); assert_eq!((c[0]["due"].as_str().unwrap(), c[0]["state"].as_str().unwrap(), c[2]["state"].as_str().unwrap()), ("2026-01-04T10:00:00Z", "overdue", "waiting"), "{c}");
-    assert_eq!(t.get("/r/processing_activities").await["total"], 8);
+    assert_eq!(t.get("/r/processing_activities").await["total"], 9);
     t.post("/r/processing_activities", json!({"name": "=1+1"})).await;
     let (_, h, _) = raw(&t, Method::GET, "/privacy/register.csv", &[("cookie", &t.cookie)], Value::Null).await; assert!(h["content-type"].to_str().unwrap().contains("csv"));
     let web = sink().await; t.post("/webhooks", json!({"url": web.url})).await; let s = t.get("/privacy/services").await; assert!(s["total"] == 1 && s["data"][0]["host"] == "127.0.0.1", "{s}");

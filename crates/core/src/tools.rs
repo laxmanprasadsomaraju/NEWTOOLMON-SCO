@@ -108,11 +108,23 @@ pub static TOOLS: LazyLock<Vec<Tool>> = LazyLock::new(|| {
     // ── sales documents & money ──
     "get_document" "Get a quote, invoice or bill" Read "GET" "/documents/{id}/full" "A financial document with its lines, payments, company, project and the documents it came from or became. List documents with list_records resource=documents and a filter on kind and status." { "id:string!" "Document id." }
     "set_document_lines" "Replace document lines" Destructive "PUT" "/documents/{id}/lines" body "lines" "Replaces all lines of a draft document and recalculates totals. Create the document first with create_record resource=documents and {\"kind\":\"quote\",\"company_id\"}." { "id:string!" "Document id." "lines:objects!" "[{\"name\",\"quantity\",\"unit\",\"unit_price\",\"unit_cost\",\"discount_pct\",\"tax_rate\",\"section\",\"description\",\"product_id\"}]. Percentages are whole numbers: 20 = 20%." }
-    "send_document" "Send a document" Destructive "POST" "/documents/{id}/send" "Emails the document to its contact and marks it sent. This contacts someone outside the organisation: confirm with the user first." { "id:string!" "Document id." }
+    "send_document" "Send a document" Destructive "POST" "/documents/{id}/send" "Emails the document to its contact and marks it sent. This contacts someone outside the organisation: confirm with the user first." { "id:string!" "Document id." "confirm:bool!" "true once the user has agreed to this in the conversation." }
     "convert_document" "Convert a document" Write "POST" "/documents/{id}/convert" "Creates the next document from this one, e.g. quote → order or invoice, keeping the lineage." { "id:string!" "Source document id." "to:enum(quote|order|contract|invoice|prepayment_invoice|credit_note|purchase_order|bill)!" "Kind to create." "line_ids:strings" "Only these lines." "percent:number" "Only this share, e.g. 50 for a deposit." }
     "record_payment" "Record a payment" Write "POST" "/documents/{id}/payments" "Records money received for an invoice or paid on a bill. The balance and status follow." { "id:string!" "Document id." "amount:number!" "Amount in the document's currency." "date:string" "YYYY-MM-DD, today by default." "method:enum(bank|card|cash|online|credit|other)" "How it was paid." "reference:string" "Bank reference." }
     "invoice_from_work" "Invoice tracked work" Write "POST" "/invoices/from-work" "Drafts an invoice from a project's uninvoiced billable time and, optionally, expenses." { "project_id:string!" "Project id." "from:string!" "First day, YYYY-MM-DD." "to:string!" "Last day, YYYY-MM-DD." "group_by:enum(person|work_type|item|none)" "One line per…" "include_expenses:bool" "Add billable expenses." }
     "get_project_financials" "Project financials" Read "GET" "/projects/{id}/financials" "Budget, quoted, hours, labour cost, expenses, invoiced, paid, work in progress and margin for one project, with breakdown by phase and person." { "id:string!" "Project id." }
+    // ── agreements ──
+    "get_context" "Everything about one record" Read "GET" "/context/{type}/{id}" "The record with everything connected to it that you may see: linked records, agreements, open work, money, people, recent activity, and the actions possible next with why_not when one is blocked. Start here when asked about a company, deal, project, quote or agreement." { "type:string!" "Object type, e.g. company, deal, project, document, agreement." "id:string!" "Object id." }
+    "agreement_summary" "Agreements at a glance" Read "GET" "/agreements/summary" "Counts by status, what waits for you, what waits for others, what expires soon and the median time to sign. List agreements with list_records resource=agreements." {}
+    "get_agreement" "Get an agreement" Read "GET" "/agreements/{id}/full" "An agreement with recipients, fields, linked quote, approvals, versions, views and evidence, and what you may do with it." { "id:string!" "Agreement id." }
+    "create_agreement" "Draft an agreement" Write "POST" "/agreements/from-template" "Drafts an agreement from a template without sending it. List templates with list_records resource=agreement_templates; their roles say who is needed." { "template_id:string!" "Template id." "title:string" "Title; the template's name by default." "recipients:objects" "[{\"role_key\",\"name\",\"email\"}] for the template's roles." "values:object" "Values for the {{custom.…}} names in the text." "company_id:string" "Company it is with." "contact_id:string" "Contact person." "deal_id:string" "Deal it belongs to." "project_id:string" "Project it belongs to." "document_id:string" "Quote whose prices it shows." }
+    "agreement_from_quote" "Draft a proposal from a quote" Write "POST" "/agreements/from-document/{document_id}" "Drafts a proposal around a quote, order or contract. When everyone signs it, the document is accepted." { "document_id:string!" "Document id." }
+    "check_agreement" "Check before sending" Read "GET" "/agreements/{id}/check" "What is missing before an agreement can go out, and notes on whether electronic signing suits this kind of document in the places involved. The notes are general information with their sources, not legal advice; places that weren't checked are named." { "id:string!" "Agreement id." }
+    "send_agreement" "Send an agreement for signature" Destructive "POST" "/agreements/{id}/send" "Freezes the agreement and mails it to the people who sign first. This contacts people outside the organisation: show the user who gets it, and send only after they agreed." { "id:string!" "Agreement id." "message:string" "Personal note in the mail." "confirm:bool!" "true once the user has agreed to this in the conversation." }
+    "remind_agreement" "Remind signers" Write "POST" "/agreements/{id}/remind" "Mails a reminder to those whose turn it is. This contacts people outside the organisation: ask the user first." { "id:string!" "Agreement id." "recipient_id:string" "Only this person." "confirm:bool!" "true once the user has agreed to this in the conversation." }
+    "void_agreement" "Stop an agreement" Destructive "POST" "/agreements/{id}/void" "Withdraws an agreement that is out for signature: all links stop working and a linked quote can be edited again. Can't be undone, only revised and sent again." { "id:string!" "Agreement id." "reason:string!" "Why, for the record." "confirm:bool!" "true once the user has agreed to this in the conversation." }
+    "bulk_send_agreements" "Send a template to many" Destructive "POST" "/agreement-templates/{id}/bulk-send" "Creates and sends one agreement per row, up to 500. Each row succeeds or fails on its own. Try dry_run first and show the user the list; sending needs their agreement." { "id:string!" "Template id." "rows:objects!" "[{\"recipients\":[{\"role_key\",\"name\",\"email\"}],\"values\":{}}]" "dry_run:bool" "Only check the rows." "confirm:bool" "true once the user has agreed to this in the conversation. Not needed with dry_run." }
+    "verify_agreement" "Check the evidence" Read "GET" "/agreements/{id}/verify" "Checks whether anything was changed since signing: the evidence chain, what was sent and the seal on the signed file." { "id:string!" "Agreement id." }
     // ── insight ──
     "run_report" "Run a report" Read "GET" "/reports/{name}" "Runs a prebuilt business report. Returns columns, rows and totals." { "name:enum(utilization|billable|profitability|wip|revenue-forecast|revenue-recognition|receivables-aging|cash-flow|sales-pipeline|sales-performance|quoted-vs-actual|supplier-costs|time|team-performance|targets|detailed-financial)!" "Report." "from:string" "First day, YYYY-MM-DD." "to:string" "Last day, YYYY-MM-DD." "group_by:string" "Dimension, e.g. user, project, company, month." "project_id:string" "Only this project." "company_id:string" "Only this company." "user_id:string" "Only this person." }
     "query_data" "Aggregate data" Read "POST" "/query" "Answers how many / how much questions over a board or record type: one measure, optional grouping and filter. E.g. {\"source\":\"deals\",\"measure\":{\"agg\":\"sum\",\"field\":\"value\"},\"group_by\":[{\"field\":\"stage_id\"}]}. Prefer it to listing rows and adding them up." { "source:string!" "Resource key, or board:<board id>." "measure:object!" "{\"agg\":\"count|sum|avg|min|max|median|count_distinct\",\"field\":\"…\"}; field is not needed for count." "group_by:objects" "[{\"field\":\"…\",\"bucket\":\"day|week|month|quarter|year\"}]; bucket is for dates." "filter:object" "$filter" "sort:any" "Order of the rows." "limit:int" "Rows to return." }
@@ -145,6 +157,8 @@ impl Tool {
         json!({"type": "object", "properties": props, "required": self.params.iter().filter(|p| p.required).map(|p| p.name).collect::<Vec<_>>(), "additionalProperties": false})
     }
 
+    /// Reaches people outside the organisation, so it has to be confirmed.
+    pub fn confirms(&self) -> bool { self.params.iter().any(|p| p.name == "confirm") }
     /// Checks the arguments and builds the HTTP call. Errors are written for the model that made the mistake.
     pub fn call(&self, args: &Value) -> Result<Call, String> {
         let empty = Map::new();
@@ -164,6 +178,8 @@ impl Tool {
             if !ok { return Err(format!("`{}` has the wrong type. {}{}", p.name, if let Ty::Enum(o) = &p.ty { format!("Use one of {}. ", o.join(", ")) } else { String::new() }, p.help)); }
             rest.insert(p.name.into(), v.clone());
         }
+        // Reaching people outside needs a person's yes; a dry run reaches nobody.
+        if self.confirms() && rest.shift_remove("confirm") != Some(Value::Bool(true)) && rest.get("dry_run") != Some(&Value::Bool(true)) { return Err(format!("{} acts outside the organisation. Tell the user exactly what will happen, and call it again with confirm: true once they agree.", self.title)); }
         for (k, v) in self.defaults { rest.entry(*k).or_insert_with(|| (*v).into()); }
         let mut path = String::new();
         for (i, seg) in self.path.split('/').enumerate() {
@@ -194,6 +210,15 @@ pub fn encode(s: &str) -> String { s.bytes().map(|b| if b.is_ascii_alphanumeric(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn sending_needs_a_yes() {
+        for n in ["send_document", "send_agreement", "remind_agreement"] {
+            let t = get(n).unwrap();
+            for a in [json!({"id": "x"}), json!({"id": "x", "confirm": false}), json!({"id": "x", "confirm": "true"})] { assert!(t.call(&a).is_err(), "{n} {a}"); }
+            assert!(t.call(&json!({"id": "x", "confirm": true})).unwrap().body.unwrap().get("confirm").is_none());
+        }
+        let b = get("bulk_send_agreements").unwrap(); assert!(b.call(&json!({"id": "x", "rows": []})).is_err()); assert!(b.call(&json!({"id": "x", "rows": [], "dry_run": true})).is_ok());
+    }
     #[test]
     fn every_tool_is_well_formed() {
         let mut seen = std::collections::HashSet::new();

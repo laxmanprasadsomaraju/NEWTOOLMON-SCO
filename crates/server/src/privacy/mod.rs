@@ -1,6 +1,6 @@
 //! Privacy: requests from people, finding, exporting and erasing what is held about them, restriction, retention,
 //! holds, the processing register and the breach log. Admins only, apart from the public request page.
-pub mod erase; pub mod export; pub mod files; pub mod keep; pub mod map; pub mod person; pub mod places; pub mod public; pub mod requests; pub mod restrict; pub mod retention;
+pub mod erase; pub mod export; pub mod files; pub mod keep; pub mod map; pub mod person; pub mod places; pub mod public; pub mod requests; pub mod restrict; pub mod retention; mod mirror; mod signers;
 
 use crate::{ctx::{App, Ctx, Tx}, error::{Result, field}, platform};
 use axum::{Json, Router, extract::Path, http::{StatusCode, header}, response::{IntoResponse, Response}, routing::{delete, get, post}};
@@ -126,6 +126,12 @@ async fn services(ctx: Ctx) -> Result<Json<Value>> {
     for (u, events) in hooks { out.push(json!({"name": "Webhook", "host": host(&u), "gets": if events.iter().any(|e| e == "*") { "Every change, with its content".to_string() } else { format!("Changes with their content: {}", events.join(", ")) }, "where": "Settings → Webhooks"})); }
     let autos: Vec<(String, String)> = sqlx::query_as("select a.name, x->>'url' from automations a, jsonb_path_query(a.actions, 'strict $.**{0 to 6} ? (@.type == \"call_webhook\")') x where a.enabled and a.deleted_at is null and x->>'url' is not null order by a.name").fetch_all(&mut *tx.c).await?;
     for (n, u) in autos { out.push(json!({"name": format!("Automation “{n}”"), "host": host(&u), "gets": "The item or record that started it", "where": "The board's automations"})); }
+    let signing: Vec<(String, String)> = sqlx::query_as("select name, base_url from signing_providers where deleted_at is null order by name").fetch_all(&mut *tx.c).await?;
+    for (n, u) in signing { out.push(json!({"name": format!("Signing provider “{n}”"), "host": host(&u), "gets": "The hash of the document and who signs it, when a signature runs through it", "where": "Settings → Signing"})); }
+    let more: Option<(Option<String>, Option<String>)> = sqlx::query_as("select nullif(timestamp_url, ''), nullif(sms_url, '') from signing_settings").fetch_optional(&mut *tx.c).await?;
+    let (stamp, sms) = more.unwrap_or_default();
+    if let Some(u) = stamp { out.push(json!({"name": "Timestamp service", "host": host(&u), "gets": "The hash of a signed file, nothing about people", "where": "Settings → Signing"})); }
+    if let Some(u) = sms { out.push(json!({"name": "Text messages", "host": host(&u), "gets": "Phone numbers and signing codes", "where": "Settings → Signing"})); }
     Ok(Json(json!({"total": out.len(), "data": out, "mail_ready": ctx.app.cfg.smtp_url.is_some()})))
 }
 /// Whether an automation or webhook must leave this record alone.

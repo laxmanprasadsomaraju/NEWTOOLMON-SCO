@@ -13,6 +13,8 @@ pub enum K {
     Who,
     /// A member who is only named: creator, owner, approver.
     User, Users,
+    /// A member in a record that can never change. The id says nothing once the account is gone.
+    Trace,
     /// A contact the row is about, or only linked to.
     About, Contact,
     /// Belongs to the person the row is about.
@@ -48,7 +50,7 @@ impl Table {
 /// `column:kind`; a bare column holds nothing personal.
 fn t(name: &'static str, label: &'static str, rows: Rows, cols: &'static str) -> Table {
     let cols = cols.split_whitespace().map(|c| { let (n, k) = c.split_once(':').unwrap_or((c, "")); (n, match k {
-        "email" => K::Email, "addr" => K::Addr, "who" => K::Who, "user" => K::User, "users" => K::Users, "about" => K::About, "contact" => K::Contact, "own" => K::Own,
+        "email" => K::Email, "addr" => K::Addr, "who" => K::Who, "user" => K::User, "users" => K::Users, "trace" => K::Trace, "about" => K::About, "contact" => K::Contact, "own" => K::Own,
         "text" => K::Text, "texts" => K::Texts, "json" => K::Json, "secret" => K::Secret, "computed" => K::Computed, "" => K::Nothing, o => panic!("{name}.{n}: unknown kind {o}") }) }).collect();
     Table { name, label, rows, cols }
 }
@@ -123,6 +125,30 @@ pub static MAP: LazyLock<Vec<Table>> = LazyLock::new(|| { use Rows::*; vec![
     t("expenses", "Expenses", Clear("note = null"), "name:text user_id:who currency category status note:own"),
     t("products", "Products and services", Scrub, "name:text code kind unit category description:text components:json"),
     t("approvals", "Approvals", Clear("note = null"), "object_type approver_id:who status note:own"),
+    // ── agreements: what was sent can't change without losing its proof, so signers are handled in `signers.rs` ──
+    t("agreements", "Agreements", Scrub, "kind title:text number status visibility format content:json variables:json contact_id:contact owner_id:user collaborator_ids:users reader_ids:computed reminders subject:text message:text redirect_url:text kickoff:json document_type governing_law language signature_level level_achieved level_declared_by:text content_hash approved_hash evidence_head tags:texts"),
+    t("agreement_recipients", "People asked to sign", Scrub, "role role_key:text name:own email:email phone:own contact_id:about user_id:who auth country:own language:own meaning consent:own signature:own status decline_reason:own"),
+    t("agreement_fields", "Fields in agreements", Scrub, "kind label:text options:json default_value:json value:json node_id condition validation"),
+    t("agreement_progress", "Answers of people still signing", Apart, "field_values:json"),
+    t("agreement_versions", "Sent versions of agreements", Apart, "snapshot:json content_hash pdf_sha256"),
+    t("agreement_events", "Signing evidence", Apart, "kind actor_id:trace data:json personal:json prev_hash hash"),
+    t("agreement_views", "Reading times", Apart, "pages"),
+    t("agreement_templates", "Agreement templates", Scrub, "name:text description:text category format content:json roles:json fields:json settings:json"),
+    t("agreement_codes", "Access codes", Apart, "access_code_hash:secret"),
+    t("agreement_links", "Signing links", Apart, "token_hash:secret kind code_hash:secret grant_hash:secret grant_method"),
+    t("agreement_form_links", "Links to agreement forms", Scrub, "token_hash:secret run_as:user"),
+    t("agreement_jobs", "Agreement work in progress", Apart, "kind error:text"),
+    t("signing_providers", "Signing providers", Scrub, "name:text kind base_url client_id levels country status"),
+    t("signing_secrets", "Provider secrets", Apart, "client_secret:secret"),
+    t("signing_settings", "Signing settings", Apart, "identity:secret certificate:secret timestamp_url keep_ip sms_url sms_secret:secret"),
+    t("signing_sessions", "Signing sessions", Apart, "state_hash:secret data:secret"),
+    t("disclosures", "Signing notices", Scrub, "language text:text reviewed_by:text"),
+    t("clauses", "Clauses", Scrub, "name:text category content:json content_text:text tags:texts"),
+    t("obligations", "Follow-up from agreements", Scrub, "title:text owner_id:user recurring status"),
+    t("rooms", "Rooms", Scrub, "name:text welcome:text owner_id:user status"),
+    t("room_entries", "Room contents", Scrub, "kind title:text url:text body:text"),
+    t("room_links", "Links to rooms", Apart, "token_hash:secret password_hash:secret grant_hash:secret"),
+    t("room_events", "Visits to rooms", Clear("name = null, email = null, ip = null, agent = null, body = null"), "kind name:own email:email ip:own agent:own body:own"),
     // ── model ──
     t("object_types", "Object types", Scrub, "key name plural description:text icon color parent_key synonyms properties:json owner_id:user"),
     t("links", "Links", Scrub, "type_key from_type to_type data:json"),

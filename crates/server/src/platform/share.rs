@@ -99,7 +99,7 @@ async fn open(State(app): State<App>, client: Client, Path(token): Path<String>,
 }
 
 /// The customer's copy of a quote or invoice: no unit costs, margins, hours, owners or internal references.
-async fn document(tx: &mut Tx, id: Uuid) -> Result<Value> {
+pub async fn document(tx: &mut Tx, id: Uuid) -> Result<Value> {
     Ok(sqlx::query_scalar("select jsonb_build_object(
         'document', jsonb_build_object('id', d.id, 'kind', d.kind, 'number', d.number, 'title', d.title, 'status', d.status, 'issue_date', d.issue_date, 'due_date', d.due_date, 'currency', d.currency, 'discount_pct', d.discount_pct, 'subtotal', d.subtotal, 'tax_total', d.tax_total, 'total', d.total, 'paid_total', d.paid_total, 'balance', d.balance, 'intro', d.intro, 'terms', d.terms, 'reference', d.reference, 'accepted_at', d.accepted_at, 'accepted_by_name', d.accepted_by_name),
         'lines', coalesce((select jsonb_agg(jsonb_build_object('id', l.id, 'section', l.section, 'name', l.name, 'description', l.description, 'quantity', l.quantity, 'unit', l.unit, 'unit_price', l.unit_price, 'discount_pct', l.discount_pct, 'tax_rate', l.tax_rate, 'amount', l.amount, 'tax_amount', l.tax_amount, 'optional', l.optional, 'selected', l.selected) order by l.position, l.created_at) from document_lines l where l.document_id = d.id and l.deleted_at is null), '[]'),

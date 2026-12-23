@@ -68,6 +68,16 @@ pub async fn documents(tx: &mut Tx) -> Result<Vec<Kept>> {
     Ok(rows.into_iter().map(|(id, rule, until)| Kept { id, why: format!("Kept by the rule “{rule}”"), until: Some(until) }).collect())
 }
 
+/// When an agreement was over, and that it isn't running any more. A signed contract still in force is never too old.
+pub const AGREEMENT_OVER: &str = "case when t.status in ('completed','declined','expired','voided') and not (t.status = 'completed' and (t.auto_renew or coalesce(t.end_date >= org_today(), false))) then coalesce(t.completed_at, t.updated_at) end";
+/// Signed agreements a rule still protects.
+pub async fn agreements(tx: &mut Tx) -> Result<Vec<Kept>> {
+    let rows: Vec<(Uuid, String, Option<NaiveDate>)> = sqlx::query_as(&format!("select t.id, r.name, (({AGREEMENT_OVER}) + make_interval(months => r.months))::date from agreements t
+        join lateral (select name, months from retention_rules where object_type = 'agreements' and deleted_at is null order by months desc limit 1) r on true
+        where t.status = 'completed' and coalesce(({AGREEMENT_OVER}) + make_interval(months => r.months) >= org_today(), true)")).fetch_all(&mut *tx.c).await?;
+    Ok(rows.into_iter().map(|(id, rule, until)| Kept { id, why: format!("Kept by the rule “{rule}”"), until }).collect())
+}
+
 /// A hold names a person, a record or a whole type of record.
 pub fn check(body: &mut Map<String, Value>, old: Option<&Value>) -> Result<()> {
     let now = |k: &str| body.get(k).or_else(|| old.and_then(|o| o.get(k))).filter(|v| !v.is_null() && *v != "").cloned();

@@ -1,0 +1,10 @@
+[
+ {"code": "EU", "name": "European Union and EEA", "request_days": 30, "authority": {"hours": 72, "from": "discovered"}, "people": "Without undue delay when the risk to them is high", "checked": true, "note": "GDPR, Articles 12, 33 and 34"},
+ {"code": "GB", "name": "United Kingdom", "request_days": 30, "authority": {"hours": 72, "from": "discovered"}, "people": "Without undue delay when the risk to them is high", "checked": true, "note": "UK GDPR"},
+ {"code": "IN", "name": "India", "request_days": 90, "authority": {"hours": 72, "from": "discovered"}, "people": "Without delay, whatever the risk", "people_always": true, "checked": true, "note": "DPDP Rules 2025, introduced in steps. The Board gets a first notice without delay and the details within 72 hours"},
+ {"code": "SG", "name": "Singapore", "request_days": 30, "authority": {"days": 3, "from": "assessed", "from_people": 500}, "people": "As soon as practicable after telling the regulator, if significant harm is likely", "checked": true, "note": "PDPA. Counts from the day you decide it has to be reported; 500 people or more, or likely significant harm"},
+ {"code": "US", "name": "United States", "request_days": 30, "people": "Depends on the state", "checked": false, "note": "Rules and deadlines depend on the state and the sector"},
+ {"code": "CN", "name": "China", "request_days": 30, "checked": false, "note": "Not checked. Ask someone who knows the local rules"},
+ {"code": "JP", "name": "Japan", "request_days": 30, "checked": false, "note": "Not checked. Ask someone who knows the local rules"},
+ {"code": "OTHER", "name": "Somewhere else", "request_days": 30, "checked": false, "note": "Not checked. Ask someone who knows the local rules"}
+]

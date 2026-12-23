@@ -1,3 +1,4 @@
+pub mod agreements;
 pub mod auth;
 pub mod automation;
 pub mod boards;
@@ -61,6 +62,7 @@ pub fn spawn_workers(app: &App) {
     platform::spawn(app);
     automation::spawn(app);
     privacy::spawn(app);
+    agreements::spawn(app);
     tokio::spawn(business::jobs::run(app.clone()));
 }
 
@@ -69,6 +71,7 @@ pub fn router(app: App) -> Router {
         .route("/health", get(|| async { Json(json!({"ok": true, "version": env!("CARGO_PKG_VERSION")})) }))
         .route("/schema", get(crud::schema_h))
         .merge(auth::routes())
+        .merge(agreements::routes())
         .merge(boards::routes())
         .merge(platform::routes())
         .merge(automation::routes())

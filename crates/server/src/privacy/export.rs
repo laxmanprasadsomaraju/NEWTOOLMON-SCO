@@ -18,6 +18,7 @@ pub async fn export(tx: &mut Tx, p: &Person) -> Result<Value> {
         let rows: Vec<Value> = keys.on_scalar(sqlx::query_scalar(&sql)).fetch_all(&mut *tx.c).await?;
         if !rows.is_empty() { sections.push(json!({"about": t.label, "limited": rows.len() as i64 == LIMIT, "rows": rows})); }
     }
+    sections.extend(super::mirror::section(tx, p).await?);
     let sections = without_others(tx, p, Value::Array(sections)).await?;
     let org: String = sqlx::query_scalar("select name from orgs where id = cur_org()").fetch_one(&mut *tx.c).await?;
     Ok(json!({"organisation": org, "email": p.emails.first(), "created_at": chrono::Utc::now(), "sections": sections,
@@ -27,7 +28,7 @@ pub async fn export(tx: &mut Tx, p: &Person) -> Result<Value> {
 /// A row about the person in full; from any other row only how it relates to them and the text that names them.
 fn row_sql(cat: &Catalog, t: &Table) -> String {
     let cols = cat.cols(t);
-    let drop: Vec<String> = cols.iter().filter(|c| matches!(c.1, K::Secret | K::User | K::Users | K::Who | K::About | K::Contact)).map(|c| format!("'{}'", c.0)).chain(["'org_id'".into(), "'deleted_at'".into(), "'storage_key'".into(), "'position'".into()]).collect();
+    let drop: Vec<String> = cols.iter().filter(|c| matches!(c.1, K::Secret | K::User | K::Trace | K::Users | K::Who | K::About | K::Contact)).map(|c| format!("'{}'", c.0)).chain(["'org_id'".into(), "'deleted_at'".into(), "'storage_key'".into(), "'position'".into()]).collect();
     let own = format!("jsonb_strip_nulls(to_jsonb(t) - array[{}]::text[])", drop.join(","));
     let mut part: Vec<String> = vec![];
     if cat.has(t.name, "id") { part.push("'id', t.id".into()); }
@@ -37,7 +38,7 @@ fn row_sql(cat: &Catalog, t: &Table) -> String {
     let mut roles = vec![];
     for (c, k) in &cols {
         match k {
-            K::User => roles.push(format!("case when t.{c} = any($2) then '{}' end", c.trim_end_matches("_id").replace('_', " "))),
+            K::User | K::Trace => roles.push(format!("case when t.{c} = any($2) then '{}' end", c.trim_end_matches("_id").replace('_', " "))),
             K::Users => roles.push(format!("case when t.{c} && $2 then '{}' end", c.replace('_', " "))),
             K::Contact => roles.push(format!("case when t.{c} = any($3) then 'contact' end")),
             K::Addr => roles.push(format!("case when lower(t.{c}) = any($1) then '{}' end", c.replace('_', " "))),

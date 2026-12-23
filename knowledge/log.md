@@ -73,3 +73,15 @@ Handlers, imports and automations all write to the same tables. Only the privacy
 
 ## [2026-12-23] secrets | Sealed with one server key
 Two-factor and webhook secrets are sealed with `SECRET_KEY`, or `data_dir/secret.key` when that is not set. Losing the key means members set up 2FA again and webhooks need new secrets. A password reset also revokes API tokens: whoever took over the mailbox or the password may have made one.
+
+## [2026-12-23] paper | Pages come from Typst, people's text goes in as data
+It shapes every script and writes tagged PDF without a browser. The template is the only source; its world denies files, so nothing typed into an agreement can run or read anything.
+
+## [2026-12-23] paper | Our own small PDF reader
+Overlay and sealing must keep the original bytes, and checking must refuse files that need guessing. General libraries rewrite files or repair silently. Checking uses the strict reader; uploads may be repaired.
+
+## [2026-12-23] paper | Font files need a format 12 character map
+The reader Typst uses returns no glyph for ids above 32767 in format 4, so a cut-down CJK font silently printed boxes for some names (﨑).
+
+## [2026-12-23] paper | Signing is split into prepare and finish
+A provider binds the person's approval to the hash, so the file must exist before they go to the browser and wait for them.

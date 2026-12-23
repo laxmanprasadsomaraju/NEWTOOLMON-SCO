@@ -20,7 +20,8 @@ const DULL: &[&str] = &["org_id", "created_by", "created_at", "updated_at", "del
 /// A record as shown: names instead of ids for its links, custom fields alongside the others.
 fn flat(r: &Value) -> Vec<(String, String)> {
     let mut o = vec![];
-    for (k, v) in r.as_object().into_iter().flatten() { if k.starts_with('_') { continue; } if k == "custom" { for (k, v) in v.as_object().into_iter().flatten() { o.push((k.clone(), cell(v))); } continue; } o.push((k.clone(), cell(r["_labels"].get(k).unwrap_or(v)))); }
+    for (k, v) in r.as_object().into_iter().flatten() { if k.starts_with('_') { continue; }
+    if k == "custom" { for (k, v) in v.as_object().into_iter().flatten() { o.push((k.clone(), cell(v))); } continue; } o.push((k.clone(), cell(r["_labels"].get(k).unwrap_or(v)))); }
     o
 }
 pub fn rows(rows: &[Value], fields: &[String]) {
@@ -28,6 +29,8 @@ pub fn rows(rows: &[Value], fields: &[String]) {
     let flat: Vec<Vec<(String, String)>> = rows.iter().map(flat).collect();
     let cols: Vec<String> = if !fields.is_empty() { fields.to_vec() } else {
         let mut c: Vec<String> = vec![]; for r in &flat { for (k, v) in r { if !v.is_empty() && v != "{}" && !DULL.contains(&k.as_str()) && k != "id" && !c.contains(k) { c.push(k.clone()); } } }
+        // What a record is called comes first.
+        c.sort_by_key(|k| !matches!(k.as_str(), "name" | "title" | "subject" | "number"));
         // The id goes last and always fits: it is what the next command needs.
         c.truncate(6); if flat.iter().any(|r| r.iter().any(|(k, _)| k == "id")) { c.push("id".into()); } c };
     table(&cols, &flat.iter().map(|r| cols.iter().map(|c| r.iter().find(|(k, _)| k == c).map(|(_, v)| v.clone()).unwrap_or_default()).collect()).collect::<Vec<_>>());

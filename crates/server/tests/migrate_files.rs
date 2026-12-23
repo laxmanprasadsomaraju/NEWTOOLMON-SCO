@@ -115,7 +115,7 @@ async fn board_export_workbook_keeps_groups_and_subitems() {
         let s = w.add_worksheet(); let date = rust_xlsxwriter::Format::new().set_num_format("yyyy-mm-dd");
         let rows: &[(u32, &[&str])] = &[(0, &["Website"]), (2, &["To-Do"]), (3, &["Name", "Subitems", "Person", "Status", "Date", "Numbers"]), (4, &["Home page", "Hero, Footer", "owner@example.com", "Working on it"]), (5, &["Subitems", "Name", "Owner", "Status"]), (6, &["", "Hero", "", "Done"]), (7, &["", "Footer", "", "Stuck"]), (8, &["About", "", "", "Done"]), (9, &["", "", "", "", "", "12"]), (11, &["Completed"]), (12, &["Name", "Subitems", "Person", "Status", "Date", "Numbers"]), (13, &["Domain", "", "", "Done"])];
         for (r, cells) in rows { for (c, v) in cells.iter().enumerate() { if !v.is_empty() { s.write(*r, c as u16, *v).unwrap(); } } }
-        s.write_with_format(4, 4, &rust_xlsxwriter::ExcelDateTime::from_ymd(2026, 3, 9).unwrap(), &date).unwrap(); s.write(4, 5, 12.5).unwrap();
+        s.write_with_format(4, 4, rust_xlsxwriter::ExcelDateTime::from_ymd(2026, 3, 9).unwrap(), &date).unwrap(); s.write(4, 5, 12.5).unwrap();
     });
     let j = analyze(&t, "Website_1700000.xlsx", &b, Some("monday_excel")).await; assert_eq!((&j["tables"][0]["name"], &j["tables"][0]["rows"], &j["source"]), (&json!("Website"), &json!(5), &json!("monday")), "{j}");
     let d = run(&t, &j, json!({})).await; assert_eq!((&d["stats"]["created"], &d["stats"]["warnings"]), (&json!(5), &json!(0)), "{d}");
@@ -224,4 +224,11 @@ async fn bundle_links_in_any_order_and_repeats_without_duplicates() {
     let cs = t.get("/r/companies?sort=name").await; assert_eq!(cs["data"][0]["_labels"]["parent_id"], "Holding"); assert_eq!(cs["data"][1]["_labels"]["parent_id"], "Acme");
     let i = sql(&t, "select i.name, i.cells, p.name as parent from items i left join items p on p.id = i.parent_id order by i.name").await; assert_eq!(i[0]["parent"], "Parent"); assert_eq!(i[1]["cells"]["when"], json!({"date": "2026-03-01"})); assert_eq!(i[1]["cells"]["client"][0], cs["data"][0]["id"]); assert_eq!(sql(&t, "select created_at from updates").await[0]["created_at"], "2026-01-02T03:04:05+00:00");
     let v = t.post("/import/bundle", b).await; assert_eq!((&v["created"], &v["updated"], &v["unchanged"]), (&json!(0), &json!(0), &json!(14)), "{v}");
+}
+
+/// The example people copy from the documentation has to work as printed.
+#[tokio::test]
+async fn documented_bundle_works() {
+    let t = boot().await; let doc = include_str!("../../../docs/MIGRATING.md"); let b: Value = serde_json::from_str(doc.split("```json").nth(1).unwrap().split("```").next().unwrap()).unwrap();
+    let v = t.post("/import/bundle", b).await; assert_eq!((&v["created"], &v["errors"]), (&json!(10), &json!([])), "{v}");
 }

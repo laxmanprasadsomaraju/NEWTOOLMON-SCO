@@ -164,7 +164,7 @@ async fn cells(c: &Client, b: &Value, set: &[String], sub: bool) -> Res<Value> {
 fn minutes(s: &str) -> Res<i64> {
     let t = s.trim().to_lowercase(); let bad = || Fail::Usage(format!("`{s}` isn't a duration. Try 90m, 1.5h, 1h30m or 1:30."));
     let n = if let Some((h, m)) = t.split_once(':') { h.parse::<f64>().map_err(|_| bad())? * 60.0 + m.parse::<f64>().map_err(|_| bad())? } else if let Some((h, m)) = t.split_once('h') { let m = m.trim_end_matches("min").trim_end_matches('m').trim(); h.trim().parse::<f64>().map_err(|_| bad())? * 60.0 + if m.is_empty() { 0.0 } else { m.parse().map_err(|_| bad())? } } else { t.trim_end_matches("min").trim_end_matches('m').trim().parse::<f64>().map_err(|_| bad())? };
-    if n >= 1.0 && n <= 1440.0 { Ok(n.round() as i64) } else { usage("Log between one minute and 24 hours at a time") }
+    if (1.0..=1440.0).contains(&n) { Ok(n.round() as i64) } else { usage("Log between one minute and 24 hours at a time") }
 }
 /// Reads a line, without echo for secrets.
 pub fn ask(label: &str, secret: bool) -> Res<String> {
@@ -218,7 +218,9 @@ async fn run(cli: Cli) -> Res<()> {
         }
         Cmd::Items { cmd } => match cmd {
             Items::List { board: b, filter, q, group: g, limit, offset, fields } => {
-                let id = board(&c, &b).await?; let b = c.get(&format!("/boards/{id}")).await?; let mut body = json!({"limit": limit, "offset": offset}); if let Some(f) = filter { body["filter"] = json_arg(&f)?; } if let Some(q) = q { body["q"] = q.into(); } if let Some(g) = g { body["group_id"] = group(&b, &g)?; }
+                let id = board(&c, &b).await?; let b = c.get(&format!("/boards/{id}")).await?; let mut body = json!({"limit": limit, "offset": offset}); if let Some(f) = filter { body["filter"] = json_arg(&f)?; }
+                if let Some(q) = q { body["q"] = q.into(); }
+                if let Some(g) = g { body["group_id"] = group(&b, &g)?; }
                 let v = c.post(&format!("/boards/{id}/items/query"), &body).await?; if cli.json { show::json(&v); return Ok(()); }
                 // Cells become columns, options their labels.
                 let labels: std::collections::HashMap<&str, &Value> = b["columns"].as_array().into_iter().flatten().flat_map(|c| c["settings"]["options"].as_array().into_iter().flatten()).filter_map(|o| Some((o["id"].as_str()?, &o["label"]))).collect();
@@ -227,13 +229,16 @@ async fn run(cli: Cli) -> Res<()> {
                 print(&json!({"data": rows, "total": v["total"]}), &fields);
             }
             Items::Create { board: b, name, set, group: g, parent } => {
-                let id = board(&c, &b).await?; let b = c.get(&format!("/boards/{id}")).await?; let mut body = json!({"name": name, "cells": cells(&c, &b, &set, parent.is_some()).await?}); if let Some(g) = g { body["group_id"] = group(&b, &g)?; } if let Some(p) = parent { body["parent_id"] = p.into(); }
+                let id = board(&c, &b).await?; let b = c.get(&format!("/boards/{id}")).await?; let mut body = json!({"name": name, "cells": cells(&c, &b, &set, parent.is_some()).await?}); if let Some(g) = g { body["group_id"] = group(&b, &g)?; }
+                if let Some(p) = parent { body["parent_id"] = p.into(); }
                 print(&c.post(&format!("/boards/{id}/items"), &body).await?, &[]);
             }
             Items::Update { id, set, name, group: g } => {
                 if set.is_empty() && name.is_none() && g.is_none() { return usage("Nothing to change"); }
                 let path = format!("/items/{}", encode(&id)); let i = c.get(&path).await?; let b = c.get(&format!("/boards/{}", encode(i["board_id"].as_str().unwrap_or_default()))).await?;
-                let mut body = json!({}); if !set.is_empty() { body["cells"] = cells(&c, &b, &set, !i["parent_id"].is_null()).await?; } if let Some(n) = name { body["name"] = n.into(); } if let Some(g) = g { body["group_id"] = group(&b, &g)?; }
+                let mut body = json!({}); if !set.is_empty() { body["cells"] = cells(&c, &b, &set, !i["parent_id"].is_null()).await?; }
+                if let Some(n) = name { body["name"] = n.into(); }
+                if let Some(g) = g { body["group_id"] = group(&b, &g)?; }
                 print(&c.send(c.request(Method::PATCH, &path).json(&body)).await?, &[]);
             }
         },
@@ -250,7 +255,9 @@ async fn run(cli: Cli) -> Res<()> {
         Cmd::Report { name, from, to, group_by, project, company, user } => print(&c.get(&format!("/reports/{}{}", encode(&name), query(&[("from", from), ("to", to), ("group_by", group_by), ("project_id", project), ("company_id", company), ("user_id", user)]))).await?, &[]),
         Cmd::Query { source, agg, field, by, filter, limit } => {
             if agg != "count" && field.is_none() { return usage(format!("--agg {agg} needs --field")); }
-            let mut b = json!({"source": source, "measure": {"agg": agg}, "group_by": by.iter().map(|g| match g.split_once(':') { Some((f, k)) => json!({"field": f, "bucket": k}), None => json!({"field": g}) }).collect::<Vec<_>>()}); if let Some(f) = field { b["measure"]["field"] = f.into(); } if let Some(f) = filter { b["filter"] = json_arg(&f)?; } if let Some(l) = limit { b["limit"] = l.into(); }
+            let mut b = json!({"source": source, "measure": {"agg": agg}, "group_by": by.iter().map(|g| match g.split_once(':') { Some((f, k)) => json!({"field": f, "bucket": k}), None => json!({"field": g}) }).collect::<Vec<_>>()}); if let Some(f) = field { b["measure"]["field"] = f.into(); }
+            if let Some(f) = filter { b["filter"] = json_arg(&f)?; }
+            if let Some(l) = limit { b["limit"] = l.into(); }
             print(&c.post("/query", &b).await?, &[]);
         }
         Cmd::Import { cmd } => import::run(&c, cmd, cli.json).await?,

@@ -104,7 +104,8 @@ async fn write(tx: &mut Tx, source: &str, people: &People, r: &Record, force: bo
             let board = the(&refs, &r.data, "board_id")?; let mut b = Value::Object(r.data.clone());
             let v = if ty == "group" { boards::create_group(tx, board, b).await? } else {
                 // Options may be plain labels; ours need ids.
-                if let Some(o) = b["settings"]["options"].as_array_mut() { for (i, o) in o.iter_mut().enumerate() { let mut x = if o.is_object() { o.clone() } else { json!({"label": text(o)}) }; if x["id"].is_null() { x["id"] = Uuid::new_v4().simple().to_string()[..8].into(); } if x["color"].is_null() { x["color"] = "#8b8d98".into(); } x["position"] = i.into(); *o = x; } }
+                if let Some(o) = b["settings"]["options"].as_array_mut() { for (i, o) in o.iter_mut().enumerate() { let mut x = if o.is_object() { o.clone() } else { json!({"label": text(o)}) }; if x["id"].is_null() { x["id"] = Uuid::new_v4().simple().to_string()[..8].into(); }
+                if x["color"].is_null() { x["color"] = "#8b8d98".into(); } x["position"] = i.into(); *o = x; } }
                 boards::create_column(tx, board, b).await? };
             (uuid_of(&v)?, Did::Created) } },
         (_, "comment") => match old { Some(id) => (id, Did::Same), None => comment(tx, people, r, &refs).await? },

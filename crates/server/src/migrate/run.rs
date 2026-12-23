@@ -214,7 +214,7 @@ impl Run {
                             let n = labels.entry(&c.key).or_default(); if n.len() >= MAX_OPTIONS { too_many.insert(&c.key); break; }
                             if known.insert((c.key.clone(), text(&l["label"]).to_lowercase())) { n.push(l); }
                         },
-                        "rating" => if let Some(n) = text(v).parse::<f64>().ok() { let m = most.entry(&c.key).or_insert(5.0); *m = m.max(n); },
+                        "rating" => if let Ok(n) = text(v).parse::<f64>() { let m = most.entry(&c.key).or_insert(5.0); *m = m.max(n); },
                         _ => {}
                     }
                 }

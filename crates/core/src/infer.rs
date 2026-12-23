@@ -231,7 +231,7 @@ mod tests {
     #[test]
     fn columns_are_recognised() {
         let g = |h: &str, v: &[&str]| infer(h, v, false, &|s| s == "Ann" || s == "ann@x.co");
-        assert_eq!(g("Due", &["01/31/2026", "03/04/2026"]).format.month_first, true);
+        assert!(g("Due", &["01/31/2026", "03/04/2026"]).format.month_first);
         for (h, v, ty) in [("Due", &["31/01/2026"][..], "date"), ("Total", &["1.234,50", "7,00"], "number"), ("Zip", &["01234", "99999"], "text"), ("Code", &["007", "123"], "text"), ("Done", &["yes", "no"], "checkbox"), ("Qty", &["1", "0"], "number"), ("Email", &["z@y.io"], "email"), ("Assignee", &["z@y.io"], "people"), ("Who", &["Ann", "Ann"], "people"),
             ("Status", &["Open", "Done"], "status"), ("Region", &["N", "S", "N", "S", "N", "S"], "status"), ("Tags", &["a, b", "c"], "tags"), ("Site", &["https://a.co/x"], "link"), ("When", &["2026-03-01 - 2026-03-15"], "timeline"), ("Notes", &["hi"], "long_text"), ("Phone", &["555-1234"], "phone"), ("Order no", &["1234567890123"], "number"), ("Title", &["A", "B"], "text")] { assert_eq!(g(h, v).ty, ty, "{h} {v:?}"); }
         assert_eq!(g("Price", &["€5", "€6"]).unit.as_deref(), Some("€"));

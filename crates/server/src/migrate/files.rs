@@ -57,7 +57,7 @@ fn decode(b: &[u8]) -> String {
 /// The separator that splits the first lines into the most columns consistently.
 fn delimiter(s: &str) -> u8 {
     let sample: String = s.lines().take(50).collect::<Vec<_>>().join("\n");
-    [b',', b';', b'\t', b'|'].into_iter().max_by_key(|d| {
+    b",;\t|".iter().copied().max_by_key(|d| {
         let mut widths: Vec<usize> = csv::ReaderBuilder::new().delimiter(*d).flexible(true).has_headers(false).from_reader(sample.as_bytes()).records().take(20).filter_map(|r| r.ok().map(|r| r.len())).collect();
         let first = widths.first().copied().unwrap_or(0); let same = widths.iter().filter(|w| **w == first).count(); widths.clear();
         if first < 2 { 0 } else { same * 1000 + first }
@@ -120,7 +120,8 @@ fn cells(cols: &[Col], at: &[Option<usize>], r: Vec<Value>) -> Map<String, Value
 
 /// Column roles and quirks of known exports.
 fn preset(source: &str, t: &mut Table, rows: &mut [Row]) {
-    let mut set = |header: &str, target: &str, ty: &str| if let Some(c) = t.cols.iter_mut().find(|c| slug(&c.name) == header) { if c.target.is_empty() { c.target = target.into(); } if !ty.is_empty() { c.ty = ty.into(); } true } else { false };
+    let mut set = |header: &str, target: &str, ty: &str| if let Some(c) = t.cols.iter_mut().find(|c| slug(&c.name) == header) { if c.target.is_empty() { c.target = target.into(); }
+    if !ty.is_empty() { c.ty = ty.into(); } true } else { false };
     match source {
         "jira" => {
             // Parents are given by numeric id unless the export has "Parent key".
@@ -137,7 +138,9 @@ fn preset(source: &str, t: &mut Table, rows: &mut [Row]) {
             } } t.cols.retain(|c| c.name != "Comment"); }
             t.global_ids = true;
         }
-        "asana" => { set("task_id", "id", "text"); set("name", "name", "text"); set("section_column", "group", "text"); set("notes", "description", "long_text"); set("parent_task", "parent", "text"); set("tags", "new", "tags"); set("assignee_email", "new", "people"); if t.cols.iter().any(|c| c.name == "Assignee Email") { let c = t.cols.iter_mut().find(|c| c.name == "Assignee"); if let Some(c) = c { c.target = "skip".into(); } if let Some(c) = t.cols.iter_mut().find(|c| c.name == "Assignee Email") { c.name = "Assignee".into(); } if let Some(i) = t.cols.iter().position(|c| c.name == "Assignee" && c.target == "skip") { t.cols.remove(i); } } t.global_ids = true; }
+        "asana" => { set("task_id", "id", "text"); set("name", "name", "text"); set("section_column", "group", "text"); set("notes", "description", "long_text"); set("parent_task", "parent", "text"); set("tags", "new", "tags"); set("assignee_email", "new", "people"); if t.cols.iter().any(|c| c.name == "Assignee Email") { let c = t.cols.iter_mut().find(|c| c.name == "Assignee"); if let Some(c) = c { c.target = "skip".into(); }
+        if let Some(c) = t.cols.iter_mut().find(|c| c.name == "Assignee Email") { c.name = "Assignee".into(); }
+        if let Some(i) = t.cols.iter().position(|c| c.name == "Assignee" && c.target == "skip") { t.cols.remove(i); } } t.global_ids = true; }
         "clickup" => { set("task_id", "id", "text"); set("task_custom_id", "new", "text"); set("task_name", "name", "text"); set("task_content", "description", "long_text"); set("parent_id", "parent", "text"); set("status", "new", "status"); set("priority", "new", "status"); set("assignees", "new", "people"); set("assignee", "new", "people"); set("tags", "new", "tags"); set("list_name", "group", "text"); set("comments", "skip", "text");
             for r in rows.iter_mut() { if r.cells.get("Parent ID").is_some_and(|v| matches!(v.as_str(), Some("null" | "0"))) { r.cells.remove("Parent ID"); } r.cells.retain(|_, v| !matches!(v.as_str(), Some("null" | "[]"))); }
             t.global_ids = true; }

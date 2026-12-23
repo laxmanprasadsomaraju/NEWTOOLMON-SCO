@@ -25,4 +25,5 @@ x509-parser = "0.18"
 p12-keystore = "0.4.3"
 
 [dev-dependencies]
+async-trait = "0.1"
 tokio.workspace = true

@@ -293,5 +293,5 @@ pub struct CertificateInfo {
     pub sha256: String,
     /// What the certificate's QcStatements say. Declared by its issuer, not checked against a trusted list: anyone can write
     /// these words into a certificate of their own.
-    pub declares: Option<String>,
+    pub declares: Option<crate::Level>,
 }

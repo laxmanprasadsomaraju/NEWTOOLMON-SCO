@@ -14,6 +14,8 @@ pub fn overlay(pdf: &[u8], marks: &[Mark]) -> Result<Vec<u8>> {
     let signed = !signature_fields(&pdf)?.is_empty();
     // Rewriting a broken index is fine for a plain file, but would leave a signature nobody can check.
     if signed && pdf.repaired { return Err(Error::Signed); }
+    // The first signer may have allowed nothing more than filling in and signing.
+    if signed && crate::seal::certified(&pdf)?.is_some_and(|p| p < 3) { return Err(Error::Signed); }
     let pages = page_boxes(&pdf)?;
     let mut by_page: BTreeMap<usize, Vec<&Mark>> = BTreeMap::new();
     for m in marks {

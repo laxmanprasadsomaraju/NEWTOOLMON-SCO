@@ -57,7 +57,7 @@ export function personFilter(ids: string[], columns: Column[]): Filter {
   const any = people.map((c) => ({ field: c.key, op: 'in' as const, value: ids })); return any.length === 1 ? any[0]! : { or: any }
 }
 
-const BUILTIN_VALUE: Record<string, (i: Item) => unknown> = { name: (i) => i.name, created_at: (i) => i.created_at, updated_at: (i) => i.updated_at, created_by: (i) => (i.created_by ? [i.created_by] : null) }
+const BUILTIN_VALUE: Record<string, ((i: Item) => unknown) | undefined> = { name: (i) => i.name, created_at: (i) => i.created_at, updated_at: (i) => i.updated_at, created_by: (i) => (i.created_by ? [i.created_by] : null) }
 const textOf = (v: unknown): string => (typeof v === 'object' && v ? Object.values(v).join(' ') : String(v))
 /** Client-side evaluation, for colour rules. Mirrors the server: negations match rows with no value. */
 export function matches(item: Item, f: Filter | undefined, columns: Map<string, Column>, now = today()): boolean {
@@ -66,7 +66,7 @@ export function matches(item: Item, f: Filter | undefined, columns: Map<string, 
   if ('or' in f) return !f.or.length || f.or.some((x) => matches(item, x, columns, now))
   if ('not' in f) return !matches(item, f.not, columns, now)
   if (!isCond(f)) return true
-  const builtin = BUILTIN_VALUE[f.field], c = builtin ? BUILTIN.find((b) => b.key === f.field) : columns.get(f.field); if (!c) return false
+  const builtin = f.field in BUILTIN_VALUE ? BUILTIN_VALUE[f.field] : undefined, c = builtin ? BUILTIN.find((b) => b.key === f.field) : columns.get(f.field); if (!c) return false
   const raw = builtin ? builtin(item) : valueOf(item, c), k = kindOf(c), v = f.value
   switch (f.op) {
     case 'empty': return isEmpty(raw)

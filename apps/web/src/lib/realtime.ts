@@ -1,0 +1,24 @@
+'use client'
+import { useQueryClient } from '@tanstack/react-query'
+import { useEffect } from 'react'
+import { useSchema } from './data'
+export type LiveEvent = { id: number; verb: string; object_type: string; object_id: string; board_id: string | null; actor_id: string | null }
+/** One SSE connection per tab. Events name what changed; matching queries refetch (coalesced to spare the server). */
+export function useRealtime() {
+  const qc = useQueryClient(); const { data } = useSchema()
+  useEffect(() => {
+    if (!data) return
+    const table = new Map(data.resources.map((r) => [r.singular, r.key])); const dirty = new Set<string>(); let timer: ReturnType<typeof setTimeout> | undefined; let opened = false
+    const flush = () => { timer = undefined; for (const k of dirty) { const [head, id] = k.split(':'); void qc.invalidateQueries({ queryKey: id ? [head, id] : [head] }) } dirty.clear() }
+    const es = new EventSource('/api/v1/events/stream')
+    es.onopen = () => { if (opened) void qc.invalidateQueries(); opened = true } // catch up on anything missed while disconnected
+    es.onmessage = (m) => {
+      const e = JSON.parse(m.data) as LiveEvent
+      if (e.board_id) dirty.add(`board:${e.board_id}`)
+      if (e.object_type === 'item') { dirty.add(`item:${e.object_id}`); dirty.add('my-work') } else dirty.add(table.get(e.object_type) ?? `${e.object_type}s`)
+      dirty.add('notifications'); dirty.add('events')
+      timer ??= setTimeout(flush, 250)
+    }
+    return () => { clearTimeout(timer); es.close() }
+  }, [data, qc])
+}

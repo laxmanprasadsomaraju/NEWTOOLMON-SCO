@@ -1,12 +1,14 @@
 'use client'
 import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ThemeProvider, useTheme } from 'next-themes'
+import { fillClipboard } from '@/lib/clipboard'
 import { Tooltip } from 'radix-ui'
 import { useState, type ReactNode } from 'react'
 import { Toaster, toast } from 'sonner'
 import { ApiError } from '@/lib/api'
 
 function Toasts() { const { resolvedTheme } = useTheme(); return <Toaster theme={resolvedTheme === 'dark' ? 'dark' : 'light'} position="bottom-center" toastOptions={{ style: { fontFamily: 'inherit' } }} /> }
+fillClipboard()
 export function Providers({ children }: { children: ReactNode }) {
   const [client] = useState(() => new QueryClient({
     queryCache: new QueryCache({ onError: (e) => { if (e instanceof ApiError && e.status === 401 && !/^\/(login|signup|invite|reset|forgot|f|s|sign|room|agreement-form|verify|privacy)(\/|$)/.test(location.pathname)) location.assign(`/login?next=${encodeURIComponent(location.pathname + location.search)}`) } }),

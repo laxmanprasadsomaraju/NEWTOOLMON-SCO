@@ -1,4 +1,5 @@
 'use client'
+import { uuid } from '@/lib/uuid'
 import { ArrowLeft, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { KIND, KINDS, needsOptions, optionsOf, personColor } from '@/lib/agreements/fields'
@@ -12,7 +13,7 @@ export type OwnerKey = 'recipient_id' | 'role_key'
 const GROUPS = [['sign', 'Signing'], ['about', 'About them'], ['ask', 'Ask for']] as const
 const OPS: [Condition['op'], string][] = [['equals', 'is'], ['not_equals', 'is not'], ['contains', 'contains'], ['filled', 'is filled in'], ['empty', 'is empty'], ['greater', 'is more than'], ['less', 'is less than']]
 /** What a new field starts with. Dates fill themselves in, because that is what a signed date is for. */
-export const newField = (kind: FieldKind, ownerKey: OwnerKey, owner: string | null, position: number, more: Partial<Field> = {}): Field => ({ id: crypto.randomUUID(), recipient_id: null, [ownerKey]: owner, kind, label: KIND[kind].label, required: kind !== 'checkbox', options: needsOptions(kind) ? ['Option 1', 'Option 2'] : null, default_value: kind === 'date' ? 'today' : null, position, ...more })
+export const newField = (kind: FieldKind, ownerKey: OwnerKey, owner: string | null, position: number, more: Partial<Field> = {}): Field => ({ id: uuid(), recipient_id: null, [ownerKey]: owner, kind, label: KIND[kind].label, required: kind !== 'checkbox', options: needsOptions(kind) ? ['Option 1', 'Option 2'] : null, default_value: kind === 'date' ? 'today' : null, position, ...more })
 
 export function FieldPanel({ fields, onChange, people, ownerKey = 'recipient_id', active, onActive, selected, onSelect, onAdd, rich }: { fields: Field[]; onChange: (f: Field[]) => void; people: Person[]; ownerKey?: OwnerKey; active: string | null; onActive: (id: string) => void; selected: string[]; onSelect: (ids: string[]) => void; onAdd: (k: FieldKind) => void; rich: boolean }) {
   const f = selected.length === 1 ? fields.find((x) => x.id === selected[0]) : null

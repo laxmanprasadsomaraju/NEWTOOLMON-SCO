@@ -24,6 +24,10 @@ async fn bulk_send_reports_per_row() {
     let rows = json!([row("Ada", "ada@sign.example", good.clone()), row("Bob", "not an address", good.clone()), row("Cat", "cat@sign.example", json!({"occasion": "the fair"})), row("Dan", "dan@sign.example", good)]);
     let v = t.post(&p, json!({"rows": rows, "dry_run": true})).await; let ok = |v: &Value| v["results"].as_array().unwrap().iter().map(|r| r["ok"].as_bool().unwrap()).collect::<Vec<_>>(); assert_eq!(ok(&v), [true, false, false, true], "{v}"); assert_eq!(t.get("/r/agreements").await["total"], 0); assert!(t.mailed("Ada").await.is_none());
     let v = t.post(&p, json!({"rows": rows})).await; assert_eq!(ok(&v), [true, false, false, true]); assert_eq!(v["sent"], 2); assert!(v["results"][2]["problems"].to_string().contains("custom.use")); assert_eq!(t.get("/r/agreements").await["total"], 2); assert!(t.mailed("Ada").await.is_some() && t.mailed("Cat").await.is_none());
+    // The answer got lost and the request comes again: nobody gets a second copy, and a corrected row still goes out.
+    let key = uuid::Uuid::new_v4(); let one = t.post(&p, json!({"rows": rows, "request_id": key})).await; assert_eq!(one["sent"], 2); let mails = t.mail_count("Ada").await;
+    let mut fixed = rows.clone(); fixed[1]["recipients"][0]["email"] = json!("bob@sign.example"); let two = t.post(&p, json!({"rows": fixed, "request_id": key})).await;
+    assert_eq!((ok(&two), &two["sent"], &two["results"][0]["agreement_id"]), (vec![true, true, false, true], &json!(1), &one["results"][0]["agreement_id"]), "{two}"); assert_eq!(t.mail_count("Ada").await, mails); assert_eq!(t.get("/r/agreements").await["total"], 5);
     t.fails(Method::POST, &p, json!({"rows": []}), 422).await; let v = t.member("vic", "viewer", &[]).await; v.fails(Method::POST, &p, json!({"rows": rows}), 403).await;
 }
 

@@ -1,6 +1,6 @@
 // Bundles, the client portal, reports and previews in a real browser. Run it like core.cjs:
 //   node apps/web/e2e/access.cjs demo.json [screenshot-dir]
-const { chromium } = require('playwright')
+const { chromium } = require('playwright'), { randomUUID } = require('node:crypto')
 const d = JSON.parse(require('node:fs').readFileSync(process.argv[2], 'utf8')), shots = process.argv[3], { ids } = d
 const steps = []; let failed = 0
 const step = (name, who, fn) => steps.push({ name, who, fn })
@@ -60,7 +60,7 @@ step('links and files show in place', 'owner', async (p) => {
   await p.goto(`${d.url}/docs/${doc.id}`); await p.getByText('YouTube').first().waitFor(); await p.getByText('Figma').first().waitFor(); is(!(await p.locator('iframe').count()), 'something outside loaded before anyone asked')
 })
 step('a client finds what waits for their signature', 'owner', async (p, page) => {
-  const who = '00000000-0000-4000-8000-000000000001', f = '00000000-0000-4000-8000-0000000000f1', a = await api(p, 'POST', '/r/agreements', { title: 'Working terms', company_id: ids.company, content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'We agree.' }] }, { type: 'paragraph', content: [{ type: 'field', attrs: { id: 's1' } }] }] } })
+  const [who, f] = [randomUUID(), randomUUID()], a = await api(p, 'POST', '/r/agreements', { title: 'Working terms', company_id: ids.company, content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'We agree.' }] }, { type: 'paragraph', content: [{ type: 'field', attrs: { id: 's1' } }] }] } })
   await api(p, 'PUT', `/agreements/${a.id}/recipients`, [{ id: who, name: 'Mina Okafor', email: d.client, sign_order: 1 }]); await api(p, 'PUT', `/agreements/${a.id}/fields`, [{ id: f, recipient_id: who, kind: 'signature', label: 'Sign', node_id: 's1' }]); await api(p, 'POST', `/agreements/${a.id}/send`, {})
   const c = await page('client'); await c.goto(`${d.url}/portal`); await c.getByRole('button', { name: /review and sign working terms/i }).click(); await c.waitForURL(/\/sign\//); await c.getByText('We agree.').first().waitFor()
 })

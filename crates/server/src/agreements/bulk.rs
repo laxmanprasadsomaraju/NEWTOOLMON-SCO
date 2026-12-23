@@ -10,18 +10,25 @@ use uuid::Uuid;
 
 // ── many at once ──
 
-#[derive(Deserialize)] pub struct Bulk { rows: Vec<Start>, #[serde(default)] dry_run: bool, #[serde(default)] override_reason: Option<String> }
-/// Every row succeeds or fails on its own, so one wrong address doesn't hold up the rest.
+#[derive(Deserialize)] pub struct Bulk { rows: Vec<Start>, #[serde(default)] dry_run: bool, #[serde(default)] override_reason: Option<String>, #[serde(default)] request_id: Option<Uuid> }
+/// Every row succeeds or fails on its own, so one wrong address doesn't hold up the rest. Repeating a request under the same
+/// `request_id` answers with what the first one made and sends only the rows that failed.
 pub async fn bulk_h(ctx: Ctx, Path(id): Path<Uuid>, Json(b): Json<Bulk>) -> Result<Json<Value>> {
     if b.rows.is_empty() || b.rows.len() > 500 { return field("rows", "Send between 1 and 500 rows"); }
     ctx.who.need(Module::Agreements, Access::Write)?; ctx.app.limits.take("bulk_send", &ctx.user.to_string(), 20, 3600)?;
     let mut out = vec![];
     for (index, r) in b.rows.iter().enumerate() {
         let mut tx = ctx.tx().await?; let t = templates::load(&mut tx, id).await?;
+        let key = b.request_id.filter(|_| !b.dry_run).map(|k| format!("{id}:{k}:{index}"));
+        if let Some(k) = &key {
+            sqlx::query("select pg_advisory_xact_lock(hashtextextended($1, 43))").bind(k).execute(&mut *tx.c).await?;
+            if let Some(aid) = sqlx::query_scalar::<_, Uuid>("select id from agreements where request_key = $1").bind(k).fetch_optional(&mut *tx.c).await? { out.push(json!({"index": index, "ok": true, "agreement_id": aid, "repeated": true})); continue; }
+        }
         let made: Result<(Uuid, Vec<Value>)> = async {
             let aid = templates::start(&mut tx, &t, r).await?; let mut a = access::edit(&mut tx, aid).await?;
             let c = freeze::check(&mut tx, &ctx.app, &a).await?;
             let mut problems = c.problems.clone(); if b.override_reason.is_none() || !tx.who.manages() { problems.extend(c.stops().iter().map(|f| json!({"code": "fit", "message": f.text}))); }
+            if let Some(k) = &key { sqlx::query("update agreements set request_key = $2 where id = $1").bind(aid).bind(k).execute(&mut *tx.c).await?; }
             if problems.is_empty() && !b.dry_run { send::send(&mut tx, &ctx.app, &mut a, &send::Send { override_reason: b.override_reason.clone(), ..Default::default() }).await?; }
             Ok((aid, problems))
         }.await;
@@ -32,7 +39,7 @@ pub async fn bulk_h(ctx: Ctx, Path(id): Path<Uuid>, Json(b): Json<Bulk>) -> Resu
             Err(e) => json!({"index": index, "ok": false, "problems": [{"code": "invalid", "message": e.to_string()}]}),
         });
     }
-    Ok(Json(json!({"dry_run": b.dry_run, "sent": out.iter().filter(|r| r["agreement_id"].is_string()).count(), "results": out})))
+    Ok(Json(json!({"dry_run": b.dry_run, "sent": out.iter().filter(|r| r["agreement_id"].is_string() && r["repeated"].is_null()).count(), "results": out})))
 }
 
 // ── public forms ──

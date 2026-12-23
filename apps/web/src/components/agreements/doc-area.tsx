@@ -1,4 +1,5 @@
 'use client'
+import { uuid } from '@/lib/uuid'
 import type { Editor, JSONContent } from '@tiptap/react'
 import { useQuery } from '@tanstack/react-query'
 import { Braces, FileX, Pilcrow, ReceiptText, SeparatorHorizontal, TextCursorInput } from 'lucide-react'
@@ -22,7 +23,7 @@ type Props = {
 }
 /** The document itself: text you write, or a PDF you put fields on. */
 export function DocArea(p: Props) { return p.format === 'pdf' ? p.src ? <PdfPlacer src={p.src} fields={p.fields} people={p.people} editable={p.editable} selected={p.selected} onSelect={p.onSelect} onChange={p.onFields} placing={p.adding} ownerKey={p.ownerKey} activePerson={p.active} /> : <Empty icon={FileX} title="There is no PDF yet" body="Start again with “A PDF you have”." /> : <Written {...p} /> }
-const id = () => `f${crypto.randomUUID().slice(0, 8)}`
+const id = () => `f${uuid().slice(0, 8)}`
 /** Puts a field where the cursor is, and gives it its settings. */
 export function insertField(e: Editor, kind: FieldKind, ownerKey: OwnerKey, owner: string | null, fields: Field[]): Field { const f = newField(kind, ownerKey, owner, fields.length, { node_id: id() }); e.chain().focus().insertContent([{ type: 'field', attrs: { id: f.node_id } }, { type: 'text', text: ' ' }]).run(); return f }
 function Written({ content, onContent, fields, onFields, people, ownerKey = 'recipient_id', active, selected, onSelect, known, quote, onQuote, editable, editor }: Props) {

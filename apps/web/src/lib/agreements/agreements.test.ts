@@ -1,3 +1,4 @@
+import { contractDates } from './calendar'
 import { describe, expect, it } from 'vitest'
 import { guess, parseCsv, toRows } from './bulk'
 import { customKeys, lookup, nodeIds, variablesIn } from './content'
@@ -27,4 +28,9 @@ describe('bulk send', () => {
   const roles = [{ key: 'client' }], targets = [{ key: 'role:client.name', label: 'Client name' }, { key: 'role:client.email', label: 'Client email' }, { key: 'value:scope', label: 'Scope' }]
   it('reads quoted cells and semicolons', () => { expect(parseCsv('\uFEFFName;Note\r\n"A ""B""";"x;y\nz"\r\n\r\n').rows).toEqual([['A "B"', 'x;y\nz']]) })
   it('matches columns by name and builds rows', () => { const c = parseCsv('email,name,scope\na@b.co,Ana,Design'); const m = guess(c.head, targets); expect(m).toEqual({ 'role:client.name': 1, 'role:client.email': 0, 'value:scope': 2 }); expect(toRows(c.rows, m, roles)).toEqual([{ recipients: [{ role_key: 'client', name: 'Ana', email: 'a@b.co' }], values: { scope: 'Design' } }]) })
+})
+
+it('puts notice, end and duties of a contract in order', () => {
+  const a = [{ id: '1', title: 'Care plan', end_date: '2027-03-31', notice_days: 30, auto_renew: true, renewal_months: 12 }, { id: '2', title: 'Later', end_date: '2029-01-01' }], o = [{ id: '3', title: 'Report', due_date: '2027-03-10', agreement_id: '1' }]
+  expect(contractDates(a, o, '2027-12-31').map((x) => [x.on, x.what])).toEqual([['2027-03-01', 'Last day to stop the renewal'], ['2027-03-10', 'Report'], ['2027-03-31', 'Renews for 12 months']])
 })

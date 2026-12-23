@@ -61,7 +61,9 @@ async fn hidden_values_stay_hidden_when_things_move() {
     t.patch(&format!("/items/{c}"), json!({"name": "Bo B"})).await; run(&t).await; let v = one(&t, &format!("select * from items where id = '{c}'")).await; assert_eq!(v["board_id"], json!(to), "the rule ran"); assert!(!v["cells"].to_string().contains("91234"), "{v}");
     let c = t.post(&format!("/items/{i}/duplicate"), json!({})).await; let c = c["id"].as_str().unwrap();
     sql(&t, &format!("insert into files (org_id, object_type, object_id, column_key, name, mime, size, storage_key, sha256) select org_id, 'item', id, 'papers', 'contract.pdf', 'application/pdf', 1, 'k', 's' from items where id = '{c}'")).await;
-    let to = mine("Files", json!([ann.user])).await; assert_eq!(ann.req(Method::POST, &format!("/items/{c}/move"), json!({"board_id": to})).await.0, StatusCode::CONFLICT);
+    let r = one(&t, "select * from automations").await; t.patch(&format!("/items/{c}"), json!({"name": "Bo C"})).await; run(&t).await;
+    assert_eq!(one(&t, &format!("select * from items where id = '{c}'")).await["board_id"], json!(b), "a rule can't carry hidden files away"); assert_eq!(runs(&t, &r).await[0]["status"], "failed");
+        let to = mine("Files", json!([ann.user])).await; assert_eq!(ann.req(Method::POST, &format!("/items/{c}/move"), json!({"board_id": to})).await.0, StatusCode::CONFLICT);
 }
 
 #[tokio::test]

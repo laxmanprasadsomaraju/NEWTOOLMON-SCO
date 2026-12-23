@@ -52,7 +52,8 @@ pub async fn full(tx: &mut Tx, doc: Uuid) -> Result<Value> {
           'org', (select jsonb_build_object('name', name, 'base_currency', base_currency, 'settings', settings) from orgs where id = cur_org()),
           'approvals', coalesce((select jsonb_agg(jsonb_build_object('id', a.id, 'approver_id', a.approver_id, 'approver_name', u.name, 'status', a.status, 'note', a.note, 'required', a.required, 'decided_at', a.decided_at) order by a.created_at, u.name) from approvals a join users u on u.id = a.approver_id where a.object_type = 'document' and a.object_id = d.id and a.deleted_at is null), '[]'))
         from documents d where d.id = $1").bind(doc).fetch_one(&mut *tx.c).await?;
-    let mut out = json!({"document": document, "lines": lines, "payments": payments});
+    let version = super::lines::version(tx, doc).await?;
+    let mut out = json!({"document": document, "lines": lines, "lines_version": version, "payments": payments});
     if let (Some(o), Value::Object(e)) = (out.as_object_mut(), extra) { o.extend(e); }
     Ok(out)
 }

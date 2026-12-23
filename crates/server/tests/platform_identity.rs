@@ -119,3 +119,13 @@ async fn mail_goes_out_over_smtp() {
     let s = got.lock().unwrap().clone(); assert!(s.contains("RCPT TO:<new@example.com>") && s.contains("multipart/alternative"), "{s}");
     let ok = one(&t, "select * from email_outbox where to_email = 'new@example.com'").await; assert_eq!((&ok["status"], &ok["body_text"]), (&json!("sent"), &json!(""))); assert_eq!(one(&t, "select status from email_outbox where to_email = 'refused@example.com'").await["status"], "failed");
 }
+
+#[tokio::test]
+async fn a_stranger_cannot_lock_someone_out() {
+    let t = boot().await; let app = with(&t, |c| c.proxy_secret = Some("s3cret".into()));
+    let from = async |ip: &str, password: &str| raw(&app, Method::POST, "/auth/login", &[("x-forwarded-for", ip), ("x-proxy-secret", "s3cret")], json!({"email": "owner@example.com", "password": password})).await.0;
+    for _ in 0..8 { assert_eq!(from("9.9.9.9", "guess").await, StatusCode::UNPROCESSABLE_ENTITY); } assert_eq!(from("9.9.9.9", "guess").await, StatusCode::TOO_MANY_REQUESTS);
+    assert!(from("8.8.8.8", "correct horse battery").await.is_success(), "the owner still gets in from elsewhere");
+    // Many addresses together still run into the account's own stop.
+    for i in 0..60 { from(&format!("7.7.{}.7", i / 7), "guess").await; } assert_eq!(from("6.6.6.6", "correct horse battery").await, StatusCode::TOO_MANY_REQUESTS);
+}

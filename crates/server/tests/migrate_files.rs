@@ -1,5 +1,5 @@
 //! File imports through the real router: parse → suggest → run → re-run → rollback.
-mod common;
+mod common; mod kit;
 use axum::{body::Body, http::{Request, StatusCode}};
 use common::{T, boot, enc};
 use serde_json::{Value, json};
@@ -231,4 +231,16 @@ async fn bundle_links_in_any_order_and_repeats_without_duplicates() {
 async fn documented_bundle_works() {
     let t = boot().await; let doc = include_str!("../../../docs/MIGRATING.md"); let b: Value = serde_json::from_str(doc.split("```json").nth(1).unwrap().split("```").next().unwrap()).unwrap();
     let v = t.post("/import/bundle", b).await; assert_eq!((&v["created"], &v["errors"]), (&json!(10), &json!([])), "{v}");
+}
+
+#[tokio::test]
+async fn only_admins_import_comments_in_a_colleagues_name() {
+    let t = boot().await; let ws = t.get("/r/workspaces").await["data"][0]["id"].clone();
+    let ann = kit::join(&t, "ann@example.com", "member").await;
+    for (n, who, own) in [(1, &ann, false), (2, &t, true)] {
+        let jira = format!("Summary,Issue key,Issue id,Issue Type,Status,Comment\nTask,A-{n},{n},Task,To Do,01/Jan/26 9:00 AM;owner@example.com;I resign\n");
+        let j = analyze(who, "jira.csv", jira.as_bytes(), Some("jira")).await; let mut m = j["mapping"].clone(); if m["workspace_id"].is_null() { m["workspace_id"] = ws.clone(); } run(who, &j, m).await;
+        let c = sql(&t, "select created_by, body_text from updates order by updates.created_at, updates.id").await; let mine: Vec<&Value> = c.as_array().unwrap().iter().filter(|c| c["body_text"].as_str().unwrap().contains("I resign")).collect(); assert!(!mine.is_empty(), "{c}");
+        if own { assert!(mine.iter().any(|c| c["created_by"] == json!(t.user) && c["body_text"] == "I resign"), "{c}"); } else { assert!(mine.iter().all(|c| c["created_by"] == json!(ann.user) && c["body_text"].as_str().unwrap().contains("wrote:")), "{c}"); }
+    }
 }

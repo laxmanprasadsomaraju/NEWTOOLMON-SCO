@@ -5,13 +5,14 @@
   "type": "module",
   "license": "Apache-2.0",
   "scripts": {
-    "dev": "next dev -p 3000",
+    "dev": "payload migrate && next dev -p 3000",
     "build": "next build",
     "start": "next start -p 3000",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "payload": "payload",
-    "migrate": "payload migrate"
+    "migrate": "payload migrate",
+    "migrate:create": "payload migrate:create"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
@@ -38,6 +39,7 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
+    "d3-force": "^3.0.1",
     "date-fns": "^4.4.0",
     "graphql": "^16.15.0",
     "lucide-react": "^1.95.0",
@@ -51,11 +53,13 @@
     "sharp": "^0.35.6",
     "sonner": "^2.0.8",
     "tailwind-merge": "^3.7.3",
+    "uqr": "^0.1.3",
     "zustand": "^5.1.1"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.5",
     "@testing-library/react": "^16.3.3",
+    "@types/d3-force": "^3.0.10",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",

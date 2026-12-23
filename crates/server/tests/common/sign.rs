@@ -15,7 +15,8 @@ impl Reply { pub fn json(&self) -> Value { serde_json::from_slice(&self.bytes).u
 impl Signer {
     pub async fn raw(&self, m: Method, path: &str, ty: &str, body: Vec<u8>) -> Reply {
         let mut r = Request::builder().method(m).uri(format!("/api/v1/public/sign/{}{path}", self.token)).header(header::CONTENT_TYPE, ty).header("x-keystead", "1").header("user-agent", "Test/1");
-        if let Some(g) = &self.grant { r = r.header("x-sign-grant", g); } if let Some(c) = &self.cookie { r = r.header("cookie", c); }
+        if let Some(g) = &self.grant { r = r.header("x-sign-grant", g); }
+        if let Some(c) = &self.cookie { r = r.header("cookie", c); }
         let r = self.router.clone().oneshot(r.body(Body::from(body)).unwrap()).await.unwrap();
         let cookie = r.headers().get(header::SET_COOKIE).map(|h| h.to_str().unwrap().to_string());
         Reply { status: r.status(), cookie, bytes: axum::body::to_bytes(r.into_body(), 64 << 20).await.unwrap().to_vec() }

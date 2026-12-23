@@ -91,20 +91,6 @@ fn address(m: &Map<String, Value>) -> String {
     known.iter().filter_map(|k| m.get(*k)).chain(m.iter().filter(|(k, _)| !known.contains(&k.as_str())).map(|(_, v)| v)).filter_map(Value::as_str).filter(|s| !s.trim().is_empty()).collect::<Vec<_>>().join(", ")
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn variables() {
-        let v: Values = [("a.b".to_string(), Some("X".to_string())), ("c".into(), None)].into();
-        let mut m = BTreeSet::new();
-        assert_eq!(fill("1 {{a.b}} {{ a.b }} {{c}} {{d}}", &v, &mut m), "1 X X {{c}} {{d}}"); assert_eq!(m.iter().collect::<Vec<_>>(), ["c", "d"]);
-        m.clear(); fill("{{a.", &v, &mut m); assert!(!m.is_empty(), "a broken name is reported");
-        // A value isn't expanded again.
-        let v: Values = [("a".to_string(), Some("{{b}}".to_string())), ("b".into(), Some("no".into()))].into(); m.clear(); assert_eq!(fill("{{a}}", &v, &mut m), "{{b}}"); assert!(m.is_empty());
-    }
-}
-
 /// The file a picture in the text points to.
 pub fn picture(src: &str) -> Option<Uuid> { src.split_once("/files/")?.1.split('/').next()?.parse().ok() }
 /// Putting a picture in a text shows it to everyone who sees the text, so whoever writes it must be able to open it, or
@@ -118,4 +104,18 @@ pub async fn check_pictures(tx: &mut Tx, v: &Value) -> Result<()> {
         if !known { return crate::error::field("content", "A picture in the text isn't available to you. Add it again."); }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn variables() {
+        let v: Values = [("a.b".to_string(), Some("X".to_string())), ("c".into(), None)].into();
+        let mut m = BTreeSet::new();
+        assert_eq!(fill("1 {{a.b}} {{ a.b }} {{c}} {{d}}", &v, &mut m), "1 X X {{c}} {{d}}"); assert_eq!(m.iter().collect::<Vec<_>>(), ["c", "d"]);
+        m.clear(); fill("{{a.", &v, &mut m); assert!(!m.is_empty(), "a broken name is reported");
+        // A value isn't expanded again.
+        let v: Values = [("a".to_string(), Some("{{b}}".to_string())), ("b".into(), Some("no".into()))].into(); m.clear(); assert_eq!(fill("{{a}}", &v, &mut m), "{{b}}"); assert!(m.is_empty());
+    }
 }

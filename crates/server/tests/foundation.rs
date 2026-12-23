@@ -8,7 +8,8 @@ use serde_json::{Value, json};
 async fn registry_matches_the_database() {
     let t = boot().await;
     for r in REGISTRY.iter() {
-        let cols: Vec<(String, String)> = sqlx::query_as("select column_name::text, data_type::text from information_schema.columns where table_schema='core' and table_name=$1").bind(r.key).fetch_all(&t.app.pool).await.unwrap();
+        // A read-only field may also be computed: a function that takes the row.
+        let cols: Vec<(String, String)> = sqlx::query_as("select column_name::text, data_type::text from information_schema.columns where table_schema='core' and table_name=$1 union all select p.proname::text, format_type(p.prorettype, null) from pg_proc p join pg_type y on p.pronargs = 1 and y.oid = p.proargtypes[0] join pg_class c on c.oid = y.typrelid where c.relkind = 'r' and c.relname = $1").bind(r.key).fetch_all(&t.app.pool).await.unwrap();
         for f in &r.fields {
             let (_, ty) = cols.iter().find(|c| c.0 == f.name).unwrap_or_else(|| panic!("{}.{} missing in SQL", r.key, f.name));
             let want: &[&str] = match f.kind { Kind::Text | Kind::Long | Kind::Enum(_) => &["text"], Kind::Int => &["integer"], Kind::Num => &["numeric", "double precision"], Kind::Money | Kind::Pct => &["numeric"], Kind::Date => &["date"], Kind::Datetime => &["timestamp with time zone"], Kind::Bool => &["boolean"], Kind::Json => &["jsonb"], Kind::Tags | Kind::Refs(_) => &["ARRAY"], Kind::Uuid | Kind::Ref(_) => &["uuid"] };

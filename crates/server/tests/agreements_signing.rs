@@ -142,7 +142,7 @@ async fn deadlines_and_reminders() {
 
 #[tokio::test]
 async fn fields_and_uploads() {
-    let t = boot().await; let p = person("Ada", 1); let a = t.draft(json!({"content": sign::doc(&["s", "num", "chk", "why", "pic", "ini"])}), &[p.clone()]).await; let r = &p["id"]; let chk = uuid::Uuid::new_v4();
+    let t = boot().await; let p = person("Ada", 1); let a = t.draft(json!({"content": sign::doc(&["s", "num", "chk", "why", "pic", "ini"])}), std::slice::from_ref(&p)).await; let r = &p["id"]; let chk = uuid::Uuid::new_v4();
     let fs = json!([{"recipient_id": r, "kind": "signature", "node_id": "s"}, {"recipient_id": r, "kind": "number", "label": "Age", "node_id": "num", "validation": {"min": 18}}, {"id": chk, "recipient_id": r, "kind": "checkbox", "label": "More", "required": false, "node_id": "chk"},
         {"recipient_id": r, "kind": "text", "label": "Why", "node_id": "why", "condition": {"field_id": chk, "op": "equals", "value": true}}, {"recipient_id": r, "kind": "image", "label": "Photo", "node_id": "pic"}, {"recipient_id": r, "kind": "initials", "node_id": "ini"}]);
     let v = t.put(&at(&a, "/fields"), fs).await; let f = |k: &str| id(v["fields"].as_array().unwrap().iter().find(|f| f["kind"] == k).unwrap()).to_string(); let why = f("text");

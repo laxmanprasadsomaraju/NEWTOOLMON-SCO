@@ -1,4 +1,5 @@
 //! `keystead agreements …`
+#![allow(clippy::possible_missing_else)] // guards read best one per phrase, on one line
 use crate::{Fail, Res, ask, client::Client, list, show, write_file};
 use clap::Subcommand;
 use keystead_core::tools::encode;

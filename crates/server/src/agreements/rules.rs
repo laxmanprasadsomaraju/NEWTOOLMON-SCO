@@ -15,7 +15,7 @@ pub async fn before_write(tx: &mut Tx, r: &Resource, b: &mut Body, old: Option<&
         "agreements" => agreement(tx, b, old).await,
         "agreement_recipients" => { let a = parent_draft(tx, b, old).await?; fields::recipient(tx, &a, b, old).await }
         "agreement_fields" => { let a = parent_draft(tx, b, old).await?; fields::definition(tx, &a, b, old).await }
-        "obligations" => { let a = parent(tx, b, old).await?; access::need_change(tx, &a) }
+        "obligations" => { let a = parent(tx, b, old).await?; access::need_change(tx, &a)?; if let Some(o) = old { again(tx, b, o).await?; } Ok(()) }
         "agreement_templates" => template(tx, b, old).await,
         "clauses" => {
             if old.is_some_and(|o| o["locked"] == true) && !tx.who.manages() { return Err(Error::Forbidden("Only managers can change a locked clause".into())); }
@@ -39,6 +39,15 @@ pub async fn after_write(tx: &mut Tx, r: &Resource, row: Uuid) -> Result<()> {
     if matches!(r.key, "agreements" | "agreement_templates") {
         sqlx::query(&format!("update files set object_type = $2, object_id = $1 where object_id is null and id = (select file_id from {} where id = $1)", r.key)).bind(row).bind(r.singular).execute(&mut *tx.c).await?;
     }
+    Ok(())
+}
+/// Finishing a recurring duty opens the next one.
+async fn again(tx: &mut Tx, b: &Body, old: &Value) -> Result<()> {
+    if b.get("status").is_none_or(|s| s != "done") || old["status"] != "open" { return Ok(()); }
+    let months = match after(b, Some(old), "recurring").as_str() { Some("monthly") => 1, Some("quarterly") => 3, Some("yearly") => 12, _ => return Ok(()) };
+    let Some(due) = after(b, Some(old), "due_date").as_str().and_then(|d| d.get(..10)?.parse::<chrono::NaiveDate>().ok()) else { return Ok(()) };
+    sqlx::query("insert into obligations (agreement_id, title, owner_id, due_date, recurring) select agreement_id, $2, owner_id, $3, $4 from obligations where id = $1")
+        .bind(id(&old["id"])).bind(after(b, Some(old), "title").as_str()).bind(due.checked_add_months(chrono::Months::new(months))).bind(after(b, Some(old), "recurring").as_str()).execute(&mut *tx.c).await?;
     Ok(())
 }
 pub async fn before_delete(tx: &mut Tx, r: &Resource, row: Uuid, old: &Value) -> Result<()> {

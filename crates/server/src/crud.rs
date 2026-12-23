@@ -102,7 +102,8 @@ pub(crate) fn push_visible(q: &mut QueryBuilder<'_, Postgres>, tx: &Tx, r: &Reso
     if tx.who.system { return; }
     let finance = tx.who.can(Module::Finance, Access::Read);
     if let (Some(o), true) = (r.owner, r.private_rows) && (r.key == "favorites" || !(tx.who.manages() || matches!(r.key, "time_entries" | "expenses") && finance)) { q.push(format!(" and t.{o} = cur_user()")); }
-    if matches!(r.field("visibility").map(|f| &f.kind), Some(Kind::Enum(v)) if v.contains(&"private")) { q.push(" and (t.visibility <> 'private' or t.created_by = cur_user())"); }
+    // Who sees a private agreement is wider (managers, collaborators, people asked to sign): its `readers` policy decides.
+    if r.key != "agreements" && matches!(r.field("visibility").map(|f| &f.kind), Some(Kind::Enum(v)) if v.contains(&"private")) { q.push(" and (t.visibility <> 'private' or t.created_by = cur_user())"); }
     if r.key == "widgets" { q.push(" and exists (select 1 from dashboards d where d.id = t.dashboard_id and (d.visibility <> 'private' or d.created_by = cur_user()) and sees_workspace(d.workspace_id))"); }
     if r.key == "workspaces" { q.push(" and sees_workspace(t.id)"); } else if r.field("workspace_id").is_some() { q.push(" and sees_workspace(t.workspace_id)"); }
     if matches!(r.key, "recurring_rules" | "templates") && !finance { q.push(" and t.kind <> 'document'"); }

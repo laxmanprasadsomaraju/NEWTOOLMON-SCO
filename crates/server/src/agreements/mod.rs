@@ -1,4 +1,5 @@
 //! Agreements: documents people read, negotiate and sign. See docs/AGREEMENTS.md.
+#![allow(clippy::possible_missing_else, clippy::type_complexity)] // guards read best one per phrase, on one line
 pub mod access;
 mod bulk;
 mod content;

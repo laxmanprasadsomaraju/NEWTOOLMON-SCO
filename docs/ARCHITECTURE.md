@@ -21,6 +21,8 @@ Keystead is one system for running work and the business around it: boards and t
 | Resource registry (`crates/core/src/registry.rs`) | One declaration yields REST, permissions, ontology, OpenAPI, MCP, CLI and import targets. |
 | Row-level security, forced, non-superuser role | A forgotten `where org_id` cannot leak another tenant's data. |
 | Event spine (`events`) | Written in the same transaction as the change. Activity, realtime, automations and webhooks all read it. |
+| Workflow runs (`automation_runs`, `automation_run_steps`) | One transaction and one unique row per step, taken under a lease: a crash or a second worker can't repeat a step. A run follows the version it started with and reads values and rights anew at each step. |
+| Delivery (`platform/delivery.rs`) | Every notification passes through one place that applies each person's kinds, digest and quiet hours. Mail people can't switch off goes round it. |
 | Board cells as validated JSONB keyed by column key | Any shape of board without DDL; typed by `keystead-core`, GIN-indexed. |
 | One `documents` table for quotes → bills | Conversion lineage is a `source_id`; totals have one implementation. |
 | Links are data | Every relation is an ontology link, so the graph is queryable across modules. |

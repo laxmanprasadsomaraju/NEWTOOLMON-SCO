@@ -1,5 +1,5 @@
 //! People, collaboration and everything objects have in common: visibility, comments, notifications, sharing.
-pub mod access; pub mod account; pub mod custom; pub mod docs; pub mod feed; mod guide; pub mod limits; pub mod mail; pub mod notify; pub mod openapi; mod ui_map; pub mod org; pub mod richtext; pub mod share; pub mod updates;
+pub mod access; pub mod account; pub mod custom; pub mod delivery; pub mod docs; pub mod feed; mod guide; pub mod limits; pub mod mail; pub mod notify; pub mod openapi; mod ui_map; pub mod org; pub mod richtext; pub mod share; pub mod updates;
 
 use crate::{crud, ctx::{App, Tx, Who}, error::{Error, Result, not_found}, events::{self, Ev}};
 use axum::Router;
@@ -11,7 +11,7 @@ use sqlx::QueryBuilder;
 use uuid::Uuid;
 
 pub fn routes() -> Router<App> {
-    Router::new().merge(account::routes()).merge(access::routes()).merge(org::routes()).merge(updates::routes()).merge(notify::routes()).merge(feed::routes()).merge(docs::routes()).merge(share::routes()).merge(openapi::routes()).merge(ui_map::routes()).merge(guide::routes())
+    Router::new().merge(account::routes()).merge(access::routes()).merge(org::routes()).merge(updates::routes()).merge(notify::routes()).merge(delivery::routes()).merge(feed::routes()).merge(docs::routes()).merge(share::routes()).merge(openapi::routes()).merge(ui_map::routes()).merge(guide::routes())
 }
 pub fn spawn(app: &App) { tokio::spawn(mail::run_loop(app.clone())); }
 
@@ -64,6 +64,8 @@ async fn check(tx: &mut Tx, object_type: &str, id: Uuid, trashed: bool) -> Resul
         "board" | "boards" => format!("select exists(select 1 from boards where id = $1 and board_access(id) <> 'none'{live})"),
         "view" | "views" => format!("select exists(select 1 from views where id = $1 and board_access(board_id) <> 'none' and (not personal or created_by = cur_user()){live})"),
         "automation" if tx.who.manages() => format!("select exists(select 1 from automations where id = $1 and (board_id is null or board_access(board_id) <> 'none'){live})"),
+        "workflow_approval" => format!("select exists(select 1 from workflow_approvals a where a.id = $1 and (exists (select 1 from workflow_approvers p where p.approval_id = a.id and p.user_id = cur_user()) or {}))", if tx.who.manages() { "exists (select 1 from automations w where w.id = a.automation_id and (w.board_id is null or board_access(w.board_id) <> 'none'))" } else { "false" }),
+        "alert" => format!("select exists(select 1 from alerts where id = $1 and (owner_id = cur_user() or shared and ({} or exists (select 1 from jsonb_array_elements(recipients) p, memberships m where m.user_id = cur_user() and m.org_id = cur_org() and (coalesce(p->>'id', p #>> '{{}}') = cur_user()::text or p->>'kind' = 'role' and p->>'id' = m.role or p->>'kind' = 'team' and exists (select 1 from team_members t where t.team_id::text = p->>'id' and t.user_id = cur_user()))))){live})", tx.who.manages()),
         "notification" => "select exists(select 1 from notifications where id = $1 and user_id = cur_user())".into(),
         "user" | "users" => "select exists(select 1 from memberships where user_id = $1 and org_id = cur_org())".into(),
         k => match board_table(k) {

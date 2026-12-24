@@ -1,6 +1,6 @@
 //! What automations can do. Each returns a short sentence for the run log.
 use super::{engine::Run, items, validate::{self, Column}};
-use crate::{crud, ctx::{Tx, Who}, error::{Error, Result, bad, not_found}, events::{self, Ev}, platform::{self, mail::{self, Mail}, notify::{self, Notice}, updates}};
+use crate::{crud, ctx::{Tx, Who}, error::{Error, Result, bad, not_found}, events::{self, Ev}, platform::{self, mail::{self, Mail}, notify::{self, How, Notice}, updates}};
 use chrono::{Days, NaiveDate};
 use keystead_core::registry;
 use rust_decimal::Decimal;
@@ -23,7 +23,7 @@ pub async fn run(tx: &mut Tx, r: &mut Run<'_>, a: &Value) -> Result<String> {
             let to = recipients(tx, r, &a["to"]).await?;
             let message = r.text(tx, a["message"].as_str().unwrap_or("")).await?;
             let (kind, id) = subject(r).ok_or_else(|| Error::Bad("There is nothing to notify about".into()))?;
-            let told = notify::notify(tx, &to, Notice { kind: "automation", title: &message, body: None, object_type: &kind, object_id: id }).await?;
+            let told = notify::send(tx, &to, Notice { kind: "automation", title: &message, body: None, object_type: &kind, object_id: id }, How { source: Some(("automation", r.auto.id)), ..Default::default() }).await?;
             Ok(format!("Notified {} people", told.len()))
         }
         "send_email" => send_email(tx, r, a).await,
@@ -43,18 +43,27 @@ pub async fn run(tx: &mut Tx, r: &mut Run<'_>, a: &Value) -> Result<String> {
             let row = crud::insert(tx, res, blanks_dropped(values)).await?;
             platform::become_who(tx, me).await?;
             let title = row[res.title].as_str().unwrap_or("").to_string();
-            r.created = json!({"id": row["id"], "name": title}); r.created_item = false;
+            r.created = json!({"id": row["id"], "name": title, "resource": res.key}); r.created_item = false;
             Ok(format!("Created {} {title}", res.singular.replace('_', " ")))
         }
         "update_record" => {
             let res = registry::get(a["resource"].as_str().unwrap_or("")).ok_or_else(|| not_found("Record type"))?;
-            let id = match a["id"].as_str() { Some(t) => r.text(tx, t).await?.parse().ok(), None => r.resource.filter(|x| x.key == res.key).and_then(|_| id_in(&r.record, "id")) };
+            let id = match named(a) { Some(t) => r.text(tx, t).await?.trim().parse().ok(), None => current(r, res.key) };
             let id: Uuid = id.ok_or_else(|| Error::Bad("No record to update".into()))?;
             let values = r.value(tx, &a["values"]).await?;
             let me = as_author(tx, r).await?;
             crud::update(tx, res, id, values).await?;
             platform::become_who(tx, me).await?;
             Ok(format!("Updated the {}", res.singular.replace('_', " ")))
+        }
+        "remind_invoice" => {
+            let id = match named(a) { Some(t) => r.text(tx, t).await?.trim().parse().ok(), None => current(r, "documents") };
+            let id: Uuid = id.ok_or_else(|| Error::Bad("There is no invoice here".into()))?;
+            let (subject, message) = (r.text(tx, a["subject"].as_str().unwrap_or("")).await?, r.text(tx, a["message"].as_str().unwrap_or("")).await?);
+            let me = as_author(tx, r).await?;
+            let to = crate::business::actions::remind(tx, id, &subject, &message).await?;
+            platform::become_who(tx, me).await?;
+            Ok(format!("Sent a payment reminder to {to}"))
         }
         ty => {
             let item = target(tx, r, a).await?;
@@ -65,6 +74,10 @@ pub async fn run(tx: &mut Tx, r: &mut Run<'_>, a: &Value) -> Result<String> {
         }
     }
 }
+/// The record of that type a step is about: the one a repeat is at, else the one that started this.
+/// The record a step names itself. Before steps had ids of their own this was `id`, and the API still takes that.
+fn named(a: &Value) -> Option<&str> { a["record_id"].as_str().or_else(|| a["id"].as_str().filter(|t| t.contains('{') || t.parse::<Uuid>().is_ok())) }
+fn current(r: &Run<'_>, key: &str) -> Option<Uuid> { if r.each_resource.is_some_and(|x| x.key == key) { id_in(&r.each, "id") } else { r.resource.filter(|x| x.key == key).and_then(|_| id_in(&r.record, "id")) } }
 fn made(r: &mut Run<'_>, item: Value) -> Result<String> {
     let s = format!("Created {}", item["name"].as_str().unwrap_or("an item"));
     r.created = item; r.created_item = true;
@@ -75,11 +88,12 @@ fn blanks_dropped(v: Value) -> Value { match v { Value::Object(m) => m.into_iter
 
 /// The item an action applies to, read fresh: an earlier step may have changed it.
 async fn target(tx: &mut Tx, r: &Run<'_>, a: &Value) -> Result<Value> {
-    let id = match a["target"].as_str() { Some("created") if r.created_item => id_in(&r.created, "id"), Some("created") => None, Some("parent") => id_in(&r.item, "parent_id"), _ => id_in(&r.item, "id") };
+    let id = match a["target"].as_str() { Some("created") if r.created_item => id_in(&r.created, "id"), Some("created") => None, Some("each") if r.each_resource.is_none() => id_in(&r.each, "id"), Some("each") => None, Some("parent") => id_in(&r.item, "parent_id"), _ => id_in(&r.item, "id") };
     match id { Some(id) => items::fetch(tx, id).await, None => bad("There is no item for this action to work on") }
 }
 /// What a notification from this run points at.
-fn subject(r: &Run<'_>) -> Option<(String, Uuid)> {
+pub fn subject(r: &Run<'_>) -> Option<(String, Uuid)> {
+    if let Some(id) = id_in(&r.each, "id") { return Some((r.each_resource.map_or("item", |x| x.singular).into(), id)); }
     if let Some(id) = id_in(&r.item, "id") { return Some(("item".into(), id)); }
     if let (Some(res), Some(id)) = (r.resource, id_in(&r.record, "id")) { return Some((res.singular.into(), id)); }
     if r.created_item && let Some(id) = id_in(&r.created, "id") { return Some(("item".into(), id)); }
@@ -102,18 +116,20 @@ async fn as_author(tx: &mut Tx, r: &Run<'_>) -> Result<Who> {
 
 fn people_of(v: &Value) -> Vec<(String, String)> { v.as_array().into_iter().flatten().filter_map(|p| Some((p["kind"].as_str().unwrap_or("user").to_string(), p["id"].as_str().or_else(|| p.as_str())?.to_string()))).collect() }
 /// Turns "assignees", "creator", "actor", ids and teams into people.
-async fn recipients(tx: &mut Tx, r: &Run<'_>, to: &Value) -> Result<Vec<Uuid>> {
+pub async fn recipients(tx: &mut Tx, r: &Run<'_>, to: &Value) -> Result<Vec<Uuid>> {
     let mut refs: Vec<(String, String)> = vec![];
     let list = match to { Value::Array(a) => a.clone(), o => vec![o.clone()] };
-    let row = if r.record.is_null() { &r.item } else { &r.record };
+    let (row, each) = if !r.each.is_null() { (&r.each, true) } else { (if r.record.is_null() { &r.item } else { &r.record }, false) };
     for p in &list {
+        if p["kind"] == "role" { refs.push(("role".into(), p["id"].as_str().unwrap_or("").into())); continue; }
         match p.as_str() {
             Some("creator") => refs.extend(row["created_by"].as_str().map(|s| ("user".into(), s.into()))),
             Some("actor") => refs.extend(r.actor.map(|u| ("user".into(), u.to_string()))),
             Some("subscribers") => if let Some((k, id)) = subject(r) { refs.extend(notify::subscribers(tx, &k, id).await?.into_iter().map(|u| ("user".into(), u.to_string()))) },
             Some("assignees") => {
-                if let Some(b) = r.auto.board_id { for c in validate::columns(tx, b).await?.iter().filter(|c| c.ty == "people") { refs.extend(people_of(&r.item["cells"][&c.key])); } }
-                for k in ["owner_id", "manager_id"] { refs.extend(r.record[k].as_str().map(|s| ("user".into(), s.into()))); }
+                let (board, item) = if each { (id_in(&r.each, "board_id"), &r.each) } else { (r.auto.board_id, &r.item) };
+                if let Some(b) = board { for c in validate::columns(tx, b).await?.iter().filter(|c| c.ty == "people") { refs.extend(people_of(&item["cells"][&c.key])); } }
+                for k in ["owner_id", "manager_id", "user_id"] { refs.extend(if each || !r.record.is_null() { &row[k] } else { &Value::Null }.as_str().map(|s| ("user".into(), s.into()))); }
             }
             _ => refs.extend(people_of(&json!([p]))),
         }

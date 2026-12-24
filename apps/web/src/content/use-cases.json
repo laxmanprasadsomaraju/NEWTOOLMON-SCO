@@ -621,14 +621,89 @@
   "minutes": 4,
   "steps": [
    {
-    "text": "Browse the recipes. They cover status changes, dates, forms, approvals and money.",
-    "href": "/automations",
+    "text": "Browse the templates. The short recipes cover status changes, dates, forms and money.",
+    "href": "/automations?tab=templates",
     "shot": "automate-1.webp"
    },
    {
-    "text": "Or build your own: choose what starts it, add conditions, then the steps.",
+    "text": "What you switched on is listed under Workflows. Pause one with its switch, or try it on an item first.",
     "href": "/automations",
     "shot": "automate-2.webp"
+   }
+  ]
+ },
+ {
+  "id": "approval-workflow",
+  "group": "Making it yours",
+  "title": "Build a process with an approval and two outcomes",
+  "who": "managers",
+  "needs": "work",
+  "result": "The right person is asked, and the work goes on by itself either way.",
+  "minutes": 8,
+  "steps": [
+   {
+    "text": "Choose New and then Workflow. Give it a name and the board it belongs to.",
+    "href": "/automations",
+    "shot": "approval-workflow-1.webp"
+   },
+   {
+    "text": "Say what starts it, then add “Ask for approval” and choose who decides. Everything is a draft until you publish.",
+    "shot": "approval-workflow-2.webp"
+   },
+   {
+    "text": "Fill in what happens when they approve, and when they decline.",
+    "shot": "approval-workflow-3.webp"
+   },
+   {
+    "text": "Test it on a real item. The test shows the way it would take, and changes nothing.",
+    "shot": "approval-workflow-4.webp"
+   },
+   {
+    "text": "Publish it. Runs that have started keep the version they began with, and older versions can be brought back.",
+    "shot": "approval-workflow-5.webp"
+   }
+  ]
+ },
+ {
+  "id": "alerts",
+  "group": "Making it yours",
+  "title": "Get told when something needs you",
+  "who": "everyone",
+  "needs": "work",
+  "result": "One message when a budget, a date or a record needs attention, and silence when nothing does.",
+  "minutes": 3,
+  "steps": [
+   {
+    "text": "Open Alerts. Start from a suggestion, such as a project that nears its budget.",
+    "href": "/automations?tab=alerts",
+    "shot": "alerts-1.webp"
+   },
+   {
+    "text": "Set the limit and where the news goes. “What would it say now?” tries it on your data before you save.",
+    "shot": "alerts-2.webp"
+   },
+   {
+    "text": "Save it. It tells each reader only about records they may open, and stays quiet until the figure has recovered.",
+    "shot": "alerts-3.webp"
+   }
+  ]
+ },
+ {
+  "id": "quiet",
+  "group": "Getting started",
+  "title": "Choose what reaches you, and when",
+  "who": "everyone",
+  "result": "What matters comes at once, the rest comes as one summary, and evenings stay quiet.",
+  "minutes": 2,
+  "steps": [
+   {
+    "text": "For each kind of news choose the inbox, email at once, the summary, or nothing.",
+    "href": "/settings/notifications",
+    "shot": "quiet-1.webp"
+   },
+   {
+    "text": "Switch on quiet hours, or pause all email while you are away. Sign-in and signing mail always comes through.",
+    "shot": "quiet-2.webp"
    }
   ]
  },

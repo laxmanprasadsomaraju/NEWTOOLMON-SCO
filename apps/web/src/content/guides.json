@@ -41,7 +41,8 @@
    }
   ],
   "cases": [
-   "daily-work"
+   "daily-work",
+   "quiet"
   ]
  },
  "/my-work": {
@@ -630,20 +631,27 @@
   ]
  },
  "/automations": {
-  "title": "Automations",
-  "what": "When something happens, do something. No code needed.",
+  "title": "Automate",
+  "what": "When something happens, do something: simple recipes, workflows with decisions and approvals, and alerts that tell the right people.",
   "steps": [
    {
-    "text": "Build one step by step.",
-    "at": "automations.panel.new-automation"
+    "text": "Workflows and alerts each have their tab. Runs shows what happened, step by step.",
+    "at": "automations.tabs.runs"
    },
    {
-    "text": "Or start from a recipe.",
-    "at": "automations.panel.no-recipe-matches.recipes"
+    "text": "Start from a template for a whole process, such as chasing invoices or welcoming a client.",
+    "at": "automations.tabs.templates"
+   },
+   {
+    "text": "Let an alert tell you when a figure crosses a line or a record changes.",
+    "at": "automations.tabs.alerts"
    }
   ],
   "cases": [
-   "automate"
+   "automate",
+   "approval-workflow",
+   "alerts",
+   "quiet"
   ]
  },
  "/import": {
@@ -694,7 +702,8 @@
   "cases": [
    "access",
    "first-day",
-   "connect-agents"
+   "connect-agents",
+   "quiet"
   ]
  },
  "/r": {
@@ -759,5 +768,13 @@
    }
   ],
   "cases": []
+ },
+ "/automations/[id]": {
+  "title": "Workflow builder",
+  "what": "Read it from top to bottom: what starts it, then every step. Click a step to change it, or a plus to add one. Nothing runs until you publish.",
+  "steps": [],
+  "cases": [
+   "approval-workflow"
+  ]
  }
 }

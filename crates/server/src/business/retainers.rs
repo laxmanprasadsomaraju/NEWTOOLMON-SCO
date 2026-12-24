@@ -72,6 +72,13 @@ async fn refresh(tx: &mut Tx, r: &Retainer) -> Result<Vec<Period>> {
     Ok(ps)
 }
 
+/// Percent of the current period's hours that is used. Null when there is no period or it has no hours.
+pub async fn used_pct(tx: &mut Tx, id: Uuid) -> Result<Value> {
+    let Some(r) = load(tx, id, true).await? else { return Ok(Value::Null) };
+    let today = org(tx).await?.today;
+    let ps = refresh(tx, &r).await?;
+    Ok(ps.iter().find(|p| p.start_date <= today && today <= p.end_date && !p.available().is_zero()).map_or(Value::Null, |p| money::json(money::round2(p.used / p.available() * Decimal::ONE_HUNDRED))))
+}
 async fn usage_h(ctx: Ctx, Path(id): Path<Uuid>) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?;
     let retainer = crud::fetch(&mut tx, crud::resource("retainers")?, id).await?;

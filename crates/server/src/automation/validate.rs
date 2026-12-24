@@ -1,7 +1,7 @@
 //! Checks an automation when it is saved, against the rights of whoever saves it. Automations run without a user present,
 //! so this is where "you can't automate what you couldn't do yourself" is enforced.
 use super::catalog::{self, ACTIONS, F, Spec, TRIGGERS};
-use crate::{crud, ctx::{App, Tx}, egress, error::{Error, Result, field}, platform};
+use crate::{crud, ctx::{App, Tx}, egress, error::{Error, Result, field}, platform::{self, notify}};
 use keystead_core::{caps::Access, filter::Filter, filter_eval, recur, registry};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
@@ -35,7 +35,7 @@ pub async fn check(app: &App, tx: &mut Tx, board: Option<Uuid>, mut d: Definitio
     let Some(spec) = catalog::find(&TRIGGERS, &ty) else { return field("trigger", format!("Unknown trigger `{ty}`")) };
     if spec.scope == "board" && board.is_none() { return field("board_id", "This trigger needs a board"); }
     if spec.scope == "global" && board.is_some() { return field("board_id", "This trigger isn't tied to a board"); }
-    let mut c = Check { app, tx, home: board, created: None, trigger_resource: None, writing: false };
+    let mut c = Check::new(app, tx, board);
     c.step(spec, &mut d.trigger, "trigger").await?;
     if ty == "every" { recur::next_slot(&d.trigger, chrono::Utc::now().naive_utc()).map_err(|m| Error::Field { field: "trigger".into(), message: m })?; }
     c.trigger_resource = d.trigger["resource"].as_str().map(str::to_string);
@@ -50,6 +50,7 @@ pub async fn check(app: &App, tx: &mut Tx, board: Option<Uuid>, mut d: Definitio
         let ty = a["type"].as_str().unwrap_or("").to_string();
         let Some(spec) = catalog::find(&ACTIONS, &ty) else { return field(&at, format!("Unknown action `{ty}`")) };
         let on_created = a["target"] == "created";
+        if a["target"] == "each" { return field(&format!("{at}.target"), "Only a workflow can repeat steps"); }
         if spec.item && on_created && c.created.is_none() { return field(&format!("{at}.target"), "No earlier step creates an item"); }
         // A webhook brings no item along, even on a board.
         if spec.item && !on_created && (board.is_none() || d.trigger["type"] == "webhook_received") { return field(&at, "There is no item here yet; add a step that creates one, and apply this to it"); }
@@ -60,13 +61,12 @@ pub async fn check(app: &App, tx: &mut Tx, board: Option<Uuid>, mut d: Definitio
             _ => {}
         }
     }
-    // A column hidden from the author must not come out through a message or a condition.
-    if let Some(b) = board {
-        let hidden = platform::hidden_columns(c.tx, b).await?;
-        let text = format!("{}{}{}", d.trigger, d.conditions, d.actions);
-        if let Some(h) = hidden.iter().find(|h| text.contains(&format!("\"{h}\"")) || text.contains(&format!("{{column.{h}}}"))) { return field("conditions", format!("You don't have access to column `{h}`")); }
-    }
+    if let Some(b) = board && let Some(h) = hidden_in(c.tx, b, &format!("{}{}{}", d.trigger, d.conditions, d.actions)).await? { return field("conditions", format!("You don't have access to column `{h}`")); }
     Ok(d)
+}
+/// A column hidden from the author must not come out through a message or a condition.
+pub async fn hidden_in(tx: &mut Tx, board: Uuid, text: &str) -> Result<Option<String>> {
+    Ok(platform::hidden_columns(tx, board).await?.into_iter().find(|h| text.contains(&format!("\"{h}\"")) || text.contains(&format!("{{column.{h}}}"))))
 }
 /// Who may add automations to a board: its editors, or only owners where the structure is locked down.
 pub async fn may_automate(tx: &mut Tx, board: Uuid) -> Result<()> {
@@ -75,9 +75,12 @@ pub async fn may_automate(tx: &mut Tx, board: Uuid) -> Result<()> {
     if open || platform::board_access(tx, board).await? == "owner" { Ok(()) } else { Err(Error::Forbidden("Only the board's owners can change its automations".into())) }
 }
 
-struct Check<'a> { app: &'a App, tx: &'a mut Tx, home: Option<Uuid>, /** board of the item an earlier step made */ created: Option<Uuid>, trigger_resource: Option<String>, writing: bool }
+/// What a repeat is at: an item on a board (if it is always the same one), or a record.
+#[derive(Clone)] pub(super) enum Each { Item(Option<Uuid>), Record(String) }
+pub(super) struct Check<'a> { pub app: &'a App, pub tx: &'a mut Tx, pub home: Option<Uuid>, /** board of the item an earlier step made */ pub created: Option<Uuid>, pub trigger_resource: Option<String>, pub each: Option<Each>, pub writing: bool }
+impl<'a> Check<'a> { pub fn new(app: &'a App, tx: &'a mut Tx, home: Option<Uuid>) -> Self { Check { app, tx, home, created: None, trigger_resource: None, each: None, writing: false } } }
 impl Check<'_> {
-    async fn step(&mut self, spec: &Spec, v: &mut Value, at: &str) -> Result<()> {
+    pub(super) async fn step(&mut self, spec: &Spec, v: &mut Value, at: &str) -> Result<()> {
         let Some(m) = v.as_object_mut() else { return field(at, "Must be an object") };
         m.retain(|_, v| !v.is_null());
         if let Some(k) = m.keys().find(|k| *k != "type" && !spec.fields.iter().any(|f| f.name == *k)) { return field(&format!("{at}.{k}"), format!("`{}` has no setting `{k}`", spec.ty)); }
@@ -90,7 +93,7 @@ impl Check<'_> {
     }
     /// The board whose columns and groups a step talks about.
     fn board(&self, m: &Map<String, Value>) -> Option<Uuid> {
-        m.get("board_id").and_then(Value::as_str).and_then(|s| s.parse().ok()).or(if m.get("target").is_some_and(|t| t == "created") { self.created } else { self.home })
+        m.get("board_id").and_then(Value::as_str).and_then(|s| s.parse().ok()).or(match m.get("target").and_then(Value::as_str) { Some("created") => self.created, Some("each") => match self.each { Some(Each::Item(b)) => b, _ => None }, _ => self.home })
     }
     async fn value(&mut self, f: &F, x: &Value, m: &Map<String, Value>, at: &str) -> Result<Option<Value>> {
         let s = x.as_str();
@@ -100,6 +103,13 @@ impl Check<'_> {
             "text" | "long" => if !s.is_some_and(|s| s.len() <= 20_000 && !(f.required && s.trim().is_empty())) { return wrong("must be text"); },
             "number" => if !x.as_f64().is_some_and(|n| n.abs() < 1e12) { return wrong("must be a number"); },
             "time" => { if let Err(e) = recur::time_of(&json!({"at": x}), "at", (0, 0)) { return field(at, e); } }
+            "bool" => if !x.is_boolean() { return wrong("must be true or false"); },
+            "field" => {
+                let Some(r) = m.get("resource").and_then(Value::as_str).and_then(registry::get) else { return wrong("needs a record type") };
+                let name = s.unwrap_or("");
+                let ok = if name.starts_with("custom.") || name == "custom" { f.of.is_empty() } else { r.field(name).is_some_and(|x| f.of.is_empty() || matches!(x.kind, registry::Kind::Date)) };
+                if !ok { return wrong("isn't a field of that record type that fits here"); }
+            }
             "enum" => if !s.is_some_and(|s| f.of.contains(&s)) { return wrong(&format!("must be one of {}", f.of.join(", "))); },
             "url" => { egress::check_url(self.app, s.unwrap_or("")).map_err(|e| Error::Field { field: at.into(), message: e.to_string() })?; }
             "json" | "value" => if x.to_string().len() > 50_000 { return wrong("is too long"); },
@@ -110,6 +120,7 @@ impl Check<'_> {
                 for p in &list {
                     let raw = p.as_str().or_else(|| p["id"].as_str()).unwrap_or("");
                     if PEOPLE_WORDS.contains(&raw) && f.name != "user_ids" { continue; }
+                    if p["kind"] == "role" { if notify::ROLES.contains(&raw) && f.name != "user_ids" { continue; } return wrong("names a role that doesn't exist"); }
                     let ok = match raw.parse::<Uuid>() { Ok(u) => crud::check_ref(self.tx, if p["kind"] == "team" { "teams" } else { "users" }, u).await?, Err(_) => false };
                     if !ok { return wrong("contains someone who isn't a member"); }
                 }
@@ -154,15 +165,17 @@ impl Check<'_> {
     }
     async fn column(&mut self, m: &Map<String, Value>, pick: impl Fn(&Column) -> bool) -> Result<Option<Column>> { let Some(b) = self.board(m) else { return Ok(None) }; Ok(columns(self.tx, b).await?.into_iter().find(pick)) }
 
-    async fn conditions(&mut self, v: &Value) -> Result<()> {
+    pub(super) async fn conditions(&mut self, v: &Value) -> Result<()> { let (r, b) = (self.trigger_resource.clone(), self.home); self.conditions_on(v, r.as_deref(), b).await }
+    /// Conditions about a record of that type, or an item on that board.
+    pub(super) async fn conditions_on(&mut self, v: &Value, resource: Option<&str>, board: Option<Uuid>) -> Result<()> {
         let invalid = |m: String| Error::Field { field: "conditions".into(), message: m };
         let f = Filter::parse(v).map_err(invalid)?;
-        let known: Vec<String> = match (&self.trigger_resource, self.home) {
-            (Some(r), _) => registry::get(r).map(|r| r.fields.iter().map(|f| f.name.to_string()).collect()).unwrap_or_default(),
+        let known: Vec<String> = match (resource, board) {
+            (Some(r), _) => registry::get(r).map(|r| r.fields.iter().map(|f| f.name.to_string()).collect::<Vec<_>>()).unwrap_or_default().into_iter().chain(super::engine::FIGURES.iter().filter(|f| f.0 == r).map(|f| f.1.to_string())).collect(),
             (None, Some(b)) => columns(self.tx, b).await?.into_iter().map(|c| c.key).chain(["name", "group_id", "parent_id"].map(String::from)).collect(),
             _ => vec![],
         };
-        for name in filter_eval::fields(&f) { if !known.iter().any(|k| k == name) && !matches!(name, "id" | "created_at" | "updated_at" | "created_by") && !name.starts_with("custom.") { return field("conditions", format!("Unknown field `{name}`")); } }
+        for name in filter_eval::fields(&f) { if !known.iter().any(|k| k == name) && !matches!(name, "id" | "created_at" | "updated_at" | "created_by") && !name.starts_with("custom.") && !name.starts_with("payload.") { return field("conditions", format!("Unknown field `{name}`")); } }
         // Catches malformed ranges now rather than on every run.
         filter_eval::matches(&f, &|_| Value::Null, chrono::Utc::now().date_naive()).map_err(invalid)?;
         Ok(())

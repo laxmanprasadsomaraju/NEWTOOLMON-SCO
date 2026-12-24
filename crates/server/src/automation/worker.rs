@@ -1,6 +1,6 @@
 //! The event consumer. Each event is claimed, matched and marked done in one transaction: either all of its effects
 //! exist or it is tried again. `automation_runs.dedupe_key` covers the causes that are not events.
-use super::{engine::{self, AUTO, Auto, Run}, items, recurring, validate::{self, Column}, webhooks};
+use super::{alerts, engine::{self, AUTO, Auto, Run}, items, recurring, validate::{self, Column}, webhooks, workflow};
 use crate::{crud, ctx::{App, Tx, Who}, error::{Error, Result}, platform::{self, notify::{self, Notice}}};
 use chrono::{DateTime, Days, NaiveDate, NaiveDateTime, TimeDelta, TimeZone, Utc};
 use chrono_tz::Tz;
@@ -16,12 +16,15 @@ const BATCH: i64 = 500;
 
 pub async fn run_loop(app: App) {
     for tick in 0u64.. {
-        let r = if tick.is_multiple_of(20) { run_due(&app).await } else { events(&app).await };
+        let r = if tick.is_multiple_of(20) { run_due(&app).await } else { settle(&app).await };
         if let Err(e) = r { tracing::error!(error = ?e, "automation worker"); }
         tokio::time::sleep(Duration::from_secs(1)).await;
     }
 }
-pub async fn run_due(app: &App) -> Result<()> { schedules(app).await?; dates(app).await?; recurring::run_due(app).await?; events(app).await }
+pub async fn run_due(app: &App) -> Result<()> { schedules(app).await?; dates(app).await?; recurring::run_due(app).await?; alerts::run_due(app).await?; settle(app).await }
+/// Events start and wake workflows, and their steps write events: goes round until neither has anything left. The depth
+/// limit ends chains; the bound here only keeps one busy organisation from holding up the clock.
+async fn settle(app: &App) -> Result<()> { for _ in 0..20 { events(app).await?; if workflow::run_due(app).await? == 0 { break; } } Ok(()) }
 
 /// Narrows a cross-tenant claim down to the organisation it belongs to.
 pub async fn enter(mut c: Transaction<'static, Postgres>, who: Who) -> Result<Tx> {
@@ -58,23 +61,40 @@ async fn handle(app: &App, tx: &mut Tx, ev: &Event) -> Result<()> {
     if ev.source == "import" { return Ok(()); }
     let item = if ev.object_type == "item" && !matches!(ev.verb.as_str(), "deleted" | "archived") { found(items::fetch(tx, ev.object_id).await)? } else { None };
     assigned(tx, ev, item.as_ref()).await?;
+    alerts::changed(app, tx, ev, item.as_ref()).await?;
     if ev.depth >= MAX_DEPTH { return Ok(()); }
     let (subject, board) = if ev.object_type == "time_entry" && ev.verb == "created" && ev.data["after"]["running"] != true && let Some(id) = uuid(&ev.data["after"]["item_id"]) {
         let i = found(items::fetch(tx, id).await)?; let b = i.as_ref().and_then(|i| uuid(&i["board_id"])); (i, b)
     } else { let b = item.as_ref().and_then(|i| uuid(&i["board_id"])); (item, b) };
     let autos: Vec<Auto> = sqlx::query_as(&format!("select {AUTO} from automations a where a.enabled and a.deleted_at is null and (a.board_id = $1 or a.board_id is null or a.id = $2) and a.id is distinct from $3 order by a.created_at, a.id")).bind(board).bind(ev.object_id).bind(ev.cause_id).fetch_all(&mut *tx.c).await?;
-    if autos.is_empty() { return Ok(()); }
     let cols = match board { Some(b) => validate::columns(tx, b).await?, None => vec![] };
+    workflow::wake(tx, ev, subject.as_ref(), &cols).await?;
     for auto in autos {
-        for (item, record, suffix) in matching(tx, &auto, ev, subject.as_ref(), &cols).await? {
+        // Several triggers may fit one event; it still starts one run.
+        let mut hits = vec![];
+        for t in auto.all_triggers() { hits = matching(tx, &auto.with(t), ev, subject.as_ref(), &cols).await?; if !hits.is_empty() { break; } }
+        for (item, record, suffix) in hits {
             if engine::throttled(tx, auto.id).await? { break; }
             let mut run = Run::new(app, tx, auto.clone(), ev.actor_id).await?;
             run.resource = record.is_object().then(|| platform::resource_for(&ev.object_type)).flatten();
             run.item = item; run.record = record; run.payload = ev.data["payload"].clone(); run.changes = ev.data["changes"].clone();
-            if run.conditions_hold()? { run.execute(tx, Some(ev.id), &format!("event:{}{suffix}", ev.id)).await?; }
+            engine::enrich(tx, run.resource, &mut run.record).await?;
+            fire(tx, run, Some(ev.id), &format!("event:{}{suffix}", ev.id)).await?;
         }
     }
     Ok(())
+}
+/// Runs a simple automation on the spot, or starts a workflow, if the conditions hold. Says whether they did.
+async fn fire(tx: &mut Tx, mut run: Run<'_>, event: Option<i64>, key: &str) -> Result<bool> {
+    let hold = run.conditions_hold()?;
+    match (hold, run.auto.is_workflow(), event) {
+        (true, true, _) => { workflow::start(tx, &run, event, key).await?; }
+        (true, false, _) => run.execute(tx, event, key).await?,
+        // A schedule passing over a record is no news; an event that led to nothing is something people ask about.
+        (false, true, Some(ev)) => workflow::skipped(tx, &run, ev, key).await?,
+        _ => {}
+    }
+    Ok(hold)
 }
 fn uuid(v: &Value) -> Option<Uuid> { v.as_str().and_then(|s| s.parse().ok()) }
 /// Gone since the event was written is not a failure.
@@ -88,7 +108,7 @@ fn added(ev: &Event, key: &str) -> Vec<(String, String)> {
     to.as_array().into_iter().flatten().filter_map(|p| Some((p["kind"].as_str().unwrap_or("user").to_string(), p["id"].as_str()?.to_string()))).filter(|p| !before.contains(&p.1.as_str())).collect()
 }
 /// Whether a cell holds the wanted value; for lists, whether it contains it.
-fn same(v: &Value, want: &Value) -> bool {
+pub fn same(v: &Value, want: &Value) -> bool {
     let text = |v: &Value| v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string());
     match v { Value::Null => want.is_null() || want == "", Value::Array(a) if !want.is_array() => a.iter().any(|x| same(x, want)) || ids(v).iter().any(|i| *i == text(want)), Value::Object(m) if want.is_string() => m.get("date").or_else(|| m.get("start")).or_else(|| m.get("id")).is_some_and(|x| x == want), v => v == want || text(v) == text(want) }
 }
@@ -100,19 +120,19 @@ fn main_status<'a>(item: &Value, cols: &'a [Column]) -> Option<&'a Column> {
 }
 
 /// The (item, record, key suffix) triples an automation should run for because of this event.
-async fn matching(tx: &mut Tx, auto: &Auto, ev: &Event, item: Option<&Value>, cols: &[Column]) -> Result<Vec<(Value, Value, String)>> {
+pub async fn matching(tx: &mut Tx, auto: &Auto, ev: &Event, item: Option<&Value>, cols: &[Column]) -> Result<Vec<(Value, Value, String)>> {
     let t = &auto.trigger;
     let kind = t["type"].as_str().unwrap_or("");
     let nothing = Ok(vec![]);
     if kind == "webhook_received" { return Ok(if ev.verb == kind && ev.object_type == "automation" && ev.object_id == auto.id { vec![(Value::Null, Value::Null, String::new())] } else { vec![] }); }
-    if kind == "record_changed" {
+    if matches!(kind, "record_changed" | "record_created" | "record_commented") {
         let Some(r) = platform::resource_for(&ev.object_type).filter(|r| t["resource"] == r.key) else { return nothing };
         let changes = &ev.data["changes"];
-        let hit = match (t["field"].as_str(), t.get("to")) {
+        let hit = if kind == "record_created" { ev.verb == "created" } else if kind == "record_commented" { ev.verb == "commented" } else { t.get("from").is_none_or(|w| t["field"].as_str().is_some_and(|f| changes.get(f).is_some_and(|c| same(&c["from"], w)))) && match (t["field"].as_str(), t.get("to")) {
             (None, _) => ev.verb == "created" || ev.verb == "updated",
             (Some(f), Some(to)) => if ev.verb == "created" { same(&ev.data["after"][f], to) } else { changes.get(f).is_some_and(|c| same(&c["to"], to)) },
             (Some(f), None) => changes.get(f).is_some(),
-        };
+        } };
         if !hit || matches!(ev.verb.as_str(), "deleted") { return nothing; }
         return Ok(found(crud::fetch(tx, r, ev.object_id).await)?.map(|row| (Value::Null, row, String::new())).into_iter().collect());
     }
@@ -199,7 +219,7 @@ async fn assigned(tx: &mut Tx, ev: &Event, item: Option<&Value>) -> Result<()> {
 
 // ── the clock ──
 /// Local wall-clock time as an instant. A time skipped by daylight saving becomes the moment the clocks jump past it.
-fn instant(tz: Tz, t: NaiveDateTime) -> DateTime<Utc> { tz.from_local_datetime(&t).earliest().or_else(|| tz.from_local_datetime(&(t + TimeDelta::hours(1))).earliest()).map(|d| d.with_timezone(&Utc)).unwrap_or_else(|| t.and_utc()) }
+pub fn instant(tz: Tz, t: NaiveDateTime) -> DateTime<Utc> { tz.from_local_datetime(&t).earliest().or_else(|| tz.from_local_datetime(&(t + TimeDelta::hours(1))).earliest()).map(|d| d.with_timezone(&Utc)).unwrap_or_else(|| t.and_utc()) }
 
 /// When an `every` trigger fires next, in the organisation's time zone.
 pub async fn next_slot(tx: &mut Tx, trigger: &Value, after: DateTime<Utc>) -> Result<DateTime<Utc>> {
@@ -217,9 +237,10 @@ async fn schedules(app: &App) -> Result<()> {
         let mut tx = enter(c, Who { depth: 1, ..Who::system(org, "automation") }).await?;
         let auto = engine::load(&mut tx, id).await?;
         // Spaced from the slot that fired, not from when this got round to it. Slots missed while down are skipped.
-        let now = Utc::now(); let mut next = next_slot(&mut tx, &auto.trigger, slot).await?;
-        for _ in 0..500 { if next > now { break; } next = next_slot(&mut tx, &auto.trigger, next).await?; }
-        if next <= now { next = next_slot(&mut tx, &auto.trigger, now).await?; }
+        let t = scheduled(&auto).unwrap_or_else(|| auto.trigger.clone());
+        let now = Utc::now(); let mut next = next_slot(&mut tx, &t, slot).await?;
+        for _ in 0..500 { if next > now { break; } next = next_slot(&mut tx, &t, next).await?; }
+        if next <= now { next = next_slot(&mut tx, &t, now).await?; }
         // Moved on first and separately from the work's outcome, so a broken automation can't spin.
         sqlx::query("update automations set next_run_at = $2 where id = $1").bind(id).bind(next).execute(&mut *tx.c).await?;
         sqlx::query("savepoint slot").execute(&mut *tx.c).await?;
@@ -231,11 +252,32 @@ async fn schedules(app: &App) -> Result<()> {
         tx.commit().await?;
     }
 }
+/// The one trigger that follows a schedule.
+pub fn scheduled(a: &Auto) -> Option<Value> { a.all_triggers().into_iter().find(|t| matches!(t["type"].as_str(), Some("every" | "record_schedule"))) }
 async fn tick(app: &App, tx: &mut Tx, auto: Auto, slot: DateTime<Utc>) -> Result<()> {
     let key = format!("every:{}", slot.timestamp());
+    if let Some(r) = scheduled(&auto).filter(|t| t["type"] == "record_schedule").and_then(|t| platform::resource_for(t["resource"].as_str()?)) {
+        let (mut from, mut ran) = (0, 0);
+        loop {
+            // In the order they were made, so what the runs change doesn't shift the pages.
+            let q = crud::ListQ { sort: Some("created_at".into()), limit: Some(200), offset: Some(from), ..Default::default() };
+            let page = crud::list(tx, r, &q).await?["data"].take();
+            let page = page.as_array().cloned().unwrap_or_default();
+            if page.is_empty() { return Ok(()); }
+            from += page.len() as i64;
+            for mut record in page {
+                engine::enrich(tx, Some(r), &mut record).await?;
+                let mut run = Run::new(app, tx, auto.clone(), None).await?;
+                let k = format!("{key}:{}", record["id"].as_str().unwrap_or(""));
+                run.resource = Some(r); run.record = record;
+                ran += i64::from(fire(tx, run, None, &k).await?);
+                if ran >= BATCH { return Ok(()); }
+            }
+        }
+    }
     let (true, Some(board)) = (auto.needs_item(), auto.board_id) else {
-        let mut run = Run::new(app, tx, auto, None).await?;
-        return run.execute(tx, None, &key).await;
+        let run = Run::new(app, tx, auto, None).await?;
+        return if run.auto.is_workflow() { fire(tx, run, None, &key).await.map(|_| ()) } else { let mut run = run; run.execute(tx, None, &key).await };
     };
     let mut after = Uuid::nil();
     let mut ran = 0;
@@ -249,8 +291,7 @@ async fn tick(app: &App, tx: &mut Tx, auto: Auto, slot: DateTime<Utc>) -> Result
             let Some(item) = found(items::fetch(tx, id).await)? else { continue };
             let mut run = Run::new(app, tx, auto.clone(), None).await?;
             run.item = item;
-            if !run.conditions_hold()? { continue; }
-            run.execute(tx, None, &format!("{key}:{id}")).await?;
+            if !fire(tx, run, None, &format!("{key}:{id}")).await? { continue; }
             ran += 1;
             if ran >= BATCH { return Ok(()); }
         }
@@ -258,7 +299,7 @@ async fn tick(app: &App, tx: &mut Tx, auto: Auto, slot: DateTime<Utc>) -> Result
 }
 
 async fn dates(app: &App) -> Result<()> {
-    let autos: Vec<(Uuid, Uuid)> = { let mut c = Tx::all_orgs(&app.pool).await?; sqlx::query_as("select org_id, id from automations where enabled and deleted_at is null and board_id is not null and trigger->>'type' = 'date_arrives'").fetch_all(&mut *c).await? };
+    let autos: Vec<(Uuid, Uuid)> = { let mut c = Tx::all_orgs(&app.pool).await?; sqlx::query_as("select org_id, id from automations where enabled and deleted_at is null and (trigger->>'type' in ('date_arrives','record_date_arrives') or triggers @> '[{\"type\":\"date_arrives\"}]' or triggers @> '[{\"type\":\"record_date_arrives\"}]')").fetch_all(&mut *c).await? };
     for (org, id) in autos {
         let mut tx = Tx::begin(&app.pool, Who { depth: 1, ..Who::system(org, "automation") }).await?;
         match arrived(app, &mut tx, id).await { Ok(()) => tx.commit().await?, Err(e) => tracing::error!(error = ?e, automation = %id, "date automation") }
@@ -268,20 +309,50 @@ async fn dates(app: &App) -> Result<()> {
 async fn arrived(app: &App, tx: &mut Tx, id: Uuid) -> Result<()> {
     let Some(armed) = sqlx::query_scalar::<_, DateTime<Utc>>("select armed_at from automations where id = $1 and enabled and deleted_at is null for update skip locked").bind(id).fetch_optional(&mut *tx.c).await? else { return Ok(()) };
     let auto = engine::load(tx, id).await?;
-    let Some(board) = auto.board_id else { return Ok(()) };
-    let t = auto.trigger.clone();
+    for t in auto.all_triggers() {
+        match (t["type"].as_str(), auto.board_id) { (Some("date_arrives"), Some(b)) => on_items(app, tx, &auto, &t, b, armed).await?, (Some("record_date_arrives"), _) => on_records(app, tx, &auto, &t, armed).await?, _ => {} }
+    }
+    Ok(())
+}
+/// The days whose moment has come: today, and yesterday for the time this was down. Dates before the automation was switched on never fire.
+fn moments(t: &Value, tz: Tz, today: NaiveDate, armed: DateTime<Utc>) -> Result<Vec<NaiveDate>> {
+    let at = recur::time_of(t, "at", (9, 0)).map_err(Error::Bad)?; let now = Utc::now();
+    let offset = t["offset_days"].as_f64().unwrap_or(0.0) as i64;
+    Ok([Some(today), today.checked_sub_days(Days::new(1))].into_iter().flatten().filter(|d| { let m = instant(tz, d.and_time(at)); m <= now && m > now - TimeDelta::hours(24) && m >= armed }).filter_map(|d| shift(d, -offset)).collect())
+}
+async fn on_records(app: &App, tx: &mut Tx, auto: &Auto, t: &Value, armed: DateTime<Utc>) -> Result<()> {
+    let (Some(r), Some(field)) = (t["resource"].as_str().and_then(platform::resource_for), t["field"].as_str()) else { return Ok(()) };
+    let offset = t["offset_days"].as_f64().unwrap_or(0.0) as i64;
+    let (tz, today) = platform::local_day(tx).await?;
+    for date in moments(t, tz, today, armed)? {
+        let mut from = 0;
+        loop {
+            let q = crud::ListQ { filter: Some(json!({"field": field, "op": "eq", "value": date}).to_string()), sort: Some("created_at".into()), limit: Some(200), offset: Some(from), ..Default::default() };
+            let page = crud::list(tx, r, &q).await?["data"].take();
+            let page = page.as_array().cloned().unwrap_or_default();
+            if page.is_empty() { break; }
+            from += page.len() as i64;
+            for mut record in page {
+                let key = format!("date:{field}:{}:{date}:{offset}", record["id"].as_str().unwrap_or(""));
+                if sqlx::query_scalar("select exists(select 1 from automation_runs where automation_id = $1 and dedupe_key = $2)").bind(auto.id).bind(&key).fetch_one(&mut *tx.c).await? { continue; }
+                engine::enrich(tx, Some(r), &mut record).await?;
+                let mut run = Run::new(app, tx, auto.clone(), None).await?;
+                run.resource = Some(r); run.record = record;
+                fire(tx, run, None, &key).await?;
+            }
+        }
+    }
+    Ok(())
+}
+async fn on_items(app: &App, tx: &mut Tx, auto: &Auto, t: &Value, board: Uuid, armed: DateTime<Utc>) -> Result<()> {
+    let id = auto.id;
     let key = t["column"].as_str().unwrap_or("").to_string();
     let offset = t["offset_days"].as_f64().unwrap_or(0.0) as i64;
-    let at = recur::time_of(&t, "at", (9, 0)).map_err(Error::Bad)?;
     let (tz, today) = platform::local_day(tx).await?;
-    let now = Utc::now();
     let Some(col) = validate::columns(tx, board).await?.into_iter().find(|c| c.key == key) else { return Ok(()) };
     let part = if col.ty == "timeline" { if t["edge"] == "end" { "end" } else { "start" } } else { "date" };
     // A day of look-back survives downtime without reviving old dates.
-    for day in [Some(today), today.checked_sub_days(Days::new(1))].into_iter().flatten() {
-        let moment = instant(tz, day.and_time(at));
-        if moment > now || moment <= now - TimeDelta::hours(24) || moment < armed { continue; }
-        let Some(date) = shift(day, -offset) else { continue };
+    for date in moments(t, tz, today, armed)? {
         let due: Vec<Uuid> = sqlx::query_scalar("select i.id from items i where i.board_id = $1 and (i.parent_id is not null) = $2 and i.deleted_at is null and i.archived_at is null and i.cells->$3->>$4 = $5
             and not exists (select 1 from automation_runs r where r.automation_id = $6 and r.dedupe_key = 'date:' || i.id || ':' || $5 || ':' || $7) order by i.id limit $8")
             .bind(board).bind(col.scope == "subitem").bind(&key).bind(part).bind(date.to_string()).bind(id).bind(offset.to_string()).bind(BATCH).fetch_all(&mut *tx.c).await?;
@@ -289,7 +360,7 @@ async fn arrived(app: &App, tx: &mut Tx, id: Uuid) -> Result<()> {
             let Some(item) = found(items::fetch(tx, i).await)? else { continue };
             let mut run = Run::new(app, tx, auto.clone(), None).await?;
             run.item = item;
-            if run.conditions_hold()? { run.execute(tx, None, &format!("date:{i}:{date}:{offset}")).await?; }
+            fire(tx, run, None, &format!("date:{i}:{date}:{offset}")).await?;
         }
     }
     Ok(())

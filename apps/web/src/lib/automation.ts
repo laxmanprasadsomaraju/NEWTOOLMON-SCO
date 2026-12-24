@@ -2,7 +2,7 @@ import type { Filter, Row } from './api'
 import type { BoardDef } from './fields'
 import { human } from './format'
 export type Spec = { type: string; label: string; description?: string; group: string; scope: 'board' | 'global' | 'any'; fields: FieldSpec[] }
-export type FieldSpec = { name: string; type: string; label: string; required?: boolean; options?: { value: string; label: string }[]; help?: string; column_types?: string[]; value_of?: string }
+export type FieldSpec = { name: string; type: string; label: string; required?: boolean; options?: { value: string; label: string }[]; help?: string; column_types?: string[]; value_of?: string; field_kind?: string }
 export type Step = { type: string; [k: string]: unknown }
 export type Recipe = { key: string; name: string; description: string; category?: string; trigger: Step; conditions?: Filter; actions: Step[] }
 export type Catalog = { triggers: Spec[]; actions: Spec[]; recipes: Recipe[]; tokens?: string[] }
@@ -11,6 +11,12 @@ export type Draft = { id?: string; board_id: string | null; name: string; enable
 export type StepResult = { type: string; status?: string; summary?: string; detail?: string; error?: string }
 /** People named by their relation to the item instead of by account. */
 export const PEOPLE_WORDS = [{ value: 'assignees', label: 'Whoever is assigned' }, { value: 'creator', label: 'Whoever created it' }, { value: 'actor', label: 'Whoever triggered this' }, { value: 'subscribers', label: 'Everyone following it' }]
+/** People by their role in the organisation, whoever has it at the time. */
+export const ROLE_WORDS = [['owner', 'Every owner'], ['admin', 'Every admin'], ['manager', 'Every manager'], ['member', 'Every member']].map(([v, label]) => ({ value: `role:${v}`, label: label! }))
+type Person = string | { kind?: string; id: string }
+/** A person, team or role as one string for a picker, and back. */
+export const personKey = (p: Person) => (typeof p === 'string' ? p : p.kind && p.kind !== 'user' ? `${p.kind}:${p.id}` : p.id)
+export const personOf = (k: string): Person => { const m = /^(role|team):(.+)$/.exec(k); return m ? { kind: m[1]!, id: m[2]! } : k }
 /** Calculated columns: automations read these but can't write them. */
 export const READONLY_COLUMNS = new Set(['formula', 'mirror', 'rollup', 'auto_number', 'item_id', 'created_log', 'updated_log', 'time_tracking', 'file', 'button'])
 const CREATES = new Set(['create_item', 'create_subitem', 'duplicate_item'])
@@ -41,6 +47,7 @@ export function phrase(step: Step, spec: Spec | undefined, def?: BoardDef): stri
   if (step.type === 'every') return `Every ${Number(step.interval) > 1 ? `${step.interval} ${step.unit}s` : step.unit ?? ''}${step.at ? ` at ${step.at}` : ''}`
   if (step.type === 'date_arrives') { const n = Number(step.offset_days ?? 0); return `${n ? `${Math.abs(n)} ${Math.abs(n) === 1 ? 'day' : 'days'} ${n < 0 ? 'before' : 'after'}` : 'On'} ${col?.name ?? 'a date'}` }
   if (step.resource) parts.push(human(String(step.resource)).toLowerCase()); if (step.field) parts.push(human(String(step.field)).toLowerCase()); if (step.name) parts.push(`“${step.name}”`)
+  if (step.type.startsWith('record_') && step.resource) { const r = human(String(step.resource)), f = step.field && human(String(step.field)).toLowerCase(); return step.type === 'record_created' ? `${r}: a new one` : step.type === 'record_changed' ? `${r}: ${f ? `${f} ${blank(step.to) ? 'changes' : `becomes ${value(step.to).toLowerCase()}`}` : 'anything changes'}` : step.type === 'record_date_arrives' ? (() => { const n = Number(step.offset_days ?? 0); return `${r}: ${n ? `${Math.abs(n)} days ${n < 0 ? 'before' : 'after'} ` : 'on '}${f ?? 'a date'}` })() : `${r}${step.type === 'record_schedule' ? `: every ${step.unit ?? 'day'}${step.at ? ` at ${step.at}` : ''}` : ''}` }
   const rest = parts.filter(Boolean).join(' '); return rest ? `${spec.label}: ${rest}` : spec.label
 }
 export const suggestName = (d: Draft, c: Catalog, def?: BoardDef) => (d.trigger ? `${phrase(d.trigger, c.triggers.find((t) => t.type === d.trigger!.type), def)}, ${d.actions.map((a) => (c.actions.find((x) => x.type === a.type)?.label ?? human(a.type)).toLowerCase()).join(', ')}`.slice(0, 200) : '')

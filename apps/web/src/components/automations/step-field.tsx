@@ -1,8 +1,8 @@
 'use client'
 import { Braces } from 'lucide-react'
 import { useId, useRef } from 'react'
-import { PEOPLE_WORDS, READONLY_COLUMNS, type FieldSpec, type Step } from '@/lib/automation'
-import { useMembers, useSchema } from '@/lib/data'
+import { PEOPLE_WORDS, personKey, personOf, READONLY_COLUMNS, ROLE_WORDS, type FieldSpec, type Step } from '@/lib/automation'
+import { useList, useMembers, useSchema } from '@/lib/data'
 import type { BoardDef } from '@/lib/fields'
 import { human } from '@/lib/format'
 import { MultiSelect } from '@/components/filter-builder'
@@ -11,19 +11,19 @@ import { BoardPicker } from '@/components/source-picker'
 import { Avatar, Button, FormField, Input, Menu, Select, Textarea } from '@/components/ui'
 import { CellInput, CellsInput, RecordInput } from './cell-input'
 const WEEK = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
-type P = { spec: FieldSpec; step: Step; set: (v: unknown) => void; def?: BoardDef; writing: boolean; tokens: string[]; error?: string; canCreated: boolean }
+type P = { spec: FieldSpec; step: Step; set: (v: unknown) => void; def?: BoardDef; writing: boolean; tokens: string[]; error?: string; canCreated: boolean; /** inside a repeat */ canEach?: boolean; /** what triggered it, when that is a record */ record?: string }
 /** One setting of a trigger or action. The catalog says what it is; the board and schema say what can go in it. */
-export function StepField({ spec: f, step, set, def, writing, tokens, error, canCreated }: P) {
-  const members = useMembers().data ?? [], schema = useSchema().data?.resources ?? [], v = step[f.name], s = typeof v === 'string' || typeof v === 'number' ? String(v) : '', key = useId()
+export function StepField({ spec: f, step, set, def, writing, tokens, error, canCreated, canEach, record }: P) {
+  const members = useMembers().data ?? [], teams = useList('teams', { limit: 200 }, f.type === 'users').data?.data ?? [], schema = useSchema().data?.resources ?? [], v = step[f.name], s = typeof v === 'string' || typeof v === 'number' ? String(v) : '', key = useId()
   const people = members.filter((m) => m.active).map((m) => ({ value: m.user_id, label: m.name, icon: <Avatar name={m.name} src={m.avatar_url} color={m.color} size={20} /> })), columns = (def?.columns ?? []).filter((c) => (!f.column_types || f.column_types.includes(c.type)) && !(writing && READONLY_COLUMNS.has(c.type))), target = def?.columns.find((c) => c.key === step.column)
-  if (f.name === 'target' && !canCreated && v !== 'created') { const o = f.options?.filter((x) => x.value !== 'created') ?? []; return <FormField label={f.label}>{(p) => <Select data-action="automations.step-field.value" {...p} value={s || 'item'} options={o.map((x) => ({ value: x.value, label: x.value === 'item' ? 'This item' : 'Its parent' }))} onChange={(x) => set(x === 'item' ? undefined : x)} />}</FormField> }
+  if (f.name === 'target') { const words: Record<string, string> = { item: 'This item', created: 'The item an earlier step created', parent: 'Its parent', each: 'What the repeat is at' }, o = (f.options ?? []).filter((x) => x.value === v || (x.value === 'created' ? canCreated : x.value === 'each' ? canEach : true)); return <FormField label={f.label}>{(p) => <Select data-action="automations.step-field.value" {...p} value={s || 'item'} options={o.map((x) => ({ value: x.value, label: words[x.value] ?? x.label }))} onChange={(x) => set(x === 'item' ? undefined : x)} />}</FormField> }
   const wide = ['text', 'long', 'fields', 'url'].includes(f.type)
   return <FormField label={f.label} required={f.required} hint={f.help} error={error} className={wide ? 'sm:col-span-2' : undefined}>{(p) => {
     if (f.type === 'fields') return f.name === 'values' ? <RecordInput resource={step.resource as string} value={(v ?? {}) as Record<string, unknown>} onChange={set} /> : <CellsInput def={def} sub={step.type === 'create_subitem'} value={(v ?? {}) as Record<string, unknown>} onChange={set} />
+    if (f.type === 'field') { const dates = f.field_kind === 'date', from = schema.find((r) => r.key === (step.resource ?? record)), o = from ? from.fields.filter((x) => !dates || x.type === 'date' || x.type === 'datetime').map((x) => ({ value: x.name, label: human(x.name) })) : (def?.columns ?? []).filter((c) => !dates || c.type === 'date' || c.type === 'timeline').map((c) => ({ value: c.key, label: c.name })); return <Select data-action="automations.step-field.choose-a-field" {...p} clearable={!f.required} placeholder={!o.length ? 'Nothing to choose from' : f.required ? 'Choose a field' : 'Any field'} value={s || null} options={o} onChange={(x) => set(x ?? undefined)} /> }
     if (f.name === 'field' && step.resource) return <Select data-action="automations.step-field.any-field" {...p} clearable placeholder="Any field" value={s || null} options={(schema.find((r) => r.key === step.resource)?.fields ?? []).map((x) => ({ value: x.name, label: human(x.name) }))} onChange={(x) => set(x ?? undefined)} />
-    if (f.name === 'to' && step.resource) { const rf = schema.find((r) => r.key === step.resource)?.fields.find((x) => x.name === step.field); return rf ? <FieldInput {...p} field={rf} value={v ?? null} onChange={(x) => set(x ?? undefined)} /> : <Input data-action="automations.step-field.choose-a-field-first" {...p} disabled placeholder="Choose a field first" value="" readOnly /> }
+    if ((f.name === 'to' || f.name === 'from') && step.resource) { const rf = schema.find((r) => r.key === step.resource)?.fields.find((x) => x.name === step.field); return rf ? <FieldInput {...p} field={rf} value={v ?? null} onChange={(x) => set(x ?? undefined)} /> : <Input data-action="automations.step-field.choose-a-field-first" {...p} disabled placeholder="Choose a field first" value="" readOnly /> }
     if (f.name === 'weekday') return <Select data-action="automations.step-field.value-2" {...p} clearable value={s || null} options={WEEK.map((l, i) => ({ value: String(i + 1), label: l }))} onChange={(x) => set(x ? Number(x) : undefined)} />
-    if (f.name === 'target') return <Select data-action="automations.step-field.value-3" {...p} value={s || 'item'} options={[{ value: 'item', label: 'This item' }, { value: 'created', label: 'The item an earlier step created' }, { value: 'parent', label: 'Its parent' }]} onChange={(x) => set(x === 'item' ? undefined : x)} />
     if (f.value_of === 'column' && target) return <CellInput id={p.id} column={target} value={v} onChange={set} />
     switch (f.type) {
       case 'column': return <Select data-action="automations.step-field.choose-a-column" {...p} clearable={!f.required} value={s || null} placeholder={columns.length ? 'Choose a column' : 'No column of this kind'} options={columns.map((c) => ({ value: c.key, label: c.scope === 'subitem' ? `${c.name} (subitems)` : c.name }))} onChange={(x) => set(x ?? undefined)} />
@@ -32,7 +32,7 @@ export function StepField({ spec: f, step, set, def, writing, tokens, error, can
       case 'board': return <BoardPicker id={p.id} value={s || null} onChange={(x) => set(x ?? undefined)} />
       case 'resource': return <Select data-action="automations.step-field.value-4" {...p} value={s || null} options={schema.filter((r) => !writing || r.can_write).map((r) => ({ value: r.key, label: r.label }))} onChange={(x) => set(x ?? undefined)} />
       case 'user': return <Select data-action="automations.step-field.anyone" {...p} clearable value={s || null} placeholder="Anyone" options={people} onChange={(x) => set(x ?? undefined)} />
-      case 'users': return <MultiSelect data-action="automations.step-field.choose-people" id={p.id} label={f.label} placeholder="Choose people" className="h-8.5" value={(Array.isArray(v) ? v : v ? [v] : []).map((x) => (typeof x === 'object' && x ? (x as { id: string }).id : String(x)))} options={[...(f.name === 'user_ids' ? [] : PEOPLE_WORDS), ...people]} onChange={(x) => set(x.length ? x : undefined)} />
+      case 'users': return <MultiSelect data-action="automations.step-field.choose-people" id={p.id} label={f.label} placeholder="Choose people" className="h-8.5 w-full" value={(Array.isArray(v) ? v : v ? [v] : []).map(personKey)} options={f.name === 'user_ids' ? people : [...PEOPLE_WORDS, ...people, ...ROLE_WORDS, ...teams.map((t) => ({ value: `team:${t.id}`, label: `Team ${t.name}` }))]} onChange={(x) => set(x.length ? x.map(personOf) : undefined)} />
       case 'enum': return <Select data-action="automations.step-field.value-5" {...p} clearable={!f.required} value={s || null} options={(f.options ?? []).map((o) => ({ ...o, label: o.label === o.label.toUpperCase() ? o.label : human(o.label) }))} onChange={(x) => set(x ?? undefined)} />
       case 'number': return <Input data-action="automations.step-field.value-6" {...p} type="number" step="any" value={s} onChange={(e) => set(e.target.value === '' ? undefined : Number(e.target.value))} />
       case 'time': return <Input data-action="automations.step-field.value-7" {...p} type="time" value={s} onChange={(e) => set(e.target.value || undefined)} />

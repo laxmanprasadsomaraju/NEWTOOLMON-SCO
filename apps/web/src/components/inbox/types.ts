@@ -1,4 +1,4 @@
-export type Note = { id: string; kind: string; title: string; body?: string | null; object_type?: string | null; object_id?: string | null; url?: string | null; read_at?: string | null; snoozed_until?: string | null; archived_at?: string | null; created_at: string; created_by?: string | null }
+export type Note = { id: string; kind: string; title: string; body?: string | null; object_type?: string | null; object_id?: string | null; url?: string | null; read_at?: string | null; snoozed_until?: string | null; archived_at?: string | null; created_at: string; created_by?: string | null; /** how many times it said so, when repeats are one line */ count?: number; earlier?: { title: string; at: string }[] | null }
 export type Tab = 'all' | 'unread' | 'mentions' | 'assigned' | 'snoozed' | 'archive' | 'approvals'
 const asleep = (n: Note, now: number) => !!n.snoozed_until && Date.parse(n.snoozed_until) > now
 /** The server may or may not have applied the tab already, so the rule lives here once. */

@@ -56,6 +56,14 @@ async fn value_h(ctx: Ctx, Path(key): Path<String>, Params(p): Params<Q>) -> Res
     Ok(Json(v))
 }
 
+/// A metric's name and what it is now, as the caller sees it.
+pub async fn current(tx: &mut Tx, key: &str) -> Result<(String, Value)> {
+    tx.who.need(Module::Ontology, Access::Read)?;
+    let (name, source, measure, filter): (String, String, Value, Value) = sqlx::query_as("select name, source, measure, filter from metrics where key = $1 and deleted_at is null").bind(key).fetch_optional(&mut *tx.c).await?.ok_or_else(|| not_found("metric"))?;
+    let measure: Measure = serde_json::from_value(measure).map_err(|e| Error::Bad(format!("This metric's measure is invalid: {e}")))?;
+    let mut v = run(tx, &Query { source, measure, group_by: vec![], filter: if filter.is_null() { json!({}) } else { filter }, limit: None, sort: None, include_subitems: false }).await?;
+    Ok((name, v["rows"][0]["value"].take()))
+}
 /// Metrics every organisation starts with.
 pub async fn seed(tx: &mut Tx) -> Result<()> {
     let issued = json!({"and": [{"field": "kind", "op": "in", "value": ["invoice", "prepayment_invoice", "credit_note"]}, {"field": "status", "op": "not_in", "value": ["draft", "pending_approval", "approved", "void"]}]});

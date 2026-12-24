@@ -117,3 +117,6 @@ Portal answers are built field by field with system rights after a seat check, a
 
 ## [2026-12-23] reports | An emailed report is computed once per reader
 Recipients differ in what they may see, so the figures are worked out as each of them. Someone who may not see the subject gets no mail at all.
+
+## [2026-12-24] interface | Ids are written into the source, never derived
+Deriving ids from labels would break automation with every wording or language change. `tools/ui-ids.mjs` writes one once; the static check finds missing and reused ids, the browser audit finds controls that need a row or value to be told apart.

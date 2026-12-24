@@ -12,11 +12,13 @@ pub fn absolute(path: &str) -> String { format!("{}{path}", PUBLIC_URL.get().map
 pub enum Purpose { /** Codes and account security: always goes out. */ Essential, /** About something the person is part of: an invitation, an invoice. */ Transactional, #[default] Other }
 impl Purpose { pub fn key(self) -> &'static str { match self { Self::Essential => "essential", Self::Transactional => "transactional", Self::Other => "other" } } }
 
+/// Columns, each with whether it holds numbers, and the rows.
+pub type Table = (Vec<(String, bool)>, Vec<Vec<String>>);
 #[derive(Default)]
 pub struct Mail<'a> {
     pub to: &'a str, pub subject: &'a str, pub heading: &'a str, pub body: &'a str, pub button: Option<(&'a str, &'a str)>,
     /// Column headings (and whether they hold figures) with rows, shown under the text.
-    pub table: Option<(Vec<(String, bool)>, Vec<Vec<String>>)>,
+    pub table: Option<Table>,
     /// Contains a link that signs someone in: hidden from admins and erased once sent.
     pub sensitive: bool, pub related: Option<(&'a str, Uuid)>,
     pub purpose: Purpose,

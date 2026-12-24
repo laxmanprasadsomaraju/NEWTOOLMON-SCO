@@ -50,7 +50,8 @@ async fn compute(tx: &mut Tx, r: &Value) -> Result<Value> {
     if let (Some((a, z)), Some(k)) = (span, s["date_field"].as_str()) { let z = if k.ends_with("_at") { json!(format!("{z}T23:59:59Z")) } else { json!(z) }; with.push(json!({"field": k, "op": "between", "value": [a, z]})); }
     if let (Some(u), Some(k)) = (users, s["person_field"].as_str()) { with.push(json!({"field": k, "op": "in", "value": u})); }
     if let Some(p) = f["project_id"].as_str() { with.push(json!({"field": if source == "projects" { "id" } else { "project_id" }, "op": "eq", "value": p})); }
-    let all = |own: &Value| { let mut l = with.clone(); if own.as_object().is_some_and(|m| !m.is_empty()) { l.push(own.clone()); } if l.is_empty() { json!({}) } else { json!({"and": l}) } };
+    let all = |own: &Value| { let mut l = with.clone(); if own.as_object().is_some_and(|m| !m.is_empty()) { l.push(own.clone()); }
+        if l.is_empty() { json!({}) } else { json!({"and": l}) } };
     let mut out = if let Some(name) = s["report"]["name"].as_str() {
         let id = |v: &Value| v.as_str().and_then(|x| x.parse().ok()); let one = users.filter(|u| u.len() == 1).and_then(|u| id(&u[0]));
         reports::build(tx, name, reports::Q::of(span, s["report"]["group_by"].as_str(), id(&f["project_id"]), one)).await?

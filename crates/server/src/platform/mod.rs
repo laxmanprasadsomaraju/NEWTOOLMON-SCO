@@ -94,7 +94,8 @@ pub async fn need_board_editor(tx: &mut Tx, board: Uuid) -> Result<()> {
 
 /// Another active member, with the rights they hold right now. `None` once they have left.
 pub async fn member(tx: &mut Tx, user: Uuid) -> Result<Option<Who>> {
-    let row: Option<(String, Vec<String>, String, Vec<Uuid>, Vec<Uuid>)> = sqlx::query_as("select role, grants || bundle_grants, reach, reach_companies, reach_projects from memberships where user_id = $1 and org_id = cur_org() and active").bind(user).fetch_optional(&mut *tx.c).await?;
+    type Seat = (String, Vec<String>, String, Vec<Uuid>, Vec<Uuid>);
+    let row: Option<Seat> = sqlx::query_as("select role, grants || bundle_grants, reach, reach_companies, reach_projects from memberships where user_id = $1 and org_id = cur_org() and active").bind(user).fetch_optional(&mut *tx.c).await?;
     Ok(row.map(|(role, grants, kind, companies, projects)| Who { org: tx.who.org, user: Some(user), role, grants, source: tx.who.source, depth: tx.who.depth, system: false, reach: crate::ctx::Reach { kind, companies, projects } }))
 }
 /// As [`visible_in_history`], asked on behalf of someone else in the same organisation.

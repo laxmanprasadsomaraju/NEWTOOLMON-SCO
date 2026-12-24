@@ -142,7 +142,8 @@ async fn decide(ctx: Ctx, Path(id): Path<Uuid>, Json(b): Json<Decision>) -> Resu
 async fn post_message(tx: &mut Tx, user: Uuid, p: (Uuid, &str), b: Message, from_client: bool) -> Result<Value> {
     let body = b.body.trim(); let mut ids = b.file_ids; ids.sort(); ids.dedup();
     if body.is_empty() && ids.is_empty() { return field("body", "Write something, or attach a file"); }
-    if body.chars().count() > 10_000 { return field("body", "Keep it under 10,000 characters"); } if ids.len() > 20 { return field("file_ids", "Attach up to 20 files at a time"); }
+    if body.chars().count() > 10_000 { return field("body", "Keep it under 10,000 characters"); }
+    if ids.len() > 20 { return field("file_ids", "Attach up to 20 files at a time"); }
     // Only loose uploads of one's own: attaching by id must not publish somebody else's file.
     let own: i64 = sqlx::query_scalar("select count(*) from files where id = any($1) and created_by = $2 and object_type is null and deleted_at is null").bind(&ids).bind(user).fetch_one(&mut *tx.c).await?;
     if own != ids.len() as i64 { return field("file_ids", "Upload the file again to send it"); }
@@ -263,7 +264,8 @@ async fn invite(ctx: Ctx, Path(id): Path<Uuid>, Json(b): Json<Invite>) -> Result
     let decide = b.decide && b.finance;
     let member: Option<(Uuid, String, bool)> = sqlx::query_as("select u.id, m.role, m.active from memberships m join users u on u.id = m.user_id where m.org_id = cur_org() and lower(u.email) = $1").bind(&email).fetch_optional(&mut *tx.c).await?;
     if let Some((user, role, active)) = member {
-        if role != "guest" { return field("email", "That person is on your team. Clients need an address of their own."); } if !active { return field("email", "That person's account is deactivated. Activate it in Members first."); }
+        if role != "guest" { return field("email", "That person is on your team. Clients need an address of their own."); }
+        if !active { return field("email", "That person's account is deactivated. Activate it in Members first."); }
         sqlx::query("insert into portal_people (user_id, company_id, finance, decide, project_ids) values ($1, $2, $3, $4, $5) on conflict (org_id, user_id, company_id) do update set finance = excluded.finance, decide = excluded.decide, project_ids = excluded.project_ids").bind(user).bind(id).bind(b.finance).bind(decide).bind(&b.project_ids).execute(&mut *tx.c).await?;
         platform::audit(&mut tx, "created", "portal_access", user, &email, json!({"company_id": id})).await?; tx.commit().await?;
         return Ok((StatusCode::CREATED, Json(json!({"user_id": user, "email": email}))));

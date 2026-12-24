@@ -40,7 +40,7 @@ export function Bundles() {
   if (!q.data) return <Skeleton className="h-64" />
   const used = new Set(q.data.map((b) => b.name.toLowerCase())), starters = STARTERS.filter((s) => !used.has(s.name.toLowerCase()))
   return <div className="grid gap-6">
-    <div className="flex flex-wrap items-start gap-3"><p className="min-w-64 flex-1 max-w-prose text-sm text-ink-2">A bundle is a set of permissions, plus which clients they cover. Give it to people or whole teams. Someone with several gets everything they add up to.</p><Button data-action="settings.bundles.new-bundle" variant="primary" icon={Plus} onClick={() => setEdit({ draft: blank })}>New bundle</Button></div>
+    <div className="flex flex-wrap items-start gap-3"><p className="mr-auto min-w-64 max-w-prose flex-1 text-sm text-ink-2">A bundle is a set of permissions, plus which clients they cover. Give it to people or whole teams. Someone with several gets everything they add up to.</p><Button data-action="settings.bundles.new-bundle" variant="primary" icon={Plus} onClick={() => setEdit({ draft: blank })}>New bundle</Button></div>
     {!q.data.length ? <Empty icon={KeyRound} title="No bundles yet" body="Start from one of the common jobs below, or build your own." /> : <ul className="divide-y divide-line border-y border-line">{q.data.map((b) => {
       const people = members.filter((m) => b.user_ids.includes(m.user_id)), via = teams.filter((t) => b.team_ids.includes(t.id))
       return <li key={b.id} data-item={b.id} className="flex items-start gap-3 py-3"><span className="mt-1.5 size-3 shrink-0 rounded-full" style={{ background: b.color }} /><div className="min-w-0 flex-1"><p className="font-medium">{b.name}</p>{b.description && <p className="text-sm text-ink-2">{b.description}</p>}

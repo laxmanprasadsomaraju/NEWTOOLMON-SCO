@@ -36,7 +36,7 @@ const value = (v: unknown, options?: { id?: string; value?: string; label: strin
 /** One step as a phrase, using the board's own names where they are known: "Set status: Stage to Done". */
 export function phrase(step: Step, spec: Spec | undefined, def?: BoardDef): string {
   if (!spec) return human(step.type); const col = def?.columns.find((c) => c.key === step.column), parts: string[] = []
-  if (step.column) parts.push(col?.name ?? human(String(step.column))); if (step.group_id) parts.push(def?.groups.find((g) => g.id === step.group_id)?.name ?? '')
+  const column = step.column ? col?.name ?? human(String(step.column)) : ''; if (column && !spec.label.toLowerCase().split(' ').includes(column.toLowerCase())) parts.push(column); if (step.group_id) parts.push(def?.groups.find((g) => g.id === step.group_id)?.name ?? '')
   const to = step.to ?? step.value; if (!blank(to) && ['set_status', 'set_column', 'status_changed', 'column_changed', 'record_changed'].includes(step.type)) parts.push(`to ${value(to, col?.settings.options)}`)
   if (step.type === 'every') return `Every ${Number(step.interval) > 1 ? `${step.interval} ${step.unit}s` : step.unit ?? ''}${step.at ? ` at ${step.at}` : ''}`
   if (step.type === 'date_arrives') { const n = Number(step.offset_days ?? 0); return `${n ? `${Math.abs(n)} ${Math.abs(n) === 1 ? 'day' : 'days'} ${n < 0 ? 'before' : 'after'}` : 'On'} ${col?.name ?? 'a date'}` }

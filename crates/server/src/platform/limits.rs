@@ -29,7 +29,7 @@ impl Limits {
 
 /// Who is on the other end of the connection. Never fails, so public routes can use it.
 #[derive(Debug, Clone)]
-pub struct Client { pub ip: String, pub agent: Option<String> }
+pub struct Client { pub ip: String, pub agent: Option<String>, /** False when a proxy we don't trust says whom it speaks for: then everybody seems to come from the proxy. */ pub known: bool }
 impl<S> FromRequestParts<S> for Client where App: FromRef<S>, S: Send + Sync {
     type Rejection = std::convert::Infallible;
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
@@ -38,8 +38,9 @@ impl<S> FromRequestParts<S> for Client where App: FromRef<S>, S: Send + Sync {
         let trusted = cfg.proxy_secret.as_deref().zip(head("x-proxy-secret")).is_some_and(|(want, got)| Sha256::digest(want).ct_eq(&Sha256::digest(got)).into());
         // The last hop is the one our own proxy saw; anything before it is whatever the client claimed.
         let forwarded = head("x-forwarded-for").filter(|_| trusted).and_then(|h| h.rsplit(',').next()).and_then(|s| s.trim().parse::<IpAddr>().ok());
+        let known = forwarded.is_some() || head("x-forwarded-for").is_none();
         let ip = forwarded.or_else(|| parts.extensions.get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip()));
-        Ok(Client { ip: ip.map_or_else(|| "unknown".into(), |i| i.to_canonical().to_string()), agent: head(header::USER_AGENT.as_str()).map(|s| s.chars().take(300).collect()) })
+        Ok(Client { ip: ip.map_or_else(|| "unknown".into(), |i| i.to_canonical().to_string()), agent: head(header::USER_AGENT.as_str()).map(|s| s.chars().take(300).collect()), known })
     }
 }
 

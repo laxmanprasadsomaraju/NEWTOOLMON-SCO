@@ -2,7 +2,7 @@
 //!
 //! All tenant data is reached through [`Tx`], which pins `app.org_id` for the transaction so that
 //! Postgres row-level security, not handler discipline, is what separates organisations.
-use crate::{config::Config, error::{Error, Result}};
+use crate::{config::Config, error::{Error, Result}, platform::limits::Client, security::Policy};
 use axum::{extract::{FromRef, FromRequestParts}, http::{Method, header, request::Parts}};
 use keystead_core::caps::{self, Access, Module};
 use sha2::{Digest, Sha256};
@@ -16,6 +16,8 @@ pub struct App {
     /// Seals stored secrets; see [`crate::sealed`].
     pub key: crate::sealed::Key,
     pub limits: Arc<crate::platform::limits::Limits>,
+    /// Looks up the records that prove a domain is an organisation's own.
+    pub dns: Arc<dyn crate::security::domains::Txt>,
     /// Raw JSON from Postgres NOTIFY `events`: {id,org_id,verb,object_type,object_id,board_id,actor_id}
     pub live: tokio::sync::broadcast::Sender<Arc<serde_json::Value>>,
 }
@@ -54,12 +56,16 @@ impl Who {
 }
 
 /// A transaction bound to one organisation and actor. Run queries with `&mut *tx.c`.
-pub struct Tx { pub c: Transaction<'static, Postgres>, pub who: Who }
+pub struct Tx {
+    pub c: Transaction<'static, Postgres>, pub who: Who,
+    /// Entries for the security log, chained on at the very end: that takes a lock everyone in the organisation waits for.
+    pub log: Vec<crate::security::log::Line>,
+}
 impl Tx {
     pub async fn begin(pool: &PgPool, who: Who) -> Result<Tx> {
         let mut c = pool.begin().await?;
         who.enter(&mut c).await?;
-        Ok(Tx { c, who })
+        Ok(Tx { c, who, log: vec![] })
     }
     /// Cross-tenant transaction for queue workers only. Never use it to serve a request.
     pub async fn all_orgs(pool: &PgPool) -> Result<Transaction<'static, Postgres>> {
@@ -67,14 +73,24 @@ impl Tx {
         sqlx::query("select set_config('app.system','on',true)").execute(&mut *c).await?;
         Ok(c)
     }
-    pub async fn commit(self) -> Result<()> { Ok(self.c.commit().await?) }
+    pub async fn commit(mut self) -> Result<()> {
+        let org = self.who.org;
+        for l in std::mem::take(&mut self.log) { crate::security::log::write(&mut self.c, org, l).await?; }
+        Ok(self.c.commit().await?)
+    }
 }
+
+/// How the caller proved who they are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Via { Token, Password, Passkey, /** The organisation's own provider. Good for that organisation only. */ Sso }
 
 /// The authenticated caller. Extracting it is what makes a route private.
 #[derive(Clone)]
-pub struct Ctx { pub app: App, pub who: Who, pub user: Uuid, pub session: Option<String> }
+pub struct Ctx { pub app: App, pub who: Who, pub user: Uuid, pub session: Option<String>, pub via: Via, pub client: Client, pub policy: Arc<Policy> }
 impl Ctx {
     pub async fn tx(&self) -> Result<Tx> { Tx::begin(&self.app.pool, self.who.clone()).await }
+    /// Does the organisation's policy let this person make `tokens`, `links`, `guests` or `exports`?
+    pub fn may(&self, what: &str) -> Result<()> { self.policy.may(what, &self.who.role) }
 }
 
 pub fn hash_token(t: &str) -> String { hex::encode(Sha256::digest(t.as_bytes())) }
@@ -85,37 +101,68 @@ pub fn cookie(parts: &Parts, name: &str) -> Option<String> {
         .filter_map(|kv| kv.trim().split_once('=')).find(|(k, _)| *k == name).map(|(_, v)| v.to_string())
 }
 
+/// What a session or token opens: a seat in one organisation, and that organisation's rules.
+#[derive(sqlx::FromRow)]
+struct Seat {
+    user_id: Uuid, org_id: Uuid, role: String, grants: Vec<String>, require_2fa: bool, mfa: bool, reach: String, reach_companies: Vec<Uuid>, reach_projects: Vec<Uuid>, gate: sqlx::types::Json<Policy>,
+    /// Token scope, or how the session was signed in.
+    kind: String, name: String, age: f64, idle: f64,
+}
+const SEAT: &str = "m.user_id, m.org_id, m.role, m.grants || m.bundle_grants as grants, o.require_2fa, u.mfa, m.reach, m.reach_companies, m.reach_projects, org_gate(m.org_id, m.user_id) as gate";
+
 impl<S> FromRequestParts<S> for Ctx where App: FromRef<S>, S: Send + Sync {
     type Rejection = Error;
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self> {
         let app = App::from_ref(state);
+        let Ok(client) = Client::from_request_parts(parts, state).await;
         let safe = matches!(parts.method, Method::GET | Method::HEAD | Method::OPTIONS);
+        let path = parts.uri.path(); let path = path.strip_prefix("/api/v1").unwrap_or(path);
         let bearer = parts.headers.get(header::AUTHORIZATION).and_then(|h| h.to_str().ok()).and_then(|h| h.strip_prefix("Bearer ")).map(str::to_string);
-        type Row = (Uuid, Uuid, String, Vec<String>, String, bool, String, Vec<Uuid>, Vec<Uuid>);
-        let (user, org, role, grants, source, session, needs_2fa, reach) = if let Some(t) = bearer {
-            let row: Option<Row> = sqlx::query_as("update api_tokens t set last_used_at = now() from memberships m join orgs o on o.id = m.org_id join users u on u.id = m.user_id
+        let (seat, session, via) = if let Some(t) = bearer {
+            let seat: Option<Seat> = sqlx::query_as(&format!("update api_tokens t set last_used_at = now() from memberships m join orgs o on o.id = m.org_id join users u on u.id = m.user_id
                 where t.token_hash = $1 and t.revoked_at is null and (t.expires_at is null or t.expires_at > now())
-                  and m.org_id = t.org_id and m.user_id = t.user_id and m.active returning t.user_id, t.org_id, m.role, m.grants || m.bundle_grants, t.scope, o.require_2fa and not u.totp_enabled, m.reach, m.reach_companies, m.reach_projects")
+                  and m.org_id = t.org_id and m.user_id = t.user_id and m.active returning {SEAT}, t.scope as kind, t.name, extract(epoch from now() - t.created_at)::float8 as age, 0::float8 as idle"))
                 .bind(hash_token(&t)).fetch_optional(&app.pool).await?;
-            let (u, o, r, g, scope, n, kind, companies, projects) = row.ok_or(Error::Unauthorized)?;
+            let s = seat.ok_or(Error::Unauthorized)?;
+            // A limit on how long tokens live counts for those made before it was set, too.
+            if s.gate.token_max_days.is_some_and(|d| s.age > d as f64 * 86400.0) { return Err(Error::Unauthorized); }
             // MCP is always POSTed; its tools re-enter the router with the real method, which is checked there.
             // The queries are reads that need a body.
-            let reads = safe || (parts.method == Method::POST && ["/mcp", "/query", "/items/query"].iter().any(|p| parts.uri.path().ends_with(p)));
-            if scope == "read" && !reads { return Err(Error::Forbidden("This token is read-only".into())); }
-            (u, o, r, g, "api", None, n, Reach { kind, companies, projects })
+            let reads = safe || (parts.method == Method::POST && ["/mcp", "/query", "/items/query"].iter().any(|p| path.ends_with(p)));
+            if s.kind == "read" && !reads { return Err(Error::Forbidden("This token is read-only".into())); }
+            (s, None, Via::Token)
         } else {
             let t = cookie(parts, "ks_session").ok_or(Error::Unauthorized)?;
             // CSRF: browsers cannot set this header cross-origin without a CORS preflight, which we never grant.
             if !safe && !parts.headers.contains_key("x-keystead") { return Err(Error::Forbidden("Missing x-keystead header".into())); }
             let h = hash_token(&t);
-            let row: Option<Row> = sqlx::query_as("with seen as (update sessions set last_seen_at = now() where token_hash = $1 and last_seen_at < now() - interval '5 minutes')
-                select s.user_id, s.org_id, m.role, m.grants || m.bundle_grants, '', o.require_2fa and not u.totp_enabled, m.reach, m.reach_companies, m.reach_projects from sessions s join memberships m on m.org_id = s.org_id and m.user_id = s.user_id and m.active join orgs o on o.id = s.org_id join users u on u.id = s.user_id
-                where s.token_hash = $1 and s.expires_at > now()").bind(&h).fetch_optional(&app.pool).await?;
-            let (u, o, r, g, _, n, kind, companies, projects) = row.ok_or(Error::Unauthorized)?;
-            (u, o, r, g, "user", Some(h), n, Reach { kind, companies, projects })
+            let seat: Option<Seat> = sqlx::query_as(&format!("select {SEAT}, s.method as kind, '' as name, extract(epoch from now() - s.created_at)::float8 as age, extract(epoch from now() - s.last_seen_at)::float8 as idle
+                from sessions s join memberships m on m.org_id = s.org_id and m.user_id = s.user_id and m.active join orgs o on o.id = s.org_id join users u on u.id = s.user_id
+                where s.token_hash = $1 and s.expires_at > now()")).bind(&h).fetch_optional(&app.pool).await?;
+            let s = seat.ok_or(Error::Unauthorized)?;
+            if s.gate.over(s.age, s.idle) {
+                sqlx::query("delete from sessions where token_hash = $1").bind(&h).execute(&app.pool).await?;
+                return Err(Error::Unauthorized);
+            }
+            // A page left open keeps asking for news. That isn't somebody working, so it doesn't keep the session alive.
+            let unattended = path == "/events/stream" || parts.headers.contains_key("x-keystead-idle");
+            if !unattended && s.idle > 60.0 { sqlx::query("update sessions set last_seen_at = now() where token_hash = $1").bind(&h).execute(&app.pool).await?; }
+            let via = match s.kind.as_str() { "sso" => Via::Sso, "passkey" => Via::Passkey, _ => Via::Password };
+            (s, Some(h), via)
         };
-        // The organisation insists on two-factor: until it is set up, only the screens that set it up work.
-        if needs_2fa && !crate::platform::account::allowed_without_2fa(parts.uri.path()) { return Err(Error::Forbidden("Your organisation requires two-factor authentication. Set it up to continue.".into())); }
-        Ok(Ctx { app, user, session, who: Who { org, user: Some(user), role, grants, source, depth: 0, system: false, reach } })
+        let leaving = path == "/auth/logout" || path == "/auth/switch-org";
+        if !leaving && !seat.gate.admits(&client.ip, &seat.role) {
+            crate::security::refused(&app, &seat.org_id, seat.user_id, &client, "network");
+            return Err(Error::Forbidden(crate::security::NETWORK.into()));
+        }
+        // Once single sign-on is required, other sessions end. Owners keep a way in for the day the provider is down.
+        let glass = seat.gate.must_sso && matches!(via, Via::Password | Via::Passkey);
+        if glass && seat.role != "owner" && !leaving { return Err(Error::Unauthorized); }
+        // The organisation insists on two-factor: until it is set up, only the screens that set it up work. Its provider sees to that itself.
+        let needs_2fa = (seat.require_2fa || glass) && !seat.mfa && via != Via::Sso;
+        if needs_2fa && !crate::platform::account::allowed_without_2fa(path) { return Err(Error::Forbidden("Your organisation requires two-factor authentication. Set it up to continue.".into())); }
+        crate::security::remember(&client, (via == Via::Token).then_some(seat.name.as_str()));
+        let source = if via == Via::Token { "api" } else { "user" };
+        Ok(Ctx { app, user: seat.user_id, session, via, client, policy: Arc::new(seat.gate.0), who: Who { org: seat.org_id, user: Some(seat.user_id), role: seat.role, grants: seat.grants, source, depth: 0, system: false, reach: Reach { kind: seat.reach, companies: seat.reach_companies, projects: seat.reach_projects } } })
     }
 }

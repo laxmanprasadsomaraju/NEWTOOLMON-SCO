@@ -9,6 +9,8 @@ pub struct Config {
     pub proxy_secret: Option<String>,
     /// Encrypts stored secrets. Without it a key is generated in `data_dir`.
     pub secret_key: Option<String>,
+    /// Hosts (with a port, unless it is the usual one) of sign-in servers inside the operator's own network. Only single sign-on may reach them.
+    pub sso_private_hosts: Vec<String>,
     /// Lets webhooks and importers reach private addresses. Development and tests only.
     pub allow_private_egress: bool,
 }
@@ -25,6 +27,7 @@ impl Config {
             open_signup: flag("OPEN_SIGNUP", false),
             smtp_url: var("SMTP_URL"), mail_from: var("MAIL_FROM").unwrap_or_else(|| "keystead@localhost".into()),
             proxy_secret: var("PROXY_SECRET"), secret_key: var("SECRET_KEY"),
+            sso_private_hosts: var("SSO_PRIVATE_HOSTS").map(|v| v.split(',').map(|h| h.trim().to_lowercase()).filter(|h| !h.is_empty()).collect()).unwrap_or_default(),
             allow_private_egress: flag("ALLOW_PRIVATE_EGRESS", false),
             public_url,
         })

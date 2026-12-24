@@ -17,6 +17,7 @@ pub mod platform;
 pub mod portal;
 pub mod privacy;
 pub mod sealed;
+pub mod security;
 pub mod seed;
 pub mod sqlfilter;
 
@@ -41,8 +42,9 @@ pub async fn connect(cfg: config::Config) -> Result<App> {
     let _ = platform::mail::PUBLIC_URL.set(cfg.public_url.clone());
     let key = sealed::key(cfg.secret_key.as_deref(), &cfg.data_dir)?;
     let (live, _) = tokio::sync::broadcast::channel(4096);
+    let _ = security::log::KEY.set(security::log::key(&key));
     let http = reqwest::Client::builder().timeout(std::time::Duration::from_secs(30)).redirect(reqwest::redirect::Policy::none()).user_agent("Keystead").build()?;
-    let app = App { limits: Default::default(), pool, cfg: Arc::new(cfg), http, live, key };
+    let app = App { limits: Default::default(), pool, cfg: Arc::new(cfg), http, live, key, dns: Arc::new(security::domains::Dns) };
     sealed::migrate(&app).await?;
     Ok(app)
 }
@@ -64,6 +66,7 @@ pub fn spawn_workers(app: &App) {
     automation::spawn(app);
     privacy::spawn(app);
     agreements::spawn(app);
+    security::spawn(app);
     tokio::spawn(business::jobs::run(app.clone()));
 }
 
@@ -81,10 +84,11 @@ pub fn router(app: App) -> Router {
         .merge(business::routes())
         .merge(insight::routes())
         .merge(portal::routes())
-        .merge(privacy::routes());
+        .merge(privacy::routes())
+        .merge(security::routes());
     let api = api.layer(axum::middleware::map_response(plain_refusal));
     // Last: MCP tools call back into every route merged above.
-    let api = mcp::attach(app.clone(), api.with_state(app));
+    let api = mcp::attach(app.clone(), api.with_state(app)).layer(axum::middleware::from_fn(security::origin));
     Router::new().nest("/api/v1", api)
         .layer(DefaultBodyLimit::max(10 * 1024 * 1024))
         .layer(SetResponseHeaderLayer::if_not_present(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff")))

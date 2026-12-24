@@ -13,7 +13,7 @@ use uuid::Uuid;
 #[derive(Default, Deserialize)] #[serde(default)] pub struct Share { password: Option<String>, expires_at: Option<DateTime<Utc>> }
 /// Always a new address. Without `password` the old password stays; an empty one removes it.
 pub async fn share_h(ctx: Ctx, Path(id): Path<Uuid>, Json(b): Json<Share>) -> Result<Json<Value>> {
-    if b.expires_at.is_some_and(|t| t <= Utc::now()) { return field("expires_at", "Pick a time in the future"); }
+    ctx.may("links")?; if b.expires_at.is_some_and(|t| t <= Utc::now()) { return field("expires_at", "Pick a time in the future"); }
     let set = b.password.is_some(); let hash = match b.password.filter(|p| !p.is_empty()) { Some(p) if p.chars().count() < 6 || p.len() > 256 => return field("password", "Use 6 characters or more"), Some(p) => Some(auth::hash_secret(p).await?), None => None };
     let mut tx = ctx.tx().await?; own_room(&mut tx, Some(id)).await?; let token = new_token("");
     let protected: bool = sqlx::query_scalar("insert into room_links (room_id, token_hash, password_hash, expires_at) values ($1, $2, $3, $4) on conflict (room_id) do update set token_hash = excluded.token_hash, password_hash = case when $5 then excluded.password_hash else room_links.password_hash end, expires_at = excluded.expires_at, attempts = 0, grant_hash = null, created_at = now() returning password_hash is not null")
@@ -21,7 +21,7 @@ pub async fn share_h(ctx: Ctx, Path(id): Path<Uuid>, Json(b): Json<Share>) -> Re
     log(&mut tx, "shared", id).await?; tx.commit().await?; Ok(Json(json!({"url": format!("{}/room/{token}", ctx.app.cfg.public_url.trim_end_matches('/')), "has_password": protected, "expires_at": b.expires_at})))
 }
 pub async fn unshare_h(ctx: Ctx, Path(id): Path<Uuid>) -> Result<StatusCode> { let mut tx = ctx.tx().await?; own_room(&mut tx, Some(id)).await?; sqlx::query("delete from room_links where room_id = $1").bind(id).execute(&mut *tx.c).await?; log(&mut tx, "unshared", id).await?; tx.commit().await?; Ok(StatusCode::NO_CONTENT) }
-async fn log(tx: &mut Tx, verb: &str, id: Uuid) -> Result<()> { let t: String = sqlx::query_scalar("select name from rooms where id = $1").bind(id).fetch_one(&mut *tx.c).await?; crate::events::emit(tx, crate::events::Ev { verb, object_type: "room", object_id: id, board_id: None, title: Some(&t), data: json!({}) }).await.map(|_| ()) }
+async fn log(tx: &mut Tx, verb: &str, id: Uuid) -> Result<()> { let t: String = sqlx::query_scalar("select name from rooms where id = $1").bind(id).fetch_one(&mut *tx.c).await?; crate::platform::audit(tx, verb, "room", id, &t, json!({})).await.map(|_| ()) }
 pub async fn activity_h(ctx: Ctx, Path(id): Path<Uuid>) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?; crate::crud::fetch(&mut tx, crate::crud::resource("rooms")?, id).await?;
     let share: Option<Value> = sqlx::query_scalar("select jsonb_build_object('has_password', password_hash is not null, 'expires_at', expires_at, 'created_at', created_at, 'locked', attempts >= 50) from room_links where room_id = $1").bind(id).fetch_optional(&mut *tx.c).await?;
@@ -52,7 +52,7 @@ struct Visit { tx: Tx, room: Room, unlocked: bool, hash: Option<String>, ip: Opt
 fn jar(id: Uuid) -> String { format!("ks_room_{}", id.simple()) }
 async fn enter(app: &App, client: &Client, h: &HeaderMap, token: &str) -> Result<Visit> {
     app.limits.take("room", &client.ip, 600, 900)?; let hash = hash_token(token);
-    let mut c = Tx::all_orgs(&app.pool).await?; let org: Option<Uuid> = sqlx::query_scalar("select org_id from room_links where token_hash = $1").bind(&hash).fetch_optional(&mut *c).await?; drop(c);
+    let mut c = Tx::all_orgs(&app.pool).await?; let org: Option<Uuid> = sqlx::query_scalar("select org_id from room_links where token_hash = $1 and org_gate(org_id, null)->>'links' <> 'nobody'").bind(&hash).fetch_optional(&mut *c).await?; drop(c);
     let Some(org) = org else { app.limits.take("room_unknown", &client.ip, 30, 900)?; return Err(not_found("room")) };
     let mut tx = Tx::begin(&app.pool, Who::system(org, "form")).await?;
     type L = (Uuid, Option<String>, Option<DateTime<Utc>>, Option<String>, Option<DateTime<Utc>>);

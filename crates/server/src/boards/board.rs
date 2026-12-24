@@ -45,14 +45,19 @@ fn prefix(b: &Map<String, Value>) -> Result<Option<String>> { match b.get("key_p
 
 pub async fn create(tx: &mut Tx, body: Value) -> Result<Value> {
     tx.who.need(Module::Work, Access::Write)?;
-    let body = object(body)?;
-    let Some(name) = text_of(&body, "name", 200)? else { return field("name", "Enter a name") };
-    let workspace = match id_of(&body, "workspace_id")?.flatten() { Some(w) => w, None => sqlx::query_scalar("select id from workspaces where deleted_at is null and visibility = 'open' order by position, created_at limit 1").fetch_optional(&mut *tx.c).await?.ok_or_else(|| Error::Field { field: "workspace_id".into(), message: "Choose a workspace".into() })? };
-    let folder = id_of(&body, "folder_id")?.flatten(); place(tx, workspace, folder).await?;
     let (content, builtin) = match body.get("template").and_then(Value::as_str).filter(|t| !t.is_empty()) {
         None => (templates::default(), true),
         Some(t) => match templates::builtin(t) { Some(c) => (c, true), None => { let id = Uuid::parse_str(t).map_err(|_| Error::Field { field: "template".into(), message: "Unknown template".into() })?; (sqlx::query_scalar("select content from templates where id = $1 and kind = 'board' and deleted_at is null").bind(id).fetch_optional(&mut *tx.c).await?.ok_or_else(|| Error::Field { field: "template".into(), message: "Unknown template".into() })?, false) } },
     };
+    create_from(tx, body, content, builtin).await
+}
+/// A board made of the given content. `ours` content must be right in every detail; other content keeps what fits.
+pub async fn create_from(tx: &mut Tx, body: Value, content: Value, ours: bool) -> Result<Value> {
+    tx.who.need(Module::Work, Access::Write)?;
+    let body = object(body)?;
+    let Some(name) = text_of(&body, "name", 200)? else { return field("name", "Enter a name") };
+    let workspace = match id_of(&body, "workspace_id")?.flatten() { Some(w) => w, None => sqlx::query_scalar("select id from workspaces where deleted_at is null and visibility = 'open' order by position, created_at limit 1").fetch_optional(&mut *tx.c).await?.ok_or_else(|| Error::Field { field: "workspace_id".into(), message: "Choose a workspace".into() })? };
+    let folder = id_of(&body, "folder_id")?.flatten(); place(tx, workspace, folder).await?;
     let mut head = content["board"].as_object().cloned().unwrap_or_default();
     for (k, v) in &body { if !v.is_null() { head.insert(k.clone(), v.clone()); } }
     let ot = id_of(&head, "object_type_id")?.flatten(); if let Some(o) = ot && !crud::check_ref(tx, "object_types", o).await? { return field("object_type_id", "That object type doesn't exist"); }
@@ -60,7 +65,7 @@ pub async fn create(tx: &mut Tx, body: Value) -> Result<Value> {
     let id: Uuid = sqlx::query_scalar("insert into boards (name, description, workspace_id, folder_id, icon, color, visibility, item_name, key_prefix, object_type_id, settings, position) values ($1,$2,$3,$4,coalesce($5,'table'),coalesce($6,'#5b5bd6'),coalesce($7,'main'),coalesce($8,'Item'),coalesce($9,'T'),$10,$11,(select coalesce(max(position), 0) + 1 from boards)) returning id")
         .bind(&name).bind(head.get("description").and_then(Value::as_str)).bind(workspace).bind(folder).bind(text_of(&head, "icon", 60)?).bind(color_of(&head, "color")?).bind(visibility(&head)?).bind(text_of(&head, "item_name", 60)?).bind(prefix(&head)?).bind(ot).bind(settings).fetch_one(&mut *tx.c).await?;
     say(tx, "created", id, &name, json!({"template": body.get("template")})).await?;
-    fill(tx, id, &content, if builtin { Fill::Builtin } else { Fill::Saved }, body.get("with_items") != Some(&Value::Bool(false))).await?;
+    fill(tx, id, &content, if ours { Fill::Builtin } else { Fill::Saved }, body.get("with_items") != Some(&Value::Bool(false))).await?;
     one(tx, id).await
 }
 fn check_settings(s: &Value) -> Result<()> {

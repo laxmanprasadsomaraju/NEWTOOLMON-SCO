@@ -199,6 +199,7 @@ async fn unblocked(tx: &mut Tx, id: Uuid, board: Uuid, cols: &[Column]) -> Resul
 /// Tells people that something became theirs, and keeps those involved subscribed.
 async fn assigned(tx: &mut Tx, ev: &Event, item: Option<&Value>) -> Result<()> {
     if !matches!(ev.verb.as_str(), "created" | "updated") { return Ok(()); }
+    if ev.object_type == "project_member" { return joined(tx, ev).await; }
     let mut refs = vec![];
     if item.is_some() && let Some(b) = ev.board_id {
         if ev.verb == "created" && let Some(a) = ev.actor_id { notify::subscribe(tx, a, "item", ev.object_id).await?; }
@@ -214,6 +215,19 @@ async fn assigned(tx: &mut Tx, ev: &Event, item: Option<&Value>) -> Result<()> {
     let title = format!("{} assigned you to {}", by.as_deref().unwrap_or("An automation"), ev.title.as_deref().unwrap_or("something"));
     for u in &people { notify::subscribe(tx, *u, &ev.object_type, ev.object_id).await?; }
     notify::notify(tx, &people, Notice { kind: "assigned", title: &title, body: None, object_type: &ev.object_type, object_id: ev.object_id }).await?;
+    Ok(())
+}
+
+/// Being put on a project is said with the project's name and the role, and opens the project.
+async fn joined(tx: &mut Tx, ev: &Event) -> Result<()> {
+    let user = if ev.verb == "created" { &ev.data["after"]["user_id"] } else { &ev.data["changes"]["user_id"]["to"] };
+    let Some(user) = user.as_str().and_then(|u| u.parse::<Uuid>().ok()).filter(|u| Some(*u) != ev.actor_id) else { return Ok(()) };
+    let found: Option<(Uuid, String, Option<String>)> = sqlx::query_as("select p.id, p.name, r.name from project_members m join projects p on p.id = m.project_id and p.deleted_at is null left join job_roles r on r.id = m.job_role_id where m.id = $1 and m.user_id = $2 and m.deleted_at is null").bind(ev.object_id).bind(user).fetch_optional(&mut *tx.c).await?;
+    let Some((project, name, role)) = found else { return Ok(()) };
+    let by: Option<String> = sqlx::query_scalar("select name from users where id = $1").bind(ev.actor_id).fetch_optional(&mut *tx.c).await?;
+    let title = format!("{} put you on {name}{}", by.as_deref().unwrap_or("An automation"), role.map(|r| format!(" as {r}")).unwrap_or_default());
+    notify::subscribe(tx, user, "project", project).await?;
+    notify::notify(tx, &[user], Notice { kind: "assigned", title: &title, body: None, object_type: "project", object_id: project }).await?;
     Ok(())
 }
 

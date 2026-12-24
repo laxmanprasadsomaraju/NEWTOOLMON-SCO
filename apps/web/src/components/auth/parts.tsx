@@ -20,4 +20,4 @@ export function PasswordInput({ className, ...p }: ComponentProps<'input'>) {
   const [show, setShow] = useState(false)
   return <div className="relative"><Input data-action="auth.parts.show-text-password" {...p} type={show ? 'text' : 'password'} className={cn('pr-9', className)} /><button data-action="auth.parts.hide-password" type="button" onClick={() => setShow(!show)} aria-pressed={show} aria-label={show ? 'Hide password' : 'Show password'} className="absolute inset-y-0 right-0 grid w-9 place-items-center text-ink-3 hover:text-ink">{show ? <EyeOff className="size-4" /> : <Eye className="size-4" />}</button></div>
 }
-export const TextLink = ({ href, children, ...a }: { 'data-action'?: string; href: string; children: ReactNode }) => <Link data-action="auth.parts.link" {...a} href={href} className="font-medium text-accent hover:underline">{children}</Link>
+export const TextLink = ({ href, children, ...a }: { 'data-action'?: string; href: string; children: ReactNode }) => <Link data-action="auth.parts.link" {...a} href={href} className="font-medium link">{children}</Link>

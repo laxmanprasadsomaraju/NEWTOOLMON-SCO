@@ -82,7 +82,7 @@ export type Agg = { columns: { key: string }[]; rows: (Row | unknown[])[] }
 export function useAgg(source: string, field: string, group: string, filter?: object, enabled = true) {
   return useQuery({ queryKey: [source, 'agg', field, group, filter], enabled, queryFn: async () => { const r = await api.post<Agg>('/query', { source, measure: { agg: 'sum', field }, group_by: [{ field: group }], filter, limit: 1000 }); const [a, b] = [r.columns[0]!.key, r.columns.at(-1)!.key]; return r.rows.map((x): [string, number] => (Array.isArray(x) ? [String(x[0]), Number(x.at(-1) ?? 0)] : [String(x[a]), Number(x[b] ?? 0)])) } })
 }
-export const Back = ({ href, children }: { href: string; children: ReactNode }) => <Link data-action="business.back.link" href={href} className="text-accent hover:underline">{children}</Link>
+export const Back = ({ href, children }: { href: string; children: ReactNode }) => <Link data-action="business.back.link" href={href} className="link">{children}</Link>
 /** Page for a module: says plainly when someone has no access instead of failing request by request. */
 export function Gate({ module, title, children }: { module: Module; title: string; children: ReactNode }) {
   const me = useMe(); const can = useCan()

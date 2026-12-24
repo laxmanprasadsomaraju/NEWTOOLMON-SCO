@@ -1,11 +1,12 @@
 'use client'
 import { usePathname } from 'next/navigation'
-import { ArrowRight, CircleHelp, Eye, X } from 'lucide-react'
+import { ArrowRight, Crosshair, CircleHelp, Eye, X } from 'lucide-react'
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import guides from '@/content/guides.json'
 import { usePage } from '@/lib/page'
 import { useUserSetting } from '@/lib/user-settings'
+import { showNames } from '@/components/shell/names'
 import { Button, Drawer, IconButton, Tip } from '@/components/ui'
 import type { UseCase } from './use-cases'
 
@@ -31,7 +32,7 @@ export function PageHelp() {
         {!!g?.steps.length && <section><h3 className="mb-1 text-sm">What you can do here</h3><ol className="divide-y divide-line">{g.steps.map((s, i) => <li key={s.text} data-item={i} className="flex items-start gap-3 py-2.5 text-sm"><span className="w-4 shrink-0 text-ink-3 tabular-nums">{i + 1}</span><span className="flex-1">{s.text}</span>{s.at && here.has(s.at) && <Button data-action="shell.page-help.show-me" size="sm" icon={Eye} onClick={() => { setOpen(false); showTour([s]) }}>Show me</Button>}</li>)}</ol>
           {here.size > 1 && <Button data-action="shell.page-help.tour" className="mt-3" variant="primary" onClick={() => { setOpen(false); showTour(g.steps) }}>Show me around</Button>}</section>}
         {!!cases.length && <section><h3 className="mb-1 text-sm">Step by step, with pictures</h3><ul className="divide-y divide-line">{cases.map((c) => <li key={c.id} data-item={c.id}><Link data-action="shell.page-help.use-case" href={`/help/how-to/${c.id}`} className="flex items-center gap-2 py-2.5 text-sm hover:text-accent-ink"><span className="flex-1">{c.title}</span><ArrowRight className="size-3.5 text-ink-3" /></Link></li>)}</ul></section>}
-        <Link data-action="shell.page-help.all" href="/help" className="text-sm text-accent-ink hover:underline">Open the help centre</Link></div></Drawer></>
+        <Link data-action="shell.page-help.all" href="/help" className="text-sm link">Open the help centre</Link><Button data-action="shell.page-help.names" icon={Crosshair} className="justify-self-start" onClick={() => { setOpen(false); showNames() }}>Show element names</Button></div></Drawer></>
 }
 export function PageTip() {
   const page = useGuidePage(), g = guideFor(page), [tips, save] = useUserSetting<Tips>('tips'), [has, setHas] = useState(false)

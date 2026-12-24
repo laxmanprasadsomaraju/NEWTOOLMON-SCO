@@ -17,6 +17,7 @@ Everything a person or an agent can click or fill in has a permanent id, so auto
 - `data-item="<id>"` on the row, card or list entry around it: which of many. `[data-item="<uuid>"] [data-action="records.edit"]` is one button.
 - `data-value` says which option, tab or column a repeated control stands for; a link is told apart by its `href`.
 - `data-region`: an open dialog or panel. Its buttons are `<id>.confirm`, `.cancel` and `.close`.
+- `data-region` also names the parts every page has: `shell.sidebar`, `shell.top-bar`, `page`, `page.header`, `page.toolbar`, `page.content`. Page, region, item and action together place any control, for tours, analytics or a product map. Help on any page → **Show element names** points them out, copies selectors and downloads the page's list as JSON.
 - A choice's list is `<id>.search`, `<id>.option` with `data-value`, `<id>.create` and `<id>.clear`. Tabs are `<id>.<tab>`. Navigation is `nav.<page>`.
 - `data-field` on a form field, and `data-page` on `<body>`: the page's pattern, such as `/projects/[id]`.
 

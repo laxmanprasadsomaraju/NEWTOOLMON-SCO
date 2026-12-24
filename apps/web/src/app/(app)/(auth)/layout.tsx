@@ -11,6 +11,6 @@ export default async function AuthLayout({ children }: { children: ReactNode }) 
       <div className="flex items-center gap-2.5 font-semibold"><img src={brand.logo ?? '/icon.svg'} alt="" className="h-7 max-w-36 object-contain" /*eslint-disable-line @next/next/no-img-element*/ />{brand.name}</div>
       <div className="mx-auto flex w-full max-w-sm flex-1 flex-col justify-center py-10">{children}</div>
     </main>
-    <aside className="hidden flex-col justify-end gap-10 bg-rail p-12 text-rail-ink lg:flex"><Arch className="mx-auto w-full max-w-lg" /><p className="max-w-md text-2xl leading-tight font-semibold text-balance">{brand.tagline ?? 'The work and the business around it, holding each other up.'}</p></aside>
+    <aside className="on-black hidden flex-col justify-end gap-10 bg-rail p-12 text-rail-ink lg:flex"><Arch className="mx-auto w-full max-w-lg" /><p className="max-w-md text-2xl leading-tight font-semibold text-balance">{brand.tagline ?? 'The work and the business around it, holding each other up.'}</p></aside>
   </div>
 }

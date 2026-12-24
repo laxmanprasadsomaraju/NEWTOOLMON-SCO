@@ -164,3 +164,18 @@ Two rows for one record would overwrite each other on every import. The later id
 
 ## [2026-12-24] import | Files are copied last, over a connection that is never stored
 Download addresses expire within the hour and the person confirms later, so only the attachment's id is staged. The connection waits in memory for two hours at most. A missing file is a warning, never a failed import, and the next run fetches only what isn't here.
+
+## [2026-12-24] own-objects | Records of a user-defined type live on a board
+A second record store would need its own views, forms, automations, imports and exports. A board already has them. Properties map to columns by key; new ones spread to every board of the type, and a column removed by hand is never brought back.
+
+## [2026-12-24] projects | "Mine" is computed, not stored
+Managing, being a member and being assigned on the board all count. SQL functions answer it as filter fields, so lists, reports and the API agree and nothing has to be kept in step.
+
+## [2026-12-24] calendar-feed | One secret address per person
+Calendar programs can't sign in. The token is stored as a hash, shown once, replaced on request and dead as soon as the person leaves.
+
+## [2026-12-24] interface | White paper, black ink
+The interface has no hue of its own: black is the action and the place you are, colour is for people's data and for alerts. Links carry a line instead of a colour. An organisation's own accent still replaces black.
+
+## [2026-12-24] tokens | A backup token does one thing
+Ordinary tokens still can't take everything at once. An owner can make one that downloads the full export and opens nothing else, so a scheduled backup doesn't hold a key to the data.

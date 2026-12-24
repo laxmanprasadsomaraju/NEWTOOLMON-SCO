@@ -5,7 +5,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 /// A user type and everything it inherits from, nearest first.
-async fn ancestry(tx: &mut Tx, key: &str) -> Result<Vec<String>> { Ok(sqlx::query_scalar("with recursive up(key, parent, n) as (select key, parent_key, 0 from object_types where key = $1 and deleted_at is null union all select o.key, o.parent_key, n + 1 from up join object_types o on o.key = up.parent and o.deleted_at is null where n < 50) select key from up order by n").bind(key).fetch_all(&mut *tx.c).await?) }
+pub async fn ancestry(tx: &mut Tx, key: &str) -> Result<Vec<String>> { Ok(sqlx::query_scalar("with recursive up(key, parent, n) as (select key, parent_key, 0 from object_types where key = $1 and deleted_at is null union all select o.key, o.parent_key, n + 1 from up join object_types o on o.key = up.parent and o.deleted_at is null where n < 50) select key from up order by n").bind(key).fetch_all(&mut *tx.c).await?) }
 
 pub async fn object_type(tx: &mut Tx, b: &mut Body, old: Option<&Value>) -> Result<()> {
     if changes(b, old, "key") {

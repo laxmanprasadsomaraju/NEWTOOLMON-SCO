@@ -67,6 +67,7 @@ pub static MAP: LazyLock<Vec<Table>> = LazyLock::new(|| { use Rows::*; vec![
     t("users", "Account", Apart, "email:email name:own password_hash:secret avatar_url:own color title:own phone:own timezone locale totp_secret:secret settings:own recovery_codes:secret"),
     t("memberships", "Membership", Delete, "user_id:who role grants bundle_grants reach reach_companies:computed reach_projects:computed"),
     t("sessions", "Sign-ins", Delete, "token_hash:secret user_id:who method user_agent:own ip:own"),
+    t("calendar_feeds", "Calendar address", Delete, "user_id:who token_hash:secret read_at"),
     t("api_tokens", "Access tokens", Delete, "user_id:who name:own token_hash:secret prefix:secret scope"),
     t("password_resets", "Password resets", Apart, "token_hash:secret user_id:who"),
     t("invites", "Invitations", Delete, "email:email role token_hash:secret invited_by:user bundle_ids:computed portal"),

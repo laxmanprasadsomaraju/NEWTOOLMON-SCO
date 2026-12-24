@@ -1,5 +1,6 @@
 'use client'
 /** Shared server-state hooks. Every query key starts with the thing it reads so realtime can invalidate it. */
+import type { Status } from './presence'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, qs, type Filter, type Page, type Row } from './api'
 
@@ -8,7 +9,7 @@ export type Me = { user: { id: string; name: string; email: string; color: strin
 export type FieldType = 'text' | 'long' | 'int' | 'num' | 'money' | 'pct' | 'date' | 'datetime' | 'bool' | 'json' | 'tags' | 'uuid' | 'enum' | 'ref' | 'refs'
 export type Field = { name: string; type: FieldType; of?: string | string[]; required: boolean; readonly: boolean }
 export type Resource = { key: string; singular: string; label: string; module: Module; icon: string; title: string; sort: string; fields: Field[]; can_write: boolean }
-export type Member = { user_id: string; name: string; email: string; color: string; avatar_url: string | null; title: string | null; role: Me['role']; grants: string[]; bundle_ids?: string[]; reach?: string | null; active: boolean; team_ids: string[] }
+export type Member = { user_id: string; name: string; email: string; color: string; avatar_url: string | null; title: string | null; role: Me['role']; grants: string[]; bundle_ids?: string[]; reach?: string | null; active: boolean; team_ids: string[]; status?: Status | null; away_until?: string | null }
 
 export const useMe = () => useQuery({ queryKey: ['me'], queryFn: () => api.get<Me>('/auth/me'), staleTime: 300_000 })
 export function useCan() { const { data } = useMe(); return (m: Module, write = false) => !!data?.modules.find((x) => x.key === m)?.[write ? 'write' : 'read'] }

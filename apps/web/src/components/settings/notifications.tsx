@@ -7,13 +7,14 @@ import { date, human } from '@/lib/format'
 import { useRows } from '@/lib/rows'
 import { Button, ErrorState, FormField, Input, Select, Skeleton, Switch } from '@/components/ui'
 import { Panel, Setting, Tick } from './parts'
+import { DesktopPanel } from './you'
 type Kind = { key: string; label: string; about: string; inbox: boolean; email: 'now' | 'digest' | 'off' }
 type Prefs = { kinds: Kind[]; digest: { every: 'day' | 'week'; weekday?: number; at: string }; quiet: { on: boolean; from: string; to: string; days: number[] }; pause_until?: string | null; timezone?: string }
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], LONG = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 const EMAIL = [{ value: 'now', label: 'At once' }, { value: 'digest', label: 'In the digest' }, { value: 'off', label: 'No email' }]
 export function NotificationSettings() {
   const role = useMe().data?.role
-  return <><Preferences path="/notification-settings" own /><Stopped />{(role === 'owner' || role === 'admin') && <Defaults />}</>
+  return <><DesktopPanel /><Preferences path="/notification-settings" own /><Stopped />{(role === 'owner' || role === 'admin') && <Defaults />}</>
 }
 /** Alerts, automations and things someone stopped hearing from, with the way back. */
 function Stopped() {

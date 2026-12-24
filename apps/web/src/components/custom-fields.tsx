@@ -29,6 +29,6 @@ export function CustomValue({ def, value }: { def: CustomDef; value: unknown }) 
   if (value === null || value === undefined || value === '') return <span className="text-ink-3">Empty</span>; const o = optionsOf(def), name = (v: unknown) => o.find((x) => x.value === v)?.label ?? String(v)
   switch (def.type) {
     case 'date': return <>{date(String(value))}</>; case 'checkbox': return <>{value ? 'Yes' : 'No'}</>; case 'user': return <UserAvatar id={String(value)} size={20} withName />; case 'select': return <Pill>{name(value)}</Pill>; case 'multi_select': return <span className="flex flex-wrap gap-1">{(value as unknown[]).map((v) => <Pill key={String(v)}>{name(v)}</Pill>)}</span>
-    case 'url': return /^https?:\/\//.test(String(value)) ? <a data-action="custom-fields.link" href={String(value)} target="_blank" rel="noreferrer" className="break-all text-accent-ink underline">{String(value)}</a> : <>{String(value)}</>; case 'email': return <a data-action="custom-fields.value.link" href={`mailto:${value}`} className="text-accent-ink underline">{String(value)}</a>; default: return <>{String(value)}</>
+    case 'url': return /^https?:\/\//.test(String(value)) ? <a data-action="custom-fields.link" href={String(value)} target="_blank" rel="noreferrer" className="break-all link">{String(value)}</a> : <>{String(value)}</>; case 'email': return <a data-action="custom-fields.value.link" href={`mailto:${value}`} className="link">{String(value)}</a>; default: return <>{String(value)}</>
   }
 }

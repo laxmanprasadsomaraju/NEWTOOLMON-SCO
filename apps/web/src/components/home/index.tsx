@@ -6,7 +6,7 @@ import { cn, date } from '@/lib/format'
 import { isCurrent, useContent, type Announcement } from '@/lib/cms'
 import { useUserSetting, type HomeSettings } from '@/lib/user-settings'
 import { Button, Menu, PageFrame } from '@/components/ui'
-import { Approvals, AtRisk, Favourites, Notes, Overdue, Recent } from './lists'
+import { Approvals, AtRisk, Favourites, MyProjects, Notes, Overdue, Recent } from './lists'
 import { SetupCard } from '@/components/setup'
 import { Signatures } from './signatures'
 import { TimerCard, Today, Upcoming } from './work'
@@ -14,7 +14,7 @@ import { TimerCard, Today, Upcoming } from './work'
 type Block = { key: string; label: string; side?: boolean; needs?: Module; write?: boolean; lead?: boolean; view: ComponentType }
 /** What a person can see depends on their role; what they do see is theirs to change. */
 const BLOCKS: Block[] = [
-  { key: 'today', label: 'Today', needs: 'work', view: Today }, { key: 'signatures', label: 'Signatures', needs: 'agreements', view: Signatures }, { key: 'approvals', label: 'Approvals', view: Approvals }, { key: 'upcoming', label: 'Coming up', needs: 'work', view: Upcoming }, { key: 'risk', label: 'Projects to watch', needs: 'projects', lead: true, view: AtRisk }, { key: 'overdue', label: 'Overdue invoices', needs: 'finance', view: Overdue },
+  { key: 'today', label: 'Today', needs: 'work', view: Today }, { key: 'projects', label: 'My projects', needs: 'projects', view: MyProjects }, { key: 'signatures', label: 'Signatures', needs: 'agreements', view: Signatures }, { key: 'approvals', label: 'Approvals', view: Approvals }, { key: 'upcoming', label: 'Coming up', needs: 'work', view: Upcoming }, { key: 'risk', label: 'Projects to watch', needs: 'projects', lead: true, view: AtRisk }, { key: 'overdue', label: 'Overdue invoices', needs: 'finance', view: Overdue },
   { key: 'timer', label: 'Time today', side: true, needs: 'time', write: true, view: TimerCard }, { key: 'notes', label: 'Unread', side: true, view: Notes }, { key: 'favourites', label: 'Favourites', side: true, needs: 'work', view: Favourites }, { key: 'recent', label: 'Recently updated', side: true, needs: 'work', view: Recent },
 ]
 function Announcements() {

@@ -67,7 +67,7 @@ enum Cmd {
     Import { #[command(subcommand)] cmd: import::Import },
     /// Save everything in the organisation, or one board, to a file
     Export { /// Board name or id; the whole organisation if left out
-        #[arg(long)] board: Option<String>, #[arg(long, default_value = "json", value_parser = ["json", "csv", "xlsx"])] format: String, /// File to write; standard output if left out
+        #[arg(long)] board: Option<String>, #[arg(long, default_value = "json", value_parser = ["json", "csv", "xlsx", "zip"])] format: String, /// File to write; standard output if left out
         #[arg(long, short)] output: Option<std::path::PathBuf> },
     /// List the tools agents can use, or show one
     Tools { name: Option<String> },
@@ -280,8 +280,8 @@ async fn run(cli: Cli) -> Res<()> {
         }
         Cmd::Import { cmd } => import::run(&c, cmd, cli.json).await?,
         Cmd::Export { board: b, format, output } => {
-            let path = match b { Some(b) => format!("/boards/{}/export?format={format}", board(&c, &b).await?), None if format == "json" => "/org/export".into(), None => return usage("The whole organisation exports as JSON. Add --board for csv or xlsx.") };
-            if output.is_none() && format == "xlsx" && std::io::stdout().is_terminal() { return usage("Say where to save the workbook with -o file.xlsx"); }
+            let path = match b { Some(_) if format == "zip" => return usage("zip is for the whole organisation. A board exports as json, csv or xlsx."), Some(b) => format!("/boards/{}/export?format={format}", board(&c, &b).await?), None if format == "json" || format == "zip" => format!("/org/export?format={format}"), None => return usage("The whole organisation exports as json or zip. Add --board for csv or xlsx.") };
+            if output.is_none() && (format == "xlsx" || format == "zip") && std::io::stdout().is_terminal() { return usage(format!("Say where to save it, such as -o file.{format}")); }
             let bytes = c.bytes(c.request(Method::GET, &path)).await?; match output { Some(p) => { write_file(&p, &bytes)?; eprintln!("Saved {} ({} KB)", p.display(), bytes.len().div_ceil(1024)); } None => { let _ = std::io::stdout().write_all(&bytes); } }
         }
         Cmd::Call { tool, args } => {

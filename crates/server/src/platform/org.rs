@@ -1,7 +1,7 @@
 //! The organisation: settings, people and their roles, teams, invitations, audit trail, export.
 use super::mail::{self, Mail};
-use crate::{auth::valid_email, ctx::{App, Ctx, Tx, hash_token, new_token}, error::{Error, Result, bad, field, not_found}};
-use axum::{Json, Router, extract::{Path, Query}, http::{StatusCode, header}, response::IntoResponse, routing::{delete, get, patch, put}};
+use crate::{auth::valid_email, ctx::{App, Ctx, Tx, hash_token, new_token}, error::{Error, Result, field, not_found}};
+use axum::{Json, Router, extract::{Path, Query}, http::{StatusCode, header}, response::{IntoResponse, Response}, routing::{delete, get, patch, put}};
 use keystead_core::caps::{Access, Module};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -67,6 +67,8 @@ async fn members(ctx: Ctx) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?;
     // Guests are outsiders: they see names so people columns make sense, not contact details or permissions.
     let v: Value = sqlx::query_scalar("select coalesce(jsonb_agg(jsonb_build_object('user_id', u.id, 'name', u.name, 'email', case when $1 then null else u.email end, 'color', u.color, 'avatar_url', u.avatar_url, 'title', case when $1 then null else u.title end, 'role', m.role,
+        'status', case when $1 then null when (u.settings->'status'->>'until')::timestamptz < now() then null else u.settings->'status' end,
+        'away_until', case when not $1 then (select max(f.end_date) from time_off f where f.user_id = u.id and f.status = 'approved' and f.deleted_at is null and current_date between f.start_date and f.end_date) end,
         'grants', case when $1 then '{}' else m.grants end, 'reach', case when $1 then null else m.reach end, 'bundle_ids', case when $1 then '{}' else array(select h.bundle_id from bundle_holders h join access_bundles b on b.id = h.bundle_id and b.deleted_at is null where h.user_id = u.id) end, 'active', m.active, 'totp_enabled', case when $2 then u.mfa end, 'last_seen_at', case when $2 then u.last_seen_at end, 'created_at', case when $1 then null else m.created_at end,
         'team_ids', case when $1 then '{}' else array(select tm.team_id from team_members tm join teams t on t.id = tm.team_id and t.deleted_at is null where tm.user_id = u.id) end, 'lead_team_ids', case when $1 then '{}' else array(select team_id from team_members where user_id = u.id and lead) end) order by u.name), '[]')
         from memberships m join users u on u.id = m.user_id where m.org_id = cur_org()
@@ -222,13 +224,21 @@ async fn outbox(ctx: Ctx, Query(q): Query<OutboxQ>) -> Result<Json<Value>> {
 }
 
 /// Everything the organisation owns, minus secrets and machine logs.
-async fn export(ctx: Ctx) -> Result<impl IntoResponse> {
+#[derive(Deserialize)] struct ExportQ { format: Option<String> }
+async fn export(ctx: Ctx, Query(q): Query<ExportQ>) -> Result<Response> {
     if ctx.who.role != "owner" { return Err(Error::Forbidden("Only an owner can export the organisation".into())); }
-    if ctx.session.is_none() { return bad("Sign in to export; API tokens can't"); }
     ctx.may("exports")?;
-    let mut tx = ctx.tx().await?;
+    let format = q.format.as_deref().unwrap_or("json"); if !matches!(format, "json" | "zip") { return field("format", "Use json or zip"); }
+    let mut tx = ctx.tx().await?; let (id, name): (Uuid, String) = sqlx::query_as("select id, name from orgs where id = cur_org()").fetch_one(&mut *tx.c).await?;
+    super::audit(&mut tx, "exported", "org", id, &name, json!({"format": format})).await?;
+    if format == "zip" { return super::takeaway::archive(ctx, tx).await; }
+    let all = everything(&mut tx).await?; tx.commit().await?;
+    Ok(([(header::CONTENT_DISPOSITION, "attachment; filename=\"organisation-export.json\"")], Json(all)).into_response())
+}
+/// Every record the organisation has, without secrets.
+pub async fn everything(tx: &mut Tx) -> Result<Value> {
     let tables: Vec<String> = sqlx::query_scalar("select c.table_name::text from information_schema.columns c join information_schema.tables t using (table_schema, table_name) where c.table_schema = 'core' and c.column_name = 'org_id' and t.table_type = 'BASE TABLE'
-        and c.table_name not in ('sessions','api_tokens','invites','events','email_outbox','webhook_deliveries','automation_runs','automation_run_steps','alert_states','notifications','notification_mail','agreement_codes','agreement_links','agreement_form_links','agreement_jobs','agreement_progress','signing_secrets','signing_settings','signing_sessions','room_links','auth_ceremonies','org_security','org_domains','sso_connections','security_log','security_log_heads') order by 1").fetch_all(&mut *tx.c).await?;
+        and c.table_name not in ('sessions','api_tokens','invites','events','email_outbox','webhook_deliveries','automation_runs','automation_run_steps','alert_states','notifications','notification_mail','agreement_codes','agreement_links','agreement_form_links','agreement_jobs','agreement_progress','signing_secrets','signing_settings','signing_sessions','room_links','auth_ceremonies','org_security','org_domains','sso_connections','security_log','security_log_heads','calendar_feeds') order by 1").fetch_all(&mut *tx.c).await?;
     let mut data = Map::new();
     for t in tables {
         let scope = if t == "memberships" { "where org_id = cur_org()" } else { "" };
@@ -238,8 +248,5 @@ async fn export(ctx: Ctx) -> Result<impl IntoResponse> {
     let users: Value = sqlx::query_scalar("select coalesce(jsonb_agg(jsonb_build_object('id', u.id, 'name', u.name, 'email', u.email, 'title', u.title)), '[]') from users u join memberships m on m.user_id = u.id where m.org_id = cur_org()").fetch_one(&mut *tx.c).await?;
     data.insert("users".into(), users);
     let org: Value = sqlx::query_scalar("select to_jsonb(o) from orgs o where id = cur_org()").fetch_one(&mut *tx.c).await?;
-    let id = tx.who.org;
-    super::audit(&mut tx, "exported", "org", id, org["name"].as_str().unwrap_or(""), json!({})).await?;
-    tx.commit().await?;
-    Ok(([(header::CONTENT_DISPOSITION, "attachment; filename=\"organisation-export.json\"")], Json(json!({"format": "keystead-export", "version": 1, "exported_at": chrono::Utc::now(), "org": org, "data": data}))))
+    Ok(json!({"format": "keystead-export", "version": 1, "exported_at": chrono::Utc::now(), "org": org, "data": data}))
 }

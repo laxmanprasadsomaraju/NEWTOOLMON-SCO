@@ -83,8 +83,10 @@ pub async fn open_items(tx: &mut Tx, ids: &[Uuid], on_boards: &[Uuid]) -> Result
 }
 
 /// Unfinished items the caller, or a team of theirs, is on.
-pub async fn my_work_h(ctx: Ctx) -> Result<Json<Value>> {
-    let mut tx = ctx.tx().await?; let me = tx.who.uid()?; let clock = Clock::load(&mut tx).await?; let boards = open_boards(&mut tx).await?;
+pub async fn my_work_h(ctx: Ctx) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; Ok(Json(my_work(&mut tx).await?)) }
+/// Open items assigned to the reader or a team of theirs, sorted into when they are due.
+pub async fn my_work(tx: &mut Tx) -> Result<Value> {
+    let me = tx.who.uid()?; let clock = Clock::load(tx).await?; let boards = open_boards(tx).await?;
     let mut mine: Vec<Uuid> = sqlx::query_scalar("select m.team_id from team_members m join teams t on t.id = m.team_id and t.deleted_at is null where m.user_id = $1").bind(me).fetch_all(&mut *tx.c).await?; mine.push(me);
     let mut keys: Vec<&str> = boards.values().flat_map(|b| b.cols.iter()).filter(|c| c.visible && c.ty == T::People).map(|c| c.key.as_str()).collect(); keys.sort(); keys.dedup();
     let probes: Vec<Value> = keys.iter().flat_map(|k| mine.iter().map(move |i| json!({*k: [{"id": i}]}))).collect(); let bids: Vec<Uuid> = boards.keys().copied().collect();
@@ -94,7 +96,7 @@ pub async fn my_work_h(ctx: Ctx) -> Result<Json<Value>> {
     for r in rows { let b = &boards[&r.board_id]; if !b.is_done(&r) && b.seen(r.parent_id.is_some()).any(|c| c.ty == T::People && ids(r.cell(&c.key)).iter().any(|i| mine.contains(i))) { by.entry(b.id).or_default().push(r.into()); } }
     let mut found: Vec<(Option<NaiveDate>, String, Value)> = vec![];
     for (bid, mut items) in by {
-        let b = &boards[&bid]; compute::compute(&mut tx, b, &mut items, None, &clock, 3).await?; compute::counts(&mut tx, &mut items, b).await?;
+        let b = &boards[&bid]; compute::compute(tx, b, &mut items, None, &clock, 3).await?; compute::counts(tx, &mut items, b).await?;
         for i in &items {
             let sub = i.sub(); let when = due(b, &i.row, sub);
             let st = b.status(sub, None); let mut v = i.json(b); v["board_name"] = b.name.clone().into(); v["date"] = json!(when);
@@ -105,7 +107,7 @@ pub async fn my_work_h(ctx: Ctx) -> Result<Json<Value>> {
     found.sort_by(|a, b| (a.0.is_none(), a.0, &a.1).cmp(&(b.0.is_none(), b.0, &b.1)));
     let mut out: Map<String, Value> = ["overdue", "today", "this_week", "next_week", "later", "no_date"].iter().map(|k| (k.to_string(), json!([]))).collect(); let total = found.len();
     for (d, _, v) in found { let k = match d { None => "no_date", Some(d) if d < today => "overdue", Some(d) if d == today => "today", Some(d) if d < next => "this_week", Some(d) if d < after => "next_week", _ => "later" }; if let Some(l) = out.get_mut(k).and_then(Value::as_array_mut) { l.push(v); } }
-    Ok(Json(json!({"buckets": out, "total": total})))
+    Ok(json!({"buckets": out, "total": total}))
 }
 
 /// Deleted things the caller could bring back, newest first.

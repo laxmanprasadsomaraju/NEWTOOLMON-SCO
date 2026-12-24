@@ -3,6 +3,8 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from './api'
 import { useMe, type Me } from './data'
 export type HomeSettings = { hidden?: string[]; setup?: { dismissed?: boolean; seen?: string[] } }
+export type NavSettings = { hidden?: string[] }
+export type SavedPage = { id: string; name: string; href: string }
 /** Per-person preferences kept with the account, so they follow you between devices. Saved whole: the endpoint replaces the object. */
 export function useUserSetting<T extends object>(key: string): [T, (patch: Partial<T>) => void] {
   const qc = useQueryClient(), me = useMe(), all = me.data?.user.settings ?? {}

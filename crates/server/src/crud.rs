@@ -31,6 +31,11 @@ pub fn target(r: &Resource, name: &str) -> Option<Target> {
     if let Some(k) = name.strip_prefix("custom.") {
         return k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_').then(|| Target { expr: format!("(t.custom->>'{k}')"), ty: Ty::Text });
     }
+    // Questions about who is on a project, answered from its team and the work on its board.
+    if r.key == "projects" { match name {
+        "mine" => return Some(Target { expr: "mine(t)".into(), ty: Ty::Bool }),
+        "people" | "roles" | "my_roles" => return Some(Target { expr: format!("{}_on(t)", name), ty: Ty::List }),
+        _ => {} } }
     let f = r.field(name)?;
     let e = format!("t.{name}");
     Some(match f.kind {

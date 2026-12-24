@@ -3,6 +3,7 @@
 import { Star } from 'lucide-react'
 import { useId, useState, type ReactNode } from 'react'
 import { countries, isEditable, isEmpty, options, parseCell } from '@/lib/boards/cells'
+import type { Prefilled } from '@/lib/boards/prefill'
 import { NO_NAMES, type Column, type ColumnType } from '@/lib/boards/types'
 import { cn } from '@/lib/format'
 import { Button, Checkbox, Input, Select, Textarea } from '@/components/ui'
@@ -20,8 +21,8 @@ export function questionsOf(f: Pick<PublicForm, 'settings' | 'columns'>): Questi
 }
 const HTML: Partial<Record<ColumnType, string>> = { email: 'email', phone: 'tel', date: 'date', hour: 'time', color: 'color' }
 type P = { id: string; 'aria-invalid': boolean; 'aria-describedby'?: string }
-function Answer({ q, p, value, set, bad }: { q: Question; p: P; value: unknown; set: (v: unknown) => void; bad: (b: boolean) => void }): ReactNode {
-  const c = q.col as Column | undefined, [t, setT] = useState(''), type = (v: string) => { setT(v); if (!v.trim()) { bad(false); return set(undefined) } const r = parseCell(c!, v, NO_NAMES); bad(!r.ok); set(r.ok ? r.value ?? undefined : undefined) }, range = (value as { start?: string; end?: string } | undefined) ?? {}
+function Answer({ q, p, value, set, bad, text = '' }: { q: Question; text?: string; p: P; value: unknown; set: (v: unknown) => void; bad: (b: boolean) => void }): ReactNode {
+  const c = q.col as Column | undefined, [t, setT] = useState(text), type = (v: string) => { setT(v); if (!v.trim()) { bad(false); return set(undefined) } const r = parseCell(c!, v, NO_NAMES); bad(!r.ok); set(r.ok ? r.value ?? undefined : undefined) }, range = (value as { start?: string; end?: string } | undefined) ?? {}
   if (!c) return <Input data-action="boards.form-fields.value" {...p} className="h-10" value={String(value ?? '')} onChange={(e) => set(e.target.value)} />
   switch (c.type) {
     case 'long_text': return <Textarea data-action="boards.form-fields.answer.value" {...p} rows={4} value={String(value ?? '')} onChange={(e) => set(e.target.value || undefined)} />
@@ -38,11 +39,11 @@ function Answer({ q, p, value, set, bad }: { q: Question; p: P; value: unknown; 
   }
 }
 const WRONG: Partial<Record<ColumnType, string>> = { email: 'Enter an email address like name@example.com', phone: 'Enter a phone number', link: 'Enter a web address', number: 'Enter a number', progress: 'Enter a number from 0 to 100' }
-export function FormBody({ form, onSubmit, busy, error, preview }: { form: PublicForm; onSubmit: (answers: Record<string, unknown>) => void; busy?: boolean; error?: { field?: string; message: string } | null; preview?: boolean }) {
-  const [a, setA] = useState<Record<string, unknown>>({}), [bad, setBad] = useState<Set<string>>(new Set()), [tried, setTried] = useState(false), base = useId(), qs = questionsOf(form), missing = (q: Question) => q.required && (isEmpty(a[q.key]) || (typeof a[q.key] === 'string' && !(a[q.key] as string).trim()))
+export function FormBody({ form, onSubmit, busy, error, preview, start, onAnswers }: { start?: Prefilled; /** Hears every change, so the builder can make a link from it. */ onAnswers?: (a: Record<string, unknown>) => void; form: PublicForm; onSubmit: (answers: Record<string, unknown>) => void; busy?: boolean; error?: { field?: string; message: string } | null; preview?: boolean }) {
+  const [a, setA] = useState<Record<string, unknown>>(start?.values ?? {}), [bad, setBad] = useState<Set<string>>(new Set()), [tried, setTried] = useState(false), base = useId(), qs = questionsOf(form), missing = (q: Question) => q.required && (isEmpty(a[q.key]) || (typeof a[q.key] === 'string' && !(a[q.key] as string).trim()))
   const problem = (q: Question) => (error?.field === q.key || error?.field === `cells.${q.key}` ? error.message : tried && bad.has(q.key) ? WRONG[q.col!.type] ?? "This doesn't look right" : tried && missing(q) ? 'This is required' : undefined)
   const send = (e: React.FormEvent) => { e.preventDefault(); setTried(true); const first = qs.find((q) => missing(q) || bad.has(q.key)); if (first) { document.getElementById(`${base}-${first.key}`)?.focus(); return } onSubmit(Object.fromEntries(Object.entries(a).filter(([, v]) => !isEmpty(v)))) }
   return <form noValidate onSubmit={send} className="grid gap-5"><header><h1 className="text-2xl text-balance">{form.title}</h1>{form.description && <p className="pt-1.5 text-sm whitespace-pre-wrap text-ink-2">{form.description}</p>}</header>
-    {qs.map((q) => { const id = `${base}-${q.key}`, err = problem(q), note = err ?? q.help; return <div key={q.key} className="grid gap-1.5"><label htmlFor={id} className="font-medium">{q.label}{q.required && <><span aria-hidden className="text-danger"> *</span><span className="sr-only"> (required)</span></>}</label>{q.help && err && <p className="text-xs text-ink-3">{q.help}</p>}<Answer q={q} value={a[q.key]} set={(v) => setA((x) => ({ ...x, [q.key]: v }))} bad={(b) => setBad((s) => { const n = new Set(s); if (b) n.add(q.key); else n.delete(q.key); return n })} p={{ id, 'aria-invalid': !!err, 'aria-describedby': note ? `${id}-n` : undefined }} />{note && <p id={`${id}-n`} className={cn('text-xs', err ? 'text-danger' : 'text-ink-3')}>{note}</p>}</div> })}
+    {qs.map((q) => { const id = `${base}-${q.key}`, err = problem(q), note = err ?? q.help; return <div key={q.key} className="grid gap-1.5"><label htmlFor={id} className="font-medium">{q.label}{q.required && <><span aria-hidden className="text-danger"> *</span><span className="sr-only"> (required)</span></>}</label>{q.help && err && <p className="text-xs text-ink-3">{q.help}</p>}<Answer q={q} text={start?.texts[q.key]} value={a[q.key]} set={(v) => { setA((x) => ({ ...x, [q.key]: v })); onAnswers?.({ ...a, [q.key]: v }) }} bad={(b) => setBad((s) => { const n = new Set(s); if (b) n.add(q.key); else n.delete(q.key); return n })} p={{ id, 'aria-invalid': !!err, 'aria-describedby': note ? `${id}-n` : undefined }} />{note && <p id={`${id}-n`} className={cn('text-xs', err ? 'text-danger' : 'text-ink-3')}>{note}</p>}</div> })}
     {error && !qs.some((q) => error.field === q.key || error.field === `cells.${q.key}`) && <p role="alert" className="text-sm text-danger">{error.message}</p>}<Button data-action="boards.form-fields.preview-only" type="submit" variant="primary" loading={busy} disabled={preview} title={preview ? 'Preview only' : undefined} className="h-10 justify-self-start px-5">{form.settings.button || 'Send'}</Button></form>
 }

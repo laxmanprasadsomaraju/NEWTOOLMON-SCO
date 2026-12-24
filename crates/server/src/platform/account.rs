@@ -58,7 +58,11 @@ async fn profile(ctx: Ctx, Json(b): Json<Map<String, Value>>) -> Result<Json<Val
             "timezone" => if !(v.is_null() || s.is_some_and(|s| s.parse::<chrono_tz::Tz>().is_ok())) { return field(k, "Use a time zone name such as Europe/Berlin"); },
             "color" => if !s.is_some_and(valid_color) { return field(k, "Use a colour like #5b5bd6"); },
             "avatar_url" => if !(v.is_null() || s.is_some_and(valid_image)) { return field(k, "Use an https address"); },
-            "settings" => if !v.is_object() || v.to_string().len() > 50_000 { return field(k, "Must be an object"); },
+            "settings" => {
+                if !v.is_object() || v.to_string().len() > 50_000 { return field(k, "Must be an object"); }
+                // Colleagues are shown this one, so it has to be what it says.
+                let st = &v["status"]; if !st.is_null() && !(matches!(st["kind"].as_str(), Some("available" | "busy" | "focus" | "away" | "remote")) && (st["note"].is_null() || st["note"].as_str().is_some_and(|n| n.chars().count() <= 80)) && (st["until"].is_null() || st["until"].as_str().is_some_and(|t| chrono::DateTime::parse_from_rfc3339(t).is_ok()))) { return field(k, "A status needs a kind, a note of up to 80 characters and a valid end"); }
+            }
             _ => return field(k, format!("`{k}` can't be changed here")),
         }
     }
@@ -219,7 +223,8 @@ async fn create_token(ctx: Ctx, Json(mut b): Json<NewToken>) -> Result<impl Into
     session_only(&ctx)?; ctx.may("tokens")?;
     if b.name.trim().is_empty() || b.name.len() > 200 { return field("name", "Name this token, so you can recognise it later"); }
     let scope = b.scope.unwrap_or_else(|| "write".into());
-    if !matches!(scope.as_str(), "read" | "write") { return field("scope", "Scope must be read or write"); }
+    if !matches!(scope.as_str(), "read" | "write" | "backup") { return field("scope", "Scope must be read, write or backup"); }
+    if scope == "backup" { if ctx.who.role != "owner" { return field("scope", "Only an owner can make a backup token"); } ctx.may("exports")?; }
     if b.expires_in_days.is_some_and(|d| !(1..=3650).contains(&d)) { return field("expires_in_days", "Choose between 1 and 3650 days"); }
     if let Some(max) = ctx.policy.token_max_days {
         if b.expires_in_days.is_some_and(|d| i64::from(d) > max) { return field("expires_in_days", format!("Your organisation lets tokens live for up to {max} days")); }

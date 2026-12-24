@@ -38,3 +38,9 @@ export function AtRisk() {
   const q = useList('projects', { filter: isWarn, sort: 'due_date', limit: 6 })
   return <Section title="Projects to watch" href="/projects"><Rows q={{ ...q, data: q.data?.data }} empty="Every running project is on track." count={3}>{(r) => <li key={r.id}><RowLink href={`/projects/${r.id}`}><span className="min-w-0 flex-1 truncate font-medium">{r.name}</span><span className="text-xs text-ink-3">{shortDate(r.due_date)}</span><StatusPill status={r.health} /></RowLink></li>}</Rows></Section>
 }
+/** The projects someone runs, was put on, or has open work in, with what they are there for. */
+export function MyProjects() {
+  const me = useMe().data!.user.id, q = useList('projects', { filter: { and: [{ field: 'mine', op: 'eq', value: true }, { field: 'status', op: 'in', value: ['planned', 'active', 'on_hold'] }] }, sort: 'due_date', limit: 6 }), seats = useList('project_members', { filter: { field: 'user_id', op: 'eq', value: me }, limit: 1000 })
+  const role = (r: Row) => seats.data?.data.find((s) => s.project_id === r.id)?._labels?.job_role_id ?? (r.manager_id === me ? 'Manager' : '')
+  return <Section title="My projects" href="/projects?show=mine"><Rows q={{ ...q, data: q.data?.data }} empty="Projects show up here once you are put on one." count={3}>{(r) => <li key={r.id}><RowLink href={`/projects/${r.id}`}><span className="min-w-0 flex-1 truncate font-medium">{r.name}<span className="ml-2 font-normal text-ink-3">{r._labels?.company_id}</span></span><span className="text-xs text-ink-2">{role(r)}</span><span className="text-xs text-ink-3">{shortDate(r.due_date)}</span><StatusPill status={r.health} /></RowLink></li>}</Rows></Section>
+}

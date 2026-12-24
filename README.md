@@ -14,7 +14,7 @@ One open-source system for running work and the business around it. Tasks, clien
 | **Share** | Access bundles decide which clients and projects each person sees. Clients get one login that shows only what you share: projects, tasks, documents, agreements and messages. |
 | **Report** | Ready-made reports for tasks, delivery, people, sales and money, and a builder for your own. Save, schedule and email them. |
 | **Protect** | Two-factor sign-in, passkeys, single sign-on, provisioning (SCIM), allowed networks, session rules and a tamper-evident security log. |
-| **Automate** | When-this-then-that rules, webhooks, custom fields, custom record types and an ontology linking all of it. |
+| **Automate** | Ready-made recipes, and workflows with waits, branches, repeats and approvals. Alerts when a figure crosses a line. Everyone chooses what reaches them and when. Webhooks, custom fields, custom record types and an ontology linking all of it. |
 | **Connect** | REST API with OpenAPI, a command line, an MCP server for AI agents, and imports from spreadsheets, files and other tools. |
 
 Your own fields and record types appear in the API, the command line, imports and agent tools the moment you add them.
@@ -45,7 +45,7 @@ node tools/demo.mjs http://localhost:3000
 
 ## Bring your data
 
-**Import data** in the app reads CSV, Excel and JSON, or connects to another tool with its access token. You check the mapping first and can undo an import afterwards. `keystead import --help` does the same from a terminal.
+**Import data** in the app reads CSV, Excel and JSON, or connects to another tool with its access token. You check the mapping, see which rows are new, known or unclear, and can undo an import afterwards. Importing the same data again creates nothing twice, and records that look alike are found every day so you can merge them. `keystead import --help` does the same from a terminal.
 
 ## Command line and agents
 
@@ -60,6 +60,8 @@ keystead report profitability --from 2026-01-01 --group-by project
 ```
 
 Agents connect to `<your address>/api/v1/mcp` with the same token, or run `keystead mcp` locally. A token can never do more than the person who made it, and can be read-only.
+
+Every page has its own guide behind the question mark, and [44 use cases with pictures](docs/use-cases/README.md) show whole jobs from start to finish.
 
 Agents that work in a browser can rely on the page itself: every button, field and option carries a permanent `data-action` id. `GET /ui-map?q=save report` finds the right one ([how it works](docs/FRONTEND.md#identifiers)).
 

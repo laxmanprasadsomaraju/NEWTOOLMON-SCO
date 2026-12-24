@@ -278,7 +278,9 @@ async fn run(cli: Cli) -> Res<()> {
         Cmd::Report { name, from, to, group_by, project, company, user, behind, open } if behind.is_some() || !open.is_empty() => {
             let mut path = vec![]; for o in &open { let (f, v) = split(o)?; let (f, b) = f.split_once(':').map_or((f, None), |(f, b)| (f, Some(b))); path.push(json!({"field": f, "bucket": b, "value": if v.is_empty() { Value::Null } else { json!(v) }})); }
             let v = c.post(&format!("/reports/{}/drill", encode(&name)), &json!({"report": {"from": from, "to": to, "group_by": group_by, "project_id": project, "company_id": company, "user_id": user}, "column": behind, "path": path})).await?;
-            if cli.json { show::json(&v); } else { show::out(&format!("{}: {}, from {} records\n", show::cell(&v["value_label"]), show::cell(&v["value"]), v["count"])); print(&v["rows"], &[]); }
+            if cli.json { show::json(&v); } else { show::out(&format!("{}: {}, from {} records\n", show::cell(&v["value_label"]), show::cell(&v["value"]), v["count"]));
+                let (keys, heads): (Vec<&str>, Vec<String>) = v["columns"].as_array().into_iter().flatten().filter_map(|x| Some((x["key"].as_str()?, show::cell(&x["label"]).to_uppercase()))).unzip();
+                show::table(&heads, &v["rows"].as_array().into_iter().flatten().map(|r| keys.iter().map(|k| { let l = &r[format!("{k}_label")]; show::cell(if l.is_null() { &r[*k] } else { l }) }).collect()).collect::<Vec<_>>()); }
         }
         Cmd::Report { name, from, to, group_by, project, company, user, .. } => print(&c.get(&format!("/reports/{}{}", encode(&name), query(&[("from", from), ("to", to), ("group_by", group_by), ("project_id", project), ("company_id", company), ("user_id", user)]))).await?, &[]),
         Cmd::Query { source, agg, field, by, filter, limit } => {

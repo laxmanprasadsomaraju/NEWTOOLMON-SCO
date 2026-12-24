@@ -22,6 +22,7 @@ pub mod sealed;
 pub mod security;
 pub mod seed;
 pub mod sqlfilter;
+pub mod wire;
 
 use anyhow::{Context, Result, bail};
 use axum::{Json, Router, extract::DefaultBodyLimit, http::{HeaderValue, header}, routing::get};
@@ -94,7 +95,7 @@ pub fn router(app: App) -> Router {
         .merge(security::routes());
     let api = api.layer(axum::middleware::map_response(plain_refusal));
     // Last: MCP tools call back into every route merged above.
-    let api = mcp::attach(app.clone(), api.with_state(app)).layer(axum::middleware::from_fn(security::origin));
+    let api = mcp::attach(app.clone(), api.with_state(app.clone())).layer(axum::middleware::from_fn(security::origin)).layer(axum::middleware::from_fn_with_state(app, wire::layer));
     Router::new().nest("/api/v1", api)
         .layer(DefaultBodyLimit::max(10 * 1024 * 1024))
         .layer(SetResponseHeaderLayer::if_not_present(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff")))

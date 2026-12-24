@@ -19,6 +19,7 @@ pub fn quote(s: &str) -> String { if s.contains([',', '"', '\n', '\r']) { format
 fn excel(e: XlsxError) -> Error { Error::Internal(e.into()) }
 
 enum Cell { Num(rust_decimal::Decimal), Date(chrono::NaiveDate), Text(String) }
+impl Cell { fn json(self) -> Value { match self { Cell::Num(n) => crate::wire::accept::decimal(n), Cell::Date(d) => json!(d), Cell::Text(t) if t.is_empty() => Value::Null, Cell::Text(t) => t.into() } } }
 
 pub async fn export_h(ctx: Ctx, Path(id): Path<Uuid>, Query(q): Query<ExportQ>) -> Result<Response> {
     ctx.may("exports")?;
@@ -55,6 +56,25 @@ pub async fn export_h(ctx: Ctx, Path(id): Path<Uuid>, Query(q): Query<ExportQ>) 
         _ => bad("`format` must be csv, xlsx or json"),
     }
 }
+/// Items as people read them, one object per item under the columns' names, for answers that aren't JSON.
+pub async fn readable(tx: &mut Tx, b: &Board, items: &[Item], linked: &HashMap<Uuid, String>) -> Result<Vec<Value>> {
+    let names = people(tx).await?; let groups: HashMap<Uuid, String> = sqlx::query_as("select id, name from groups where board_id = $1").bind(b.id).fetch_all(&mut *tx.c).await?.into_iter().collect();
+    let up: Vec<Uuid> = items.iter().filter_map(|i| i.row.parent_id).collect(); let parents: HashMap<Uuid, String> = sqlx::query_as("select id, name from items where id = any($1)").bind(&up).fetch_all(&mut *tx.c).await?.into_iter().collect();
+    let cols = columns_of(b); let sheet = Sheet { b, cols: &cols, names: &names, linked, groups: &groups, parents: &parents };
+    let head = sheet.head();
+    Ok(items.iter().map(|i| { let mut o = json!({"id": i.row.id}); for (h, c) in head.iter().zip(sheet.row(i)) { o[h] = c.json(); } o["created_at"] = json!(i.row.created_at); o["updated_at"] = json!(i.row.updated_at); o }).collect())
+}
+fn columns_of(b: &Board) -> Vec<&Column> { b.seen(false).chain(b.seen(true)).filter(|c| c.ty != keystead_core::columns::ColumnType::Button).collect() }
+/// What it takes to write an item as a row of text.
+struct Sheet<'a> { b: &'a Board, cols: &'a [&'a Column], names: &'a HashMap<Uuid, String>, linked: &'a HashMap<Uuid, String>, groups: &'a HashMap<Uuid, String>, parents: &'a HashMap<Uuid, String> }
+impl Sheet<'_> {
+    fn head(&self) -> Vec<String> { ["Key", "Group", "Name", "Parent"].into_iter().map(String::from).chain(self.cols.iter().map(|c| if c.sub { format!("Subitem: {}", c.name) } else { c.name.clone() })).collect() }
+    fn row(&self, i: &Item) -> Vec<Cell> {
+        let name = |s: &str| Uuid::parse_str(s).ok().and_then(|u| self.names.get(&u).or_else(|| self.linked.get(&u)).cloned());
+        let mut r = vec![Cell::Text(i.row.key(self.b)), Cell::Text(i.row.group_id.and_then(|g| self.groups.get(&g).cloned()).unwrap_or_default()), Cell::Text(i.row.name.clone()), Cell::Text(i.row.parent_id.and_then(|p| self.parents.get(&p).cloned()).unwrap_or_default())];
+        r.extend(self.cols.iter().map(|c| if c.sub != i.sub() { Cell::Text(String::new()) } else { let t = i.text(c, &name); match i.raw(self.b, &c.key) { Some(Val::Num(n)) => Cell::Num(n), Some(Val::Date(d)) if t == d.to_string() => Cell::Date(d), _ => Cell::Text(t) } })); r
+    }
+}
 /// A board as CSV with its name, as the caller of the transaction sees it.
 pub async fn sheet(tx: &mut Tx, id: Uuid) -> Result<(String, String)> {
     let b = Board::load(tx, id).await?; let clock = Clock::load(tx).await?;
@@ -64,16 +84,9 @@ pub async fn sheet(tx: &mut Tx, id: Uuid) -> Result<(String, String)> {
     let (head, rows) = grid(&b, &all, &names, &linked, &groups); Ok((b.name.clone(), csv(&head, &rows)))
 }
 fn grid(b: &Board, all: &[Item], names: &HashMap<Uuid, String>, linked: &HashMap<Uuid, String>, groups: &HashMap<Uuid, String>) -> (Vec<String>, Vec<Vec<Cell>>) {
-    let ordered = nest(all);
-    let name = |s: &str| Uuid::parse_str(s).ok().and_then(|u| names.get(&u).or_else(|| linked.get(&u)).cloned());
-    let titles: HashMap<Uuid, &str> = all.iter().map(|i| (i.row.id, i.row.name.as_str())).collect();
-    let cols: Vec<&Column> = b.seen(false).chain(b.seen(true)).filter(|c| c.ty != keystead_core::columns::ColumnType::Button).collect();
-    let head: Vec<String> = ["Key", "Group", "Name", "Parent"].into_iter().map(String::from).chain(cols.iter().map(|c| if c.sub { format!("Subitem: {}", c.name) } else { c.name.clone() })).collect();
-    let rows = ordered.iter().map(|i| {
-        let mut r = vec![Cell::Text(i.row.key(b)), Cell::Text(i.row.group_id.and_then(|g| groups.get(&g).cloned()).unwrap_or_default()), Cell::Text(i.row.name.clone()), Cell::Text(i.row.parent_id.and_then(|p| titles.get(&p)).unwrap_or(&"").to_string())];
-        r.extend(cols.iter().map(|c| if c.sub != i.sub() { Cell::Text(String::new()) } else { let t = i.text(c, &name); match i.raw(b, &c.key) { Some(Val::Num(n)) => Cell::Num(n), Some(Val::Date(d)) if t == d.to_string() => Cell::Date(d), _ => Cell::Text(t) } })); r
-    }).collect();
-    (head, rows)
+    let parents: HashMap<Uuid, String> = all.iter().map(|i| (i.row.id, i.row.name.clone())).collect();
+    let cols = columns_of(b); let sheet = Sheet { b, cols: &cols, names, linked, groups, parents: &parents };
+    (sheet.head(), nest(all).into_iter().map(|i| sheet.row(i)).collect())
 }
 fn csv(head: &[String], rows: &[Vec<Cell>]) -> String {
     let mut out = String::from("\u{feff}"); // tells spreadsheets this is UTF-8

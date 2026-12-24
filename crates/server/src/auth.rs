@@ -131,7 +131,7 @@ async fn login(State(app): State<App>, client: Client, Json(b): Json<Login>) -> 
     let row: Option<Row> = sqlx::query_as("select id, password_hash, mfa, coalesce(locked_until > now(), false) from users where lower(email) = lower($1)").bind(b.email.trim()).fetch_optional(&app.pool).await?;
     let ok = verify_password(b.password, row.as_ref().map(|r| r.1.clone())).await?;
     let Some((id, _, totp, locked)) = row else { return field("password", "Email or password is incorrect") };
-    if locked { return Err(Error::TooMany); }
+    if locked { return Err(Error::TooMany(900)); }
     if !ok { record_failure(&app, id, &client, "password").await?; return field("password", "Email or password is incorrect"); }
     if totp {
         let Some(code) = b.code.filter(|c| !c.trim().is_empty()) else { app.limits.refund("login", &client.ip); app.limits.refund("login-account", &pair); return Err(Error::Field { field: "code".into(), message: "Enter the 6-digit code from your authenticator app, use your passkey, or enter a recovery code".into() }) };

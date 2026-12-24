@@ -30,9 +30,10 @@ async fn clean(tx: &mut Tx, b: &mut Board, sub: bool, given: &Map<String, Value>
     let mut out = vec![];
     for (k, v) in given {
         // Scripts often know a column by its name; keys win when both match.
-        let Some(c) = b.col(sub, k).or_else(|| b.scope(sub).find(|c| c.name.eq_ignore_ascii_case(k))).filter(|c| c.visible).cloned() else { return field(k, format!("This board has no column `{}`", k.chars().take(60).collect::<String>())) };
+        let Some(c) = b.col(sub, k).or_else(|| b.scope(sub).find(|c| c.name.eq_ignore_ascii_case(k))).or_else(|| { let mut m = b.scope(sub).filter(|c| crate::wire::accept::norm(&c.name) == crate::wire::accept::norm(k)); m.next().filter(|_| m.next().is_none()) }).filter(|c| c.visible).cloned() else { return field(k, format!("This board has no column `{}`", k.chars().take(60).collect::<String>())) };
         let was = old.get(&c.key).unwrap_or(&Value::Null);
         if v == was { continue; }
+        let read = crate::wire::accept::cell(tx, &c, v).await?; let v = read.as_ref().unwrap_or(v);
         let mut settings = c.settings.clone();
         if c.ty == T::Tags && !v.is_null() {
             let labels: Vec<String> = match v { Value::Array(a) => a.iter().filter_map(|x| x.as_str().map(Into::into)).collect(), Value::String(s) => vec![s.clone()], _ => vec![] };
@@ -101,7 +102,7 @@ async fn check_refs(tx: &mut Tx, b: &Board, c: &Column, was: &Value, v: &Value, 
 /// Creates an item without loading it back. Bulk callers reuse `b`.
 pub async fn insert(tx: &mut Tx, b: &mut Board, body: Value) -> Result<Row> {
     b.need_items()?;
-    let body = object(body)?;
+    let mut body = object(body)?; crate::wire::accept::item(tx, b, &mut body).await?;
     let Some(name) = text_of(&body, "name", 2000)? else { return field("name", "Enter a name") };
     let parent = id_of(&body, "parent_id")?.flatten();
     let mut group = id_of(&body, "group_id")?.flatten();
@@ -135,7 +136,7 @@ async fn after_cells(tx: &mut Tx, b: &Board, row: &Row, cells: &[(String, Value)
 
 /// Applies a patch and returns the item as it now stands, or None when nothing changed.
 pub async fn apply(tx: &mut Tx, b: &mut Board, id: Uuid, body: Value) -> Result<Option<Row>> {
-    let body = object(body)?;
+    let mut body = object(body)?; crate::wire::accept::item(tx, b, &mut body).await?;
     let row = Row::find(tx, id, true).await?;
     if row.board_id != b.id { return Err(not_found("item")); }
     b.need_item(tx, &row).await?;
@@ -216,8 +217,12 @@ pub async fn fetch_many(tx: &mut Tx, want: &[Uuid]) -> Result<Vec<Value>> {
 
 pub async fn create_h(ctx: Ctx, Path(board): Path<Uuid>, Json(b): Json<Value>) -> Result<(StatusCode, Json<Value>)> { let mut tx = ctx.tx().await?; let v = create(&mut tx, board, b).await?; tx.commit().await?; Ok((StatusCode::CREATED, Json(v))) }
 pub async fn get_h(ctx: Ctx, Path(id): Path<Uuid>) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; Ok(Json(fetch(&mut tx, id).await?)) }
-pub async fn update_h(ctx: Ctx, Path(id): Path<Uuid>, Json(b): Json<Value>) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; let v = update(&mut tx, id, b).await?; tx.commit().await?; Ok(Json(v)) }
-pub async fn delete_h(ctx: Ctx, Path(id): Path<Uuid>) -> Result<StatusCode> { let mut tx = ctx.tx().await?; delete(&mut tx, id).await?; tx.commit().await?; Ok(StatusCode::NO_CONTENT) }
+pub async fn update_h(ctx: Ctx, Path(id): Path<Uuid>, h: axum::http::HeaderMap, Json(b): Json<Value>) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; guard(&mut tx, id, &h).await?; let v = update(&mut tx, id, b).await?; tx.commit().await?; Ok(Json(v)) }
+pub async fn delete_h(ctx: Ctx, Path(id): Path<Uuid>, h: axum::http::HeaderMap) -> Result<StatusCode> { let mut tx = ctx.tx().await?; guard(&mut tx, id, &h).await?; delete(&mut tx, id).await?; tx.commit().await?; Ok(StatusCode::NO_CONTENT) }
+async fn guard(tx: &mut Tx, id: Uuid, h: &axum::http::HeaderMap) -> Result<()> {
+    if !h.contains_key(axum::http::header::IF_MATCH) { return Ok(()); }
+    board_for(tx, id).await?; let row = Row::find(tx, id, true).await?; crate::wire::if_match(h, &row.version.to_string())
+}
 pub async fn describe_h(ctx: Ctx, Path(id): Path<Uuid>, Json(b): Json<Value>) -> Result<Json<Value>> { let Some(c) = b.get("content") else { return bad("Send {content}") }; let mut tx = ctx.tx().await?; let v = update(&mut tx, id, json!({"description": c})).await?; tx.commit().await?; Ok(Json(v)) }
 
 /// Everything linked to an item, in either direction, that the caller may open.

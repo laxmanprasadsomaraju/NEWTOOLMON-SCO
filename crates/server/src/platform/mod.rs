@@ -1,5 +1,5 @@
 //! People, collaboration and everything objects have in common: visibility, comments, notifications, sharing.
-pub mod access; pub mod account; pub mod custom; pub mod docs; pub mod feed; pub mod limits; pub mod mail; pub mod notify; pub mod openapi; mod ui_map; pub mod org; pub mod richtext; pub mod share; pub mod updates;
+pub mod access; pub mod account; pub mod custom; pub mod docs; pub mod feed; mod guide; pub mod limits; pub mod mail; pub mod notify; pub mod openapi; mod ui_map; pub mod org; pub mod richtext; pub mod share; pub mod updates;
 
 use crate::{crud, ctx::{App, Tx, Who}, error::{Error, Result, not_found}, events::{self, Ev}};
 use axum::Router;
@@ -11,7 +11,7 @@ use sqlx::QueryBuilder;
 use uuid::Uuid;
 
 pub fn routes() -> Router<App> {
-    Router::new().merge(account::routes()).merge(access::routes()).merge(org::routes()).merge(updates::routes()).merge(notify::routes()).merge(feed::routes()).merge(docs::routes()).merge(share::routes()).merge(openapi::routes()).merge(ui_map::routes())
+    Router::new().merge(account::routes()).merge(access::routes()).merge(org::routes()).merge(updates::routes()).merge(notify::routes()).merge(feed::routes()).merge(docs::routes()).merge(share::routes()).merge(openapi::routes()).merge(ui_map::routes()).merge(guide::routes())
 }
 pub fn spawn(app: &App) { tokio::spawn(mail::run_loop(app.clone())); }
 

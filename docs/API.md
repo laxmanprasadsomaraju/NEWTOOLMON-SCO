@@ -32,6 +32,9 @@ A seat ties a guest to one company: `finance` (sees sent quotes and invoices), `
 - Clients: `GET /portal` (projects, documents, boards and agreements shared with them), `POST /portal/agreements/{id}/link` (their own signing link), `GET /portal/projects/{id}`, `POST …/messages {body, file_ids}`, `POST /portal/files`, `GET /portal/files/{id}`, `GET /portal/documents/{id}`, `POST …/decision {decision, line_ids?}`.
 - Team: `GET /projects/{id}/portal`, `GET …/preview` (exactly what a client gets), `POST …/messages`, `GET|PUT /items/{id}/portal {hidden}`; managers: `GET|POST /companies/{id}/portal/people`, `PUT|DELETE …/{user_id}`, `DELETE /companies/{id}/portal/invites/{invite_id}`.
 
+### Finding your way
+`GET /setup` → `{org:[{key,done}]|null,mine:[{key,done}]}` what is still to be set up; `org` is for admins. `GET /guides?q` → `{data:[{kind:use_case|page,title,steps,url?}]}` the same step-by-step guides people read in the app.
+
 ### Where to click
 `GET /ui-map?q&page&limit` → `{data:[{id,kind,label,pages,selector}],hint}` finds any control of the web app by what it says or does. Ids are permanent: see "Identifiers" in `docs/FRONTEND.md`.
 

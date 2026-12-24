@@ -279,12 +279,14 @@
   },
   {
    "id": "ui-help",
-   "name": "Help centre",
+   "name": "Help centre, page guides, tours and set-up",
    "depends_on": [
-    "content-cms"
+    "content-cms",
+    "guides"
    ],
    "code": [
-    "apps/web/src/components/help"
+    "apps/web/src/components/help",
+    "apps/web/src/components/setup"
    ],
    "routes": [],
    "tables": [],

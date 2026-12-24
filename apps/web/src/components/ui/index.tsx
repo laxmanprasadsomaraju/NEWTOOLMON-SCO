@@ -17,6 +17,8 @@ const button = cva('inline-flex shrink-0 items-center justify-center gap-1.5 rou
     size: { xs: 'h-6 px-1.5 text-xs [&_svg]:size-3.5', sm: 'h-7.5 px-2.5 text-sm [&_svg]:size-4', md: 'h-8.5 px-3 text-sm [&_svg]:size-4', lg: 'h-10 px-4 text-base [&_svg]:size-4.5', icon: 'size-7.5 [&_svg]:size-4' },
   }, defaultVariants: { variant: 'secondary', size: 'sm' },
 })
+/** For a link that looks like a button. */
+export const buttonClass = button
 export type ButtonProps = ComponentProps<'button'> & VariantProps<typeof button> & { loading?: boolean; icon?: LucideIcon }
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button({ className, variant, size, loading, icon: Icon, children, disabled, ...p }, ref) {
   return <button ref={ref} type="button" className={cn(button({ variant, size }), className)} disabled={disabled || loading} aria-busy={loading || undefined} {...p}>{loading ? <Loader2 className="animate-spin" /> : Icon && <Icon />}{children}</button>

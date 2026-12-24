@@ -7,7 +7,7 @@ import { isCurrent, useContent, type Announcement } from '@/lib/cms'
 import { useUserSetting, type HomeSettings } from '@/lib/user-settings'
 import { Button, Menu, PageFrame } from '@/components/ui'
 import { Approvals, AtRisk, Favourites, Notes, Overdue, Recent } from './lists'
-import { Setup } from './setup'
+import { SetupCard } from '@/components/setup'
 import { Signatures } from './signatures'
 import { TimerCard, Today, Upcoming } from './work'
 
@@ -27,5 +27,5 @@ export function Home() {
   const col = (side: boolean) => { const v = shown.filter((b) => !!b.side === side); return v.length ? <div className="grid min-w-0 grid-cols-1 content-start gap-6">{v.map((b) => <b.view key={b.key} />)}</div> : null }
   const main = col(false), aside = col(true)
   return <PageFrame title={`${hello}, ${me.user.name.split(' ')[0]}`} actions={<><span className="text-sm text-ink-2">{date(new Date(), 'EEEE d MMMM')}</span><Menu align="end" trigger={<Button data-action="home.customise" icon={SlidersHorizontal} variant="ghost">Customise</Button>} items={[{ heading: 'Show on home' }, ...mine.map((b) => ({ act: 'home.option', label: b.label, checked: !hidden.includes(b.key), onSelect: () => save({ hidden: hidden.includes(b.key) ? hidden.filter((x) => x !== b.key) : [...hidden, b.key] }) }))]} /></>}>
-    <div className="max-w-6xl"><Announcements /><Setup /><div className={cn('grid gap-6', main && aside && 'lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] lg:gap-8')}>{main}{aside}</div>{!shown.length && <p className="text-ink-2">Everything is hidden. Choose Customise to bring sections back.</p>}</div></PageFrame>
+    <div className="max-w-6xl"><Announcements /><SetupCard /><div className={cn('grid gap-6', main && aside && 'lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] lg:gap-8')}>{main}{aside}</div>{!shown.length && <p className="text-ink-2">Everything is hidden. Choose Customise to bring sections back.</p>}</div></PageFrame>
 }

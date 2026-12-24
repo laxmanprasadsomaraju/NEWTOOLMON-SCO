@@ -51,9 +51,12 @@ async fn clean(tx: &mut Tx, b: &mut Board, sub: bool, given: &Map<String, Value>
         if c.required && v.is_null() { return field(&c.key, format!("{} is required", c.name)); }
         check_refs(tx, b, &c, was, &v, item).await?;
         if c.uniq && !v.is_null() {
-            sqlx::query("select pg_advisory_xact_lock(hashtextextended($1::text, 0))").bind(c.id).execute(&mut *tx.c).await?;
+            sqlx::query("select pg_advisory_xact_lock(hashtextextended(coalesce((select object_type_id from boards where id = $1), $1)::text || $2, 0))").bind(b.id).bind(&c.key).execute(&mut *tx.c).await?;
             let taken: Option<String> = sqlx::query_scalar("select name from items where board_id = $1 and deleted_at is null and (parent_id is not null) = $2 and id is distinct from $3 and cells->$4 = $5 limit 1").bind(b.id).bind(sub).bind(item).bind(&c.key).bind(&v).fetch_optional(&mut *tx.c).await?;
             if let Some(n) = taken { return field(&c.key, format!("{} must be unique; “{n}” already uses this value", c.name)); }
+            // Records of one type are unique wherever they are kept.
+            let far: bool = !sub && sqlx::query_scalar("select exists(select 1 from boards me join boards b on b.object_type_id = me.object_type_id and b.id <> me.id and b.deleted_at is null join columns k on k.board_id = b.id and k.key = $3 and k.uniq and k.deleted_at is null and k.scope = 'item' join items i on i.board_id = b.id and i.deleted_at is null and i.parent_id is null and i.id is distinct from $2 and i.cells->$3 = $4 where me.id = $1)").bind(b.id).bind(item).bind(&c.key).bind(&v).fetch_one(&mut *tx.c).await?;
+            if far { return field(&c.key, format!("{} must be unique; a record in another table already uses this value", c.name)); }
         }
         out.push((c.key, v));
     }
@@ -189,6 +192,7 @@ pub async fn update(tx: &mut Tx, id: Uuid, body: Value) -> Result<Value> { let m
 pub async fn delete(tx: &mut Tx, id: Uuid) -> Result<()> { let b = board_for(tx, id).await?; remove(tx, &b, id).await }
 pub async fn remove(tx: &mut Tx, b: &Board, id: Uuid) -> Result<()> {
     let row = Row::find(tx, id, true).await?; b.need_item(tx, &row).await?;
+    let all: Vec<Uuid> = sqlx::query_scalar("with recursive d as (select id from items where id = $1 union select i.id from items i join d on i.parent_id = d.id) select id from d").bind(id).fetch_all(&mut *tx.c).await?; links::leaving(tx, &all).await?;
     sqlx::query("with recursive d as (select id from items where id = $1 union select i.id from items i join d on i.parent_id = d.id) update items set deleted_at = now() where id in (select id from d) and deleted_at is null").bind(id).execute(&mut *tx.c).await?;
     events::emit(tx, Ev { verb: "deleted", object_type: "item", object_id: id, board_id: Some(b.id), title: Some(&row.name), data: json!({"before": row.public_json(b)}) }).await?;
     Ok(())
@@ -202,7 +206,7 @@ pub async fn fetch_many(tx: &mut Tx, want: &[Uuid]) -> Result<Vec<Value>> {
     let mut out: HashMap<Uuid, Value> = HashMap::new();
     for (bid, b) in &boards {
         let mut items: Vec<Item> = rows.iter().filter(|r| r.board_id == *bid).cloned().map(Item::from).collect();
-        compute::compute(tx, b, &mut items, None, &clock, 3).await?; compute::counts(tx, &mut items, b).await?;
+        compute::compute(tx, b, &mut items, None, &clock, super::lookup::DEPTH).await?; compute::counts(tx, &mut items, b).await?;
         let labels = compute::labels(tx, b, &items.iter().collect::<Vec<_>>()).await?;
         for it in &items {
             let mut v = it.json(b); v["description"] = it.row.description.clone().unwrap_or(Value::Null); v["board_name"] = b.name.clone().into();

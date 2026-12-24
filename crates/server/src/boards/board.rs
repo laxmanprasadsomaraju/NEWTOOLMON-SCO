@@ -49,7 +49,7 @@ pub async fn create(tx: &mut Tx, body: Value) -> Result<Value> {
         None => (templates::default(), true),
         Some(t) => match templates::builtin(t) { Some(c) => (c, true), None => { let id = Uuid::parse_str(t).map_err(|_| Error::Field { field: "template".into(), message: "Unknown template".into() })?; (sqlx::query_scalar("select content from templates where id = $1 and kind = 'board' and deleted_at is null").bind(id).fetch_optional(&mut *tx.c).await?.ok_or_else(|| Error::Field { field: "template".into(), message: "Unknown template".into() })?, false) } },
     };
-    create_from(tx, body, content, builtin).await
+    let b = create_from(tx, body, content, builtin).await?; if let Some(id) = uid(&b["id"]).filter(|_| !b["object_type_id"].is_null()) { crate::insight::sync::bound(tx, id).await?; } Ok(b)
 }
 /// A board made of the given content. `ours` content must be right in every detail; other content keeps what fits.
 pub async fn create_from(tx: &mut Tx, body: Value, content: Value, ours: bool) -> Result<Value> {
@@ -167,6 +167,7 @@ pub async fn update_h(ctx: Ctx, Path(id): Path<Uuid>, Json(body): Json<Value>) -
     let settings = match body.get("settings") { None | Some(Value::Null) => None, Some(s) => { let mut m = b.settings.clone(); let Some(o) = s.as_object() else { return field("settings", "`settings` must be an object") }; if !m.is_object() { m = json!({}); } for (k, v) in o { if v.is_null() { if let Some(x) = m.as_object_mut() { x.shift_remove(k); } } else { m[k] = v.clone(); } } check_settings(&m)?; Some(m) } };
     sqlx::query("update boards set name = coalesce($2, name), description = case when $3 then $4 else description end, workspace_id = coalesce($5, workspace_id), folder_id = case when $6 then $7 else folder_id end, icon = coalesce($8, icon), color = coalesce($9, color), visibility = coalesce($10, visibility), item_name = coalesce($11, item_name), key_prefix = coalesce($12, key_prefix), object_type_id = case when $13 then $14 else object_type_id end, permissions = coalesce($15, permissions), settings = coalesce($16, settings), position = coalesce($17, position) where id = $1")
         .bind(id).bind(text_of(&body, "name", 200)?).bind(body.contains_key("description")).bind(body.get("description").and_then(Value::as_str)).bind(ws).bind(folder.is_some()).bind(folder.flatten()).bind(text_of(&body, "icon", 60)?).bind(color_of(&body, "color")?).bind(visibility(&body)?).bind(text_of(&body, "item_name", 60)?).bind(prefix(&body)?).bind(ot.is_some()).bind(ot.flatten()).bind(mode).bind(settings).bind(num_of(&body, "position")?).execute(&mut *tx.c).await?;
+    if ot.flatten().is_some_and(|o| Some(o) != uid(&old["object_type_id"])) { crate::insight::sync::bound(&mut tx, id).await?; }
     let new = one(&mut tx, id).await?; let ch = events::diff(&old, &new);
     if ch.as_object().is_some_and(|c| !c.is_empty()) { say(&mut tx, "updated", id, new["name"].as_str().unwrap_or(""), json!({"changes": ch})).await?; }
     tx.commit().await?; Ok(Json(new))

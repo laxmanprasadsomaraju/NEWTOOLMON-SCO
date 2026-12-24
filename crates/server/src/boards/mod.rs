@@ -3,11 +3,11 @@
 //! `model` loads a board with the caller's rights; `items` is the only writer of cells; `compute`
 //! fills calculated cells; `query` finds items. Other modules use the functions re-exported here.
 #![allow(clippy::possible_missing_else, clippy::type_complexity)] // guards read best one per phrase, on one line
-mod agile; pub(crate) mod board; pub(crate) mod column; pub mod compute; pub(crate) mod export; pub mod files; mod forms; mod groups; pub mod items; mod links; pub mod model; pub mod query; pub mod schedule; pub mod search; pub use search::roles; mod templates; pub mod transfer; mod views;
+mod agile; pub(crate) mod board; pub(crate) mod column; pub mod compute; pub(crate) mod export; pub mod files; mod forms; mod groups; pub mod items; mod links; pub mod lookup; pub mod model; pub mod query; pub mod schedule; pub mod search; pub use search::roles; mod templates; pub mod transfer; mod views;
 
 use crate::ctx::App;
 use axum::{Router, extract::DefaultBodyLimit, routing::{get, patch, post, put}};
-pub use {board::{create as create_board, guard_row}, column::create as create_column, groups::create as create_group};
+pub use {board::{create as create_board, guard_row}, column::create as create_column, groups::create as create_group, links::leaving};
 
 pub fn routes() -> Router<App> {
     Router::new()
@@ -27,6 +27,7 @@ pub fn routes() -> Router<App> {
         .route("/column-types", get(column::types_h))
         .route("/boards/{id}/columns", post(column::create_h))
         .route("/columns/{id}", patch(column::update_h).delete(column::delete_h))
+        .route("/columns/{id}/preview", post(column::preview_h))
         .route("/columns/{id}/duplicate", post(column::duplicate_h))
         .route("/columns/{id}/restore", post(column::restore_h))
         .route("/boards/{id}/views", post(views::create_h))
@@ -63,3 +64,7 @@ pub fn routes() -> Router<App> {
         .route("/my-work", get(search::my_work_h))
         .route("/trash", get(search::trash_h))
 }
+/// Whoever changes what a board holds has to be allowed to change its structure.
+pub async fn structure(tx: &mut crate::ctx::Tx, board: uuid::Uuid) -> crate::error::Result<()> { model::Board::load(tx, board).await?.need_structure() }
+/// A board of its own again: it keeps its columns and items and is no longer a type's.
+pub async fn unbind(tx: &mut crate::ctx::Tx, board: uuid::Uuid) -> crate::error::Result<()> { model::Board::load(tx, board).await?.need_owner()?; sqlx::query("update boards set object_type_id = null where id = $1").bind(board).execute(&mut *tx.c).await?; Ok(()) }

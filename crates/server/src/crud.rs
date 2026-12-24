@@ -1,5 +1,5 @@
 //! Generic REST for every registry resource. Domain rules plug in through [`crate::hooks`].
-use crate::{ctx::{App, Ctx, Tx, Who}, error::{Error, Result, bad, field, not_found}, events::{self, Ev}, hooks, sqlfilter::{self, Target, Ty}};
+use crate::{boards::lookup, ctx::{App, Ctx, Tx, Who}, error::{Error, Result, bad, field, not_found}, events::{self, Ev}, hooks, insight::late, sqlfilter::{self, Target, Ty}};
 use axum::{Json, Router, extract::{Path, Query}, http::StatusCode, routing::{get, post}};
 use keystead_core::{caps::{Access, Module}, filter::Filter, registry::{self, Kind, REGISTRY, Resource}};
 use serde::Deserialize;
@@ -128,10 +128,14 @@ pub(crate) fn push_visible(q: &mut QueryBuilder<'_, Postgres>, tx: &Tx, r: &Reso
 pub async fn list(tx: &mut Tx, r: &Resource, lq: &ListQ) -> Result<Value> {
     may_read(&tx.who, r)?;
     let filter = match &lq.filter { Some(s) => Filter::parse(&serde_json::from_str(s).map_err(|e| Error::Bad(format!("filter is not JSON: {e}")))?).map_err(Error::Bad)?, None => Filter::ALL };
+    let sort = lq.sort.as_deref().filter(|s| !s.is_empty()).unwrap_or(r.sort);
+    let asked: Vec<&str> = keystead_core::matching::fields(&filter).into_iter().chain(sort.split(',').map(|s| s.strip_prefix('-').unwrap_or(s))).filter_map(|n| n.strip_prefix("custom.")).collect();
+    let found = if asked.is_empty() { Default::default() } else { late::record_fields(tx, r.key, &asked).await? };
+    let reach = |who: &Who, n: &str| found.get(n).cloned().or_else(|| visible_target(who, r, n));
     let build = |q: &mut QueryBuilder<'_, Postgres>, tx: &Tx| -> Result<()> {
         q.push(format!(" from {} t where t.deleted_at is {}", r.key, if lq.trashed { "not null" } else { "null" }));
         push_visible(q, tx, r);
-        q.push(" and "); sqlfilter::push(q, &filter, &|n| visible_target(&tx.who, r, n))?;
+        q.push(" and "); sqlfilter::push(q, &filter, &|n| reach(&tx.who, n))?;
         if let Some(s) = lq.q.as_deref().filter(|s| !s.trim().is_empty()) {
             let s = format!("%{}%", s.trim().replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
             q.push(" and (false");
@@ -144,13 +148,13 @@ pub async fn list(tx: &mut Tx, r: &Resource, lq: &ListQ) -> Result<Value> {
     let total: i64 = cq.build_query_scalar().fetch_one(&mut *tx.c).await?;
     let mut q = QueryBuilder::new(format!("select {}", projection(r, &tx.who, lq.fields.as_deref())?)); build(&mut q, tx)?;
     q.push(" order by ");
-    for s in lq.sort.as_deref().filter(|s| !s.is_empty()).unwrap_or(r.sort).split(',') {
+    for s in sort.split(',') {
         let (n, desc) = s.strip_prefix('-').map(|n| (n, true)).unwrap_or((s, false));
-        let t = visible_target(&tx.who, r, n).ok_or_else(|| Error::Bad(format!("Unknown sort field `{n}`")))?;
+        let t = reach(&tx.who, n).ok_or_else(|| Error::Bad(format!("Unknown sort field `{n}`")))?;
         q.push(format!("{} {} nulls last, ", t.expr, if desc { "desc" } else { "asc" }));
     }
     q.push("t.id limit "); q.push_bind(lq.limit.unwrap_or(100).clamp(1, 1000)); q.push(" offset "); q.push_bind(lq.offset.unwrap_or(0).max(0));
-    let data: Vec<Value> = q.build_query_scalar().fetch_all(&mut *tx.c).await?;
+    let mut data: Vec<Value> = q.build_query_scalar().fetch_all(&mut *tx.c).await?; if let Some(r) = registry::get(r.key) { lookup::fill(tx, r, &mut data).await?; }
     Ok(json!({"data": data, "total": total}))
 }
 
@@ -180,7 +184,7 @@ pub(crate) async fn validate(tx: &mut Tx, r: &Resource, body: &mut Map<String, V
     for k in ["id", "_labels", "created_at", "updated_at", "created_by", "deleted_at", "org_id"] { body.remove(k); }
     let keys: Vec<String> = body.keys().cloned().collect();
     for k in keys {
-        if k == "custom" { hooks::validate_custom(tx, r.key, &body[&k], creating).await?; continue; }
+        if k == "custom" { hooks::validate_custom(tx, r.key, &mut body[&k], creating).await?; continue; }
         let Some(f) = r.field(&k) else { return field(&k, format!("Unknown field `{k}`")) };
         if hides(&tx.who, r, f.name) { return Err(Error::Forbidden(format!("You don't have access to `{k}`"))); }
         if f.readonly { return field(&k, format!("`{k}` is calculated and can't be set")); }
@@ -274,7 +278,7 @@ pub async fn delete(tx: &mut Tx, r: &Resource, id: Uuid) -> Result<()> {
     if merged(tx, r.key, id).await?.is_some() { return Err(Error::Conflict(format!("This {} was merged into another one. Delete that one if you mean it.", r.singular))); }
     let old = fetch(tx, r, id).await?;
     own_row_rule(tx, r, &old)?;
-    hooks::before_delete(tx, r, id, &old).await?;
+    hooks::before_delete(tx, r, id, &old).await?; crate::boards::leaving(tx, &[id]).await?;
     sqlx::query(&format!("update {} set deleted_at = now() where id = $1", r.key)).bind(id).execute(&mut *tx.c).await?;
     hooks::after_delete(tx, r, id, &old).await?;
     events::emit(tx, Ev { verb: "deleted", object_type: r.singular, object_id: id, board_id: board_of(&old), title: old.get(r.title).and_then(Value::as_str), data: json!({"before": public(r, old.clone())}) }).await?;
@@ -294,9 +298,9 @@ pub async fn restore(tx: &mut Tx, r: &Resource, id: Uuid) -> Result<Value> {
 fn board_of(row: &Value) -> Option<Uuid> { row.get("board_id").and_then(Value::as_str).and_then(|s| s.parse().ok()) }
 
 async fn list_h(ctx: Ctx, Path(res): Path<String>, Query(q): Query<ListQ>) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; Ok(Json(list(&mut tx, resource(&res)?, &q).await?)) }
-async fn get_h(ctx: Ctx, Path((res, id)): Path<(String, Uuid)>) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; let r = resource(&res)?; let id = merged(&mut tx, r.key, id).await?.unwrap_or(id); Ok(Json(fetch(&mut tx, r, id).await?)) }
-async fn create_h(ctx: Ctx, Path(res): Path<String>, Json(b): Json<Value>) -> Result<(StatusCode, Json<Value>)> { let mut tx = ctx.tx().await?; let v = insert(&mut tx, resource(&res)?, b).await?; tx.commit().await?; Ok((StatusCode::CREATED, Json(v))) }
-async fn update_h(ctx: Ctx, Path((res, id)): Path<(String, Uuid)>, headers: axum::http::HeaderMap, Json(b): Json<Value>) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; if res == "docs" { crate::platform::docs::if_match(&mut tx, id, &headers).await?; } let r = resource(&res)?; let id = merged(&mut tx, r.key, id).await?.unwrap_or(id); let v = update(&mut tx, r, id, b).await?; tx.commit().await?; Ok(Json(v)) }
+async fn get_h(ctx: Ctx, Path((res, id)): Path<(String, Uuid)>) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; let r = resource(&res)?; let id = merged(&mut tx, r.key, id).await?.unwrap_or(id); let mut v = [fetch(&mut tx, r, id).await?]; lookup::fill(&mut tx, r, &mut v).await?; let [v] = v; Ok(Json(v)) }
+async fn create_h(ctx: Ctx, Path(res): Path<String>, Json(b): Json<Value>) -> Result<(StatusCode, Json<Value>)> { let mut tx = ctx.tx().await?; let r = resource(&res)?; let mut v = [insert(&mut tx, r, b).await?]; lookup::fill(&mut tx, r, &mut v).await?; let [v] = v; tx.commit().await?; Ok((StatusCode::CREATED, Json(v))) }
+async fn update_h(ctx: Ctx, Path((res, id)): Path<(String, Uuid)>, headers: axum::http::HeaderMap, Json(b): Json<Value>) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; if res == "docs" { crate::platform::docs::if_match(&mut tx, id, &headers).await?; } let r = resource(&res)?; let id = merged(&mut tx, r.key, id).await?.unwrap_or(id); let mut v = [update(&mut tx, r, id, b).await?]; lookup::fill(&mut tx, r, &mut v).await?; let [v] = v; tx.commit().await?; Ok(Json(v)) }
 async fn delete_h(ctx: Ctx, Path((res, id)): Path<(String, Uuid)>) -> Result<StatusCode> { let mut tx = ctx.tx().await?; delete(&mut tx, resource(&res)?, id).await?; tx.commit().await?; Ok(StatusCode::NO_CONTENT) }
 async fn restore_h(ctx: Ctx, Path((res, id)): Path<(String, Uuid)>) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; let v = restore(&mut tx, resource(&res)?, id).await?; tx.commit().await?; Ok(Json(v)) }
 

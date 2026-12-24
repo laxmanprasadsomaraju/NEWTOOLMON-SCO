@@ -21,14 +21,14 @@ import { Avatar, Button, Confirm, Dialog, Empty, ErrorState, FormField, Input, M
 import { EVERY } from './reports-page'
 
 type Draft = { name: string; description: string; type: WidgetType; settings: ReportSettings }
-const SHOWN: WidgetType[] = ['bar', 'stacked_bar', 'line', 'area', 'pie', 'donut', 'funnel', 'table', 'number', 'list', 'report']
+const SHOWN: WidgetType[] = ['bar', 'stacked_bar', 'line', 'area', 'pie', 'donut', 'funnel', 'combo', 'waterfall', 'heatmap', 'treemap', 'scatter', 'multiples', 'table', 'pivot', 'number', 'list', 'report']
 const CRUMBS = [{ label: 'Reports', href: '/reports' }]
 /** Changing the kind of picture keeps the question, trimmed or stretched to the groupings the new one needs. */
 export function retype(d: Draft, type: WidgetType): Draft {
   const s = d.settings, to = WIDGETS[type], source = s.query?.source ?? s.source, filter = s.query?.filter ?? s.filter
   if (to.shape === WIDGETS[d.type].shape) return { ...d, type, settings: s.query ? { ...s, query: { ...s.query, group_by: (s.query.group_by ?? []).slice(0, to.groups?.[1] ?? 0) } } : s }
   const keep = { filters: s.filters, date_field: s.date_field, person_field: s.person_field }
-  return { ...d, type, settings: to.shape === 'measure' ? { ...keep, ...(source && { query: { source, measure: { agg: 'count' }, group_by: [], filter } }) } : to.shape === 'records' ? { ...keep, ...(source && source !== 'tasks' && { source, filter }) } : { filters: s.filters } }
+  return { ...d, type, settings: to.shape === 'measure' ? { ...keep, ...(source && { query: { source, measure: { agg: 'count' }, group_by: [], filter } }) } : to.shape === 'records' ? { ...keep, ...(source && { source, filter }) } : { filters: s.filters } }
 }
 export function ReadyReport({ id }: { id: string }) {
   const can = useCan(), me = useMe().data, r = ready(id); if (!me) return null
@@ -43,10 +43,10 @@ export function SavedReport({ id }: { id: string }) {
 function Builder({ start, row, fresh }: { start: Draft; row?: Row; fresh?: boolean }) {
   const can = useCan()('work', true), router = useRouter(), [d, setD] = useState(start), [edit, setEdit] = useState(!!fresh), [ask, setAsk] = useState<'save' | 'mail' | 'delete' | 'dash' | null>(null), by = useMember(row?.created_by)
   const s = d.settings, filters = s.filters ?? {}, set = (p: Partial<Settings>) => setD((x) => ({ ...x, settings: { ...x.settings, ...p } })), setFilters = (f: DashFilters) => setD((x) => ({ ...x, settings: { ...x.settings, filters: f } })), draft = { type: d.type, title: d.name || 'New report', settings: s }
-  const need = missing(d.type, s), changed = JSON.stringify(d) !== JSON.stringify(start), fields = useFields(s.query?.source ?? s.source), remove = useRemove('saved_reports'), save = useSave('saved_reports'), kind = WIDGETS[d.type], noList = (s.query?.source ?? s.source) === 'tasks'
+  const need = missing(d.type, s), changed = JSON.stringify(d) !== JSON.stringify(start), fields = useFields(s.query?.source ?? s.source), remove = useRemove('saved_reports'), save = useSave('saved_reports'), kind = WIDGETS[d.type]
   // Which date and person the filters go by is written down, so an emailed copy is worked out the same way.
   const full = useMemo(() => ({ ...s, date_field: s.date_field ?? defaultDate(fields), person_field: s.person_field ?? defaultPerson(fields) }), [s, fields])
-  const q = useWidgetData(draft, filters, useMemo(() => new Date(), [])), csv = q.data ? exportRows(q.data.data) : null, tabular = kind.shape === 'measure' && !['number', 'table'].includes(d.type) && !!s.query
+  const q = useWidgetData(draft, filters, useMemo(() => new Date(), [])), csv = q.data ? exportRows(q.data.data) : null, tabular = kind.shape === 'measure' && !['number', 'table', 'pivot'].includes(d.type) && !!s.query
   const update = () => save.mutate({ id: row!.id, name: d.name.trim() || row!.name, description: d.description, type: d.type, settings: full }, { onSuccess: () => { toast('Report saved'); setEdit(false) } })
   return <PageFrame title={d.name || 'New report'} icon={ChartNoAxesCombined} crumbs={CRUMBS} actions={<>
     {can && !fresh && <Button data-action="reports.builder.done-editing" icon={Pencil} aria-pressed={edit} onClick={() => setEdit(!edit)}>{edit ? 'Done editing' : 'Edit'}</Button>}
@@ -59,7 +59,7 @@ function Builder({ start, row, fresh }: { start: Draft; row?: Row; fresh?: boole
       <section className="card p-4" aria-label={draft.title}><div className={d.type === 'number' ? 'h-36' : d.type === 'list' || d.type === 'table' || d.type === 'report' ? 'h-[62vh]' : 'h-[46vh] min-h-72'}>{need ? <div className="grid h-full place-content-center text-center"><p className="font-medium">{fresh && !s.query && !s.source ? 'What do you want to know?' : need}</p><p className="mt-1 text-sm text-ink-2">Choose the data and how to show it. The report appears here as you go.</p></div> : <LiveWidget widget={draft} filters={filters} />}</div></section>
       {tabular && !need && <section className="card p-4" aria-label="Figures"><h2 className="mb-2 text-base">Figures</h2><div className="max-h-[60vh] overflow-auto"><LiveWidget widget={{ ...draft, type: 'table' }} filters={filters} /></div></section>}</div>
       {edit && <aside aria-label="Edit report" className="card grid content-start gap-5 p-4 lg:sticky lg:top-0 lg:max-h-[calc(100dvh-10rem)] lg:self-start lg:overflow-y-auto">
-        <div><p className="mb-1.5 text-sm font-medium text-ink-2">Show as</p><div role="radiogroup" aria-label="Show as" className="grid grid-cols-4 gap-1.5">{SHOWN.filter((t) => !noList || t !== 'list').map((t) => <button data-action="reports.builder.open-label" key={t} data-item={t} type="button" role="radio" aria-checked={d.type === t} onClick={() => setD(retype(d, t))} title={WIDGETS[t].hint} className="flex h-16 flex-col items-center justify-center gap-1 rounded-md border border-line px-1 text-center text-2xs leading-tight text-ink-2 hover:border-line-strong aria-checked:border-accent aria-checked:bg-accent-soft aria-checked:text-accent-ink"><Icon name={WIDGETS[t].icon} className="size-4.5" />{WIDGETS[t].label}</button>)}</div></div>
+        <div><p className="mb-1.5 text-sm font-medium text-ink-2">Show as</p><div role="radiogroup" aria-label="Show as" className="grid grid-cols-4 gap-1.5">{SHOWN.map((t) => <button data-action="reports.builder.open-label" key={t} data-item={t} type="button" role="radio" aria-checked={d.type === t} onClick={() => setD(retype(d, t))} title={WIDGETS[t].hint} className="flex h-16 flex-col items-center justify-center gap-1 rounded-md border border-line px-1 text-center text-2xs leading-tight text-ink-2 hover:border-line-strong aria-checked:border-accent aria-checked:bg-accent-soft aria-checked:text-accent-ink"><Icon name={WIDGETS[t].icon} className="size-4.5" />{WIDGETS[t].label}</button>)}</div></div>
         <WidgetForm key={kind.shape} type={d.type} s={s} set={set} />
         {row && <><FormField label="Name">{(p) => <Input data-action="reports.builder.name" {...p} value={d.name} onChange={(e) => setD({ ...d, name: e.target.value })} />}</FormField><FormField label="Description">{(p) => <Textarea data-action="reports.builder.description" {...p} rows={2} value={d.description} onChange={(e) => setD({ ...d, description: e.target.value })} />}</FormField></>}</aside>}</div>
     {ask === 'save' && <SaveDialog d={{ ...d, settings: full }} copy={!!row} onClose={() => setAsk(null)} onDone={(id) => router.push(`/reports/saved/${id}`)} />}{ask === 'mail' && row && <MailDialog row={row} onClose={() => setAsk(null)} />}{ask === 'dash' && <DashDialog d={d} onClose={() => setAsk(null)} />}

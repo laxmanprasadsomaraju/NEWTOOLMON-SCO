@@ -31,6 +31,7 @@
   --radius-sm: 5px; --radius-md: 7px; --radius-lg: 10px; --radius-xl: 14px;
   --text-2xs: 11px; --text-xs: 12px; --text-sm: 13px; --text-base: 14px; --text-lg: 16px; --text-xl: 20px; --text-2xl: 26px;
   --animate-in: in 140ms cubic-bezier(.2,.8,.2,1);
+  @keyframes turn { from { transform: scaleX(0) } }
   @keyframes in { from { opacity: 0; transform: translateY(3px) scale(.985) } }
 }
 @layer base {

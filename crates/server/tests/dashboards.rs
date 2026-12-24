@@ -35,7 +35,7 @@ async fn every_ready_made_dashboard_works_and_hides_what_you_may_not_see() {
     let t = boot().await; let g = t.get("/dashboards/gallery").await; let all = g["dashboards"].as_array().unwrap(); assert!(all.len() >= 16); assert!(g["personas"].as_array().unwrap().len() >= 8, "{}", g["personas"]);
     for d in all { let key = d["key"].as_str().unwrap(); assert_eq!(d["left_out"], 0); let made = t.post("/dashboards/build", json!({"template": key})).await; assert_eq!(made["definition"]["widgets"].as_array().unwrap().len(), d["widgets"].as_array().unwrap().len(), "{key}");
         let f = t.post(&format!("/dashboards/{}/figures", made["id"].as_str().unwrap()), json!({})).await; for w in f["widgets"].as_array().unwrap() { assert!(w.get("error").is_none(), "{key}: {w}"); } }
-    let ann = t.member("ann", "member", &[]).await; let g = ann.get("/dashboards/gallery").await; assert!(g["dashboards"].as_array().unwrap().iter().all(|d| d["key"] != "margin"));
+    let ann = t.member("ann", "member", &[]).await; let g = ann.get("/dashboards/gallery").await; assert!(g["dashboards"].as_array().unwrap().iter().all(|d| d["key"] != "margin")); assert!(ann.req(Method::GET, "/dashboards/gallery/margin", Value::Null).await.0 == 404);
     let e = ann.get("/dashboards/gallery/executive").await; assert!(e["widgets"].as_array().unwrap().iter().all(|w| w["settings"]["query"]["source"] != "documents")); ann.post("/dashboards/build", json!({"template": "executive", "name": "Mine", "visibility": "private"})).await;
     assert!(t.get("/dashboards/gallery?q=signature").await["dashboards"].as_array().unwrap().iter().any(|d| d["key"] == "agreements")); assert!(!t.get("/dashboards/gallery?persona=Finance").await["dashboards"].as_array().unwrap().is_empty());
 }
@@ -71,7 +71,7 @@ async fn a_figure_comes_with_what_was_before_and_what_is_behind() {
 #[tokio::test]
 async fn a_public_link_shows_what_its_maker_may_see() {
     let t = boot().await; t.company("Globex").await; let ann = t.member("ann", "manager", &[]).await; let d = ann.post("/dashboards/build", json!({"name": "Out", "widgets": [{"type": "number", "title": "Clients", "settings": {"query": {"source": "companies"}}}, {"type": "list", "settings": {"source": "companies"}}]})).await;
-    let l = ann.post("/share", json!({"object_type": "dashboard", "object_id": d["id"]})).await; let v = t.post(&format!("/share/{}", l["token"].as_str().unwrap()), json!({})).await; let w = &v["object"]["widgets"]; num!(w[0]["data"]["rows"][0]["value"], 1); assert_eq!(w[1]["data"]["rows"][0]["name"], "Globex"); assert!(w[1]["data"]["rows"][0].get("_record").is_none(), "{w}"); assert!(w[0].get("ask").is_none());
+    let l = ann.post("/share-links", json!({"object_type": "dashboard", "object_id": d["id"]})).await; let v = t.post(&format!("/public/share/{}", l["token"].as_str().unwrap()), json!({})).await; let w = &v["object"]["widgets"]; num!(w[0]["data"]["rows"][0]["value"], 1); assert_eq!(w[1]["data"]["rows"][0]["name"], "Globex"); assert!(w[1]["data"]["rows"][0].get("_record").is_none(), "{w}"); assert!(w[0].get("ask").is_none());
 }
 
 #[tokio::test]

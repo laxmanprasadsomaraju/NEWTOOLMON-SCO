@@ -10,8 +10,12 @@ use std::sync::LazyLock;
 pub fn routes() -> Router<App> { Router::new().route("/dashboards/gallery", get(list_h)).route("/dashboards/gallery/{key}", get(one_h)) }
 
 static GALLERY: LazyLock<Vec<Value>> = LazyLock::new(|| serde_json::from_str(include_str!("gallery.json")).expect("gallery.json is valid"));
-/// Two widgets that measure the same thing differ by title, so the same figure never appears twice on a page.
-fn seen_by(tx: &Tx, t: &Value) -> Vec<Value> { t["widgets"].as_array().into_iter().flatten().filter(|w| open_to(tx, w)).cloned().collect() }
+/// The widgets the reader may see. When most of it would be missing, it isn't offered at all.
+fn seen_by(tx: &Tx, t: &Value) -> Vec<Value> {
+    let all = t["widgets"].as_array().map(Vec::as_slice).unwrap_or_default(); let mut seen: Vec<Value> = all.iter().filter(|w| open_to(tx, w)).cloned().collect(); let real = |l: &[Value]| l.iter().filter(|w| w["type"] != "text").count(); if real(&seen) * 3 < real(all) { return vec![]; }
+    // A heading with nothing under it goes too.
+    let mut i = seen.len(); while i > 0 { i -= 1; if seen[i]["type"] == "text" && seen.get(i + 1).is_none_or(|n| n["type"] == "text") { seen.remove(i); } } seen
+}
 /// The definition as the reader would get it. Nothing left to see: it isn't there for them.
 pub async fn open(tx: &mut Tx, key: &str) -> Result<Value> {
     let t = GALLERY.iter().find(|t| t["key"] == key).ok_or_else(|| not_found("Ready-made dashboard"))?; let widgets = seen_by(tx, t); if widgets.is_empty() { return Err(not_found("Ready-made dashboard")); }

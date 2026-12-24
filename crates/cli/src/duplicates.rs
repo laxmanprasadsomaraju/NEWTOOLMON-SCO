@@ -22,7 +22,7 @@ use std::io::IsTerminal;
         #[arg(long)] values: Option<String>, /// Only show what would happen
         #[arg(long)] preview: bool, /// Don't ask
         #[arg(long, short)] yes: bool },
-    /// Merge every certain pair into the older record. Asks first
+    /// Merge every certain pair into the more complete record. Asks first
     MergeCertain { resource: String, /// Don't ask
         #[arg(long, short)] yes: bool },
     /// Merges made, and until when they can be undone

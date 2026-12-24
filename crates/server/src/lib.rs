@@ -13,6 +13,7 @@ pub mod hooks;
 pub mod insight;
 pub mod mcp;
 pub mod migrate;
+pub mod ops;
 pub mod platform;
 pub mod portal;
 pub mod privacy;
@@ -74,6 +75,7 @@ pub fn router(app: App) -> Router {
     let api = Router::new()
         .route("/health", get(|| async { Json(json!({"ok": true, "version": env!("CARGO_PKG_VERSION")})) }))
         .route("/schema", get(crud::schema_h))
+        .merge(ops::routes())
         .merge(auth::routes())
         .merge(agreements::routes())
         .merge(boards::routes())

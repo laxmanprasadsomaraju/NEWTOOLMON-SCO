@@ -1,9 +1,13 @@
 /** Typed client for the engine. The contract is docs/API.md. */
 export class ApiError extends Error { constructor(public status: number, public code: string, message: string, public field?: string) { super(message) } }
 
+/** When somebody last did something here. A page left open keeps asking for news; that shouldn't keep them signed in. */
+let active = Date.now(); if (typeof window !== 'undefined') for (const e of ['pointerdown', 'keydown', 'wheel', 'touchstart']) window.addEventListener(e, () => { active = Date.now() }, { passive: true, capture: true })
+const idle = (): Record<string, string> => (Date.now() - active > 60_000 ? { 'x-keystead-idle': '1' } : {})
+
 async function call<T>(method: string, path: string, body?: unknown, headers?: Record<string, string>): Promise<T> {
   const form = body instanceof FormData
-  const res = await fetch(`/api/v1${path}`, { method, credentials: 'same-origin', headers: { 'x-keystead': '1', ...(body !== undefined && !form ? { 'content-type': 'application/json' } : {}), ...headers }, body: body === undefined ? undefined : form ? body : JSON.stringify(body) })
+  const res = await fetch(`/api/v1${path}`, { method, credentials: 'same-origin', headers: { 'x-keystead': '1', ...idle(), ...(body !== undefined && !form ? { 'content-type': 'application/json' } : {}), ...headers }, body: body === undefined ? undefined : form ? body : JSON.stringify(body) })
     .catch(() => { throw new ApiError(0, 'offline', "Can't reach the server. Check your connection and try again.") })
   if (res.status === 204) return undefined as T
   const text = await res.text()
@@ -13,7 +17,7 @@ async function call<T>(method: string, path: string, body?: unknown, headers?: R
 }
 export const api = {
   get: <T>(p: string) => call<T>('GET', p), post: <T>(p: string, b?: unknown) => call<T>('POST', p, b), patch: <T>(p: string, b: unknown, h?: Record<string, string>) => call<T>('PATCH', p, b, h),
-  put: <T>(p: string, b?: unknown, h?: Record<string, string>) => call<T>('PUT', p, b, h), del: <T = void>(p: string) => call<T>('DELETE', p),
+  put: <T>(p: string, b?: unknown, h?: Record<string, string>) => call<T>('PUT', p, b, h), del: <T = void>(p: string, b?: unknown) => call<T>('DELETE', p, b),
 }
 /** Query string from an object; skips empty values and JSON-encodes objects such as filters. */
 export function qs(o: Record<string, unknown>) {

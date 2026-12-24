@@ -11,6 +11,8 @@ pub struct Config {
     pub secret_key: Option<String>,
     /// Hosts (with a port, unless it is the usual one) of sign-in servers inside the operator's own network. Only single sign-on may reach them.
     pub sso_private_hosts: Vec<String>,
+    /// What a monitoring system has to show to read `/metrics`. Without it there is no such page.
+    pub metrics_token: Option<String>,
     /// Lets webhooks and importers reach private addresses. Development and tests only.
     pub allow_private_egress: bool,
 }
@@ -28,6 +30,7 @@ impl Config {
             smtp_url: var("SMTP_URL"), mail_from: var("MAIL_FROM").unwrap_or_else(|| "keystead@localhost".into()),
             proxy_secret: var("PROXY_SECRET"), secret_key: var("SECRET_KEY"),
             sso_private_hosts: var("SSO_PRIVATE_HOSTS").map(|v| v.split(',').map(|h| h.trim().to_lowercase()).filter(|h| !h.is_empty()).collect()).unwrap_or_default(),
+            metrics_token: var("METRICS_TOKEN"),
             allow_private_egress: flag("ALLOW_PRIVATE_EGRESS", false),
             public_url,
         })

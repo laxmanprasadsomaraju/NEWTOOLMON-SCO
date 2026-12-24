@@ -23,6 +23,7 @@ Keystead is one system for running work and the business around it: boards and t
 | Event spine (`events`) | Written in the same transaction as the change. Activity, realtime, automations and webhooks all read it. |
 | Board cells as validated JSONB keyed by column key | Any shape of board without DDL; typed by `keystead-core`, GIN-indexed. |
 | One `documents` table for quotes → bills | Conversion lineage is a `source_id`; totals have one implementation. |
+| Merged ids stay valid (`merged_into(id)`) | Links, API calls and imports by the old id reach the kept record. A new id column must be moved by a merge or listed in `duplicates/refs.rs` with the reason; a test enforces it. |
 | Links are data | Every relation is an ontology link, so the graph is queryable across modules. |
 
 ## Rules for every feature

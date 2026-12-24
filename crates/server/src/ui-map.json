@@ -1175,7 +1175,7 @@
 {"id":"duplicates.level","kind":"choice","label":"How sure","pages":["/duplicates"]},
 {"id":"duplicates.merge","kind":"dialog","label":"Merge two records","pages":["/duplicates"]},
 {"id":"duplicates.merge-certain","kind":"button","label":"Merge it","pages":["/duplicates"]},
-{"id":"duplicates.merge-certain","kind":"dialog","label":"Merge ?","pages":["/duplicates"]},
+{"id":"duplicates.merge-certain.ask","kind":"dialog","label":"Merge ?","pages":["/duplicates"]},
 {"id":"duplicates.merge-two","kind":"button","label":"Merge two records","pages":["/duplicates"]},
 {"id":"duplicates.merge.cancel","kind":"button","label":"Cancel","pages":["/duplicates"]},
 {"id":"duplicates.merge.confirm","kind":"button","label":"Merge","pages":["/duplicates"]},

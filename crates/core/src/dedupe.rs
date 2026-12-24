@@ -25,8 +25,9 @@ fn yes() -> bool { true }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind { Organisation, Person, Thing, /** Only ever the same within one company. */ Within }
 
+type Standard = &'static [(&'static str, How, bool)];
 /// Record types that can be compared, with the rules an organisation starts with.
-pub const TYPES: &[(&str, Kind, &[(&str, How, bool)])] = &[
+pub const TYPES: &[(&str, Kind, Standard)] = &[
     ("companies", Kind::Organisation, &[("vat_number", How::Tax, true), ("reg_number", How::Code, true), ("email", How::Email, true), ("website", How::Domain, true), ("phone", How::Phone, true), ("name", How::Name, false)]),
     // A phone number is often the whole office's.
     ("contacts", Kind::Person, &[("email", How::Email, true), ("phone", How::Phone, false), ("name", How::Name, false), ("company_id", How::Same, false)]),

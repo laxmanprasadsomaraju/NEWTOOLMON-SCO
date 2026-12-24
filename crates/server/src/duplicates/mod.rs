@@ -154,7 +154,7 @@ pub async fn before_write(tx: &mut Tx, r: &Resource, body: &Map<String, Value>, 
     // Two people adding the same client at once: the second waits and then sees the first.
     sqlx::query("select pg_advisory_xact_lock(hashtextextended('duplicates:' || cur_org()::text || $1, 0))").bind(r.key).execute(&mut *tx.c).await?;
     let f = facts(tx, r, &rs, body).await?;
-    for h in like(tx, r, &rs, &f, None).await?.into_iter().filter(|h| !h.found.exact.is_empty()) {
+    if let Some(h) = like(tx, r, &rs, &f, None).await?.into_iter().find(|h| !h.found.exact.is_empty()) {
         let what = h.found.reasons.iter().find(|x| x.field == h.found.exact[0]).map(|x| x.text.to_lowercase()).unwrap_or_default();
         let seen = crud::fetch(tx, r, h.id).await.is_ok();
         return Err(Error::Conflict(if seen { format!("“{}” already exists with the {what}. Open that one instead.", h.title) } else { format!("There is already a {} with the {what}, but you can't see it. Ask a manager.", r.singular) }));

@@ -120,3 +120,15 @@ Recipients differ in what they may see, so the figures are worked out as each of
 
 ## [2026-12-24] interface | Ids are written into the source, never derived
 Deriving ids from labels would break automation with every wording or language change. `tools/ui-ids.mjs` writes one once; the static check finds missing and reused ids, the browser audit finds controls that need a row or value to be told apart.
+
+## [2026-12-24] duplicates | Certain takes a strong key, never a name
+Two clients can have the same name and one client two spellings. A merge without a person therefore needs the same email, tax number, website, code or phone, and nothing that contradicts it.
+
+## [2026-12-24] duplicates | References are found in the catalogue
+A merge reads foreign keys and id columns from Postgres. Columns that must not move are listed with the reason in `refs.rs`, and a test fails when a new id column is in neither place.
+
+## [2026-12-24] duplicates | The old id is a pointer, not a copy
+`merged_into(id)` answers for a merged record, so links, API calls and imports by the old id reach the kept one. Undo clears the pointer and moves back only what still sits where the merge put it.
+
+## [2026-12-24] import | A second id for a record only fills gaps
+Two rows for one record would overwrite each other on every import. The later id is stored as an alias, and an alias never replaces a value.

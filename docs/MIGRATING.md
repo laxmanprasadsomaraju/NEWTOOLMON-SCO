@@ -37,9 +37,30 @@ A table that looks like companies, contacts, deals, products, documents or time 
 - **Linked records** are matched by outside id, then by name. Missing companies, contacts, projects, work types, job roles and teams are created.
 - **Unknown columns** become custom fields. Only admins can add those; for others they are skipped.
 - **Invoices and quotes**: repeat the document number on every line, or leave it empty below the first. Map the item columns to `line:name`, `line:quantity`, `line:unit_price`, `line:tax_rate`.
-- **Existing records** made by hand are left alone unless you choose a `match_by` field, such as email.
+- **Existing records** are found; see below.
 
 A value that doesn't fit is left out with a warning. A row fails only if it can't exist without the value. Empty cells never erase what is already there.
+
+## Records that are already here
+
+Companies, contacts, products, deals and projects are compared with what you have, by the rules under *Duplicates*. This happens in the preview, before anything is written.
+
+1. The id from the old system, if you imported it before.
+2. The `match_by` field, if you chose one.
+3. The rules: same email, tax number, website, code or phone, then similar names.
+
+| The preview says | It means |
+|---|---|
+| New | Nothing like it here |
+| Already here | A strong key matches exactly one record |
+| Unsure | The name is close, or several records match. You decide per row; undecided rows are added as new, with a warning |
+| Twice in the file | The same as an earlier row. The first row wins and later ones fill its gaps |
+
+*When a record already exists* (`existing`, `--existing`) decides what happens to those already here: `update` them (the default), `skip` the row, `create` another without looking, or `ask`, which leaves out every match until you decide. Decisions per row go into `decisions`: `{"12": "create", "14": "skip", "20": "<record id>", "21": "row:3"}`. Row 1 is the first below the header.
+
+The choice is remembered: each row keeps its outside id, so importing the same file again adds nothing. That holds for rows you matched by hand, for twins within the file, and for records merged since.
+
+In a bundle, `existing` works the same way. Unsure records are listed in `unsure` with their candidates; put `"match": "create"`, `"skip"` or a record id on a record to settle it.
 
 Limits: 50 MB per file, 200,000 rows, 500 columns. Uploaded rows are kept for up to 7 days so you can adjust and rerun.
 
@@ -80,6 +101,7 @@ Limits: 50 MB per file, 200,000 rows, 500 columns. Uploaded rows are kept for up
 - Order doesn't matter, and records may refer to each other in circles.
 - A record that fails is reported in `errors` with its index and field; the others are saved. A missing optional link is a warning.
 - 5,000 records per request. For more, send several; later ones can refer to earlier ones.
+- `existing` says what to do with records that are already here under another id: `update` (default), `skip`, `create` or `ask`.
 - Existing boards, groups, columns and comments are left as they are. Items and records are updated.
 
 ## Writing your own importer

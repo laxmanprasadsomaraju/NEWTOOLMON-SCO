@@ -26,6 +26,22 @@ impl Cli {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn duplicates_are_found_and_merged() {
+    let t = boot().await; let c = cli(&t, "write").await; let r = cli(&t, "read").await;
+    let a = c.json(&["create", "companies", "name=Globex", "website=globex.example"]).await; let b = c.json(&["create", "companies", "name=Globex Ltd", "website=www.globex.example", "phone=0113 496 0000"]).await; let (a, b) = (a["id"].as_str().unwrap(), b["id"].as_str().unwrap());
+    let o = r.run(&["duplicates", "check", "companies", "website=https://globex.example"]).await; assert!(o.code == 0 && o.out.contains("certain") && o.out.contains(a), "{} {}", o.out, o.err);
+    assert_eq!(c.run(&["duplicates", "scan"]).await.code, 0); let v = r.json(&["duplicates", "list", "companies"]).await; assert_eq!((&v["total"], &v["data"][0]["level"]), (&json!(1), &json!("certain"))); let pair = v["data"][0]["id"].as_str().unwrap();
+    assert_eq!(c.run(&["duplicates", "dismiss", pair]).await.code, 0); assert_eq!(c.json(&["duplicates", "list"]).await["total"], 0); assert_eq!(c.run(&["duplicates", "reopen", pair]).await.code, 0);
+    let o = c.run(&["duplicates", "merge", "companies", a, b, "--preview"]).await; assert!(o.code == 0 && o.err.contains("goes into"), "{}", o.err); assert_ne!(r.run(&["duplicates", "merge", "companies", a, b, "--yes"]).await.code, 0);
+    let o = c.run(&["duplicates", "merge", "companies", a, b]).await; assert!(o.code == 2 && o.err.contains("--yes") && o.err.contains("0113"), "{}", o.err);
+    let v = c.json(&["duplicates", "merge", "companies", a, b, "--yes"]).await; assert_eq!(c.json(&["get", "companies", b]).await["id"], a);
+    assert_eq!(c.run(&["duplicates", "undo", v["merge_id"].as_str().unwrap()]).await.code, 0); assert_eq!(c.json(&["get", "companies", b]).await["id"], b); assert!(c.run(&["duplicates", "merges"]).await.out.contains("undone"));
+    assert!(c.run(&["duplicates", "merge-certain", "companies", "--yes"]).await.out.starts_with("Merged 1"));
+    let f = c.file("clients.csv", "Name,Website\nGlobex,globex.example\nInitech,\nInitech Ltd,\n"); let o = c.run(&["import", "file", &f, "--into", "companies", "--preview"]).await; assert!(o.err.contains("1 new, 1 already here, 1 unsure") && o.err.contains("row:2"), "{}", o.err);
+    c.json(&["import", "file", &f, "--into", "companies", "--existing", "ask", "--yes"]).await; assert_eq!(c.json(&["list", "companies"]).await["total"], 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn records_from_creation_to_deletion() {
     let t = boot().await; let c = cli(&t, "write").await;
     c.json(&["create", "custom_fields", "resource=companies", "key=tier", "name=Tier", "type=text"]).await;

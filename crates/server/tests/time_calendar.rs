@@ -184,3 +184,16 @@ async fn holidays_follow_the_person() {
     // One that was removed doesn't come back with the yearly update.
     let h = { let mut x = t.system().await; let v: Value = sqlx::query_scalar(&format!("select to_jsonb(h) from holidays h where calendar_id = '{}' and date = '{y}-11-01'", id(&de))).fetch_one(&mut *x.c).await.unwrap(); v }; t.del(&format!("/r/holidays/{}", id(&h))).await; t.sql(&format!("delete from holidays where calendar_id = '{}' and date >= '{}-01-01'", id(&de), y + 2)).await; assert!(keystead_server::business::holidays::upkeep(&t.app).await.unwrap() > 5); assert!(off(&m, format!("{y}-11-01")).await.is_null());
 }
+
+/// An assistant does the same as the person, through tools alone.
+#[tokio::test]
+async fn an_assistant_can_do_the_whole_week() {
+    let t = boot().await; quiet(&t).await; let m = t.member("mia", "member", &[]).await; let mon = monday(&t).await; let p = t.post("/r/projects", json!({"name": "Site"})).await;
+    m.post("/r/activities", json!({"kind": "meeting", "subject": "Kick-off", "starts_at": at(mon, 9, 0), "ends_at": at(mon, 10, 0), "owner_id": m.user})).await;
+    let tool = async |who: &T, name: &str, args: Value| -> Value { let r = who.post("/mcp", json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args}})).await["result"].clone(); if r["isError"] == true { Value::Null } else { r["structuredContent"].clone() } };
+    let s = tool(&m, "suggest_time", json!({"from": mon, "to": mon})).await; assert_eq!(s["data"][0]["title"], "Kick-off");
+    let l = tool(&m, "log_suggested_time", json!({"entries": [{"origin": s["data"][0]["origin"], "project_id": p["id"]}]})).await; assert_eq!(l["logged"][0]["minutes"], 60); assert_eq!(tool(&m, "check_timesheet", json!({"start": mon})).await["minutes"], 60); assert_eq!(tool(&m, "submit_timesheet", json!({"week_start": mon})).await["status"], "submitted");
+    let o = tool(&t, "timesheet_overview", json!({"start": mon})).await; let sheet = rows(&o).iter().find(|r| r["name"] == "mia").unwrap()["timesheet_id"].clone(); assert_eq!(tool(&t, "approve_timesheets", json!({"ids": [sheet]})).await["approved"][0], sheet);
+    num!(rows(&json!({"data": tool(&m, "time_figures", json!({"from": mon, "to": mon})).await["figures"]})).iter().find(|f| f["key"] == "logged").unwrap()["value"], 1); assert!(tool(&m, "set_time_policy", json!({"settings": {}})).await.is_null()); // Only managers.
+    tool(&t, "add_holiday_calendar", json!({"country": "FR", "is_default": true})).await; assert_eq!(rows(&tool(&t, "holiday_calendars", json!({})).await)[0]["name"], "France"); assert!(tool(&m, "calendar", json!({"from": mon, "to": mon})).await["blocks"].as_array().unwrap().len() >= 2);
+}

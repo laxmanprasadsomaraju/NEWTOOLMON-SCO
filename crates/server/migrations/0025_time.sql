@@ -57,7 +57,7 @@ create function holiday_calendars_of(u uuid) returns setof uuid language sql sta
 create function people_days(d1 date, d2 date) returns table (user_id uuid, day date, contract numeric, holiday numeric, blocked numeric, off numeric, capacity numeric, holiday_name text) language sql stable as $$
   with who as (select m.user_id from memberships m where m.org_id = cur_org() and m.active and m.role <> 'guest'
       union select p.user_id from people_profiles p where p.end_date is not null and p.deleted_at is null and not exists (select 1 from memberships m where m.org_id = cur_org() and m.user_id = p.user_id and (m.active or m.role = 'guest'))),
-  mine as (select w.user_id, c as calendar_id from who w cross join lateral holiday_calendars_of(w.user_id) c)
+  mine as materialized (select w.user_id, c as calendar_id from who w cross join lateral holiday_calendars_of(w.user_id) c)
   select w.user_id, g.d::date, a.c, round(a.c * h.share, 4), b.taken, (a.c - round(a.c * h.share, 4) - b.taken) * t.share, (a.c - round(a.c * h.share, 4) - b.taken) * (1 - t.share), h.name
   from who w join orgs o on o.id = cur_org()
   left join people_profiles p on p.org_id = o.id and p.user_id = w.user_id and p.deleted_at is null
@@ -78,6 +78,9 @@ create or replace function people_capacity(d1 date, d2 date) returns table (user
 -- ───────────── meetings with colleagues ─────────────
 alter table activities add column attendee_ids uuid[] not null default '{}';
 create index on activities using gin (attendee_ids);
+-- Whoever is asked to a meeting sees it, also when its client isn't one of theirs.
+drop policy reach on activities;
+create policy reach on activities as restrictive using (not (select limited()) or company_id = any((select ids('app.clients'))::uuid[]) or created_by = cur_user() or owner_id = cur_user() or cur_user() = any(attendee_ids) or (deal_id is not null and exists (select 1 from deals d where d.id = deal_id)));
 
 -- ───────────── connected calendars ─────────────
 -- `address` is sealed: whoever has it can read the calendar. The other kinds are for sign-in connections.

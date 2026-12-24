@@ -1020,7 +1020,7 @@
 {"id":"calendar.calendar-page.today","kind":"button","label":"Today","pages":["/calendar"]},
 {"id":"calendar.calendar-page.view","kind":"tabs","label":"","pages":["/calendar"]},
 {"id":"calendar.calendar-page.view-small","kind":"choice","label":"View","pages":["/calendar"]},
-{"id":"calendar.chip.open-title","kind":"button","label":"","pages":["/calendar"]},
+{"id":"calendar.chip.open-title","kind":"button","label":"until","pages":["/calendar"]},
 {"id":"calendar.connect-dialog","kind":"dialog","label":"Your calendars","pages":["/calendar"]},
 {"id":"calendar.connect-dialog.add-rule","kind":"button","label":"Add rule","pages":["/calendar"]},
 {"id":"calendar.connect-dialog.address","kind":"field","label":"Private address of your calendar","pages":["/calendar"]},

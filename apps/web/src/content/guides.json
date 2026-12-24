@@ -468,6 +468,31 @@
    "retainer"
   ]
  },
+ "/calendar": {
+  "title": "Calendar",
+  "what": "Meetings, bookings, tasks, logged time, days off and your other calendars, all in one place.",
+  "steps": [
+   {
+    "text": "Connect the calendars you already use. Nobody sees more than “Busy” unless you want them to.",
+    "at": "calendar.calendar-page.calendars"
+   },
+   {
+    "text": "Drag over an empty stretch to log or plan time, or start here.",
+    "at": "calendar.calendar-page.new"
+   },
+   {
+    "text": "Check what happened and log it all at once.",
+    "at": "calendar.calendar-page.log"
+   },
+   {
+    "text": "Choose what is shown, and add a second time zone.",
+    "at": "calendar.calendar-page.show"
+   }
+  ],
+  "cases": [
+   "log-time"
+  ]
+ },
  "/time": {
   "title": "Time",
   "what": "Log hours by week or by day, or let a timer count.",
@@ -477,8 +502,12 @@
     "at": "time.week-grid.add-row"
    },
    {
-    "text": "Send the week for approval.",
+    "text": "Send your time for approval. What doesn’t add up can be settled right there.",
     "at": "time.week-grid.submit-week"
+   },
+   {
+    "text": "Team shows who has submitted, Figures what the hours add up to, and Rules what an entry needs.",
+    "at": "time.time-page.tabs-2"
    }
   ],
   "cases": [

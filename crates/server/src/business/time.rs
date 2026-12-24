@@ -156,7 +156,7 @@ async fn week_h(ctx: Ctx, Query(q): Query<WeekQ>) -> Result<Json<Value>> {
             'project', case when p.id is not null then jsonb_build_object('id', p.id, 'name', p.name) end, 'work_type', case when w.id is not null then jsonb_build_object('id', w.id, 'name', w.name) end),
             t.date::text, sum(t.minutes)::bigint, array_agg(t.id order by t.created_at)
         from time_entries t left join items i on i.id = t.item_id left join projects p on p.id = t.project_id left join work_types w on w.id = t.work_type_id
-        where t.user_id = $1 and t.date between $2 and $3 and t.deleted_at is null
+        where t.user_id = $1 and t.date between $2 and $3 and t.deleted_at is null and t.status <> 'planned'
         group by i.id, i.name, i.board_id, p.id, p.name, w.id, w.name, t.date order by p.name nulls last, i.name nulls last, w.name nulls last, i.id, p.id, w.id, t.date").bind(user).bind(start).bind(end).fetch_all(&mut *tx.c).await?;
     let (mut rows, mut totals): (Vec<Value>, Map<String, Value>) = Default::default();
     for (mut head, day, minutes, ids) in found {

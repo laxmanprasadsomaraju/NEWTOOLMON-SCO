@@ -47,7 +47,7 @@ async fn a_connected_calendar_stays_private_and_up_to_date() {
     server.lock().unwrap().0 = cal(&[event("a", "Call with Globex, longer", at(mon, 9, 0), 90, "")]); t.sql(due).await; feeds::run_due(&t.app).await.unwrap(); assert_eq!(titles(&m.get(&path).await), ["Call with Globex, longer"]);
     server.lock().unwrap().1 = 404; t.sql(due).await; feeds::run_due(&t.app).await.unwrap(); let s = &rows(&m.get("/calendar/sources").await)[0].clone(); assert!(s["last_error"].as_str().unwrap().contains("no calendar") && s["events"] == 1, "{s}");
     server.lock().unwrap().1 = 200; let s = m.post(&format!("/calendar/sources/{}/sync", id(s)), Value::Null).await; assert!(s["last_error"].is_null());
-    t.fails(Method::GET, "/org/export", Value::Null, 403).await;
+    assert!(!t.get("/org/export").await.to_string().contains("Globex")); // The organisation's copy leaves private calendars out.
     m.del(&format!("/calendar/sources/{}", id(&s))).await; assert!(titles(&m.get(&path).await).is_empty());
 }
 

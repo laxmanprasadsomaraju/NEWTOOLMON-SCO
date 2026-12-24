@@ -33,7 +33,7 @@ pub fn default() -> Value {
 
 struct T { key: &'static str, name: &'static str, category: &'static str, icon: &'static str, about: &'static str, content: fn() -> Value }
 const ALL: &[T] = &[
-    T { key: "blank", name: "Blank board", category: "Basics", icon: "table", about: "An empty board to shape yourself.", content: || json!({"board": {}, "groups": [], "columns": [], "views": [], "items": []}) },
+    T { key: "blank", name: "Blank board", category: "Basics", icon: "table", about: "An empty board to shape yourself.", content: || json!({"board": {}, "groups": [], "columns": [], "views": [table()], "items": []}) },
     T { key: "project_plan", name: "Project plan", category: "Projects", icon: "gantt-chart", about: "Phases, dependencies and a critical path from kickoff to launch.", content: || {
         let mut c = vec![col("Status", "status", status()), col("Owner", "people", json!({})), col("Timeline", "timeline", json!({})), col("Depends on", "dependency", json!({})), col("Priority", "status", priority()), col("Estimated hours", "number", json!({"unit": "h", "footer": "sum"})), col("Time tracked", "time_tracking", json!({})), col("Subitem progress", "rollup", json!({"source_column": "status", "agg": "percent_done"})), col("Files", "file", json!({}))]; c.extend(subs());
         json!({"board": {"item_name": "Task", "key_prefix": "PLAN", "color": INDIGO, "icon": "gantt-chart", "settings": {"dependency_mode": "flexible", "date_column": "timeline"}}, "groups": groups(&[("Planning", BLUE), ("Execution", AMBER), ("Launch", GREEN)]), "columns": c,

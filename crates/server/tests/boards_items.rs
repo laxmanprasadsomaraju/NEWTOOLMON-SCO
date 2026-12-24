@@ -29,9 +29,9 @@ async fn a_new_board_is_ready_to_use() {
     let l = t.get("/boards").await; assert_eq!(l["data"].as_array().unwrap().iter().find(|b| b["id"] == id.as_str()).unwrap()["item_count"], 2);
 }
 #[tokio::test]
-async fn blank_template_has_nothing_and_accepts_an_import() {
+async fn blank_template_has_only_a_table_and_accepts_an_import() {
     let t = boot().await; let b = t.post("/boards", json!({"name": "In", "template": "blank"})).await; let id = s(&b["id"]);
-    let f = t.get(&format!("/boards/{id}")).await; for k in ["groups", "columns", "views"] { assert_eq!(f[k], json!([]), "{k}"); }
+    let f = t.get(&format!("/boards/{id}")).await; for k in ["groups", "columns"] { assert_eq!(f[k], json!([]), "{k}"); } assert_eq!((f["views"].as_array().unwrap().len(), &f["views"][0]["type"]), (1, &json!("table")));
     let g = t.post(&format!("/boards/{id}/groups"), json!({"name": "G", "color": "#30a46c"})).await; assert_eq!(g["name"], "G");
     for scope in ["item", "subitem"] { let c = col(&t, id, json!({"name": "Size", "type": "number", "scope": scope})).await; assert_eq!(c["key"], "size"); }
     let i = item(&t, id, "a", json!({"Size": 5})).await; assert_eq!(i["cells"]["size"], 5);

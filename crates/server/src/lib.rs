@@ -11,6 +11,7 @@ pub mod egress;
 pub mod error;
 pub mod events;
 pub mod hooks;
+pub mod context;
 pub mod insight;
 pub mod mcp;
 pub mod migrate;
@@ -88,7 +89,7 @@ pub fn router(app: App) -> Router {
         .merge(migrate::routes())
         .merge(duplicates::routes())
         .merge(business::routes())
-        .merge(insight::routes())
+        .merge(insight::routes()).merge(context::routes())
         .merge(portal::routes())
         .merge(privacy::routes())
         .merge(security::routes());

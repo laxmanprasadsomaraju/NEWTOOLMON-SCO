@@ -1,0 +1,430 @@
+# What the built-in tables and fields mean, in plain words. A test makes sure none is missing.
+# [table] what one row is | what it is for | other words people use (after * the ones that matter most first)
+# field = meaning        field < tables or fields it is worked out from = meaning
+# Under [*] are fields that mean the same everywhere.
+[*]
+name = What it is called
+title = What it is called
+description = What it is about, in someone's own words
+notes = Free notes
+note = A short note
+color = Colour it is shown in
+icon = Symbol it is shown with
+position = Order in lists; it has no other meaning
+tags = Labels someone put on it
+number = Its number, given out in order
+kind = What sort it is
+status = Where it stands
+category = The group it is filed under
+active = Whether it is in use
+is_default = Whether it is chosen when nobody says otherwise
+currency = Currency of its amounts; the organisation's own if empty
+owner_id = The person looking after it
+user_id = The person it is about
+team_id = The team it belongs to
+manager_id = The person responsible
+company_id = The organisation it is for
+contact_id = The person at the client it is for
+project_id = The project it belongs to
+deal_id = The deal it came from
+document_id = The quote, invoice or bill it belongs to
+agreement_id = The agreement it belongs to
+agreement_template_id = The template it was made from
+item_id = The board item it is about
+board_id = The board it belongs to
+workspace_id = The workspace it is in
+job_role_id = The job role it is for
+work_type_id = The kind of work
+product_id = The product or service
+ledger_account_id = The account it is booked to
+file_id = The file that goes with it
+parent_id = The one above it, when it is part of something bigger
+start_date = First day
+end_date = Last day
+due_date = Day it should be done or paid by
+date = The day it happened or counts for
+created_at = When it was added here
+updated_at = When it was last changed
+created_by = Who added it
+visibility = Who can open it
+bill_rate = What a client pays for an hour
+cost_rate = What an hour costs the organisation
+fx_rate = How much one unit of its currency is worth in the organisation's currency
+discount_pct = Discount in percent
+email = Email address
+phone = Phone number
+url = Web address
+language = Language it is written in
+country = Country
+reviewed_by = Who checked it
+version = Goes up with every change
+content = The formatted text
+content_text = The text without formatting
+settings = How it is set up
+template_id = The template it was made from
+sent_at = When it was sent
+completed_at = When it was finished
+expires_at = When it stops being open
+billable = Whether a client pays for it
+reason = Why
+object_type = What kind of thing it is about
+object_id = Which one it is about
+builtin = Whether it came with the product
+locked = Whether it is protected from changes
+# ── people ──
+[teams] A group of people who work together | Used to share work, dashboards and access with several people at once | departments, squads
+[job_roles] A role with its usual hourly prices, such as Designer | Sets what an hour of someone's work costs and what clients pay for it | positions, roles
+[people_profiles] What is planned for one member: role, hours, rates and skills | Feeds capacity planning and the cost of tracked time | employees, staff, team members
+weekly_hours = Hours a week the person normally works
+billable_target = Share of their time that should be billable, in percent
+skills = What the person is good at
+department = Department the person works in
+location = Where the person works
+bio = A few words about the person
+start_date = First day in the organisation
+manager_id = The person they report to
+[holidays] A public or company holiday | Days nobody is expected to work; planning leaves them out | public holidays, days off
+region = Where the holiday applies; everywhere if empty
+[users] A person with an account in the organisation | Owners, assignees and authors everywhere point here | people, colleagues, users, team members
+# ── work ──
+[workspaces] An area that holds boards, docs and dashboards for a department or client | Keeps work that belongs together in one place and decides who sees it | departments, spaces
+[folders] A folder inside a workspace | Groups boards |
+[tags] A label that can be put on items | One shared list of labels for all boards | labels
+[tasks] A task on any board you can open | One view of the work on all boards: its status, person and due date, whatever each board calls them | items, tickets, to-dos, work items, issues
+status = Where the task stands, in the words of its own board
+done = Whether its status counts as finished
+assignee = Who does it
+due = Day it should be finished
+overdue = Not finished and past its due day
+project_id = The project whose board it is on
+[sprints] A short stretch of time a team commits work to | Plans and measures work in rounds, with a goal and a capacity | iterations
+goal = What the sprint should achieve
+state = Planned, active or completed
+capacity = How much the team can take on, in points or hours
+stats = Figures kept when the sprint ended
+[goals] Something the organisation wants to reach by a date | Says what matters and whether it is on track | objectives, OKRs, targets
+status = How it is going: on track, at risk, off track or done
+[key_results] A number that shows whether a goal is reached | Measures a goal from a start value to a target value | KPIs, measures
+goal_id = The goal it measures
+kind = How it is measured
+start_value = The number at the beginning
+target_value = The number to reach
+current_value = The number now
+source = Where the current number is read from, if it isn't typed in
+weight = How much it counts within its goal
+[docs] A written page: notes, a brief, a wiki page or a canvas | Knowledge and notes, often attached to a project or item | documents, pages, notes, wiki
+cover = Picture at the top
+[dashboards] A page of charts and figures | Shows figures and work side by side for a group of readers | reports, overviews
+[saved_reports] A report someone kept, with its question and filters | Answers the same question again with today's data, and can be mailed on a schedule | reports
+type = How it is drawn
+every = How often it is mailed
+recipients = Who gets it by mail
+next_send = Next day it goes out
+[templates] A ready-made starting point | New boards, projects and documents can start from it |
+[recurring_rules] A rule that makes a new item or document again and again | Makes repeating work and invoices by itself | repeating tasks
+template = What is made each time
+rrule = How often
+next_run = Next day it makes one
+last_run_at = When it last made one
+runs = How many it has made
+# ── crm ──
+[companies] An organisation you deal with: a client, supplier, partner or lead | The centre of everything about a client: people, deals, projects, invoices and agreements point here | clients, customers, accounts, suppliers, vendors, organisations
+kind = What it is to you: client, supplier, partner, lead, or part of your own group
+website = Its website
+vat_number = Its tax number for sales tax or VAT
+reg_number = Its number in the company register
+industry = The business it is in
+size = How big it is
+address = Postal address
+payment_terms_days = Days it has to pay an invoice
+credit_limit = The most it may owe you
+parent_id = The company it is part of
+[contacts] A person at a client, supplier or partner | Who to talk to, and who gets quotes, invoices and agreements | people, contact persons, clients
+first_name = First name
+last_name = Last name
+position = Their job at the company
+birthday = Birthday
+marketing_consent = Whether they agreed to get marketing mail
+[pipelines] A way of selling, made of stages | Splits deals by kind of sale, such as new business and renewals | sales processes, funnels
+[deal_stages] A step a deal goes through | Shows how far a deal is and how likely it is | sales stages, phases
+pipeline_id = The pipeline it belongs to
+probability = How likely a deal at this step is won, in percent
+kind = Whether deals here are open, won or lost
+[deals] A possible sale | The sales pipeline: what might be sold, to whom, for how much and by when | opportunities, sales, leads, pipeline
+pipeline_id = The pipeline it moves through
+stage_id = The step it is at; a won or lost step closes it
+value = What it is worth, in its own currency, before tax
+value_base < deals.value exchange_rates.rate = What it is worth in the organisation's currency; use this one to add deals up
+probability = How likely it is won, in percent; 100 once won, 0 once lost
+expected_close = Day it is expected to be decided
+closed_at < deals.stage_id = When it was won or lost; empty while it is open
+lost_reason = Why it was lost
+source = Where it came from
+[activities] A call, meeting, email, note or task with a client | The history and next steps with a client | calls, meetings, touchpoints, interactions
+kind = Call, meeting, email, note or task
+subject = What it was about
+body = What was said
+starts_at = When it starts
+ends_at = When it ends
+done = Whether it has been done
+# ── projects ──
+[projects] A piece of work with a start, an end and a budget | Ties together its board, team, time, money and client | jobs, engagements, matters, cases
+board_id = The board its tasks are on
+status = Planned, active, on hold, completed or cancelled
+health = Whether it is on track, at risk or off track
+billing = How it is paid: by time, at a fixed price, from a retainer, or not at all
+budget_amount = The most it should cost or be billed, before tax
+budget_hours = The hours planned for it
+manager_id = The person running it
+[project_phases] A part of a project | Splits a project's time and budget into steps | stages, milestones, workstreams
+is_milestone = Whether it is a single day to reach, not a stretch of work
+budget_hours = The hours planned for it
+budget_amount = The money planned for it
+[project_members] A person on a project | Who works on it, in which role and at which price | project team
+bill_rate = What the client pays for an hour of this person on this project; their usual price if empty
+[risks] A risk, issue, assumption, dependency, decision or change request | What could go wrong or was decided, and who deals with it | issues, RAID log, decisions, change requests
+severity = How bad it would be; higher is worse
+likelihood = How likely it is; higher is likelier
+mitigation = What is done about it
+cost_impact = What it could cost
+# ── resourcing & time ──
+[bookings] A stretch of days someone is planned on a project | Shows who is busy with what, before the work is done | allocations, assignments, resource plan
+hours_per_day = Planned hours a day
+tentative = Whether it is not certain yet
+[time_off] A request to be away | Holidays and sick days; planning counts the person as away once approved | leave, absence, vacation
+half_day = Whether it is only half a day
+status = Requested, approved or rejected
+[work_types] A kind of work, such as design or meetings | Splits tracked time and says whether it is normally billable | activity types
+billable = Whether clients normally pay for it
+[time_entries] Time one person spent on one thing on one day | The record behind timesheets, invoices for hours, cost and utilisation | hours, timesheets, tracked time, logged time, worklogs
+minutes = How long, in minutes; divide by 60 for hours
+started_at = When the timer started, if one was used
+ended_at = When the timer stopped
+running = Whether the timer is running now
+phase_id = The part of the project
+company_id = The client the work was for
+status = Planned time is not work done; confirmed and approved is; invoiced has been billed
+bill_rate < rates.hourly project_members.bill_rate people_profiles.bill_rate = What the client pays for an hour, fixed when the time was logged
+cost_rate < people_profiles.cost_rate job_roles.cost_rate = What the hour cost you, fixed when the time was logged
+document_line_id = The invoice line it was billed on; empty until billed
+[timesheets] One person's week of time, for approval | Says whether a week was handed in and approved | weekly sheets
+week_start = First day of the week
+submitted_at = When it was handed in
+reviewed_at = When it was approved or sent back
+# ── finance ──
+[documents] A quote, order, invoice, credit note, purchase order or bill | All sales and purchase papers; always filter by kind before adding up | invoices, quotes, estimates, bills, credit notes, purchase orders, orders
+kind = What it is. Quotes, invoices and bills are in one table, so choose the kind first
+status = Where it stands; drafts and void ones don't count as invoiced
+source_id = The document it was made from, such as the quote behind an invoice
+retainer_id = The retainer it bills
+issue_date = The date on it; invoices count in the month of this date
+subtotal < document_lines.amount documents.discount_pct = Total before tax, in its own currency
+tax_total < document_lines.tax_amount = Tax
+total < documents.subtotal documents.tax_total = Total with tax, in its own currency
+cost_total < document_lines.unit_cost document_lines.quantity = What it costs you to deliver
+paid_total < payments.amount = Paid so far
+balance < documents.total payments.amount = Still to be paid, with tax, in its own currency
+total_base < documents.total documents.fx_rate = Total with tax in the organisation's currency; negative on credit notes
+subtotal_base < documents.subtotal documents.fx_rate = Total before tax in the organisation's currency; negative on credit notes, so adding it up gives revenue
+balance_base < documents.balance documents.fx_rate = Still to be paid, with tax, in the organisation's currency; negative on credit notes, so it can be added up
+fx_manual = Whether someone typed the exchange rate
+hours_total < document_lines.hours = Hours in it
+intro = Text above the lines
+terms = Text below the lines
+reference = The other side's reference
+approved_by = Who approved it
+accepted_at = When the client accepted it
+accepted_by_name = Who accepted it for the client
+last_reminded_at = When a reminder was last sent
+[document_lines] A line on a quote, invoice or bill | What is sold or bought: how much of it, at what price | line items, positions
+section = Heading it stands under
+phase_id = The part of the project
+quantity = How many
+unit = What is counted, such as hours or pieces
+unit_price = Price of one, before tax
+unit_cost = What one costs you
+tax_rate = Tax in percent
+hours = Hours of work in it
+amount < document_lines.quantity document_lines.unit_price document_lines.discount_pct = Quantity times price less discount, before tax
+tax_amount < document_lines.amount document_lines.tax_rate = Tax on it
+optional = Whether the client may leave it out
+selected = Whether the client chose it; optional lines that weren't chosen don't count
+supplier_id = Who it is bought from
+source_line_id = The line it was copied from
+[payments] Money received for an invoice or paid on a bill | Settles invoices and bills | receipts, transactions
+amount = How much, in the currency of the document
+method = How it was paid
+reference = What the bank statement says
+credit_note_id = The credit note it was settled with
+[expenses] Money someone spent on work | What people paid, what is paid back to them and what is billed on | costs, spend, receipts, claims
+supplier_id = Where it was bought
+amount = How much, before tax, in its own currency
+tax_amount = Tax on it
+amount_base < expenses.amount expenses.fx_rate = How much before tax in the organisation's currency; use this one to add up
+markup_pct = What is added when it is billed on, in percent
+status = Draft, submitted, approved, rejected or paid back
+document_line_id = The invoice line it was billed on; empty until billed
+[products] Something you sell or buy | The price list that quotes and invoices draw from | services, price list, catalogue, rate items
+code = Its code
+kind = Service, product or expense
+unit = What is counted, such as hours or pieces
+price = Price of one, before tax
+cost = What one costs you
+tax_id = Its tax
+components = What a bundle is made of
+[taxes] A tax rate | Rates that can be put on a line | VAT, sales tax
+rate = Tax in percent
+[ledger_accounts] An account in the books | Sorts income and costs for bookkeeping | chart of accounts, cost categories
+code = Its number in the books
+kind = Income, direct cost or overhead
+[exchange_rates] What a currency was worth on a day | Turns amounts in other currencies into the organisation's | currency rates, FX
+currency = The other currency
+rate = What one unit of it is worth in the organisation's currency
+[rate_cards] A price list for people's time | Agreed hourly prices for everyone or for one client | price list, tariffs
+[rates] One price on a rate card | The hourly price for a role, person or kind of work | hourly rates
+rate_card_id = The rate card it is on
+hourly = Price of an hour
+[retainers] An agreement to deliver hours for a fixed amount each period | Regular income and the hours owed for it | subscriptions, monthly contracts, support contracts, recurring revenue
+period = How long one period is
+hours = Hours included in each period
+amount = Price of one period, before tax
+overage_rate = Price of an hour beyond what is included
+rollover = Whether unused hours carry over
+rollover_cap = The most hours that carry over
+auto_invoice = Whether invoices are made by themselves
+[retainer_periods] One period of a retainer | Hours included, used and carried over, period by period | months of a retainer
+retainer_id = The retainer it is part of
+hours = Hours included
+rolled_in = Unused hours brought from the period before
+used < time_entries.minutes = Hours used so far
+amount = Price of the period, before tax
+invoice_id = The invoice for it
+overage_invoice_id = The invoice for extra hours
+closed = Whether the period is finished
+[budget_targets] A figure to reach in a period | What the organisation, a team or a person should reach | targets, quotas, budgets
+scope = Whether it is for the company, a team or a person
+metric = The figure it is about
+period_start = First day it counts
+period_end = Last day it counts
+amount = The figure to reach
+# ── agreements ──
+[agreements] A contract, proposal or form that people sign | What was agreed with whom, who has signed, and when it ends | contracts, proposals, NDAs, signatures
+lifecycle < agreements.end_date = Whether it is running, ending soon or over
+format = Whether it was written here or uploaded as a PDF
+variables = Values filled into its text
+collaborator_ids = Who else works on it
+ordered = Whether people sign one after another
+reminders = When signers are reminded
+subject = Subject of the mail to signers
+message = Text of the mail to signers
+redirect_url = Where signers go afterwards
+kickoff = What starts once everyone has signed
+effective_date = Day it starts to count
+end_date = Day it ends
+auto_renew = Whether it goes on by itself
+renewal_months = Months it is extended by
+notice_days = Days before the end by which it has to be cancelled
+renewal_date < agreements.end_date agreements.renewal_months = Next day it extends itself
+document_type = What sort of document it is
+governing_law = The country whose law applies
+signature_level = The kind of electronic signature asked for
+level_achieved = The kind of signature reached
+level_declared_by = Who confirmed that kind
+provider_id = The signing service used
+content_hash = Fingerprint of what was sent
+signed_file_id = The signed file
+certificate_file_id = The record of who signed when
+[agreement_templates] A text to start agreements from | Standard contracts and proposals with places to fill in | contract templates
+roles = Who has to sign
+fields = What is filled in
+archived = Whether it is no longer offered
+format = Whether it is written here or an uploaded PDF
+[agreement_recipients] A person who signs, approves or gets a copy of an agreement | Who has signed and who is still to sign | signers, signatories
+role = What they do: sign, approve, look, or get a copy
+role_key = The part they play in the template
+sign_order = When it is their turn
+auth = How they prove who they are
+meaning = What their signature stands for
+consent = What they agreed to before signing
+signature = Their signature
+viewed_at = When they first opened it
+signed_at = When they signed
+declined_at = When they said no
+decline_reason = Why they said no
+reminded_at = When they were last reminded
+reminders_sent = How many reminders they got
+[agreement_fields] A place to sign or fill in on an agreement | What each person fills in, and where |
+recipient_id = Who fills it in
+label = What it asks for
+required = Whether it has to be filled in
+options = What can be chosen
+default_value = What it starts with
+value = What was filled in
+page = Page it is on
+x = Place from the left
+y = Place from the top
+w = Width
+h = Height
+node_id = Place in the text
+condition = When it is shown
+validation = What is accepted
+[clauses] A paragraph that can be put into agreements | The wording your organisation has settled on | standard wording
+[obligations] Something that has to be done because of an agreement | Keeps promises from being forgotten | duties, commitments
+recurring = How often it comes back
+[rooms] A page shared with a client that holds agreements, files and next steps | One place for everything about a deal, for both sides | deal rooms, data rooms
+welcome = Text at the top
+allow_download = Whether files can be downloaded
+watermark = Whether files carry the visitor's name
+[room_entries] Something in a room | An agreement, file, link or step shown in a room |
+room_id = The room it is in
+ref_id = What it shows
+body = Text
+done = Whether it is finished
+[signing_providers] A service that makes stronger signatures | Connects an outside signing service |
+base_url = Its address
+client_id = The name it knows you by
+levels = Kinds of signature it makes
+[disclosures] The wording people agree to before they sign | Keeps every version of that wording |
+text = The wording
+# ── privacy ──
+[privacy_requests] Someone asking about their own data | Requests for a copy, correction or erasure, with their deadline | data subject requests
+subject_email = Address of the person asking
+subject_name = Name of the person asking
+place = Where the person lives
+message = What they wrote
+received_on = Day it arrived
+source = Whether it came from the form or was entered by staff
+decision = What was decided
+confirmed_at = When the person confirmed their address
+copy_until = How long their copy can be fetched
+[retention_rules] A rule about how long data is kept | Removes old data by itself |
+object_type = What it applies to
+counts_from = When the time starts to count
+months = How long it is kept
+action = What happens then
+previewed_at = When its effect was last looked at
+last_run_at = When it last ran
+last_count = How much it removed last time
+[legal_holds] Something that may not be erased for now | Stops deletion while a dispute is open |
+person_email = Address of the person it protects
+ends_on = Day it ends
+[processing_activities] A use the organisation makes of personal data | The register of what is done with personal data and why | records of processing
+purpose = What it is for
+people = Whose data it is
+data = What data it is
+recipients = Who gets it
+kept_where = Where it is kept
+keep_for = How long it is kept
+legal_basis = Why it is allowed
+security = How it is protected
+[breaches] A time personal data was lost or seen by the wrong people | What happened, who was affected and who was told | incidents
+discovered_at = When it was noticed
+assessed_at = When it was assessed
+places = Countries affected
+people_affected = How many people
+data_kinds = What data
+high_risk = Whether it is dangerous for them
+authority_told_at = When the authority was told
+people_told_at = When the people were told
+actions = What was done
+[suppressions] An address that must not get messages | People who don't want mail |

@@ -1,7 +1,7 @@
 //! `POST /query`: one aggregate, grouped up to three ways, over any resource or board.
 //! Field names are looked up in a whitelist of SQL expressions and values are always bound.
 use super::fields::{Field, Label, Source, decorate, label_sql};
-use crate::{business::util::org, ctx::{App, Ctx, Tx}, error::{Error, Result, bad}, sqlfilter::{self, Ty}};
+use crate::{business::util::org, context::evidence, ctx::{App, Ctx, Tx}, error::{Error, Result, bad}, sqlfilter::{self, Ty}};
 use axum::{Json, Router, routing::post};
 use keystead_core::filter::Filter;
 use serde::Deserialize;
@@ -17,7 +17,12 @@ pub fn routes() -> Router<App> { Router::new().route("/query", post(query_h)) }
 #[derive(Debug, Clone, Deserialize)]
 pub struct Query { pub source: String, pub measure: Measure, #[serde(default)] pub group_by: Vec<Group>, #[serde(default)] pub filter: Value, #[serde(default)] pub limit: Option<i64>, #[serde(default)] pub sort: Option<Vec<Sort>>, #[serde(default)] pub include_subitems: bool }
 
-async fn query_h(ctx: Ctx, Json(q): Json<Query>) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; Ok(Json(run(&mut tx, &q).await?)) }
+/// A question, and whether to say what stands behind the answer.
+#[derive(Deserialize)] struct Ask { #[serde(flatten)] q: Query, #[serde(default)] evidence: bool }
+async fn query_h(ctx: Ctx, Json(b): Json<Value>) -> Result<Json<Value>> {
+    let a: Ask = serde_json::from_value(b.clone()).map_err(|e| Error::Bad(format!("That isn't a valid question: {e}")))?; let mut tx = ctx.tx().await?; let mut v = run(&mut tx, &a.q).await?;
+    if a.evidence { v["evidence"] = evidence::of_query(&mut tx, &a.q, &v, evidence::About { kind: "query", title: evidence::titled(&a.q), metric: None, again: ("POST", "/query".into(), b) }).await?; } Ok(Json(v))
+}
 
 fn bucketed(e: &str, ty: Ty, bucket: Option<&str>, week_start: i32) -> Result<String> {
     let day = match ty { Ty::Date => e.to_string(), Ty::Datetime => format!("org_date({e})"), _ if bucket.is_some() => return bad("Only dates can be grouped by period"), _ => return Ok(e.into()) };

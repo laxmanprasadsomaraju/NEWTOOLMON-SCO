@@ -1,7 +1,7 @@
 //! Reports: each is one SQL query plus a description of its columns. All money is in the organisation's currency.
 mod money; mod sales; pub mod targets; mod work;
 use super::util::*;
-use crate::{ctx::{App, Ctx, Tx}, error::{Error, Result, bad, field, not_found}};
+use crate::{context::evidence, ctx::{App, Ctx, Tx}, error::{Error, Result, bad, field, not_found}};
 use axum::{Json, Router, extract::{Path, Query}, http::header, response::{IntoResponse, Response}, routing::get};
 use chrono::{Datelike, Days, Months, NaiveDate};
 use keystead_core::{caps::{Access, Module}, money as calc};
@@ -61,13 +61,14 @@ async fn index_h(ctx: Ctx) -> Result<Json<Value>> {
 }
 
 #[derive(Default, Deserialize)]
-pub struct Q { from: Option<NaiveDate>, to: Option<NaiveDate>, group_by: Option<String>, project_id: Option<Uuid>, company_id: Option<Uuid>, user_id: Option<Uuid>, format: Option<String> }
+pub struct Q { from: Option<NaiveDate>, to: Option<NaiveDate>, group_by: Option<String>, project_id: Option<Uuid>, company_id: Option<Uuid>, user_id: Option<Uuid>, format: Option<String>, #[serde(default)] evidence: bool }
 
 impl Q { pub fn of(span: Option<(NaiveDate, NaiveDate)>, group_by: Option<&str>, project_id: Option<Uuid>, user_id: Option<Uuid>) -> Q { Q { from: span.map(|s| s.0), to: span.map(|s| s.1), group_by: group_by.map(Into::into), project_id, user_id, ..Default::default() } } }
-async fn report_h(ctx: Ctx, Path(name): Path<String>, Query(q): Query<Q>) -> Result<Response> {
+async fn report_h(ctx: Ctx, Path(name): Path<String>, Query(q): Query<Q>, axum::extract::RawQuery(raw): axum::extract::RawQuery) -> Result<Response> {
     let mut tx = ctx.tx().await?;
     let csv = match q.format.as_deref() { None | Some("json") => false, Some("csv") => true, _ => return field("format", "Use json or csv") };
-    let v = build(&mut tx, &name, q).await?;
+    let wants = q.evidence; let mut v = build(&mut tx, &name, q).await?;
+    if wants && !csv { let title = DEFS.iter().find(|d| d.name == name).map_or("", |d| d.title); v["evidence"] = evidence::of_report(&mut tx, &name, title, &v, evidence::About { kind: "report", title: title.into(), metric: None, again: ("GET", format!("/reports/{name}?{}", raw.unwrap_or_default()), Value::Null) }).await?; }
     if !csv { return Ok(Json(v).into_response()); }
     Ok(([(header::CONTENT_TYPE, "text/csv; charset=utf-8".to_string()), (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{name}.csv\""))], to_csv(&v)).into_response())
 }

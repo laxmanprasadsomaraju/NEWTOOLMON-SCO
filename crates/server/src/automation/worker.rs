@@ -29,7 +29,7 @@ async fn settle(app: &App) -> Result<()> { for _ in 0..20 { events(app).await?; 
 /// Narrows a cross-tenant claim down to the organisation it belongs to.
 pub async fn enter(mut c: Transaction<'static, Postgres>, who: Who) -> Result<Tx> {
     who.enter(&mut c).await?;
-    Ok(Tx { c, who, log: vec![] })
+    Ok(Tx { c, who, log: vec![], changes: 0 })
 }
 
 // ── events ──

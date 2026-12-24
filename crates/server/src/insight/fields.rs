@@ -22,7 +22,7 @@ impl Source {
         }
         if source == "tasks" { return Ok(Source::Tasks(boards::roles(tx).await?.to_string().replace('\'', "''"))); }
         let r = keystead_core::registry::get(source).ok_or_else(|| Error::Bad(format!("Unknown source `{source}`")))?;
-        tx.who.need(r.module, Access::Read)?;
+        tx.who.need_on(r, Access::Read)?;
         // Custom fields are typed by their definition; the generic resolver only knows them as text.
         let custom: Vec<(String, String, String, Value)> = sqlx::query_as("select key, name, type, settings from custom_fields where resource = $1 and deleted_at is null").bind(r.key).fetch_all(&mut *tx.c).await?;
         Ok(Source::Resource(r, custom.into_iter().filter(|c| safe(&c.0)).map(|(k, n, t, s)| (format!("custom.{k}"), column("t.custom", &k, &n, &t, &s))).collect()))

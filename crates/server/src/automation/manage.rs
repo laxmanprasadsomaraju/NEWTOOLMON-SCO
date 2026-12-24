@@ -100,7 +100,7 @@ async fn convert(ctx: Ctx, Path(id): Path<Uuid>) -> Result<Json<Value>> {
 pub async fn rehearse(ctx: &Ctx, mut tx: Tx, a: engine::Auto, b: super::Test) -> Result<Json<Value>> {
     let (mut f, drafted, version) = current(&mut tx, a.id).await?;
     if drafted { flow::refuse(&flow::check(&ctx.app, &mut tx, a.board_id, &mut f).await?)?; }
-    let mut a = a; a.conditions = f.conditions.clone(); a.run_as = Some(ctx.user);
+    let mut a = a; a.conditions = f.conditions.clone(); a.run_as = Some(ctx.user); a.agent_id = ctx.who.agent.as_ref().map(|g| g.id);
     let mut run = Run::new(&ctx.app, &mut tx, a, Some(ctx.user)).await?;
     run.payload = b.payload;
     if let Some(i) = b.item_id { if platform::board_of(&mut tx, "item", i).await? != run.auto.board_id { return field("item_id", "That item is on another board"); } run.item = items::fetch(&mut tx, i).await?; }
@@ -150,7 +150,7 @@ async fn retry(ctx: Ctx, Path(id): Path<i64>) -> Result<Json<Value>> {
     let (a, status) = run_of(&mut tx, id).await?; let a = mine(&mut tx, a).await?;
     if status != "failed" { return Err(Error::Conflict("Only a failed run can be tried again".into())); }
     if !a.enabled { return Err(Error::Conflict("Switch the workflow on first".into())); }
-    sqlx::query("update automation_runs set status = 'running', wake_at = now(), lease_until = null, attempts = 0, error = null, finished_at = null, state = state || jsonb_build_object('run_as', cur_user()) where id = $1").bind(id).execute(&mut *tx.c).await?;
+    sqlx::query("update automation_runs set status = 'running', wake_at = now(), lease_until = null, attempts = 0, error = null, finished_at = null, state = state || jsonb_build_object('run_as', cur_user(), 'by_person', cur_agent() is null) where id = $1").bind(id).execute(&mut *tx.c).await?;
     log(&mut tx, "run_retried", a.id, a.board_id, &a.name, json!({"run_id": id})).await?;
     let v = detail(&mut tx, id).await?; tx.commit().await?; Ok(Json(v))
 }

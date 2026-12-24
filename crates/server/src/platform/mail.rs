@@ -60,6 +60,10 @@ pub async fn queue(tx: &mut Tx, m: Mail<'_>) -> Result<Uuid> {
 }
 /// The only way into the outbox. An address that may not be written to leaves a note of that, without the message.
 pub async fn store(tx: &mut Tx, m: &Mail<'_>, subject: &str, body: &str, html: Option<&str>) -> Result<Uuid> {
+    if tx.who.agent.is_some() && m.purpose != Purpose::Essential {
+        let inside: bool = sqlx::query_scalar("select exists(select 1 from users u join memberships m on m.user_id = u.id and m.org_id = cur_org() and m.active and m.role <> 'guest' where lower(u.email) = lower($1))").bind(m.to).fetch_one(&mut *tx.c).await?;
+        if !inside { tx.who.act("send")?; }
+    }
     let blocked: Option<String> = sqlx::query_scalar("select mail_blocked($1, $2)").bind(m.to).bind(m.purpose.key()).fetch_one(&mut *tx.c).await?;
     let (body, html) = if blocked.is_some() { ("", None) } else { (body, html) };
     Ok(sqlx::query_scalar("insert into email_outbox (to_email, subject, body_text, body_html, sensitive, related_type, related_id, purpose, forget, status, error, unsubscribe) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,case when $10::text is null then 'queued' else 'suppressed' end,$10,$11) returning id")

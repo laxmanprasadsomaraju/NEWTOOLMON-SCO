@@ -31,7 +31,8 @@ pub struct How<'a> { pub at: Option<&'a str>, pub source: Option<(&'a str, Uuid)
 impl Default for How<'_> { fn default() -> Self { How { at: None, source: None, inbox: true, email: true } } }
 pub async fn send(tx: &mut Tx, users: &[Uuid], n: Notice<'_>, how: How<'_>) -> Result<Vec<Uuid>> {
     let mut users = users.to_vec(); users.sort(); users.dedup();
-    users.retain(|u| Some(*u) != tx.who.user);
+    // An agent is not its person: they have to hear what it asks them.
+    users.retain(|u| Some(*u) != tx.who.user || tx.who.agent.is_some() && n.kind == "approval");
     if users.is_empty() { return Ok(users); }
     let path = match how.at { Some(p) => p.to_string(), None => super::path_of(n.object_type, n.object_id, super::board_of(tx, n.object_type, n.object_id).await?) };
     let (source_type, source_id) = how.source.unzip();

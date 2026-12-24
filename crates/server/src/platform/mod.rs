@@ -54,7 +54,7 @@ async fn check(tx: &mut Tx, object_type: &str, id: Uuid, trashed: bool) -> Resul
         k => (k.to_string(), id),
     };
     if let Some(r) = resource_for(&kind) {
-        if !tx.who.can(r.module, Access::Read) { return Ok(false); }
+        if !tx.who.can_on(r, Access::Read) { return Ok(false); }
         let mut q = QueryBuilder::new(format!("select exists(select 1 from {} t where ", r.key));
         q.push(if trashed { "true" } else { "t.deleted_at is null" }).push(" and t.id = ").push_bind(id);
         crud::push_visible(&mut q, tx, r); q.push(")");
@@ -67,6 +67,8 @@ async fn check(tx: &mut Tx, object_type: &str, id: Uuid, trashed: bool) -> Resul
         "automation" if tx.who.manages() => format!("select exists(select 1 from automations where id = $1 and (board_id is null or board_access(board_id) <> 'none'){live})"),
         "workflow_approval" => format!("select exists(select 1 from workflow_approvals a where a.id = $1 and (exists (select 1 from workflow_approvers p where p.approval_id = a.id and p.user_id = cur_user()) or {}))", if tx.who.manages() { "exists (select 1 from automations w where w.id = a.automation_id and (w.board_id is null or board_access(w.board_id) <> 'none'))" } else { "false" }),
         "alert" => format!("select exists(select 1 from alerts where id = $1 and (owner_id = cur_user() or shared and ({} or exists (select 1 from jsonb_array_elements(recipients) p, memberships m where m.user_id = cur_user() and m.org_id = cur_org() and (coalesce(p->>'id', p #>> '{{}}') = cur_user()::text or p->>'kind' = 'role' and p->>'id' = m.role or p->>'kind' = 'team' and exists (select 1 from team_members t where t.team_id::text = p->>'id' and t.user_id = cur_user()))))){live})", tx.who.manages()),
+        "agent_request" => format!("select exists(select 1 from agent_requests where id = $1 and (user_id = cur_user() or approver_id = cur_user() or {}))", tx.who.admin().is_ok()),
+        "agent" => format!("select exists(select 1 from agents where id = $1 and (user_id = cur_user() or {}))", tx.who.admin().is_ok()),
         "notification" => "select exists(select 1 from notifications where id = $1 and user_id = cur_user())".into(),
         "user" | "users" => "select exists(select 1 from memberships where user_id = $1 and org_id = cur_org())".into(),
         k => match board_table(k) {
@@ -89,7 +91,7 @@ pub async fn can_comment(tx: &mut Tx, object_type: &str, id: Uuid) -> Result<()>
 pub async fn can_edit(tx: &mut Tx, object_type: &str, id: Uuid) -> Result<()> {
     need_visible(tx, object_type, id).await?;
     if let Some(b) = board_of(tx, object_type, id).await? { return need_board_editor(tx, b).await; }
-    match resource_for(object_type) { Some(r) => tx.who.need(r.module, Access::Write), None => tx.who.admin() }
+    match resource_for(object_type) { Some(r) => tx.who.need_on(r, Access::Write), None => tx.who.admin() }
 }
 pub async fn need_board_editor(tx: &mut Tx, board: Uuid) -> Result<()> {
     match board_access(tx, board).await?.as_str() { "owner" | "editor" => Ok(()), "viewer" => Err(Error::Forbidden("You have view-only access to this board".into())), _ => Err(not_found("Board")) }
@@ -99,7 +101,9 @@ pub async fn need_board_editor(tx: &mut Tx, board: Uuid) -> Result<()> {
 pub async fn member(tx: &mut Tx, user: Uuid) -> Result<Option<Who>> {
     type Seat = (String, Vec<String>, String, Vec<Uuid>, Vec<Uuid>);
     let row: Option<Seat> = sqlx::query_as("select role, grants || bundle_grants, reach, reach_companies, reach_projects from memberships where user_id = $1 and org_id = cur_org() and active").bind(user).fetch_optional(&mut *tx.c).await?;
-    Ok(row.map(|(role, grants, kind, companies, projects)| Who { org: tx.who.org, user: Some(user), role, grants, source: tx.who.source, depth: tx.who.depth, system: false, reach: crate::ctx::Reach { kind, companies, projects } }))
+    // Whoever acts for them now keeps their limits when the server looks at something as them.
+    let agent = tx.who.agent.clone().filter(|_| tx.who.user == Some(user));
+    Ok(row.map(|(role, grants, kind, companies, projects)| Who { org: tx.who.org, user: Some(user), role, grants, source: tx.who.source, depth: tx.who.depth, system: false, reach: crate::ctx::Reach { kind, companies, projects }, agent }))
 }
 /// As [`visible_in_history`], asked on behalf of someone else in the same organisation.
 pub async fn visible_to(tx: &mut Tx, user: Uuid, object_type: &str, id: Uuid) -> Result<bool> {
@@ -126,7 +130,7 @@ pub async fn hidden_columns(tx: &mut Tx, board: Uuid) -> Result<Vec<String>> {
 pub fn path_of(object_type: &str, id: Uuid, board: Option<Uuid>) -> String {
     match (object_type, board) {
         ("board", _) => format!("/boards/{id}"), (_, Some(b)) => format!("/boards/{b}?item={id}"),
-        ("doc", _) => format!("/docs/{id}"), ("dashboard", _) => format!("/dashboards/{id}"), ("saved_report", _) => format!("/reports/saved/{id}"), ("project", _) => format!("/projects/{id}"), ("document", _) => format!("/documents/{id}"), ("company", _) => format!("/companies/{id}"), ("agreement", _) => format!("/agreements/{id}"), ("room", _) => format!("/rooms/{id}"),
+        ("doc", _) => format!("/docs/{id}"), ("dashboard", _) => format!("/dashboards/{id}"), ("saved_report", _) => format!("/reports/saved/{id}"), ("project", _) => format!("/projects/{id}"), ("document", _) => format!("/documents/{id}"), ("company", _) => format!("/companies/{id}"), ("agreement", _) => format!("/agreements/{id}"), ("agent_request", _) => format!("/inbox?tab=approvals&request={id}"), ("agent", _) => format!("/settings/agents?agent={id}"), ("room", _) => format!("/rooms/{id}"),
         (t, _) => match resource_for(t) { Some(r) => format!("/r/{}/{id}", r.key), None => "/".into() },
     }
 }

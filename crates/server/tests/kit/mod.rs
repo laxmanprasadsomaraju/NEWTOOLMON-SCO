@@ -9,7 +9,7 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 pub fn id(v: &Value) -> Uuid { v.as_str().unwrap_or_else(|| panic!("not an id: {v}")).parse().unwrap() }
-pub fn who(t: &T, role: &str) -> Who { Who { org: t.org.parse().unwrap(), user: Some(t.user.parse().unwrap()), role: role.into(), grants: vec![], source: "user", depth: 0, system: false, reach: Default::default() } }
+pub fn who(t: &T, role: &str) -> Who { Who { org: t.org.parse().unwrap(), user: Some(t.user.parse().unwrap()), role: role.into(), grants: vec![], source: "user", depth: 0, system: false, reach: Default::default(), agent: None } }
 pub async fn tx(t: &T) -> Tx { Tx::begin(&t.app.pool, who(t, "owner")).await.unwrap() }
 /// Runs one statement as the organisation's system user.
 pub async fn sql(t: &T, q: &str) { let mut x = Tx::begin(&t.app.pool, Who::system(t.org.parse().unwrap(), "system")).await.unwrap(); sqlx::query(q).execute(&mut *x.c).await.unwrap_or_else(|e| panic!("{q}: {e}")); x.commit().await.unwrap(); }

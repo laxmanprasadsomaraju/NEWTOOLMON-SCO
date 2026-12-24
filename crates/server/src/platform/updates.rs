@@ -17,7 +17,7 @@ pub fn canonical(t: &str) -> String {
     match t { "items" => "item", "boards" => "board", "files" => "file", t => t }.into()
 }
 
-const ROW: &str = "to_jsonb(u) - 'org_id' - 'custom' - 'deleted_at' || jsonb_build_object('author_name', a.name,
+const ROW: &str = "to_jsonb(u) - 'org_id' - 'custom' - 'deleted_at' || jsonb_build_object('author_name', a.name, 'agent_name', (select g.name from agents g where g.id = u.agent_id),
     'reactions', coalesce((select jsonb_agg(jsonb_build_object('emoji', r.emoji, 'user_ids', r.users) order by r.emoji) from (select emoji, jsonb_agg(user_id) as users from reactions where update_id = u.id group by emoji) r), '[]'))";
 
 #[derive(Deserialize)] struct ListQ { object_type: Option<String>, object_id: Option<Uuid>, assigned_to: Option<String>, #[serde(default)] resolved: Option<bool> }
@@ -99,7 +99,8 @@ async fn emit(tx: &mut Tx, verb: &str, kind: &str, object: Uuid, data: Value) ->
 }
 async fn author(tx: &mut Tx) -> Result<String> {
     let Some(u) = tx.who.user else { return Ok("An automation".into()) };
-    Ok(sqlx::query_scalar("select name from users where id = $1").bind(u).fetch_one(&mut *tx.c).await?)
+    let name: String = sqlx::query_scalar("select name from users where id = $1").bind(u).fetch_one(&mut *tx.c).await?;
+    Ok(match &tx.who.agent { Some(g) => format!("{} (for {name})", g.name), None => name })
 }
 async fn creator(tx: &mut Tx, kind: &str, id: Uuid) -> Result<Option<Uuid>> {
     let Some(table) = super::resource_for(kind).map(|r| r.key).or(match kind { "item" => Some("items"), "board" => Some("boards"), _ => None }) else { return Ok(None) };

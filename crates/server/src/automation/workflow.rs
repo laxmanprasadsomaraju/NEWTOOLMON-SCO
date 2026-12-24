@@ -58,7 +58,7 @@ pub async fn wake(tx: &mut Tx, ev: &Event, item: Option<&Value>, cols: &[validat
     for (id, wait, board) in rows {
         let mut signal = Value::Null;
         if wait["on"].is_object() {
-            let a = Auto { id: Uuid::nil(), board_id: board, name: String::new(), enabled: true, trigger: wait["on"].clone(), conditions: json!({}), actions: json!([]), run_as: None, last_error: None, kind: "simple".into(), triggers: json!([]), flow: json!([]), settings: json!({}), version: 0 };
+            let a = Auto { id: Uuid::nil(), board_id: board, name: String::new(), enabled: true, trigger: wait["on"].clone(), conditions: json!({}), actions: json!([]), run_as: None, agent_id: None, last_error: None, kind: "simple".into(), triggers: json!([]), flow: json!([]), settings: json!({}), version: 0 };
             if worker::matching(tx, &a, ev, item, cols).await?.is_empty() { continue; }
             signal = json!({"event_id": ev.id, "actor": ev.actor_id});
         }
@@ -116,7 +116,8 @@ impl<'a> Open<'a> {
         tx.who.depth = depth;
         let mut auto = engine::load(tx, auto).await?;
         let def = version_of(tx, auto.id, version.unwrap_or(0)).await?;
-        auto.run_as = uuid(&state["run_as"]);
+        // Retried by a person, it runs as them.
+        let now = uuid(&state["run_as"]); if now != auto.run_as || state["by_person"] == true { auto.agent_id = None; } auto.run_as = now;
         let (run, gone) = resume(app, tx, auto, &state).await?;
         let rows: Vec<(String, String, Value)> = sqlx::query_as("select path, status, detail from automation_run_steps where run_id = $1").bind(id).fetch_all(&mut *tx.c).await?;
         let done = rows.into_iter().map(|(p, s, d)| (p, Done { ok: matches!(s.as_str(), "ok" | "skipped"), detail: d })).collect();
@@ -140,7 +141,7 @@ impl<'a> Open<'a> {
         if self.done.len() >= MAX_STEPS { self.finish(tx, "failed", Some(format!("Stopped after {MAX_STEPS} steps"))).await?; return Ok(false); }
         // The rights are the ones the author has now, not the ones they had when they published.
         let text = json!([step, self.run.auto.conditions]).to_string();
-        let refused = flow::still_may(tx, self.run.auto.run_as, self.run.auto.board_id, &text).await?;
+        let refused = flow::still_may(tx, self.run.auto.run_as, self.run.auto.agent_id, self.run.auto.board_id, &text).await?;
         let started = Utc::now();
         // Held by the unique path: whoever gets here second, however that happens, finds the row and does nothing.
         let fresh: Option<i64> = sqlx::query_scalar("insert into automation_run_steps (run_id, path, step_id, type, status, started_at) values ($1,$2,$3,$4,'waiting',$5) on conflict (run_id, path) do update set status = 'waiting', finished_at = null where automation_run_steps.status in ('waiting','failed') returning id")
@@ -329,7 +330,7 @@ async fn repeat(tx: &mut Tx, run: &Run<'_>, s: &Value) -> Result<Outcome> {
         let mut parts = vec![]; if s["conditions"].as_object().is_some_and(|m| !m.is_empty()) { parts.push(s["conditions"].clone()); }
         if let Some(k) = s["field"].as_str() { let Some(id) = uuid(&run.record["id"]) else { return Ok(failed("There is no record to find these by")) }; parts.push(json!({"field": k, "op": "eq", "value": id})); }
         let q = crud::ListQ { filter: Some(if parts.is_empty() { json!({}) } else { json!({"and": parts}) }.to_string()), limit: Some(limit as i64), ..Default::default() };
-        let author = match run.auto.run_as { Some(u) => platform::member(tx, u).await?, None => None };
+        let author = crate::agents::behind(tx, run.auto.run_as, run.auto.agent_id).await?;
         let Some(author) = author else { return Ok(failed("Whoever published this workflow has left. Publish it again to take it over.")) };
         let me = platform::become_who(tx, author).await?;
         let found = crud::list(tx, r, &q).await;

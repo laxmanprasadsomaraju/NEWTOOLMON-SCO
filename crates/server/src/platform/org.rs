@@ -61,7 +61,7 @@ pub(crate) fn may_manage(actor: &str, target: &str) -> Result<()> {
     let r = rank(target).ok_or_else(|| Error::Field { field: "role".into(), message: "Unknown role".into() })?;
     if r > rank(actor).unwrap_or(0) { Err(Error::Forbidden(if target == "owner" { "Only an owner can do this" } else { "That role is above your own" }.into())) } else { Ok(()) }
 }
-pub(super) fn valid_grant(g: &str) -> bool { g.split_once(':').is_some_and(|(m, a)| matches!(a, "read" | "write") && Module::ALL.iter().any(|x| *x != Module::Privacy && x.key() == m)) }
+pub(super) fn valid_grant(g: &str) -> bool { g.split_once(':').is_some_and(|(m, a)| matches!(a, "analytics" | "read" | "edit" | "write") && Module::ALL.iter().any(|x| *x != Module::Privacy && x.key() == m)) }
 
 async fn members(ctx: Ctx) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?;
@@ -200,7 +200,7 @@ async fn revoke_invite(ctx: Ctx, Path(id): Path<Uuid>) -> Result<StatusCode> {
 async fn audit_log(ctx: Ctx, Query(q): Query<AuditQ>) -> Result<Json<Value>> {
     ctx.who.admin()?;
     let mut tx = ctx.tx().await?;
-    let mut rows: Vec<Value> = sqlx::query_scalar("select to_jsonb(e) - 'org_id' - 'processed_at' || jsonb_build_object('actor_name', u.name) from events e left join users u on u.id = e.actor_id
+    let mut rows: Vec<Value> = sqlx::query_scalar("select to_jsonb(e) - 'org_id' - 'processed_at' || jsonb_build_object('actor_name', u.name, 'agent_name', g.name) from events e left join users u on u.id = e.actor_id left join agents g on g.id = e.agent_id
         where ($1::text is null or e.object_type = $1) and ($2::uuid is null or e.actor_id = $2) and ($3::bigint is null or e.id < $3) order by e.id desc limit $4")
         .bind(q.object_type).bind(q.actor_id).bind(q.before).bind(q.limit.unwrap_or(100).clamp(1, 500)).fetch_all(&mut *tx.c).await?;
     // Admins learn that something happened to a private object, not what is in it.
@@ -238,7 +238,7 @@ async fn export(ctx: Ctx, Query(q): Query<ExportQ>) -> Result<Response> {
 /// Every record the organisation has, without secrets.
 pub async fn everything(tx: &mut Tx) -> Result<Value> {
     let tables: Vec<String> = sqlx::query_scalar("select c.table_name::text from information_schema.columns c join information_schema.tables t using (table_schema, table_name) where c.table_schema = 'core' and c.column_name = 'org_id' and t.table_type = 'BASE TABLE'
-        and c.table_name not in ('sessions','api_tokens','invites','events','email_outbox','webhook_deliveries','automation_runs','automation_run_steps','alert_states','notifications','notification_mail','agreement_codes','agreement_links','agreement_form_links','agreement_jobs','agreement_progress','signing_secrets','signing_settings','signing_sessions','room_links','auth_ceremonies','org_security','org_domains','sso_connections','security_log','security_log_heads','calendar_feeds') order by 1").fetch_all(&mut *tx.c).await?;
+        and c.table_name not in ('sessions','api_tokens','agent_requests','agent_calls','agent_days','invites','events','email_outbox','webhook_deliveries','automation_runs','automation_run_steps','alert_states','notifications','notification_mail','agreement_codes','agreement_links','agreement_form_links','agreement_jobs','agreement_progress','signing_secrets','signing_settings','signing_sessions','room_links','auth_ceremonies','org_security','org_domains','sso_connections','security_log','security_log_heads','calendar_feeds') order by 1").fetch_all(&mut *tx.c).await?;
     let mut data = Map::new();
     for t in tables {
         let scope = if t == "memberships" { "where org_id = cur_org()" } else { "" };

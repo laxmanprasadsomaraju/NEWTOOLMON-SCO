@@ -165,7 +165,7 @@ async fn measure(tx: &mut Tx, m: &Value) -> Result<Vec<Reading>> {
     match m["type"].as_str().unwrap_or("") {
         "project_budget" => for p in rows(tx, "projects", and(vec![json!({"field": "status", "op": "in", "value": ["planned", "active", "on_hold"]})])).await? {
             // An amount is commercial; people without access to money are told about hours budgets only.
-            let money = tx.who.manages() || tx.who.can(keystead_core::caps::Module::Finance, keystead_core::caps::Access::Read);
+            let money = tx.who.money();
             if !money && dec(&p["budget_hours"]).is_none_or(|h| h <= Decimal::ZERO) { continue; }
             let id = p["id"].as_str().and_then(|s| s.parse().ok()).unwrap_or_default();
             if let Some(v) = dec(&crate::business::financials::budget_used(tx, id).await?) { out.extend(of("projects", &p, v)); }
@@ -314,7 +314,7 @@ async fn valid(app: &App, tx: &mut Tx, kind: &str, s: &Value) -> Result<()> {
         let r = v["resource"].as_str();
         match (board, r) {
             (Some(b), _) => { platform::need_visible(tx, "board", b).await?; if let Some(h) = validate::hidden_in(tx, b, &v.to_string()).await? { return field(at, format!("You don't have access to column `{h}`")); } }
-            (_, Some(r)) => { let r = crud::resource(r)?; tx.who.need(r.module, keystead_core::caps::Access::Read)?; }
+            (_, Some(r)) => { let r = crud::resource(r)?; tx.who.need_on(r, keystead_core::caps::Access::Read)?; }
             _ => return field(at, "Choose a board or a type of record"),
         }
         let mut c = Check::new(app, tx, board);

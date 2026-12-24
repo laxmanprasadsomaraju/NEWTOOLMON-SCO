@@ -7,6 +7,10 @@ pub enum Error {
     #[error("{message}")] Field { field: String, message: String },
     #[error("Sign in to continue")] Unauthorized,
     #[error("{0}")] Forbidden(String),
+    /// An agent's own limits, not its person's rights: `code` says which.
+    #[error("{message}")] Agent { code: &'static str, status: u16, message: String },
+    /// An agent may do this only after a person said yes to this act.
+    #[error("This agent has to ask before it does that: {}", keystead_core::agents::act_label(.0))] Ask(&'static str),
     #[error("{0} not found")] NotFound(String),
     #[error("{0}")] Conflict(String),
     #[error("Too many attempts. Try again later.")] TooMany,
@@ -29,6 +33,8 @@ impl Error {
             Error::Field { field, message } => (S::UNPROCESSABLE_ENTITY, "invalid_field", message.clone(), Some(field.clone())),
             Error::Unauthorized => (S::UNAUTHORIZED, "unauthorized", self.to_string(), None),
             Error::Forbidden(m) => (S::FORBIDDEN, "forbidden", m.clone(), None),
+            Error::Agent { code, status, message } => (S::from_u16(*status).unwrap_or(S::FORBIDDEN), code, message.clone(), None),
+            Error::Ask(act) => (S::FORBIDDEN, "needs_approval", self.to_string(), Some((*act).into())),
             Error::NotFound(_) => (S::NOT_FOUND, "not_found", self.to_string(), None),
             Error::Conflict(m) => (S::CONFLICT, "conflict", m.clone(), None),
             Error::Sso(org) => (S::FORBIDDEN, "sso_required", self.to_string(), Some(org.clone())),
@@ -39,6 +45,7 @@ impl Error {
                 Some("23503") => (S::CONFLICT, "in_use", "This record is linked to others, or a linked record is missing".into(), None),
                 Some("23514") => (S::UNPROCESSABLE_ENTITY, "invalid_field", "A value is outside what is allowed".into(), d.constraint().map(Into::into)),
                 Some("23502") => (S::UNPROCESSABLE_ENTITY, "invalid_field", "A required value is missing".into(), None),
+                Some("42501") => (S::FORBIDDEN, "forbidden", "That would be outside what you have access to".into(), None),
                 Some("KS001") => (S::CONFLICT, "restricted", "This person asked for their data to be left as it is, so it can't be changed. An admin can lift this under Settings → Privacy.".into(), None),
                 Some("40P01" | "40001") => (S::CONFLICT, "conflict", "Someone else changed this at the same moment. Try again.".into(), None),
                 Some(c) if c.starts_with("22") => (S::BAD_REQUEST, "bad_request", d.message().to_string(), None),

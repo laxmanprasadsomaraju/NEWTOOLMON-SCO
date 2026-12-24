@@ -124,7 +124,7 @@ async fn explain(tx: &mut Tx, user: Uuid) -> Result<Value> {
     type Held = (Uuid, String, String, Vec<String>, Option<String>, Option<String>, bool);
     let held: Vec<Held> = sqlx::query_as("select b.id, b.name, b.color, b.grants, b.reach, string_agg(t.name, ', ' order by t.name), bool_or(h.user_id is not null) from access_bundles b join bundle_holders h on h.bundle_id = b.id left join teams t on t.id = h.team_id and t.deleted_at is null
         where b.deleted_at is null and (h.user_id = $1 or t.id is not null and exists (select 1 from team_members tm where tm.team_id = t.id and tm.user_id = $1)) group by b.id order by lower(b.name)").bind(user).fetch_all(&mut *tx.c).await?;
-    let word = |a: Access| match a { Access::None => "none", Access::Read => "read", Access::Write => "write" };
+    let word = Access::word;
     let modules: Vec<Value> = Module::ALL.iter().map(|m| {
         let (all, role) = (caps::access(&them.role, &them.grants, *m), caps::access(&them.role, &[], *m));
         let mut from = vec![]; if all > Access::None { if role == all { from.push("Role".to_string()); }

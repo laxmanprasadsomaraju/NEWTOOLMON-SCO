@@ -52,8 +52,8 @@ fn chart(kind: &str, x: &str, series: &[(&str, &str)]) -> Value { json!({"type":
 fn heading(g: &str) -> &'static str { match g { "user" => "Person", "owner" => "Owner", "manager" => "Manager", "team" => "Team", "role" => "Role", "project" => "Project", "company" => "Client", "supplier" => "Supplier", "work_type" => "Work type", "item" => "Item", "date" => "Date", "week" => "Week", "month" => "Month", "stage" => "Stage", "source" => "Source", "phase" => "Phase", "document" => "Document", "account" => "Account", "type" => "Type", "billing" => "Billing", _ => "Name" } }
 
 fn may(tx: &Tx, n: Need) -> bool {
-    let money = tx.who.manages() || tx.who.can(Module::Finance, Access::Read);
-    match n { Need::Money => money, Need::Sales => tx.who.can(Module::Crm, Access::Read), Need::Own => money || tx.who.can(Module::Time, Access::Read) }
+    let money = tx.who.money() || tx.who.can(Module::Finance, Access::Analytics);
+    match n { Need::Money => money, Need::Sales => tx.who.can(Module::Crm, Access::Analytics), Need::Own => money || tx.who.can(Module::Time, Access::Analytics) }
 }
 async fn index_h(ctx: Ctx) -> Result<Json<Value>> {
     let tx = ctx.tx().await?;
@@ -76,7 +76,7 @@ pub async fn build(tx: &mut Tx, name: &str, q: Q) -> Result<Value> {
     let d = DEFS.iter().find(|d| d.name == name).ok_or_else(|| not_found(&format!("Report `{name}`")))?;
     if !may(tx, d.need) { return Err(Error::Forbidden("You don't have access to this report".into())); }
     let group = match q.group_by.as_deref().filter(|g| !g.is_empty()) { None => d.groups[0], Some(g) => match d.groups.iter().find(|x| **x == g) { Some(g) => g, None => return field("group_by", format!("Group by {}", d.groups.join(", "))) } };
-    let money = tx.who.manages() || tx.who.can(Module::Finance, Access::Read);
+    let money = tx.who.money() || tx.who.can(Module::Finance, Access::Analytics);
     let user = if d.need == Need::Own && !money { Some(super::time::whose(tx, q.user_id)?) } else { q.user_id };
     let o = org(tx).await?;
     let month = o.today.with_day(1).unwrap_or(o.today);

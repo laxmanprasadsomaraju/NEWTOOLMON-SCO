@@ -7,9 +7,9 @@ use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 #[derive(Clone, sqlx::FromRow)]
-pub struct Auto { pub id: Uuid, pub board_id: Option<Uuid>, pub name: String, pub enabled: bool, pub trigger: Value, pub conditions: Value, pub actions: Value, pub run_as: Option<Uuid>, pub last_error: Option<String>,
+pub struct Auto { pub id: Uuid, pub board_id: Option<Uuid>, pub name: String, pub enabled: bool, pub trigger: Value, pub conditions: Value, pub actions: Value, pub run_as: Option<Uuid>, /** The agent that set it up, whose limits it keeps. */ pub agent_id: Option<Uuid>, pub last_error: Option<String>,
     pub kind: String, pub triggers: Value, pub flow: Value, pub settings: Value, pub version: i32 }
-pub const AUTO: &str = "a.id, a.board_id, a.name, a.enabled, a.trigger, a.conditions, a.actions, a.run_as, a.last_error, a.kind, a.triggers, a.flow, a.settings, a.version";
+pub const AUTO: &str = "a.id, a.board_id, a.name, a.enabled, a.trigger, a.conditions, a.actions, a.run_as, a.agent_id, a.last_error, a.kind, a.triggers, a.flow, a.settings, a.version";
 pub async fn load(tx: &mut Tx, id: Uuid) -> Result<Auto> {
     sqlx::query_as(&format!("select {AUTO} from automations a where a.id = $1 and a.deleted_at is null")).bind(id).fetch_optional(&mut *tx.c).await?.ok_or_else(|| not_found("Automation"))
 }
@@ -79,7 +79,8 @@ impl<'a> Run<'a> {
     pub async fn act(&mut self, tx: &mut Tx, a: &Value) -> Result<std::result::Result<String, String>> {
         let who = tx.who.clone();
         sqlx::query("savepoint action").execute(&mut *tx.c).await?;
-        match actions::run(tx, self, a).await {
+        let may = match self.auto.agent_id { Some(g) => crate::agents::may_step(tx, g, a).await, None => Ok(()) };
+        match match may { Ok(()) => actions::run(tx, self, a).await, Err(e) => Err(e) } {
             Ok(summary) => {
                 sqlx::query("release savepoint action").execute(&mut *tx.c).await?;
                 // Later steps talk about the item as it is now, not as it was when this started.
@@ -200,7 +201,7 @@ impl<'a> Run<'a> {
         let Some(rest) = rest else { return Ok(row["_labels"][f.name].clone()) };
         if *to == "users" { return Ok(match rest { "name" => row["_labels"][f.name].clone(), "email" => sqlx::query_scalar::<_, String>("select u.email from users u join memberships m on m.user_id = u.id and m.org_id = cur_org() where u.id = $1").bind(id).fetch_optional(&mut *tx.c).await?.into(), _ => Value::Null }); }
         // Following a link must not show more than the author could open.
-        let (Some(to), Some(author)) = (registry::get(to), match self.auto.run_as { Some(u) => platform::member(tx, u).await?, None => None }) else { return Ok(Value::Null) };
+        let (Some(to), Some(author)) = (registry::get(to), crate::agents::behind(tx, self.auto.run_as, self.auto.agent_id).await?) else { return Ok(Value::Null) };
         let me = platform::become_who(tx, author).await?;
         let there = crate::crud::fetch(tx, to, id).await;
         platform::become_who(tx, me).await?;

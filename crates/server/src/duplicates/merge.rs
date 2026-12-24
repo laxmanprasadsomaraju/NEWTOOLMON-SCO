@@ -149,7 +149,7 @@ async fn tidy(tx: &mut Tx, r: &Resource, b: &Value, keep: Uuid, gone: Uuid, m: &
 
 /// Checks the request, merges and reports. `Err` leaves the transaction to be dropped.
 async fn merge(tx: &mut Tx, ask: &Ask, preview: bool) -> Result<Value> {
-    let r = resource(&ask.resource)?; tx.who.need(r.module, Access::Write)?;
+    let r = resource(&ask.resource)?; tx.who.need_on(r, Access::Write)?;
     if ask.keep == ask.remove { return field("remove", "Choose two different records"); }
     sqlx::query(&format!("select 1 from {} where id = any($1) order by id for update", r.key)).bind([ask.keep, ask.remove]).execute(&mut *tx.c).await?;
     for id in [ask.keep, ask.remove] { crud::fetch(tx, r, id).await?; }
@@ -184,7 +184,7 @@ pub async fn merge_h(ctx: Ctx, Json(b): Json<Ask>) -> Result<Json<Value>> { let 
 #[derive(Deserialize)] pub struct Certain { resource: String, #[serde(default)] limit: Option<usize> }
 /// Merges pairs that are certain, best first, each on its own. Whatever is refused stays in the list with the reason.
 pub async fn certain_h(ctx: Ctx, Json(q): Json<Certain>) -> Result<Json<Value>> {
-    let r = resource(&q.resource)?; ctx.who.need(r.module, Access::Write)?;
+    let r = resource(&q.resource)?; ctx.who.need_on(r, Access::Write)?;
     let mut tx = ctx.tx().await?;
     let pairs: Vec<(Uuid, Uuid)> = sqlx::query_as("select a, b from duplicate_pairs where object_type = $1 and level = 'certain' and dismissed_at is null order by score desc, id").bind(r.key).fetch_all(&mut *tx.c).await?;
     let rs = rules(&mut tx, r).await?; drop(tx);
@@ -219,7 +219,7 @@ pub async fn list_h(ctx: Ctx, Query(q): Query<ListQ>) -> Result<Json<Value>> {
     let mut out = vec![];
     for mut m in rows { let r = resource(m["resource"].as_str().unwrap_or_default())?; let now: Uuid = sqlx::query_scalar("select coalesce(merged_into($1), $1)").bind(uuid(&m["into_id"])).fetch_one(&mut *tx.c).await?;
         // Someone who can't see the kept record learns nothing about what went into it.
-        if let Ok(v) = crud::fetch(&mut tx, r, now).await { m["into"] = json!({"id": now, "title": v[r.title], "url": url(r, now)}); m["can_undo"] = (tx.who.can(r.module, Access::Write) && !m["undo_until"].is_null()).into(); out.push(m); } }
+        if let Ok(v) = crud::fetch(&mut tx, r, now).await { m["into"] = json!({"id": now, "title": v[r.title], "url": url(r, now)}); m["can_undo"] = (tx.who.can_on(r, Access::Write) && !m["undo_until"].is_null()).into(); out.push(m); } }
     Ok(Json(json!({"data": out})))
 }
 
@@ -229,7 +229,7 @@ pub async fn undo_h(ctx: Ctx, Path(id): Path<Uuid>) -> Result<Json<Value>> {
     type Row = (String, Uuid, Uuid, Value, Value, DateTime<Utc>, Option<DateTime<Utc>>, Option<Uuid>);
     let row: Option<Row> = sqlx::query_as("select object_type, from_id, into_id, moves, before, created_at, undone_at, created_by from merges where id = $1 for update").bind(id).fetch_optional(&mut *tx.c).await?;
     let (key, from, into, moves, before, at, undone, by) = row.ok_or_else(|| not_found("Merge"))?;
-    let r = resource(&key)?; tx.who.need(r.module, Access::Write)?;
+    let r = resource(&key)?; tx.who.need_on(r, Access::Write)?;
     if undone.is_some() { return Err(Error::Conflict("This merge was already undone".into())); }
     let live = crud::fetch(&mut tx, r, into).await;
     if matches!(live, Err(Error::NotFound(_))) { return Err(if sqlx::query_scalar::<_, bool>("select exists(select 1 from merges where from_id = $1 and undone_at is null)").bind(into).fetch_one(&mut *tx.c).await? { Error::Conflict("The kept record was merged into another one since. Undo that merge first.".into()) } else { not_found("Merge") }); } let now = live?;

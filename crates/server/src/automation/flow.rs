@@ -253,7 +253,7 @@ impl Walk<'_> {
             "records" => match s["resource"].as_str().and_then(registry::get) {
                 None => { self.say(id, "resource", "Choose a type of record"); None }
                 Some(r) => {
-                    if !self.c.tx.who.can(r.module, Access::Read) { self.say(id, "resource", "You don't have access to these records"); }
+                    if !self.c.tx.who.can_on(r, Access::Read) { self.say(id, "resource", "You don't have access to these records"); }
                     if let Some(f) = s["field"].as_str() && !r.field(f).is_some_and(|f| matches!(f.kind, registry::Kind::Ref(to) if Some(to) == self.c.trigger_resource.as_deref())) { self.say(id, "field", "Choose the field that points at the record that started this"); }
                     Some(Each::Record(r.key.into()))
                 }
@@ -274,8 +274,8 @@ pub fn refuse(problems: &[Problem]) -> Result<()> {
     match problems.first() { None => Ok(()), Some(p) => field(&[p.step.as_deref().unwrap_or(""), &p.field].iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join("."), &p.message) }
 }
 /// Whether whoever stands behind a run may still do this here.
-pub async fn still_may(tx: &mut Tx, author: Option<Uuid>, board: Option<Uuid>, text: &str) -> Result<Option<String>> {
-    let who = match author { Some(u) => platform::member(tx, u).await?, None => None };
+pub async fn still_may(tx: &mut Tx, author: Option<Uuid>, agent: Option<Uuid>, board: Option<Uuid>, text: &str) -> Result<Option<String>> {
+    let who = crate::agents::behind(tx, author, agent).await?;
     let Some(who) = who else { return Ok(Some("Whoever published this workflow has left. Publish it again to take it over.".into())) };
     let me = platform::become_who(tx, who).await?;
     let ok = match board { Some(b) => match validate::may_automate(tx, b).await { Ok(()) => Ok(validate::hidden_in(tx, b, text).await?.is_none()), Err(e) if e.parts().0.is_client_error() => Ok(false), Err(e) => Err(e) }, None => Ok(tx.who.manages()) };

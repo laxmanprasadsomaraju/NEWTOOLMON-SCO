@@ -96,7 +96,7 @@ async fn check_board(tx: &mut Tx, t: &Table, map: &TableMap) -> Result<()> {
 /// Targets that aren't fields themselves but become some.
 fn virtual_target(resource: &str, t: &str) -> bool { matches!((resource, t), ("contacts", "name") | ("time_entries", "hours") | ("documents", "lines" | "paid")) }
 fn check_resource(tx: &Tx, t: &Table, target: &str, map: &TableMap) -> Result<()> {
-    let r = crud::resource(target)?; tx.who.need(r.module, Access::Write)?;
+    let r = crud::resource(target)?; tx.who.need_on(r, Access::Write)?;
     for c in &t.cols {
         if matches!(c.target.as_str(), "id" | "new" | "skip") || virtual_target(target, &c.target) { continue; }
         let ok = match c.target.strip_prefix("line:") { Some(f) if target == "documents" => registry::get("document_lines").and_then(|l| l.field(f)).is_some_and(|f| !f.readonly && f.name != "document_id"), Some(_) => false, None => r.field(&c.target).is_some_and(|f| !f.readonly) };
@@ -710,7 +710,7 @@ impl Run {
             if rs.enabled { let hits = duplicates::like(tx, r, rs, &duplicates::Facts::from([("name".into(), s.clone())]), None).await?; let hits: Vec<_> = twins::visible(tx, r, hits).await?.into_iter().filter(|h| h.found.reasons.iter().any(|x| x.text == "Same name")).collect(); if let [h] = &hits[..] { self.cache.insert(key, h.id); return Ok(Some(h.id)); } }
         }
         if !matches!(to, "companies" | "contacts" | "projects" | "work_types" | "job_roles" | "teams") { return Ok(None); }
-        let r = crud::resource(to)?; if !tx.who.can(r.module, Access::Write) { return Ok(None); }
+        let r = crud::resource(to)?; if !tx.who.can_on(r, Access::Write) { return Ok(None); }
         let v = crud::insert(tx, r, match to { "companies" => json!({"name": s, "kind": if by == "supplier_id" { "supplier" } else { "client" }}), "contacts" => { let (a, b) = split_name(&s); json!({"first_name": a, "last_name": b}) } _ => json!({"name": s}) }).await?;
         let id = uuid_of(&v)?; ext::put(tx, "import", &format!("auto:{to}"), &s.to_lowercase(), r.singular, id, Some(self.job)).await?; self.cache.insert(key, id); Ok(Some(id))
     }

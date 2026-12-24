@@ -215,7 +215,7 @@ async fn end_session(ctx: Ctx, Path(id): Path<Uuid>) -> Result<StatusCode> {
     if n == 0 { Err(not_found("Session")) } else { Ok(StatusCode::NO_CONTENT) }
 }
 async fn tokens(ctx: Ctx) -> Result<Json<Value>> {
-    let v: Value = sqlx::query_scalar("select coalesce(jsonb_agg(to_jsonb(t) - 'token_hash' - 'org_id' - 'user_id' order by created_at desc), '[]') from api_tokens t where user_id = $1 and org_id = $2 and revoked_at is null").bind(ctx.user).bind(ctx.who.org).fetch_one(&ctx.app.pool).await?;
+    let v: Value = sqlx::query_scalar("select coalesce(jsonb_agg(to_jsonb(t) - 'token_hash' - 'org_id' - 'user_id' order by created_at desc), '[]') from api_tokens t where user_id = $1 and org_id = $2 and revoked_at is null and agent_id is null").bind(ctx.user).bind(ctx.who.org).fetch_one(&ctx.app.pool).await?;
     Ok(Json(v))
 }
 #[derive(Deserialize)] struct NewToken { name: String, #[serde(default)] scope: Option<String>, #[serde(default)] expires_in_days: Option<i32> }
@@ -288,7 +288,7 @@ async fn accept(State(app): State<App>, client: Client, Path(token): Path<String
     // This proves nothing about the address: whoever sent the invitation sees its link too.
     sqlx::query("insert into memberships (org_id, user_id, role) values ($1,$2,$3) on conflict (org_id, user_id) do update set role = excluded.role, active = true").bind(org).bind(user).bind(&role).execute(&mut *c).await?;
     c.commit().await?;
-    let mut tx = Tx::begin(&app.pool, Who { org, user: Some(user), role: role.clone(), grants: vec![], source: "user", depth: 0, system: false, reach: Default::default() }).await?;
+    let mut tx = Tx::begin(&app.pool, Who { org, user: Some(user), role: role.clone(), grants: vec![], source: "user", depth: 0, system: false, reach: Default::default(), agent: None }).await?;
     sqlx::query("insert into people_profiles (user_id) values ($1) on conflict do nothing").bind(user).execute(&mut *tx.c).await?;
     security::directory::use_invite(&mut tx, id, user).await?;
     super::audit(&mut tx, "joined", "member", user, &email, json!({"role": role})).await?;

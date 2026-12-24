@@ -171,6 +171,33 @@ pub static TOOLS: LazyLock<Vec<Tool>> = LazyLock::new(|| {
     "reopen_duplicate" "Report a pair again" Write "POST" "/duplicates/{id}/reopen" "Takes back dismiss_duplicate." { "id:string!" "Id of the pair." }
     "scan_duplicates" "Look for duplicates now" Write "POST" "/duplicates/scan" "Compares records changed since the last scan. It also runs every day." {}
     "import_bundle" "Import records from another system" Destructive "POST" "/import/bundle" "Creates or updates many records of mixed types in one call, matched by your own ids, so sending the same bundle twice changes nothing. References between records use those ids in any order. Use dry_run to check first." { "source:string!" "Name of the system the ids come from; keep it the same every time." "records:objects!" "[{\"type\":\"company\",\"external_id\":\"C1\",\"data\":{\"name\":\"Acme\"}},{\"type\":\"contact\",\"external_id\":\"P1\",\"data\":{\"first_name\":\"Ann\"},\"refs\":{\"company_id\":{\"type\":\"company\",\"external_id\":\"C1\"}}}]. Also board, group, column, item (cells by column name, labels instead of option ids) and comment." "existing:enum(update|skip|create|ask)" "What to do with companies, contacts, products, deals and projects that are already here under another id. Default update; ask leaves them out and lists them in `unsure`. Settle one with \"match\":\"create\", \"skip\" or a record id on that record." "dry_run:bool" "Validate and report without saving." }
+    // ── agents, and everything without a tool of its own ──
+    "find_api" "Find the call for something" Read "GET" "/operations" defaults [("limit", 15)] "Finds the API call for anything the product can do that has no tool of its own: settings, views, forms, menus. Returns method, path, body and what an agent needs for it. Use the result with call_api." { "q:string!" "What you want to do, in a few words, or a path." "limit:int" "How many, up to 100." }
+    "call_api" "Make any API call" Destructive "POST" "/call" "Makes one call to the product's API, with exactly the rights you have anywhere else. Prefer a tool made for the job; find the call with find_api first. Anything but GET needs confirm: true, after the user agreed to what it changes." { "method:enum(GET|POST|PUT|PATCH|DELETE)!" "HTTP method." "path:string!" "Path from find_api with the ids filled in, e.g. /boards/0b1c…/views. Add a query with ?." "body:any" "JSON body." "confirm:bool" "The user agreed to this change." }
+    "list_agents" "List agents" Read "GET" "/agents" "The user's agents: what each may do in words, whether it is on, what it did today and what waits for an answer." { "all:bool" "Everybody's agents. Admins only." "ended:bool" "Include those that were ended." }
+    "get_agent" "Look at one agent" Read "GET" "/agents/{id}" "One agent with its limits, in words and as data." { "id:string!" "Agent id." }
+    "list_agent_templates" "Ready-made agents" Read "GET" "/agent-templates" "Searches ready-made limits for agents (look only, project manager, sales, finance, support, auditor, …) and says what each can see, add, change and delete, and what it asks first. Also lists the areas and acts limits are made of." { "q:string" "Words to search for, e.g. invoices." }
+    "check_agent_limits" "Try out limits" Read "POST" "/agents/check" "Says in words what a template or a set of limits lets an agent do, and which tools it would have. Creates nothing." { "template:string" "Template key." "rules:object" "Limits, as in create_agent." }
+    "create_agent" "Set up an agent" Destructive "POST" "/agents" "Sets up an agent that works for the user within limits. It gets its key only from the user, in the app." { "name:string!" "What it is called in the history." "template:string" "Template key from list_agent_templates." "rules:object" "Own limits instead: {\"areas\":{\"work\":\"change\"},\"acts\":{\"send\":\"ask\"},\"projects\":[ids],\"daily_changes\":200}. Levels: none view create change delete. Acts: no ask yes." "description:string" "What it is for." "expires_at:string" "End, RFC 3339." }
+    "update_agent" "Change an agent" Destructive "PATCH" "/agents/{id}" "Changes an agent's name, limits or end date, or pauses it." { "id:string!" "Agent id." "name:string" "Name." "rules:object" "All limits; replaces the current ones." "status:enum(active|paused)" "paused stops it at once." "expires_at:string" "End, RFC 3339." }
+    "end_agent" "End an agent" Destructive "DELETE" "/agents/{id}" "Ends an agent for good: its key stops working and what it asked for is withdrawn. Its history stays." { "id:string!" "Agent id." }
+    "get_agent_activity" "See what an agent did" Read "GET" "/agents/{id}/calls" defaults [("limit", 25)] "What an agent called, what it was refused and why, and what it changed, newest first." { "id:string!" "Agent id." "outcome:enum(ok|failed|refused|asked)" "Only these." }
+    "list_agent_requests" "What waits for a yes" Read "GET" "/agent-requests" defaults [("limit", 25)] "Things agents asked to do that need a person's yes, with what each would change." { "status:enum(pending|decided)" "pending or decided." }
+    "get_agent_request" "See how a request went" Read "GET" "/agent-requests/{id}" "One request: waiting, declined with a note, or done with the answer of the call." { "id:string!" "Request id from the answer that said a person was asked." }
+    "withdraw_agent_request" "Take a request back" Write "POST" "/agent-requests/{id}/withdraw" "Withdraws something that is still waiting for a yes." { "id:string!" "Request id." }
+    "list_bundle_templates" "Ready-made rights for people" Read "GET" "/bundle-templates" "Searches ready-made access bundles (consultant, sales, finance viewer, freelancer, …) with what each lets people see, change and delete. Create one with create_access_bundle. Admins only." { "q:string" "Words to search for." }
+    // ── configuration ──
+    "update_board" "Change a board" Destructive "PATCH" "/boards/{id}" "Renames a board or changes its description, icon, visibility or permissions." { "id:string!" "Board id." "name:string" "Name." "description:string" "Description." "visibility:enum(main|private|shareable)" "Who can find it." "settings:object" "Board settings to merge." }
+    "update_column" "Change a column" Destructive "PATCH" "/columns/{id}" "Renames a column or changes its settings, such as the options of a status. Send the whole settings object from get_board with your change in it." { "id:string!" "Column id from get_board." "name:string" "Name." "settings:object" "Settings of this column type." "width:int" "Width in pixels." }
+    "delete_column" "Delete a column" Destructive "DELETE" "/columns/{id}" "Removes a column and its values from a board. It can be restored from the board's trash." { "id:string!" "Column id." }
+    "update_group" "Change a group" Destructive "PATCH" "/groups/{id}" "Renames, recolours or collapses a group." { "id:string!" "Group id from get_board." "name:string" "Name." "color:string" "Hex colour." }
+    "create_view" "Add a view to a board" Write "POST" "/boards/{board_id}/views" "Adds a table, kanban, timeline, calendar, chart or other view, with its filter, sorting and visible columns in config." { "board_id:string!" "Board id." "name:string!" "Name." "type:string!" "Type, e.g. table, kanban, gantt, calendar, chart." "config:object" "Filter, sort, grouping and hidden columns, as in the views of get_board." "personal:bool" "Only for the user." }
+    "update_view" "Change a view" Destructive "PATCH" "/views/{id}" "Renames a view or changes its filter, sorting, grouping or visible columns." { "id:string!" "View id from get_board." "name:string" "Name." "config:object" "The whole configuration." }
+    "delete_view" "Delete a view" Destructive "DELETE" "/views/{id}" "Removes a view. The items stay." { "id:string!" "View id." }
+    "update_organisation" "Change organisation settings" Destructive "PATCH" "/org" body "data" "Changes the organisation's name, currency, time zone, work week or other settings. Admins only. Read them with whoami." { "data:object!" "Only the settings that change." }
+    "get_notification_settings" "Notification settings" Read "GET" "/notification-settings" "What reaches the user's inbox and mail, by kind." {}
+    "update_notification_settings" "Change notification settings" Destructive "PUT" "/notification-settings" body "data" "Changes what reaches the user's inbox and mail." { "data:object!" "In the shape get_notification_settings returns." }
+    "create_share_link" "Make a public link" Destructive "POST" "/share-links" "Makes a link that opens a board, dashboard or doc without signing in. Anyone who has the link can see it: confirm with the user." { "object_type:string!" "board, dashboard, doc, …" "object_id:string!" "Its id." "expires_at:string" "End, RFC 3339." "password:string" "Ask for this password." "confirm:bool!" "The user agreed that anyone with the link can see it." }
 };
     for x in &mut t { for p in &mut x.params { p.help = match p.help { "$resource" => RESOURCE, "$filter" => FILTER, "$cells" => CELLS, o => o }; } }
     t
@@ -213,12 +240,15 @@ impl Tool {
             if !ok { return Err(format!("`{}` has the wrong type. {}{}", p.name, if let Ty::Enum(o) = &p.ty { format!("Use one of {}. ", o.join(", ")) } else { String::new() }, p.help)); }
             rest.insert(p.name.into(), v.clone());
         }
+        // Reading asks nobody.
+        if self.name == "call_api" && rest.get("method").is_some_and(|m| m == "GET") { rest.insert("confirm".into(), true.into()); }
         let private = self.confirms() && self.path.starts_with("/privacy/");
         // Reaching people outside needs a person's yes; a dry run reaches nobody.
         if self.confirms() && rest.shift_remove("confirm") != Some(Value::Bool(true)) && rest.get("dry_run") != Some(&Value::Bool(true)) { return Err(format!("{} {}. Tell the user exactly what will happen, and call it again with confirm: true once they agree.", self.title, if private { "changes or removes someone's data" } else { "acts outside the organisation" })); }
         // These handlers ask for it themselves, whoever calls them.
         if private { rest.insert("confirm".into(), true.into()); }
         for (k, v) in self.defaults { rest.entry(*k).or_insert_with(|| (*v).into()); }
+        if self.name == "call_api" { return any_call(&rest); }
         let mut path = String::new();
         for (i, seg) in self.path.split('/').enumerate() {
             if i > 0 { path.push('/'); }
@@ -242,6 +272,16 @@ impl Tool {
     }
 }
 
+/// A call spelled out by the caller. It reaches the API like any other, so only its shape is checked here.
+fn any_call(a: &Map<String, Value>) -> Result<Call, String> {
+    let method = ["GET", "POST", "PUT", "PATCH", "DELETE"].into_iter().find(|m| a.get("method").is_some_and(|x| x == m)).ok_or("Unknown method")?;
+    let path = a.get("path").and_then(Value::as_str).unwrap_or_default(); let path = path.strip_prefix("/api/v1").unwrap_or(path); let bare = path.split('?').next().unwrap_or("");
+    let ok = bare.len() > 1 && bare.starts_with('/') && bare.split('/').skip(1).all(|s| !matches!(s, "" | "." | "..")) && path.chars().all(|c| c.is_ascii_graphic() && !matches!(c, '#' | '\\' | '{' | '}'));
+    if !ok || bare == "/mcp" { return Err("`path` must be a path from find_api with the ids filled in, such as /boards/0b1c…/views. Percent-encode anything unusual.".into()); }
+    let body = a.get("body").cloned(); if method == "GET" && body.is_some() { return Err("GET takes no body. Put it in the query.".into()); }
+    Ok(Call { method, path: path.into(), body })
+}
+
 /// Percent-encodes everything but unreserved characters.
 pub fn encode(s: &str) -> String { s.bytes().map(|b| if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') { (b as char).to_string() } else { format!("%{b:02X}") }).collect() }
 
@@ -258,13 +298,19 @@ mod tests {
         let b = get("bulk_send_agreements").unwrap(); assert!(b.call(&json!({"id": "x", "rows": []})).is_err()); assert!(b.call(&json!({"id": "x", "rows": [], "dry_run": true})).is_ok());
     }
     #[test]
+    fn any_call_keeps_to_the_api() {
+        let t = get("call_api").unwrap(); let c = |m: &str, p: &str| t.call(&json!({"method": m, "path": p, "confirm": true}));
+        assert_eq!(c("GET", "/api/v1/r/companies?limit=1").unwrap().path, "/r/companies?limit=1"); assert!(t.call(&json!({"method": "GET", "path": "/org"})).is_ok()); assert!(t.call(&json!({"method": "DELETE", "path": "/boards/x"})).is_err());
+        for p in ["", "/", "org", "/r/../auth/me", "/r//x", "/mcp", "/mcp?x", "http://x/y", "/boards/{id}", "/a b"] { assert!(c("GET", p).is_err(), "{p}"); }
+    }
+    #[test]
     fn every_tool_is_well_formed() {
         let mut seen = std::collections::HashSet::new();
         for t in TOOLS.iter() {
             assert!(seen.insert(t.name), "duplicate {}", t.name); assert!(t.description.len() > 25, "{}", t.name);
             for seg in t.path.split('/').filter_map(|s| s.strip_prefix('{')) { let n = seg.trim_end_matches('}'); assert!(t.params.iter().any(|p| p.name == n && p.required), "{} path {n}", t.name); }
             if let Body::Arg(a) = t.body { assert!(t.params.iter().any(|p| p.name == a && p.required), "{} body {a}", t.name); }
-            assert_eq!(t.effect == Effect::Read, t.method == "GET" || matches!(t.name, "query_items" | "query_data" | "find_person" | "preview_erase" | "check_duplicates" | "preview_merge"), "{}", t.name);
+            assert_eq!(t.effect == Effect::Read, t.method == "GET" || matches!(t.name, "query_items" | "query_data" | "find_person" | "preview_erase" | "check_duplicates" | "preview_merge" | "check_agent_limits"), "{}", t.name);
             assert!(t.params.iter().all(|p| !p.help.starts_with('$')), "{}", t.name);
         }
         assert!(TOOLS.len() >= 45);

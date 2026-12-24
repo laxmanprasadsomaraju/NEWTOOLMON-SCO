@@ -10,7 +10,7 @@ pub fn routes() -> Router<App> { Router::new().route("/projects/{id}/financials"
 async fn financials_h(ctx: Ctx, Path(id): Path<Uuid>) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?;
     crud::fetch(&mut tx, crud::resource("projects")?, id).await?;
-    let money = tx.who.manages() || tx.who.can(Module::Finance, Access::Read);
+    let money = tx.who.money();
     let mut v: Value = sqlx::query_scalar("select jsonb_build_object(
           'project_id', p.id, 'currency', (select base_currency from orgs where id = cur_org()), 'billing', p.billing,
           'budget', jsonb_build_object('amount', round(p.budget_amount * coalesce(fx_rate(p.currency, org_today()), 1), 2), 'hours', p.budget_hours),

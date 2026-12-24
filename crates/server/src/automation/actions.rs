@@ -109,7 +109,7 @@ async fn shared(tx: &mut Tx, r: &Run<'_>) -> Result<Value> {
 }
 /// Business records are written with the rights the author has now, not the ones they had when they saved.
 async fn as_author(tx: &mut Tx, r: &Run<'_>) -> Result<Who> {
-    let who = match r.auto.run_as { Some(u) => platform::member(tx, u).await?, None => None };
+    let who = crate::agents::behind(tx, r.auto.run_as, r.auto.agent_id).await?;
     let Some(who) = who else { return bad("Whoever set this automation up has left. Save it again to take it over.") };
     platform::become_who(tx, who).await
 }

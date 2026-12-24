@@ -53,7 +53,7 @@ pub async fn search_h(ctx: Ctx, Query(q): Query<SearchQ>) -> Result<Json<Value>>
         if wants("boards", "board") { let mut l: Vec<&Board> = boards.values().filter(|b| b.name.to_lowercase().contains(&low)).collect(); l.sort_by(|a, b| (rank(&a.name), &a.name).cmp(&(rank(&b.name), &b.name))); out.extend(l.into_iter().take(each).map(|b| (rank(&b.name), json!({"type": "board", "id": b.id, "title": b.name, "subtitle": null, "url": format!("/boards/{}", b.id)})))); }
     }
     for (key, cols, subtitle, url) in RECORDS {
-        let Some(r) = registry::get(key).filter(|r| tx.who.can(r.module, Access::Read) && wants(key, r.singular)) else { continue };
+        let Some(r) = registry::get(key).filter(|r| tx.who.can_on(r, Access::Read) && wants(key, r.singular)) else { continue };
         let cond = cols.iter().map(|c| if c.contains('(') { format!("{c} ilike $1") } else { format!("t.{c} ilike $1") }).collect::<Vec<_>>().join(" or ");
         let kind = if *key == "docs" { "t.kind" } else { "''::text" };
         let rows: Vec<(Uuid, Option<String>, String)> = sqlx::query_as(&format!("select t.id, {subtitle}, {kind} from {key} t where t.deleted_at is null and ({cond}) order by coalesce(t.{}::text, '') ilike $1 desc, t.updated_at desc limit 100", r.title)).bind(&pat).fetch_all(&mut *tx.c).await?;
@@ -123,7 +123,7 @@ pub async fn trash_h(ctx: Ctx) -> Result<Json<Value>> {
     add("groups", sqlx::query_as("select t.id, t.name, t.deleted_at, b.id, b.name from groups t join boards b on b.id = t.board_id where t.deleted_at is not null and t.board_id = any($1) order by t.deleted_at desc limit 200").bind(&shape).fetch_all(&mut *tx.c).await?);
     add("columns", sqlx::query_as("select t.id, t.name, t.deleted_at, b.id, b.name from columns t join boards b on b.id = t.board_id where t.deleted_at is not null and t.board_id = any($1) and (coalesce(cardinality(t.view_restricted_to), 0) = 0 or t.board_id = any($2)) order by t.deleted_at desc limit 200").bind(&shape).bind(&own).fetch_all(&mut *tx.c).await?);
     for r in registry::REGISTRY.iter() {
-        if !tx.who.can(r.module, Access::Write) || r.title == "id" || r.key == "sprints" { continue; }
+        if !tx.who.can_on(r, Access::Write) || r.title == "id" || r.key == "sprints" { continue; }
         let mut q = sqlx::QueryBuilder::new(format!("select t.id, coalesce(nullif(t.{}::text, ''), ", r.title)); q.push_bind(r.label).push(format!("), t.deleted_at, null::uuid, null::text from {} t where t.deleted_at is not null", r.key));
         crate::crud::push_visible(&mut q, &tx, r); if let (Some(o), false) = (r.owner, tx.who.manages()) { q.push(format!(" and t.{o} = cur_user()")); }
         q.push(" order by t.deleted_at desc limit 100"); add(r.key, q.build_query_as().fetch_all(&mut *tx.c).await?);

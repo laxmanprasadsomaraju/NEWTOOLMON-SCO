@@ -67,6 +67,9 @@ impl Client {
             let v: Value = serde_json::from_slice(&body).unwrap_or_default();
             // GraphQL services report limits inside a 200 or 4xx body.
             let hint = v["errors"][0]["extensions"]["retry_in_seconds"].as_u64().or(v["error_data"]["retry_in_seconds"].as_u64()).map(Duration::from_secs);
+            // Waiting doesn't help a request that is too big; the caller has to ask for less.
+            if too_heavy(&v) { return Ok(v); }
+            if hint.is_some_and(|h| h > Duration::from_secs(600)) { return bad(format!("The service allows no more requests for now{}. Try again in {} hours, or use an export file.", self.reason(&v), hint.map_or(1, |h| h.as_secs().div_ceil(3600)))); }
             if status == StatusCode::TOO_MANY_REQUESTS || hint.is_some() { last = "it is limiting requests".into(); tokio::time::sleep(hint.or(wait).unwrap_or(backoff).min(Duration::from_secs(120))).await; continue; }
             if status.is_server_error() { last = format!("it answered {status}"); tokio::time::sleep(backoff).await; continue; }
             if matches!(status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN) { return Err(Error::Field { field: "credentials".into(), message: "The service refused these credentials. Check that they are complete, active and allowed to read this data.".into() }); }
@@ -81,6 +84,12 @@ impl Client {
         let m = self.creds.values().filter_map(Value::as_str).fold(m.to_string(), |m, c| m.replace(c, "•••"));
         if m.is_empty() { String::new() } else { format!(": {}", super::values::short(&m)) }
     }
+}
+/// Did a GraphQL service refuse because one request asks for too much, rather than because there were too many?
+fn too_heavy(v: &Value) -> bool {
+    let x = &v["errors"][0]["extensions"]; let n = |k: &str| x[k].as_f64();
+    let code = [&x["code"], &v["error_code"]].into_iter().find_map(Value::as_str).unwrap_or_default().to_uppercase();
+    code.contains("MAX_COMPLEXITY") || code.contains("MAXCOMPLEXITY") || code.contains("DEPTH") || matches!((n("complexity"), n("complexity_budget_limit").or_else(|| n("maxComplexity"))), (Some(c), Some(l)) if c > l)
 }
 fn wait_hint(r: &Response) -> Option<Duration> {
     let h = |k: &str| r.headers().get(k).and_then(|v| v.to_str().ok()).and_then(|s| s.trim().parse::<i64>().ok());

@@ -38,8 +38,15 @@ fn monday(_: &str, _: &str, h: &HeaderMap, b: &Value) -> Reply {
     if h.get("authorization").map(|v| v.as_bytes()) != Some(b"mtok-123") { return (401, vec![], json!({"errors": [{"message": "Not Authenticated"}]})); }
     assert_eq!(h["api-version"], "2026-10"); let q = b["query"].as_str().unwrap(); let page = b["variables"]["page"].as_i64();
     let cv = |id: &str, ty: &str, text: Value, value: Value| json!({"id": id, "type": ty, "text": text, "value": if value.is_null() { value } else { value.to_string().into() }, "column": {"title": "Sub status"}});
-    let item = |id: &str, name: &str, cells: Vec<Value>| json!({"id": id, "name": name, "group": {"id": "g2", "title": "Later"}, "column_values": cells, "updates": [], "subitems": []});
+    let item = |id: &str, name: &str, cells: Vec<Value>| json!({"id": id, "name": name, "group": {"id": "g2", "title": "Later"}, "column_values": cells, "subitems": []});
     let data = if q.contains("users(") { json!({"users": [{"id": "7", "name": "Owner", "email": "owner@example.com"}]}) }
+    else if q.contains("items(ids: $ids") {
+        // As the real one does: a request for much is refused for good, whatever hint it carries.
+        if b["variables"]["limit"].as_i64() > Some(1) { return (200, vec![], json!({"errors": [{"message": "Too complex", "extensions": {"code": "REQUEST_MAX_COMPLEXITY_EXCEEDED", "retry_in_seconds": 60}}]})); }
+        let said = if b["variables"]["ids"][0] == "101" { json!([{"id": "u2", "text_body": "Later", "created_at": "2026-01-03T00:00:00Z", "creator": null, "replies": []}, {"id": "u1", "text_body": "First", "created_at": "2026-01-02T00:00:00Z", "creator": {"name": "Owner", "email": "owner@example.com"}, "replies": [{"id": "r1", "text_body": "Reply", "created_at": "2026-01-02T01:00:00Z", "creator": {"name": "Zed", "email": "zed@x.io"}}]}]) } else { json!([]) };
+        json!({"items": [{"id": b["variables"]["ids"][0], "updates": said}]}) }
+    // A trial account's whole minute is worth less than a big page.
+    else if q.contains("items_page") && b["variables"]["limit"].as_i64() > Some(20) { return (429, vec![], json!({"errors": [{"message": "Complexity budget exhausted", "extensions": {"code": "COMPLEXITY_BUDGET_EXHAUSTED", "complexity": 2_400_000, "complexity_budget_limit": 1_000_000, "retry_in_seconds": 30}}]})); }
     else if q.contains("next_items_page") { assert_eq!(b["variables"]["cursor"], "CUR"); json!({"next_items_page": {"cursor": null, "items": [item("103", "Second page", vec![])]}}) }
     else if q.contains("items_page") {
         if b["variables"]["ids"][0] == "2" { json!({"boards": [{"items_page": {"cursor": null, "items": [item("201", "Client A", vec![])]}}]}) } else {
@@ -48,8 +55,7 @@ fn monday(_: &str, _: &str, h: &HeaderMap, b: &Value) -> Reply {
             cv("people", "people", json!("Owner"), json!({"personsAndTeams": [{"id": 7, "kind": "person"}, {"id": 9, "kind": "team"}]})), cv("date4", "date", json!("2026-03-01 09:30"), json!({"date": "2026-03-01", "time": "09:30:00"})), cv("tl", "timeline", json!("x"), json!({"from": "2026-01-01", "to": "2026-01-09"})),
             cv("num", "numbers", json!("1250.5"), json!("1250.5")), cv("drop", "dropdown", json!("Red, Blue"), json!({"ids": [1, 2]})), cv("chk", "checkbox", json!("v"), json!({"checked": true})), cv("mail", "email", json!("a@b.co"), json!({"email": "a@b.co", "text": "Mail"})), cv("lnk", "link", json!("Site - https://x.io"), json!({"url": "https://x.io", "text": "Site"})),
             json!({"id": "rel", "type": "board_relation", "text": null, "value": null, "linked_item_ids": ["201"]}), json!({"id": "dep", "type": "dependency", "text": null, "value": null, "linked_item_ids": ["103"]}), json!({"id": "mir", "type": "mirror", "text": null, "value": null, "display_value": "frozen"}), cv("cty", "country", json!("Germany"), json!({"countryCode": "DE", "countryName": "Germany"}))]);
-        i["subitems"] = json!([{"id": "111", "name": "Step", "column_values": [{"id": "s1", "type": "status", "text": "Stuck", "value": "{}", "label": "Stuck", "is_done": false, "label_style": {"color": "#df2f4a"}, "column": {"title": "Sub status"}}], "updates": []}]);
-        i["updates"] = json!([{"id": "u2", "text_body": "Later", "created_at": "2026-01-03T00:00:00Z", "creator": null, "replies": []}, {"id": "u1", "text_body": "First", "created_at": "2026-01-02T00:00:00Z", "creator": {"name": "Owner", "email": "owner@example.com"}, "replies": [{"id": "r1", "text_body": "Reply", "created_at": "2026-01-02T01:00:00Z", "creator": {"name": "Zed", "email": "zed@x.io"}}]}]);
+        i["subitems"] = json!([{"id": "111", "name": "Step", "column_values": [{"id": "s1", "type": "status", "text": "Stuck", "value": "{}", "label": "Stuck", "is_done": false, "label_style": {"color": "#df2f4a"}, "column": {"title": "Sub status"}}]}]);
         json!({"boards": [{"items_page": {"cursor": "CUR", "items": [i]}}]}) } }
     else { assert_eq!(page, Some(1)); let c = |id: &str, t: &str, ty: &str, s: Value| json!({"id": id, "title": t, "type": ty, "settings": s});
         json!({"boards": [

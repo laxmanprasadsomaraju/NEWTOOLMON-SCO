@@ -179,3 +179,12 @@ The interface has no hue of its own: black is the action and the place you are, 
 
 ## [2026-12-24] tokens | A backup token does one thing
 Ordinary tokens still can't take everything at once. An owner can make one that downloads the full export and opens nothing else, so a scheduled backup doesn't hold a key to the data.
+
+## [2026-12-24] time | A suggestion isn't stored
+What could be logged is worked out from meetings, connected calendars, bookings and plans each time somebody looks, and becomes an entry only when they confirm it. The entry keeps its origin, unique per person, so two clicks or two agents can't log the same meeting twice. A stored "suggested" entry would have had to be kept in step with every calendar and left out of every sum.
+
+## [2026-12-24] time | An answer covers what it was given for
+Each conflict has a key made from the entries and minutes it is about. When those change the key changes, and an earlier "both were real" no longer counts.
+
+## [2026-12-24] time | Holidays come from a data file
+The holidays of 246 countries and their regions are computed ahead from an openly licensed library (`tools/make-holidays.py`) and shipped with the engine, so nobody's country is asked of an outside service. Each organisation gets its own editable copy, extended every year without bringing back what was removed.

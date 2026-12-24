@@ -36,7 +36,7 @@ const DEFS: &[Def] = &[
 ];
 
 /// What was asked for, after defaults.
-pub struct Params { from: Option<NaiveDate>, to: Option<NaiveDate>, week_start: i32, group: &'static str, project: Option<Uuid>, company: Option<Uuid>, user: Option<Uuid>, /** The caller may see rates and margins. */ money: bool }
+pub struct Params { from: Option<NaiveDate>, to: Option<NaiveDate>, week_start: i32, group: &'static str, project: Option<Uuid>, company: Option<Uuid>, user: Option<Uuid>, /** Shares are of agreed hours, not of available ones. */ contracted: bool, /** The caller may see rates and margins. */ money: bool }
 
 type Col = (&'static str, &'static str, &'static str);
 pub struct Report {
@@ -61,7 +61,7 @@ async fn index_h(ctx: Ctx) -> Result<Json<Value>> {
 }
 
 #[derive(Default, Deserialize)]
-pub struct Q { from: Option<NaiveDate>, to: Option<NaiveDate>, group_by: Option<String>, project_id: Option<Uuid>, company_id: Option<Uuid>, user_id: Option<Uuid>, format: Option<String> }
+pub struct Q { from: Option<NaiveDate>, to: Option<NaiveDate>, group_by: Option<String>, project_id: Option<Uuid>, company_id: Option<Uuid>, user_id: Option<Uuid>, /** `available` (default) or `contracted` hours as the whole. */ basis: Option<keystead_core::timesheet::Basis>, format: Option<String> }
 
 impl Q { pub fn of(span: Option<(NaiveDate, NaiveDate)>, group_by: Option<&str>, project_id: Option<Uuid>, user_id: Option<Uuid>) -> Q { Q { from: span.map(|s| s.0), to: span.map(|s| s.1), group_by: group_by.map(Into::into), project_id, user_id, ..Default::default() } } }
 async fn report_h(ctx: Ctx, Path(name): Path<String>, Query(q): Query<Q>) -> Result<Response> {
@@ -90,7 +90,8 @@ pub async fn build(tx: &mut Tx, name: &str, q: Q) -> Result<Value> {
     let (from, to) = match (from, to, d.span) { (_, _, Span::Any) => (from, to), (Some(f), None, _) => (from, f.checked_add_days(Days::new(365))), (None, Some(t), _) => (t.checked_sub_days(Days::new(365)), to), _ => (from, to) };
     if let (Some(f), Some(t)) = (from, to) { if t < f { return field("to", "The end can't be before the start"); }
         if (t - f).num_days() > 3700 { return bad("Choose a period of up to ten years"); } }
-    let p = Params { from, to, week_start: o.week_start, group, project: q.project_id, company: q.company_id, user, money };
+    let contracted = q.basis.unwrap_or(crate::business::rules::org_policy(tx).await?.basis) == keystead_core::timesheet::Basis::Contracted;
+    let p = Params { from, to, week_start: o.week_start, group, project: q.project_id, company: q.company_id, user, contracted, money };
     let r = match name {
         "utilization" => work::utilization(tx, &p).await, "team-performance" => work::team(tx, &p).await, "time" => work::time(tx, &p).await, "billable" => work::billable(tx, &p).await,
         "profitability" => money::profitability(tx, &p).await, "wip" => money::wip(tx, &p).await, "quoted-vs-actual" => money::quoted(tx, &p).await, "revenue-recognition" => money::recognition(tx, &p).await,

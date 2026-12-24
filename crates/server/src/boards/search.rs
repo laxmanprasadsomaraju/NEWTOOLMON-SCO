@@ -110,6 +110,22 @@ pub async fn my_work(tx: &mut Tx) -> Result<Value> {
     Ok(json!({"buckets": out, "total": total}))
 }
 
+/// Open items on boards the caller can see that these people are on, with a date in the period: {id, name, board_id, board_name, users, start, time, end, end_time, timeline}.
+pub async fn dated(tx: &mut Tx, users: &[Uuid], from: NaiveDate, to: NaiveDate) -> Result<Vec<Value>> {
+    let boards = open_boards(tx).await?; let teams: Vec<(Uuid, Uuid)> = sqlx::query_as("select m.team_id, m.user_id from team_members m join teams t on t.id = m.team_id and t.deleted_at is null where m.user_id = any($1)").bind(users).fetch_all(&mut *tx.c).await?;
+    let mut who: Vec<Uuid> = users.to_vec(); who.extend(teams.iter().map(|t| t.0)); who.sort(); who.dedup();
+    let mut keys: Vec<&str> = boards.values().flat_map(|b| b.cols.iter()).filter(|c| c.visible && c.ty == T::People).map(|c| c.key.as_str()).collect(); keys.sort(); keys.dedup();
+    let probes: Vec<Value> = keys.iter().flat_map(|k| who.iter().map(move |i| json!({*k: [{"id": i}]}))).collect(); let bids: Vec<Uuid> = boards.keys().copied().collect();
+    let rows: Vec<Row> = sqlx::query_as(&format!("select {ROW} from items t left join groups g on g.id = t.group_id where t.cells @> any($1) and t.board_id = any($2) and t.deleted_at is null and t.archived_at is null")).bind(&probes).bind(&bids).fetch_all(&mut *tx.c).await?;
+    Ok(rows.iter().filter_map(|r| {
+        let b = &boards[&r.board_id]; let sub = r.parent_id.is_some(); if b.is_done(r) { return None; } let (s, e) = b.dates(sub)?; if !s.visible { return None; }
+        let (a, z) = (r.cell(&s.key), e.filter(|e| e.visible).map(|e| r.cell(&e.key))); let timeline = s.ty == T::Timeline; let day = |v: &Value| v.as_str().and_then(parse_date);
+        let start = day(if timeline { &a["start"] } else { &a["date"] })?; let end = if timeline { day(&a["end"]) } else { z.as_ref().and_then(|z| day(&z["date"])) }.unwrap_or(start); if start > to || end < from { return None; }
+        let on: Vec<Uuid> = b.seen(sub).filter(|c| c.ty == T::People).flat_map(|c| ids(r.cell(&c.key))).collect(); let users: Vec<Uuid> = users.iter().filter(|u| on.contains(u) || teams.iter().any(|(t, m)| m == *u && on.contains(t))).copied().collect(); if users.is_empty() { return None; }
+        Some(json!({"id": r.id, "name": r.name, "board_id": b.id, "board_name": b.name, "users": users, "start": start, "time": a["time"], "end": end, "end_time": z.map(|z| z["time"].clone()), "timeline": timeline || e.is_some()}))
+    }).collect())
+}
+
 /// Deleted things the caller could bring back, newest first.
 pub async fn trash_h(ctx: Ctx) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?; let mut out: Vec<(DateTime<Utc>, Value)> = vec![]; let sys = tx.who.system;

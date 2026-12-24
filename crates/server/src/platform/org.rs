@@ -238,7 +238,7 @@ async fn export(ctx: Ctx, Query(q): Query<ExportQ>) -> Result<Response> {
 /// Every record the organisation has, without secrets.
 pub async fn everything(tx: &mut Tx) -> Result<Value> {
     let tables: Vec<String> = sqlx::query_scalar("select c.table_name::text from information_schema.columns c join information_schema.tables t using (table_schema, table_name) where c.table_schema = 'core' and c.column_name = 'org_id' and t.table_type = 'BASE TABLE'
-        and c.table_name not in ('sessions','api_tokens','invites','events','email_outbox','webhook_deliveries','automation_runs','automation_run_steps','alert_states','notifications','notification_mail','agreement_codes','agreement_links','agreement_form_links','agreement_jobs','agreement_progress','signing_secrets','signing_settings','signing_sessions','room_links','auth_ceremonies','org_security','org_domains','sso_connections','security_log','security_log_heads','calendar_feeds') order by 1").fetch_all(&mut *tx.c).await?;
+        and c.table_name not in ('sessions','api_tokens','invites','events','email_outbox','webhook_deliveries','automation_runs','automation_run_steps','alert_states','notifications','notification_mail','agreement_codes','agreement_links','agreement_form_links','agreement_jobs','agreement_progress','signing_secrets','signing_settings','signing_sessions','room_links','auth_ceremonies','org_security','org_domains','sso_connections','security_log','security_log_heads','calendar_feeds','calendar_sources','calendar_events','time_rules','time_answers') order by 1").fetch_all(&mut *tx.c).await?;
     let mut data = Map::new();
     for t in tables {
         let scope = if t == "memberships" { "where org_id = cur_org()" } else { "" };

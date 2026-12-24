@@ -56,7 +56,7 @@ fn t(name: &'static str, label: &'static str, rows: Rows, cols: &'static str) ->
 }
 
 /// Lists, settings and counters that aren't about people.
-pub const NOTHING: &[&str] = &["counters", "exchange_rates", "taxes", "ledger_accounts", "job_roles", "work_types", "holidays", "pipelines", "deal_stages", "link_types", "rate_cards", "file_orphans", "restricted_records", "duplicate_index", "duplicate_keys", "org_domains", "security_log_heads"];
+pub const NOTHING: &[&str] = &["counters", "exchange_rates", "taxes", "ledger_accounts", "job_roles", "work_types", "holidays", "holiday_calendars", "time_policies", "pipelines", "deal_stages", "link_types", "rate_cards", "file_orphans", "restricted_records", "duplicate_index", "duplicate_keys", "org_domains", "security_log_heads"];
 /// Added to tenant tables by `std()`, so not repeated in every line below.
 pub const STANDARD: &[(&str, K)] = &[("custom", K::Json), ("created_by", K::User)];
 
@@ -67,6 +67,10 @@ pub static MAP: LazyLock<Vec<Table>> = LazyLock::new(|| { use Rows::*; vec![
     t("users", "Account", Apart, "email:email name:own password_hash:secret avatar_url:own color title:own phone:own timezone locale totp_secret:secret settings:own recovery_codes:secret"),
     t("memberships", "Membership", Delete, "user_id:who role grants bundle_grants reach reach_companies:computed reach_projects:computed"),
     t("sessions", "Sign-ins", Delete, "token_hash:secret user_id:who method user_agent:own ip:own"),
+    t("calendar_sources", "Connected calendars", Delete, "user_id:who provider name:own color address:secret host:own share emails:own enabled etag:secret modified read_at synced_at next_sync_at failures last_error"),
+    t("calendar_events", "Events of connected calendars", Delete, "user_id:who key:secret title:own starts_at ends_at all_day start_date end_date location:own url:own organizer:own attendees:own answer free private"),
+    t("time_rules", "Own rules for logging time", Delete, "user_id:who name:own match:own skip billable note:own enabled position"),
+    t("time_answers", "Answers about conflicts in time", Delete, "user_id:who key date action reason:own"),
     t("calendar_feeds", "Calendar address", Delete, "user_id:who token_hash:secret read_at"),
     t("api_tokens", "Access tokens", Delete, "user_id:who name:own token_hash:secret prefix:secret scope"),
     t("password_resets", "Password resets", Apart, "token_hash:secret user_id:who"),
@@ -115,7 +119,7 @@ pub static MAP: LazyLock<Vec<Table>> = LazyLock::new(|| { use Rows::*; vec![
     // ── clients ──
     t("companies", "Companies", Scrub, "name:text kind email:addr phone:text website:text vat_number reg_number industry size address:json currency owner_id:user tags:texts notes:text"),
     t("deals", "Deals", Scrub, "name:text contact_id:contact currency lost_reason:text source:text owner_id:user tags:texts notes:text"),
-    t("activities", "Calls, meetings and notes", Clear("subject = 'Removed', body = null, custom = '{}'"), "kind subject:own body:own contact_id:about owner_id:user"),
+    t("activities", "Calls, meetings and notes", Clear("subject = 'Removed', body = null, custom = '{}'"), "kind subject:own body:own contact_id:about owner_id:user attendee_ids:users"),
     // ── projects and time ──
     t("projects", "Projects", Scrub, "name:text number contact_id:contact manager_id:user status health billing currency tags:texts color description:text portal"),
     t("project_phases", "Project phases", Scrub, "name:text status"),
@@ -123,8 +127,14 @@ pub static MAP: LazyLock<Vec<Table>> = LazyLock::new(|| { use Rows::*; vec![
     t("risks", "Risks", Scrub, "kind title:text description:text owner_id:user mitigation:text status"),
     t("bookings", "Bookings", Clear("note = null"), "user_id:who note:own"),
     t("time_off", "Time off", Delete, "user_id:who kind:own status reviewed_by:user note:own"),
-    t("time_entries", "Time entries", Clear("note = null"), "user_id:who note:own status"),
-    t("timesheets", "Timesheets", Clear("note = null"), "user_id:who status reviewed_by:user note:own"),
+    t("time_entries", "Time entries", Clear("note = null, review_note = null, origin = null"), "user_id:who note:own review_note:own origin:own status"),
+    t("timesheets", "Timesheets", Clear("note = null, issues = '[]', reason = null"), "user_id:who status reviewed_by:user note:own issues:own reason:own"),
+    t("timesheet_steps", "Who approves a timesheet", Scrub, "reviewer_id:user status decided_by:user"),
+    t("timesheet_reminders", "Reminders for time", Scrub, "name:text about recipients:json settings:json ran"),
+    t("timesheet_nudges", "Reminders sent", Delete, "user_id:who"),
+    t("work_schedules", "Working hours", Delete, "user_id:who hours:own day_start:own note:own"),
+    t("holiday_calendar_people", "Who has which holidays", Delete, "user_id:who"),
+    t("time_blocks", "Blocked time", Scrub, "name:text note:text start_time end_time team_ids:computed user_ids:users"),
     t("retainers", "Retainers", Scrub, "name:text period currency"),
     t("rates", "Rates", Scrub, "user_id:user"),
     t("budget_targets", "Targets", Scrub, "scope user_id:user metric"),

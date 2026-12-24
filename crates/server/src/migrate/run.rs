@@ -2,9 +2,10 @@
 //! each, then links between rows that may have been created in any order. Rerunning finds earlier rows through
 //! `external_ids` and only touches what differs.
 use crate::boards;
-use super::{Col, Comment, Row, Table, ext, suggest, twins::{self, Existing, Names, Unsure, Verdict}, values::{self, CELL_TYPES, People, text}};
+use super::{Col, Comment, Row, Table, ext, services, suggest, twins::{self, Existing, Names, Unsure, Verdict}, values::{self, CELL_TYPES, People, text}};
 use crate::{crud, ctx::{App, Tx, Who, hash_token}, duplicates, error::{Error, Result, field}};
 use keystead_core::{caps::{Access, Module}, infer::slug, registry::{self, Kind, Resource}};
+use futures::StreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -86,7 +87,7 @@ async fn check_board(tx: &mut Tx, t: &Table, map: &TableMap) -> Result<()> {
         None => vec![],
     };
     for c in &t.cols {
-        if c.target == "new" { if !CELL_TYPES.contains(&c.ty.as_str()) { return field(&c.name, format!("A column of type `{}` can't be imported. Use one of {}.", c.ty, CELL_TYPES.join(", "))); } continue; }
+        if c.target == "new" { if !CELL_TYPES.contains(&c.ty.as_str()) && !(c.ty == "file" && t.files > 0) { return field(&c.name, format!("A column of type `{}` can't be imported. Use one of {}.", c.ty, CELL_TYPES.join(", "))); } continue; }
         if ROLES.contains(&c.target.as_str()) || matches!(c.target.as_str(), "comment" | "skip") { continue; }
         if !keys.contains(&c.target.strip_prefix("field:").unwrap_or(&c.target).to_string()) { return field(&c.name, format!("The board has no column `{}`", c.target)); }
     }
@@ -131,6 +132,9 @@ struct BoardPlan { id: Uuid, item: HashMap<String, BoardCol>, sub: HashMap<Strin
 /// A link whose other end may not exist yet.
 enum Late { Cell { row: i32, item: Uuid, board: usize, col: BoardCol, name: String, value: Value }, Field { row: i32, resource: &'static Resource, id: Uuid, field: &'static str, to: &'static str, value: Value } }
 
+/// A file to copy once everything it belongs to is in. `key` is its outside id.
+struct Want { table: String, row: i32, ty: &'static str, on: Uuid, column: Option<String>, label: Option<String>, key: String, id: String, name: String }
+
 struct Run {
     app: App, who: Who, job: Uuid, source: String, people: People, currency: String,
     stats: Stats, errors: Vec<Value>, warned: HashSet<String>,
@@ -142,10 +146,11 @@ struct Run {
     /// Company names behind the file's own ids.
     names: Names,
     rules: HashMap<&'static str, duplicates::Rules>,
+    files: Vec<Want>,
     /// Records this run has written, and which row of which table wrote them: another row for one of them is its twin.
     written: HashMap<Uuid, (i32, i32)>, by_row: HashMap<(i32, i32), Uuid>,
 }
-#[derive(Default, Clone, Serialize)] struct Stats { total: usize, processed: usize, created: usize, updated: usize, skipped: usize, failed: usize, warnings: usize }
+#[derive(Default, Clone, Serialize)] struct Stats { total: usize, processed: usize, created: usize, updated: usize, skipped: usize, failed: usize, warnings: usize, files: usize, files_total: usize }
 #[derive(PartialEq, Clone, Copy)] enum Did { Created, Updated, Same }
 /// What became of a row that isn't known by its id.
 enum Fate { New, Is(Uuid), Out }
@@ -156,7 +161,7 @@ pub async fn execute(app: App, who: Who, job: Uuid, source: String, m: Mapping, 
     let currency: String = sqlx::query_scalar("select base_currency from orgs where id = cur_org()").fetch_one(&mut *tx.c).await?;
     let total = plans.iter().map(|p| p.table.rows).sum();
     let names = twins::names(&mut tx, job, &plans).await?;
-    let mut r = Run { names, rules: HashMap::new(), written: HashMap::new(), by_row: HashMap::new(), app, who, job, source, people, currency, stats: Stats { total, ..Default::default() }, errors: vec![], warned: HashSet::new(), late: vec![], cache: HashMap::new(), local: HashMap::new() };
+    let mut r = Run { names, rules: HashMap::new(), written: HashMap::new(), by_row: HashMap::new(), app, who, job, source, people, currency, stats: Stats { total, ..Default::default() }, errors: vec![], warned: HashSet::new(), late: vec![], files: vec![], cache: HashMap::new(), local: HashMap::new() };
     // Boards first, all of them: connected-board columns need the ids of the others.
     let mut boards: Vec<BoardPlan> = vec![];
     for p in &plans { boards.push(if p.target == "board" { BoardPlan { id: r.board(&mut tx, p).await?, ..Default::default() } } else { BoardPlan::default() }); }
@@ -164,8 +169,17 @@ pub async fn execute(app: App, who: Who, job: Uuid, source: String, m: Mapping, 
     r.save(&mut tx, "running").await?; tx.commit().await?;
     for (i, p) in plans.iter().enumerate() { if p.target == "board" { r.items(i, p, &boards[i]).await?; } else { r.records(i, p).await?; } }
     r.links(&plans, &boards).await?;
+    r.copy_files().await?;
     let mut tx = Tx::begin(&r.app.pool, r.who.clone()).await?;
     r.save(&mut tx, "done").await?; tx.commit().await
+}
+
+/// Downloads a file, trying again when that may help.
+async fn fetch(app: App, url: String, name: String) -> std::result::Result<boards::files::Staged, String> {
+    for wait in [1, 4, 0] {
+        match boards::files::stage_url(&app, &url, &name, boards::files::MAX_BYTES).await { Ok(s) => return Ok(s), Err(Error::Bad(_)) if wait > 0 => tokio::time::sleep(std::time::Duration::from_secs(wait)).await, Err(e) => return Err(message(&e)) }
+    }
+    unreachable!("the last try returns")
 }
 
 /// `set`, then `ok` to keep what followed or `undo` to drop it.
@@ -329,6 +343,7 @@ impl Run {
                     // A child found later than expected has no column of its own: fall back rather than drop.
                     let Some(bc) = cols.get(&c.key) else { continue }; let Some(v) = r.cells.get(&c.key).filter(|v| !values::is_blank(v)) else { continue };
                     if matches!(bc.ty.as_str(), "relation" | "dependency" | "record") { later.push((bc.clone(), c.name.clone(), v.clone())); continue; }
+                    if bc.ty == "file" && c.ty == "file" { continue; } // copied at the end
                     match self.cell(bc, v, c) { Ok((v, notes)) => { if !v.is_null() { cells.insert(bc.key.clone(), v); } for m in notes { self.warn(&t.name, n, Some(&c.name), m); } } Err(m) => self.warn(&t.name, n, Some(&c.name), m) }
                 }
                 let desc = desc_col.and_then(|c| r.cells.get(c)).map(|v| v.as_str().map(String::from).unwrap_or_else(|| text(v))).filter(|s| !s.trim().is_empty()).map(|s| values::rich(&s));
@@ -338,6 +353,7 @@ impl Run {
                         self.count(did); names.entry(text(&r.cells.get(name_col).cloned().unwrap_or_default()).to_lowercase()).or_insert(id); ids.insert(ext_id.clone(), id);
                         for (col, name, value) in later { self.late.push((no, Late::Cell { row: n, item: id, board: no, col, name, value })); }
                         self.comments(&mut tx, t, id, &ext_type, &ext_id, &r).await?;
+                        self.want(&mut tx, t, n, cols, id, &format!("{ext_type}:{ext_id}"), &r).await?;
                     }
                 }
                 self.stats.processed += 1;
@@ -404,7 +420,7 @@ impl Run {
     async fn comments(&mut self, tx: &mut Tx, t: &Table, item: Uuid, item_type: &str, item_ext: &str, r: &Row) -> Result<()> {
         let extra = t.cols.iter().filter(|c| c.target == "comment").filter_map(|c| Some((c, r.cells.get(&c.key).filter(|v| !values::is_blank(v))?))).map(|(c, v)| Comment { id: format!("col:{}", c.key), text: text(v), ..Default::default() });
         for k in r.comments.iter().cloned().chain(extra) {
-            if k.text.trim().is_empty() { continue; }
+            if k.text.trim().is_empty() && !r.files.iter().any(|f| f.comment.as_ref() == Some(&k.id)) { continue; }
             // Comment ids are only unique within the item in files; services' are unique, and still are with a prefix.
             let key = format!("{item_type}:{item_ext}/{}", k.id); if ext::get(tx, &self.source, "comment", &key).await?.is_some() { continue; }
             let parent = match &k.parent { Some(p) => ext::get(tx, &self.source, "comment", &format!("{item_type}:{item_ext}/{p}")).await?, None => None };
@@ -415,6 +431,50 @@ impl Run {
             let id: Uuid = sqlx::query_scalar("insert into updates (object_type, object_id, parent_id, body, body_text, created_by, created_at) values ('item',$1,$2,$3,$4,coalesce($5,cur_user()),coalesce($6,now())) returning id").bind(item).bind(parent).bind(values::rich(&body)).bind(&body).bind(author).bind(at).fetch_one(&mut *tx.c).await?;
             ext::put(tx, &self.source, "comment", &key, "comment", id, Some(self.job)).await?;
         }
+        Ok(())
+    }
+
+    // ── files ──
+    /// Notes which files of a row aren't here yet.
+    #[allow(clippy::too_many_arguments)]
+    async fn want(&mut self, tx: &mut Tx, t: &Table, row: i32, cols: &HashMap<String, BoardCol>, item: Uuid, item_key: &str, r: &Row) -> Result<()> {
+        for f in &r.files {
+            let (ty, on, column, label, place) = if let Some(c) = &f.comment {
+                let Some(u) = ext::get(tx, &self.source, "comment", &format!("{item_key}/{c}")).await? else { continue }; ("update", u, None, None, format!("comment/{c}"))
+            } else {
+                let c = f.col.as_ref().and_then(|k| t.cols.iter().find(|c| c.key == *k)); if c.is_some_and(|c| c.target == "skip") { continue; }
+                // Mapped to something that can't hold a file, it still goes on the item.
+                ("item", item, c.and_then(|c| cols.get(&c.key)).filter(|b| b.ty == "file").map(|b| b.key.clone()), c.map(|c| c.name.clone()), f.col.clone().unwrap_or_default())
+            };
+            let key = format!("{item_key}/{place}/{}", f.id);
+            let here: bool = sqlx::query_scalar("select exists (select 1 from external_ids e join files f on f.id = e.object_id where e.source = $1 and e.external_type = 'file' and e.external_id = $2 and f.object_id = $3 and f.deleted_at is null)").bind(&self.source).bind(&key).bind(on).fetch_one(&mut *tx.c).await?;
+            if !here { self.files.push(Want { table: t.name.clone(), row, ty, on, column, label, key, id: f.id.clone(), name: f.name.clone() }); }
+        }
+        Ok(())
+    }
+    /// Copies files last, so a slow or broken download never holds up the data. One that fails is a warning, and the next run gets it.
+    async fn copy_files(&mut self) -> Result<()> {
+        let all = std::mem::take(&mut self.files); if all.is_empty() { services::release(self.job); return Ok(()); }
+        let Some(c) = services::held(self.job) else {
+            self.warn(&all[0].table, all[0].row, None, format!("{} files weren't copied, because the connection to the other tool has ended. Connect again and import: only what is missing is added.", all.len())); return Ok(());
+        };
+        self.stats.files_total = all.len(); let mut missed = false;
+        // Addresses expire within the hour, so ask for a few at a time.
+        for some in all.chunks(20) {
+            let mut ids: Vec<&str> = some.iter().map(|f| f.id.as_str()).collect(); ids.sort_unstable(); ids.dedup();
+            let links = match c.file_links(&ids).await { Ok(l) => l, Err(e) => { missed = true; self.warn(&some[0].table, some[0].row, None, format!("{} files weren't copied: {}", some.len(), message(&e))); continue; } };
+            let work: Vec<_> = some.iter().enumerate().map(|(i, f)| { let (app, url, name) = (self.app.clone(), links.get(&f.id).cloned(), f.name.clone()); async move { (i, match url { Some(u) => fetch(app, u, name).await, None => Err("it is no longer there".to_string()) }) } }).collect();
+            let mut got = futures::stream::iter(work).buffer_unordered(4);
+            while let Some((i, r)) = got.next().await {
+                let f = &some[i];
+                let s = match r { Ok(s) => s, Err(e) => { missed = true; self.warn(&f.table, f.row, f.label.as_deref(), format!("“{}” wasn't copied: {e}", values::short(&f.name))); continue; } };
+                let mut tx = Tx::begin(&self.app.pool, self.who.clone()).await?;
+                let id = boards::files::keep(&mut tx, &self.app, s, boards::files::On { object_type: Some(f.ty), object_id: Some(f.on), column_key: f.column.as_deref(), replaces: None }).await?;
+                ext::put(&mut tx, &self.source, "file", &f.key, "file", id, Some(self.job)).await?;
+                self.stats.files += 1; self.save(&mut tx, "running").await?; tx.commit().await?;
+            }
+        }
+        if !missed { services::release(self.job); }
         Ok(())
     }
 
@@ -776,6 +836,7 @@ pub async fn rollback(tx: &mut Tx, job: Uuid) -> Result<Value> {
     let (mut gone, mut deleted): (Vec<Uuid>, Map<String, Value>) = (vec![], Map::new());
     let ids = |t: &str| by.get(t).cloned().unwrap_or_default();
     let mut note = |t: &str, v: Vec<Uuid>, gone: &mut Vec<Uuid>| { if !v.is_empty() { deleted.insert(t.into(), v.len().into()); gone.extend(v); } };
+    let v = sqlx::query_scalar("update files set deleted_at = now() where id = any($1) and deleted_at is null returning id").bind(ids("file")).fetch_all(&mut *tx.c).await?; note("file", v, &mut gone);
     let v = sqlx::query_scalar("update updates set deleted_at = now() where id = any($1) and deleted_at is null returning id").bind(ids("comment")).fetch_all(&mut *tx.c).await?; note("comment", v, &mut gone);
     // Records in reverse order of dependence; one that is still needed elsewhere, or that this person may not delete, stays.
     let mut order: Vec<&Resource> = registry::REGISTRY.iter().filter(|r| by.contains_key(r.singular) && r.key != "workspaces").collect(); order.sort_by_key(|r| std::cmp::Reverse(if r.key == "documents" { rank("documents") } else if matches!(r.key, "document_lines" | "payments") { rank("documents") + 1 } else { rank(r.key) }));

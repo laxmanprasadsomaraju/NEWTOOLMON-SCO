@@ -2,11 +2,11 @@ import type { Resource } from './data'
 import type { BoardDef } from './fields'
 import type { Level, Reason } from './duplicates'
 import { human } from './format'
-export type Source = { key: string; label: string; description?: string; kind: 'file' | 'api'; accept?: string; help?: string; fields?: { name: string; label: string; type: 'text' | 'password'; required?: boolean; help?: string }[] }
+export type Source = { key: string; label: string; description?: string; kind: 'file' | 'api'; accept?: string; help?: string; /** Can hand over attachments too. */ files?: boolean; fields?: { name: string; label: string; type: 'text' | 'password'; required?: boolean; help?: string }[] }
 export type Column = { name: string; sample?: (string | null)[]; suggested_type?: string; suggested_target: string }
-export type Table = { name: string; rows: number; suggested_target: string; columns: Column[] }
+export type Table = { name: string; rows: number; files?: number; suggested_target: string; columns: Column[] }
 export type Issue = { table?: string; row?: number | null; column?: string | null; message: string; severity?: 'error' | 'warning' }
-export type Job = { mapping?: { tables?: Record<string, { target?: string }> }; id: string; job_id?: string; source: string; name?: string | null; kind?: string; status: 'analyzing' | 'draft' | 'running' | 'done' | 'failed' | 'rolled_back'; tables: Table[]; people?: { value: string; user_id: string | null; name?: string | null }[]; stats?: { total?: number; processed?: number; created?: number; updated?: number; skipped?: number; failed?: number; warnings?: number; error?: string } | null; errors?: Issue[] | null; created_at?: string; finished_at?: string | null }
+export type Job = { mapping?: { tables?: Record<string, { target?: string }> }; id: string; job_id?: string; source: string; name?: string | null; kind?: string; status: 'analyzing' | 'draft' | 'running' | 'done' | 'failed' | 'rolled_back'; tables: Table[]; people?: { value: string; user_id: string | null; name?: string | null }[]; stats?: { total?: number; processed?: number; created?: number; updated?: number; skipped?: number; failed?: number; warnings?: number; files?: number; files_total?: number; error?: string } | null; errors?: Issue[] | null; created_at?: string; finished_at?: string | null }
 export type ColMap = { target: string; type?: string }
 export type TableMap = { on: boolean; target: string; board_id?: string | null; board_name: string; workspace_id?: string | null; month_first?: boolean; existing?: Existing; unsure?: 'create' | 'skip'; decisions?: Record<string, string>; columns: Record<string, ColMap> }
 /** What happens to a row whose record is already here. */

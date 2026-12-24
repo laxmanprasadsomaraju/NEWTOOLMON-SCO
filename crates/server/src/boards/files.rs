@@ -1,7 +1,7 @@
 //! Files. Bytes live under DATA_DIR by their hash; rows say what each upload is attached to, and
 //! whoever may open that thing may open the file.
 use super::{compute::titles, items, model::*};
-use crate::{ctx::{App, Ctx, Tx}, error::{Error, Result, bad, field, not_found}, events::{self, Ev}};
+use crate::{ctx::{App, Ctx, Tx}, egress, error::{Error, Result, bad, field, not_found}, events::{self, Ev}};
 use axum::{Json, body::Body, extract::{Multipart, Path, Query, Request, multipart::Field}, http::{HeaderValue, StatusCode, header}, response::Response};
 use keystead_core::{caps::Access, columns::ColumnType as T, registry};
 use serde::Deserialize;
@@ -29,19 +29,42 @@ pub fn disposition(download: bool, name: &str) -> String {
 /// An upload on disk that no row points at yet. Dropped unkept, it removes itself.
 pub struct Staged { tmp: PathBuf, pub name: String, mime: String, size: i64, sha: String }
 impl Drop for Staged { fn drop(&mut self) { let _ = std::fs::remove_file(&self.tmp); } }
-pub async fn stage(app: &App, mut f: Field<'_>, max: usize) -> Result<Staged> {
-    let name = clean_name(f.file_name().unwrap_or("file"));
-    // The extension decides the type; what the uploader claims is not trusted.
-    let mime = mime_guess::from_path(&name).first_raw().unwrap_or("application/octet-stream").to_string();
-    let dir = FsPath::new(&app.cfg.data_dir).join("files").join("tmp"); tokio::fs::create_dir_all(&dir).await.map_err(io)?;
-    let mut s = Staged { tmp: dir.join(Uuid::new_v4().simple().to_string()), name, mime, size: 0, sha: String::new() };
-    let mut out = tokio::fs::File::create(&s.tmp).await.map_err(io)?; let mut h = Sha256::new();
-    while let Some(c) = f.chunk().await.map_err(|e| Error::Bad(format!("The upload was interrupted: {}", e.body_text())))? {
-        s.size += c.len() as i64; if s.size > max as i64 { return field("file", format!("Files can be at most {} MB", max / 1024 / 1024)); }
-        h.update(&c); out.write_all(&c).await.map_err(io)?;
+/// Writes an upload to disk piece by piece, counting and hashing on the way.
+struct Writer { s: Staged, out: tokio::fs::File, h: Sha256, max: usize }
+impl Writer {
+    async fn new(app: &App, name: &str, max: usize) -> Result<Writer> {
+        let name = clean_name(name);
+        // The extension decides the type; what the uploader claims is not trusted.
+        let mime = mime_guess::from_path(&name).first_raw().unwrap_or("application/octet-stream").to_string();
+        let dir = FsPath::new(&app.cfg.data_dir).join("files").join("tmp"); tokio::fs::create_dir_all(&dir).await.map_err(io)?;
+        let s = Staged { tmp: dir.join(Uuid::new_v4().simple().to_string()), name, mime, size: 0, sha: String::new() };
+        let out = tokio::fs::File::create(&s.tmp).await.map_err(io)?; Ok(Writer { s, out, h: Sha256::new(), max })
     }
-    out.sync_all().await.map_err(io)?; if s.size == 0 { return field("file", "This file is empty"); }
-    s.sha = hex::encode(h.finalize()); Ok(s)
+    async fn add(&mut self, c: &[u8]) -> Result<()> {
+        self.s.size += c.len() as i64; if self.s.size > self.max as i64 { return too_big(self.max); }
+        self.h.update(c); self.out.write_all(c).await.map_err(io)
+    }
+    async fn done(self) -> Result<Staged> {
+        let Writer { mut s, out, h, .. } = self;
+        out.sync_all().await.map_err(io)?; if s.size == 0 { return field("file", "This file is empty"); }
+        s.sha = hex::encode(h.finalize()); Ok(s)
+    }
+}
+fn too_big<T>(max: usize) -> Result<T> { field("file", format!("Files can be at most {} MB", max / 1024 / 1024)) }
+pub async fn stage(app: &App, mut f: Field<'_>, max: usize) -> Result<Staged> {
+    let mut w = Writer::new(app, f.file_name().unwrap_or("file"), max).await?;
+    while let Some(c) = f.chunk().await.map_err(|e| Error::Bad(format!("The upload was interrupted: {}", e.body_text())))? { w.add(&c).await?; }
+    w.done().await
+}
+/// Downloads a file from an address another service gave us. A `file` error means trying again won't help.
+pub async fn stage_url(app: &App, url: &str, name: &str, max: usize) -> Result<Staged> {
+    let mut r = egress::Req::new(reqwest::Method::GET, url); r.timeout = std::time::Duration::from_secs(900);
+    let mut res = egress::open(app, r).await?;
+    if !res.status().is_success() { return bad(format!("The other server answered {}", res.status().as_u16())); }
+    if res.content_length().is_some_and(|n| n > max as u64) { return too_big(max); }
+    let mut w = Writer::new(app, name, max).await?;
+    while let Some(c) = res.chunk().await.map_err(egress::failed)? { w.add(&c).await?; }
+    w.done().await
 }
 pub struct On<'a> { pub object_type: Option<&'a str>, pub object_id: Option<Uuid>, pub column_key: Option<&'a str>, pub replaces: Option<Uuid> }
 /// Keeps a staged upload and attaches it. Access must already be checked.

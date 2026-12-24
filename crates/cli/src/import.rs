@@ -11,9 +11,10 @@ pub enum Import {
     /// Import a CSV, Excel or JSON file, or another tool's export
     File { path: PathBuf, /// Where the file came from (see `import sources`); detected if left out
         #[arg(long)] source: Option<String>, #[command(flatten)] go: Go },
-    /// Pull everything from another tool's API. Asks for credentials, which are used once and not stored
+    /// Pull everything from another tool's API. Asks for credentials, which are used for this import only and never stored
     Service { /// See `import sources`
-        name: String, #[arg(long)] no_comments: bool, #[command(flatten)] go: Go },
+        name: String, #[arg(long)] no_comments: bool, /// Leave attachments where they are
+        #[arg(long)] no_files: bool, #[command(flatten)] go: Go },
     /// Create and update records from a bundle file (see docs/MIGRATING.md)
     Bundle { path: PathBuf, /// When a record is already here under another id; replaces `existing` in the file
         #[arg(long, value_parser = ["update", "skip", "create", "ask"])] existing: Option<String>, /// Check everything, change nothing
@@ -51,7 +52,7 @@ pub async fn run(c: &Client, cmd: Import, js: bool) -> Res<()> {
             let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(); let mut f = Form::new(); if let Some(s) = source { f = f.text("source", s); }
             let f = f.part("file", Part::bytes(read(&path)?).file_name(name)); let j = c.send(c.request(Method::POST, "/import/analyze").multipart(f)).await?; proceed(c, j, go, js).await?;
         }
-        Import::Service { name, no_comments, go } => {
+        Import::Service { name, no_comments, no_files, go } => {
             let all = c.get("/import/sources").await?; let s = all.as_array().into_iter().flatten().find(|s| s["key"] == name.as_str() && s["kind"] == "api").ok_or_else(|| Fail::NotFound(format!("No service `{name}`. See `keystead import sources`.")))?;
             let mut creds = json!({});
             for f in s["fields"].as_array().into_iter().flatten() {
@@ -59,7 +60,7 @@ pub async fn run(c: &Client, cmd: Import, js: bool) -> Res<()> {
                 // Environment or prompt, never an argument: those end up in shell history and process lists.
                 creds[k] = match std::env::var(format!("KEYSTEAD_IMPORT_{}", k.to_uppercase())) { Ok(v) if !v.is_empty() => v, _ => ask(&format!("{} ({})", show::cell(&f["label"]), show::cell(&f["help"])), f["type"] == "password")? }.into();
             }
-            let j = c.post("/import/analyze", &json!({"source": name, "credentials": creds, "options": {"include_comments": !no_comments}})).await?; proceed(c, j, go, js).await?;
+            let j = c.post("/import/analyze", &json!({"source": name, "credentials": creds, "options": {"include_comments": !no_comments, "include_files": !no_files}})).await?; proceed(c, j, go, js).await?;
         }
     }
     Ok(())
@@ -108,6 +109,7 @@ async fn proceed(c: &Client, j: Value, go: Go, js: bool) -> Res<()> {
 }
 fn report(v: &Value) {
     let s = &v["stats"]; let n = |k: &str| s[k].as_u64().unwrap_or(0); show::out(&format!("{} ({}): created {}, updated {}, unchanged {}, failed {}.", show::cell(&v["name"]), show::cell(&v["status"]), n("created"), n("updated"), n("skipped"), n("failed")));
+    if n("files_total") > 0 { show::out(&format!("Files copied: {} of {}.", n("files"), n("files_total"))); }
     let e = v["errors"].as_array().cloned().unwrap_or_default(); for e in e.iter().take(20) { eprintln!("  {}: {} row {}{}: {}", show::cell(&e["severity"]), show::cell(&e["table"]), show::cell(&e["row"]), e["column"].as_str().map(|c| format!(", {}", show::clean(c))).unwrap_or_default(), show::cell(&e["message"])); }
     if e.len() > 20 { eprintln!("  … and {} more (--json shows them all)", e.len() - 20); } show::out(&format!("Undo with: keystead import rollback {}", show::cell(&v["id"])));
 }

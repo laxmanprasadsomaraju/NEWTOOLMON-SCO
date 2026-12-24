@@ -48,10 +48,16 @@ pub struct Table {
     /// Row ids are unique across the whole source, not just this table.
     #[serde(default)] pub global_ids: bool,
     #[serde(default)] pub rows: usize,
+    /// Attachments that can be copied from the source.
+    #[serde(default)] pub files: usize,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct Row { pub cells: Map<String, Value>, #[serde(default, skip_serializing_if = "Vec::is_empty")] pub comments: Vec<Comment> }
+pub struct Row { pub cells: Map<String, Value>, #[serde(default, skip_serializing_if = "Vec::is_empty")] pub comments: Vec<Comment>, #[serde(default, skip_serializing_if = "Vec::is_empty")] pub files: Vec<Attachment> }
+/// A file the source holds, in the column with key `col`, on the comment with id `comment`, or on the row itself. Only its id
+/// is staged: addresses expire, so they are asked for when the file is copied.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Attachment { pub id: String, pub name: String, #[serde(default)] pub col: Option<String>, #[serde(default)] pub comment: Option<String> }
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Comment { pub id: String, pub author: String, pub text: String, #[serde(default)] pub at: Option<String>, #[serde(default)] pub parent: Option<String> }
 
@@ -75,6 +81,7 @@ impl Stage {
         for c in &mut t.cols {
             if c.sample.len() < 3 && let Some(v) = r.cells.get(&c.key) { let s: String = values::text(v).chars().take(80).collect(); if !s.is_empty() && !c.sample.contains(&s) { c.sample.push(s); } }
         }
+        t.files += r.files.len();
         // Postgres can't hold NUL.
         let mut v = serde_json::to_value(&r).map_err(anyhow::Error::from)?; scrub(&mut v);
         self.buf.push((table as i32, t.rows as i32, v)); t.rows += 1;
@@ -117,7 +124,7 @@ pub fn routes() -> Router<App> {
 fn view(j: &Value) -> Value {
     let tables: Vec<Table> = serde_json::from_value(j["tables"].clone()).unwrap_or_default();
     json!({"id": j["id"], "job_id": j["id"], "source": j["source"], "name": j["name"], "kind": j["kind"], "status": j["status"], "mapping": j["mapping"], "stats": j["stats"], "errors": j["errors"], "people": j["people"], "created_at": j["created_at"], "created_by": j["created_by"], "finished_at": j["finished_at"],
-        "tables": tables.iter().map(|t| json!({"name": t.name, "rows": t.rows, "suggested_target": t.target, "columns": t.cols.iter().map(|c| json!({"name": c.name, "sample": c.sample, "suggested_type": c.ty, "suggested_target": c.target})).collect::<Vec<_>>()})).collect::<Vec<_>>()})
+        "tables": tables.iter().map(|t| json!({"name": t.name, "rows": t.rows, "files": t.files, "suggested_target": t.target, "columns": t.cols.iter().map(|c| json!({"name": c.name, "sample": c.sample, "suggested_type": c.ty, "suggested_target": c.target})).collect::<Vec<_>>()})).collect::<Vec<_>>()})
 }
 
 /// A job is visible to whoever started it and to admins. One whose server died mid-way reads as failed.
@@ -176,7 +183,7 @@ async fn analyze_h(ctx: Ctx, req: Request) -> Result<impl IntoResponse> {
                 let mut tx = Tx::begin(&app.pool, who.clone()).await?; sqlx::query("update import_jobs set source = $2 where id = $1").bind(job).bind(source).execute(&mut *tx.c).await?; tx.commit().await?;
                 for (t, rows) in parsed { let i = st.table(t)?; for r in rows { st.row(i, r).await?; } }
             }
-            Input::Api(c) => c.pull(&mut st).await?,
+            Input::Api(c) => { c.pull(&mut st).await?; if st.tables.iter().any(|t| t.files > 0) { services::hold(job, c); } }
         }
         st.flush().await?;
         suggest::finish(&app, who, job, st.tables).await

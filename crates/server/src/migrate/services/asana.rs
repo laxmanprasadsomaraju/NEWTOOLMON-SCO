@@ -80,5 +80,5 @@ pub fn task(x: &Value, t: &mut Table, users: Option<&HashMap<String, Value>>) ->
             "people" => json!(f["people_value"].as_array().into_iter().flatten().map(person).collect::<Vec<_>>()), "text" => f["text_value"].clone(), _ => f["display_value"].clone(),
         });
     }
-    Row { cells: m, comments: vec![] }
+    Row { cells: m, ..Default::default() }
 }

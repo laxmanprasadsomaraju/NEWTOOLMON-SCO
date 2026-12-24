@@ -54,6 +54,18 @@ fn check(app: &App, url: &str, sign_in: bool) -> Result<Url> {
 
 /// Sends one request. Redirects are returned, not followed: the target would escape the check.
 pub async fn send(app: &App, r: Req) -> Result<Res> {
+    let max = r.max_bytes; let mut res = open(app, r).await?;
+    let (status, headers) = (res.status().as_u16(), res.headers().clone());
+    let mut body = vec![];
+    while let Some(chunk) = res.chunk().await.map_err(failed)? {
+        if body.len() + chunk.len() > max { return bad("The other server's answer is too large"); }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(Res { status, headers, body })
+}
+pub fn failed(e: reqwest::Error) -> Error { Error::Bad(if e.is_timeout() { "The other server took too long to answer".into() } else if e.is_connect() { "Couldn't connect to the other server".into() } else { "The request to the other server failed".to_string() }) }
+/// The answer before its body is read, for callers that keep it on disk. They must limit how much they read.
+pub async fn open(app: &App, r: Req) -> Result<reqwest::Response> {
     let u = if r.sign_in { check_sign_in(app, &r.url)? } else { check_url(app, &r.url)? };
     let open = app.cfg.allow_private_egress || (r.sign_in && listed(app, &u));
     let port = u.port_or_known_default().unwrap_or(443);
@@ -69,15 +81,7 @@ pub async fn send(app: &App, r: Req) -> Result<Res> {
     let mut q = client.build().map_err(anyhow::Error::from)?.request(r.method, u);
     for (k, v) in r.headers { q = q.header(k, v); }
     if let Some(b) = r.body { q = q.body(b); }
-    let failed = |e: reqwest::Error| Error::Bad(if e.is_timeout() { "The other server took too long to answer".into() } else if e.is_connect() { "Couldn't connect to the other server".into() } else { "The request to the other server failed".to_string() });
-    let mut res = q.send().await.map_err(failed)?;
-    let (status, headers) = (res.status().as_u16(), res.headers().clone());
-    let mut body = vec![];
-    while let Some(chunk) = res.chunk().await.map_err(failed)? {
-        if body.len() + chunk.len() > r.max_bytes { return bad("The other server's answer is too large"); }
-        body.extend_from_slice(&chunk);
-    }
-    Ok(Res { status, headers, body })
+    q.send().await.map_err(failed)
 }
 
 #[cfg(test)]

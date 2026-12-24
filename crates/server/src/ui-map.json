@@ -1618,6 +1618,7 @@
 {"id":"import.source.connect","kind":"dialog","label":"Connect","pages":["/import"]},
 {"id":"import.source.find-the-tool-you-are-coming","kind":"field","label":"Find the tool you are coming from","pages":["/import"]},
 {"id":"import.source.include-comments","kind":"switch","label":"Include comments","pages":["/import"]},
+{"id":"import.source.include-files","kind":"switch","label":"Include files","pages":["/import"]},
 {"id":"import.source.look-at-my-data","kind":"button","label":"Look at my data","pages":["/import"]},
 {"id":"import.source.open-label","kind":"button","label":"","pages":["/import"]},
 {"id":"import.source.send","kind":"field","label":"","pages":["/import"]},

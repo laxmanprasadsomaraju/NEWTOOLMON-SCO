@@ -6,7 +6,8 @@ use super::Stage;
 use crate::{ctx::App, error::{Error, Result, bad, field}};
 use reqwest::{RequestBuilder, Response, StatusCode};
 use serde_json::{Map, Value, json};
-use std::time::Duration;
+use std::{collections::HashMap, sync::{Arc, LazyLock, Mutex}, time::Duration};
+use uuid::Uuid;
 
 const MAX_RESPONSE: usize = 50 * 1024 * 1024;
 
@@ -15,21 +16,33 @@ pub fn sources() -> Vec<Value> {
     let api = |key: &str, label: &str, help: &str, fields: Value| json!({"key": key, "label": label, "kind": "api", "help": help, "description": help, "fields": fields});
     let secret = |name: &str, label: &str, help: &str| json!({"name": name, "label": label, "type": "password", "required": true, "help": help});
     let text = |name: &str, label: &str, help: &str| json!({"name": name, "label": label, "type": "text", "required": true, "help": help});
-    vec![
+    let mut all = vec![
         file("csv", "CSV", ".csv,.tsv,.txt", "Any table with a header row"), file("xlsx", "Excel", ".xlsx", "Every sheet becomes a table"), file("json", "JSON", ".json", "A list of records"),
         file("trello", "Trello", ".json", "Board menu → Print, export and share → Export as JSON"), file("jira", "Jira", ".csv", "Issue navigator → Export → CSV (all fields)"), file("notion", "Notion", ".csv", "Database menu → Export → CSV"),
-        api("monday", "monday.com", "Boards, groups, columns, items, subitems and updates", json!([secret("token", "API token", "Profile picture → Developers → API access tokens")])),
+        api("monday", "monday.com", "Boards, groups, columns, items, subitems, updates and files", json!([secret("token", "API token", "Profile picture → Developers → API access tokens")])),
         file("monday_excel", "monday.com (Excel export)", ".xlsx", "Board menu → Export board to Excel"),
         api("clickup", "ClickUp", "Lists, tasks, subtasks, custom fields, comments and time", json!([secret("token", "Personal API token", "Settings → Apps → API token, starts with pk_")])),
         file("clickup_csv", "ClickUp (CSV export)", ".csv", "List view → Export"),
         api("asana", "Asana", "Projects, sections, tasks, subtasks, custom fields and comments", json!([secret("token", "Personal access token", "My settings → Apps → Developer apps")])),
         file("asana_file", "Asana (CSV or JSON export)", ".csv,.json", "Project menu → Export/Print"),
         api("scoro", "Scoro", "Companies, contacts, products, projects, tasks, quotes, invoices and time entries", json!([text("subdomain", "Site name", "The part before .scoro.com"), text("company_account_id", "Company account ID", "Settings → External connections → API"), secret("api_key", "API key", "On the same page")])),
-    ]
+    ];
+    // Which services hand over their files as well.
+    for s in &mut all { if s["kind"] == "api" { s["files"] = (s["key"] == "monday").into(); } }
+    all
 }
 
 enum Service { Monday, Clickup, Asana, Scoro }
-pub struct Client { http: reqwest::Client, service: Service, base: String, creds: Map<String, Value>, comments: bool }
+pub struct Client { http: reqwest::Client, service: Service, base: String, creds: Map<String, Value>, comments: bool, files: bool }
+
+/// Connections of imports that still have files to copy. Copying starts only after the person has confirmed, and credentials
+/// are never stored, so they wait in memory and are dropped after [`HOLD`] or a restart, whichever comes first.
+static HELD: LazyLock<Mutex<HashMap<Uuid, Arc<Client>>>> = LazyLock::new(Default::default);
+const HOLD: Duration = Duration::from_secs(2 * 3600);
+fn held_map() -> std::sync::MutexGuard<'static, HashMap<Uuid, Arc<Client>>> { HELD.lock().unwrap_or_else(|e| e.into_inner()) }
+pub fn hold(job: Uuid, c: Client) { held_map().insert(job, Arc::new(c)); tokio::spawn(async move { tokio::time::sleep(HOLD).await; release(job); }); }
+pub fn held(job: Uuid) -> Option<Arc<Client>> { held_map().get(&job).cloned() }
+pub fn release(job: Uuid) { held_map().remove(&job); }
 
 /// Checks credentials' shape and pins the host. Only tests and development may point a service at a local address.
 pub fn client(app: &App, source: &str, creds: &Map<String, Value>, opts: &Map<String, Value>) -> Result<Client> {
@@ -47,12 +60,16 @@ pub fn client(app: &App, source: &str, creds: &Map<String, Value>, opts: &Map<St
     };
     let local = opts.get("base_url").and_then(Value::as_str).filter(|_| app.cfg.allow_private_egress).filter(|u| reqwest::Url::parse(u).is_ok_and(|u| u.host_str() == Some("127.0.0.1")));
     let creds = creds.iter().filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.trim().into()))).collect();
-    Ok(Client { http: app.http.clone(), service, base: local.map(Into::into).unwrap_or(base), creds, comments: opts.get("include_comments") != Some(&Value::Bool(false)) })
+    Ok(Client { http: app.http.clone(), service, base: local.map(Into::into).unwrap_or(base), creds, comments: opts.get("include_comments") != Some(&Value::Bool(false)), files: opts.get("include_files") != Some(&Value::Bool(false)) })
 }
 
 impl Client {
     pub async fn pull(&self, st: &mut Stage) -> Result<()> {
         match self.service { Service::Monday => monday::pull(self, st).await, Service::Clickup => clickup::pull(self, st).await, Service::Asana => asana::pull(self, st).await, Service::Scoro => scoro::pull(self, st).await }
+    }
+    /// Fresh addresses for attachments, by their id. Ones the service no longer has are missing.
+    pub async fn file_links(&self, ids: &[&str]) -> Result<HashMap<String, String>> {
+        match self.service { Service::Monday => monday::file_links(self, ids).await, _ => Ok(HashMap::new()) }
     }
     fn cred(&self, k: &str) -> &str { self.creds.get(k).and_then(Value::as_str).unwrap_or_default() }
 

@@ -161,3 +161,6 @@ A merge reads foreign keys and id columns from Postgres. Columns that must not m
 
 ## [2026-12-24] import | A second id for a record only fills gaps
 Two rows for one record would overwrite each other on every import. The later id is stored as an alias, and an alias never replaces a value.
+
+## [2026-12-24] import | Files are copied last, over a connection that is never stored
+Download addresses expire within the hour and the person confirms later, so only the attachment's id is staged. The connection waits in memory for two hours at most. A missing file is a warning, never a failed import, and the next run fetches only what isn't here.

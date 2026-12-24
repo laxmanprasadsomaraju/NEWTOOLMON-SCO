@@ -89,7 +89,7 @@ fn tabular(name: &str, source: &str, grid: Vec<Vec<Value>>) -> Result<(Table, Ve
     let (cols, at) = header(&grid[h]);
     if cols.is_empty() { return bad(format!("“{name}” has no column headers")); }
     let mut rows = vec![];
-    for r in grid.into_iter().skip(h + 1) { if !blank(&r) { rows.push(Row { cells: cells(&cols, &at, r), comments: vec![] }); } }
+    for r in grid.into_iter().skip(h + 1) { if !blank(&r) { rows.push(Row { cells: cells(&cols, &at, r), ..Default::default() }); } }
     let mut t = Table { key: format!("{name}#{}", signature(&cols)), name: name.into(), cols, ..Default::default() };
     preset(source, &mut t, &mut rows);
     Ok((t, rows))
@@ -230,7 +230,7 @@ fn grouped(sheet: &str, grid: &[Vec<Value>]) -> Option<(Table, Vec<Row>)> {
         for (k, v) in r.iter().enumerate().skip(skip) { if let Some(h) = names.get(k).filter(|h| !h.is_empty() && *h != "Subitems") && !super::values::is_blank(v) { m.insert(if sub { format!("~sub:{h}") } else { h.clone() }, v.clone()); } }
         // Exports that include the item id can match rows even after they were renamed or moved.
         if !sub && let Some(real) = head.iter().find(|h| h.starts_with("Item ID")).and_then(|h| m.get(h)).map(super::values::text) { m.insert("~id".into(), real.clone().into()); parent = real; }
-        rows.push(Row { cells: m, comments: vec![] }); i += 1;
+        rows.push(Row { cells: m, ..Default::default() }); i += 1;
     }
     if !rows.iter().any(|r| r.cells.contains_key("~parent")) { t.cols.retain(|c| c.key != "~parent"); }
     (!rows.is_empty()).then_some((t, rows))
@@ -248,7 +248,7 @@ fn generic_json(name: &str, v: &Value) -> Result<Parsed> {
             let mut m = Map::new(); flatten(o, "", &mut m);
             for k in m.keys() { if !cols.iter().any(|c| c.key == *k) { cols.push(Col::new(k.clone(), k.clone(), "", "")); } }
             if cols.len() > MAX_COLUMNS { return bad(format!("“{n}” has more than {MAX_COLUMNS} fields")); }
-            rows.push(Row { cells: m, comments: vec![] });
+            rows.push(Row { cells: m, ..Default::default() });
         }
         Ok((Table { key: format!("{name}/{n}#{}", signature(&cols)), name: n, cols, ..Default::default() }, rows))
     }).collect()
@@ -294,10 +294,10 @@ fn trello(v: &Value) -> Result<Parsed> {
             let val = match f["idValue"].as_str() { Some(o) => fields.iter().find(|x| x["id"] == f["idCustomField"]).and_then(|x| x["options"].as_array()?.iter().find(|y| y["id"] == o).map(|y| y["value"]["text"].clone())).unwrap_or_default(), None => f["value"].as_object().and_then(|m| m.values().next().cloned()).unwrap_or_default() };
             put(&mut m, &id, val);
         }
-        rows.push(Row { cells: m, comments: comments.remove(&s(&c["id"])).unwrap_or_default() });
+        rows.push(Row { cells: m, comments: comments.remove(&s(&c["id"])).unwrap_or_default(), ..Default::default() });
         for l in arr("checklists").iter().filter(|l| l["idCard"] == c["id"]) { for i in l["checkItems"].as_array().into_iter().flatten() {
             let mut m = Map::new(); for (k, v) in [("id", i["id"].clone()), ("name", i["name"].clone()), ("parent", c["id"].clone()), ("due", i["due"].clone()), ("members", people(&json!([i["idMember"]])))] { put(&mut m, k, v); } m.insert("done".into(), json!(i["state"] == "complete"));
-            rows.push(Row { cells: m, comments: vec![] });
+            rows.push(Row { cells: m, ..Default::default() });
         } }
     }
     Ok(vec![(t, rows)])

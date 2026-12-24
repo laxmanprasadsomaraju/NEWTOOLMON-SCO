@@ -29,7 +29,7 @@ pub async fn pull(c: &Client, st: &mut Stage) -> Result<()> {
         // A running timer has a negative duration; it isn't finished work.
         let Some(d) = ms(&e["duration"]).filter(|d| *d > 0) else { continue };
         let mut m = Map::new(); put(&mut m, "id", id(&e["id"]).into()); put(&mut m, "item", reference("item", &e["task"]["id"])); put(&mut m, "user", person(&e["user"])); put(&mut m, "date", date(&e["start"])); put(&mut m, "minutes", json!((d as f64 / 60000.0).round())); put(&mut m, "note", e["description"].clone()); m.insert("billable".into(), json!(e["billable"] == true));
-        st.row(t, Row { cells: m, comments: vec![] }).await?;
+        st.row(t, Row { cells: m, ..Default::default() }).await?;
     }
     Ok(())
 }
@@ -90,7 +90,7 @@ async fn task(c: &Client, st: &mut Stage, t: usize, x: &Value) -> Result<()> {
         }
         comments.reverse();
     }
-    st.row(t, Row { cells: m, comments }).await
+    st.row(t, Row { cells: m, comments, ..Default::default() }).await
 }
 
 fn custom(f: &Value) -> Value {

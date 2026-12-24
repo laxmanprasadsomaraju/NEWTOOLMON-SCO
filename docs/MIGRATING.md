@@ -41,6 +41,12 @@ A table that looks like companies, contacts, deals, products, documents or time 
 
 A value that doesn't fit is left out with a warning. A row fails only if it can't exist without the value. Empty cells never erase what is already there.
 
+## Files
+
+A live import from a service that hands over its files also copies them. The source list marks those with `files`. This covers files in file columns, on items and subitems, and those attached to updates. Rows come first, then files, up to 100 MB each. A file that can't be copied is a warning, and running the import again fetches only what is missing. Links to files elsewhere, such as Google Drive, go into a text column named after the file column.
+
+The access key is never stored. It stays in memory until the files are copied, for two hours at most. If you confirm the import later than that, or the server restarts in between, the rows still arrive; connect again to get the files. Leave files out with the checkbox, `--no-files` or `"include_files": false`.
+
 ## Records that are already here
 
 Companies, contacts, products, deals and projects are compared with what you have, by the rules under *Duplicates*. This happens in the preview, before anything is written.

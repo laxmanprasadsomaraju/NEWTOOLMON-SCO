@@ -1,12 +1,12 @@
 //! monday.com GraphQL API (developer.monday.com, version 2026-10).
 use super::{Client, id, put, references, too_heavy};
-use crate::{error::{Result, bad}, migrate::{Col, Comment, Row, Stage, Table}};
+use crate::{error::{Result, bad}, migrate::{Attachment, Col, Comment, Row, Stage, Table}};
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 
 // Connected, dependency and mirrored values are null in `text`/`value`, so they need their own fragments.
-const VALUES: &str = "column_values { id type text value ... on StatusValue { label is_done label_style { color } } ... on BoardRelationValue { linked_item_ids } ... on DependencyValue { linked_item_ids } ... on MirrorValue { display_value } ... on FormulaValue { display_value } }";
-const UPDATES: &str = "query ($ids: [ID!], $limit: Int!, $each: Int!, $page: Int!) { items(ids: $ids, limit: $limit) { id updates(limit: $each, page: $page) { id text_body created_at creator { name email } replies { id text_body created_at creator { name email } } } } }";
+const VALUES: &str = "column_values { id type text value ... on StatusValue { label is_done label_style { color } } ... on BoardRelationValue { linked_item_ids } ... on DependencyValue { linked_item_ids } ... on MirrorValue { display_value } ... on FormulaValue { display_value } ... on FileValue { files { __typename ... on FileAssetValue { asset_id name } ... on FileLinkValue { name url } ... on FileDocValue { url } } } }";
+const UPDATES: &str = "query ($ids: [ID!], $limit: Int!, $each: Int!, $page: Int!) { items(ids: $ids, limit: $limit) { id updates(limit: $each, page: $page) { id text_body created_at creator { name email } assets { id name } replies { id text_body created_at creator { name email } assets { id name } } } } }";
 
 /// None when the service finds the request too big.
 async fn ask(c: &Client, q: &str, vars: Value) -> Result<Option<Value>> {
@@ -46,7 +46,7 @@ async fn board(c: &Client, st: &mut Stage, b: &Value, users: &HashMap<String, Va
         let (key, mty) = (id(&x["id"]), x["type"].as_str().unwrap_or_default());
         if mty == "name" { continue; }
         let settings = match &x["settings"] { Value::String(s) => serde_json::from_str(s).unwrap_or_default(), o => o.clone() };
-        cols.push(column(&key, x["title"].as_str().unwrap_or("Column"), mty, &settings)); types.insert(key, mty.into());
+        cols.push(made(c, column(&key, x["title"].as_str().unwrap_or("Column"), mty, &settings))); types.insert(key, mty.into());
     }
     let mut groups = b["groups"].as_array().cloned().unwrap_or_default();
     groups.sort_by(|a, b| { let p = |v: &Value| id(&v["position"]).parse::<f64>().unwrap_or(0.0); p(a).total_cmp(&p(b)) });
@@ -68,17 +68,21 @@ async fn board(c: &Client, st: &mut Stage, b: &Value, users: &HashMap<String, Va
         for i in &items {
             let mut m = Map::new();
             put(&mut m, "~group", json!({"id": i["group"]["id"], "name": i["group"]["title"]}));
-            for v in i["column_values"].as_array().into_iter().flatten() { let k = id(&v["id"]); put(&mut m, &k, value(v, users)); }
-            row(st, t, i, m, &mut said).await?;
+            let mut files = vec![];
+            for v in i["column_values"].as_array().into_iter().flatten() {
+                let k = id(&v["id"]);
+                if c.files && v["type"] == "file" { let title = st.tables[t].cols.iter().find(|x| x.key == k).map_or("Files".into(), |x| x.name.clone()); attached(&mut st.tables[t], v, &k, &title, false, &mut m, &mut files); } else { put(&mut m, &k, value(v, users)); }
+            }
+            row(c, st, t, i, m, files, &mut said).await?;
             for s in i["subitems"].as_array().into_iter().flatten() {
-                let mut m = Map::new(); put(&mut m, "~parent", id(&i["id"]).into());
+                let (mut m, mut files) = (Map::new(), vec![]); put(&mut m, "~parent", id(&i["id"]).into());
                 for v in s["column_values"].as_array().into_iter().flatten() {
                     let (k, title) = (format!("~sub:{}", id(&v["id"])), v["column"]["title"].as_str().unwrap_or("Column"));
                     let cell = value(v, users);
-                    if !st.tables[t].cols.iter().any(|x| x.key == k) { st.tables[t].cols.push(Col { sub: true, ..column(&k, title, v["type"].as_str().unwrap_or_default(), &Value::Null) }); }
-                    put(&mut m, &k, cell);
+                    if !st.tables[t].cols.iter().any(|x| x.key == k) { st.tables[t].cols.push(Col { sub: true, ..made(c, column(&k, title, v["type"].as_str().unwrap_or_default(), &Value::Null)) }); }
+                    if c.files && v["type"] == "file" { attached(&mut st.tables[t], v, &k, title, true, &mut m, &mut files); } else { put(&mut m, &k, cell); }
                 }
-                row(st, t, s, m, &mut said).await?;
+                row(c, st, t, s, m, files, &mut said).await?;
             }
         }
         match page["cursor"].as_str() { Some(x) => cursor = Some(x.into()), None => return Ok(()) }
@@ -107,22 +111,43 @@ async fn comments(c: &Client, ids: &[Value], size: &mut usize) -> Result<HashMap
     Ok(out)
 }
 
-async fn row(st: &mut Stage, t: usize, i: &Value, mut m: Map<String, Value>, said: &mut HashMap<String, Vec<Value>>) -> Result<()> {
+/// Without its files, a file column keeps the addresses as text.
+fn made(c: &Client, mut col: Col) -> Col { if col.ty == "file" && !c.files { col.ty = "long_text".into(); } col }
+
+/// Uploaded files are copied later. Links to a file elsewhere go into a text column beside, made when the first one turns up.
+fn attached(t: &mut Table, v: &Value, key: &str, title: &str, sub: bool, m: &mut Map<String, Value>, files: &mut Vec<Attachment>) {
+    let (mut names, mut links) = (vec![], vec![]);
+    for f in v["files"].as_array().into_iter().flatten() {
+        if f["asset_id"].is_null() { if let Some(u) = f["url"].as_str().filter(|u| !u.is_empty()) { links.push(match f["name"].as_str() { Some(n) if !n.is_empty() && n != u => format!("{n}: {u}"), _ => u.into() }); } continue; }
+        let name = f["name"].as_str().unwrap_or("file"); names.push(name.to_string()); files.push(Attachment { id: id(&f["asset_id"]), name: name.into(), col: Some(key.into()), comment: None });
+    }
+    put(m, key, names.join(", ").into());
+    if links.is_empty() { return; }
+    let k = format!("~links:{key}"); if !t.cols.iter().any(|c| c.key == k) { t.cols.push(Col { sub, ..Col::new(&k, format!("{title} links"), "long_text", "new") }); }
+    put(m, &k, links.join("\n").into());
+}
+pub async fn file_links(c: &Client, ids: &[&str]) -> Result<HashMap<String, String>> {
+    let d = query(c, "query ($ids: [ID!]!) { assets(ids: $ids) { id public_url } }", json!({"ids": ids})).await?;
+    Ok(d["assets"].as_array().into_iter().flatten().filter_map(|a| Some((id(&a["id"]), a["public_url"].as_str().filter(|u| !u.is_empty())?.to_string()))).collect())
+}
+
+async fn row(c: &Client, st: &mut Stage, t: usize, i: &Value, mut m: Map<String, Value>, mut files: Vec<Attachment>, said: &mut HashMap<String, Vec<Value>>) -> Result<()> {
     put(&mut m, "~id", id(&i["id"]).into()); put(&mut m, "~name", i["name"].clone());
     let mut comments = vec![];
     // Newest first in the API; we want the order they were written in.
     for u in said.remove(&id(&i["id"])).unwrap_or_default().iter().rev() {
         let one = |x: &Value, parent: Option<String>| Comment { id: id(&x["id"]), author: [&x["creator"]["email"], &x["creator"]["name"]].into_iter().find_map(Value::as_str).unwrap_or_default().into(), text: x["text_body"].as_str().unwrap_or_default().into(), at: x["created_at"].as_str().map(Into::into), parent };
+        if c.files { for x in std::iter::once(u).chain(u["replies"].as_array().into_iter().flatten()) { for a in x["assets"].as_array().into_iter().flatten().filter(|a| !a["id"].is_null()) { files.push(Attachment { id: id(&a["id"]), name: a["name"].as_str().unwrap_or("file").into(), col: None, comment: Some(id(&x["id"])) }); } } }
         comments.push(one(u, None)); for r in u["replies"].as_array().into_iter().flatten() { comments.push(one(r, Some(id(&u["id"])))); }
     }
-    st.row(t, Row { cells: m, comments }).await
+    st.row(t, Row { cells: m, comments, files }).await
 }
 
 fn column(key: &str, title: &str, ty: &str, s: &Value) -> Col {
     let (to, target) = match ty {
         "status" => ("status", "new"), "dropdown" => ("dropdown", "new"), "people" => ("people", "new"), "date" => ("date", "new"), "timeline" => ("timeline", "new"), "numbers" => ("number", "new"), "text" => ("text", "new"), "long_text" => ("long_text", "new"),
         "checkbox" => ("checkbox", "new"), "email" => ("email", "new"), "phone" => ("phone", "new"), "link" => ("link", "new"), "rating" => ("rating", "new"), "tags" => ("tags", "new"), "hour" => ("hour", "new"), "week" => ("week", "new"), "country" => ("country", "new"),
-        "location" => ("location", "new"), "color_picker" => ("color", "new"), "world_clock" => ("timezone", "new"), "vote" => ("people", "new"), "board_relation" => ("relation", "new"), "dependency" => ("dependency", "new"), "time_tracking" => ("number", "new"), "file" => ("long_text", "new"),
+        "location" => ("location", "new"), "color_picker" => ("color", "new"), "world_clock" => ("timezone", "new"), "vote" => ("people", "new"), "board_relation" => ("relation", "new"), "dependency" => ("dependency", "new"), "time_tracking" => ("number", "new"), "file" => ("file", "new"),
         // Calculated there; importing a frozen copy is possible but rarely wanted.
         _ => ("text", "skip"),
     };

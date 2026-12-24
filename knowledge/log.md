@@ -120,3 +120,21 @@ Recipients differ in what they may see, so the figures are worked out as each of
 
 ## [2026-12-24] interface | Ids are written into the source, never derived
 Deriving ids from labels would break automation with every wording or language change. `tools/ui-ids.mjs` writes one once; the static check finds missing and reused ids, the browser audit finds controls that need a row or value to be told apart.
+
+## [2026-12-24] workflows | A workflow is an automation, not a second engine
+Simple automations keep their trigger and flat list of actions untouched. A workflow is `kind:"workflow"` in the same table and shares triggers, actions, conditions, loop limits and the worker, so whatever one learns the other has.
+
+## [2026-12-24] workflows | One transaction per step, one row per step
+`automation_run_steps` is unique on run and path. The step's effect and its row commit together under a lease, so a crash either repeats a step that never happened or skips one that did. Mail and webhooks are written to their queues in that same transaction.
+
+## [2026-12-24] workflows | Rights are read at every step
+A run remembers who it acts as, never what that person could do. Someone who lost access while a run waited stops it at the next step.
+
+## [2026-12-24] workflows | An action names a record as `record_id`
+Steps have an `id` of their own, so the former setting `id` of update_record and remind_invoice was read as a record. Stored automations were renamed in 0017; the API still takes a record's id in `id`.
+
+## [2026-12-24] alerts | An alert is worked out once per reader
+Measures run as the reader. What someone may not see is left out silently, since even a refusal would tell them it exists. A chat channel gets what the alert's owner sees.
+
+## [2026-12-24] notifications | Quiet hours hold back mail, never the inbox
+Mail that people can't switch off (sign-in, legal documents, privacy, approvals sent to clients) goes round the waiting table altogether.

@@ -48,7 +48,7 @@ pub async fn run(tx: &mut Tx, r: &mut Run<'_>, a: &Value) -> Result<String> {
         }
         "update_record" => {
             let res = registry::get(a["resource"].as_str().unwrap_or("")).ok_or_else(|| not_found("Record type"))?;
-            let id = match a["id"].as_str() { Some(t) => r.text(tx, t).await?.parse().ok(), None => current(r, res.key) };
+            let id = match named(a) { Some(t) => r.text(tx, t).await?.trim().parse().ok(), None => current(r, res.key) };
             let id: Uuid = id.ok_or_else(|| Error::Bad("No record to update".into()))?;
             let values = r.value(tx, &a["values"]).await?;
             let me = as_author(tx, r).await?;
@@ -57,7 +57,7 @@ pub async fn run(tx: &mut Tx, r: &mut Run<'_>, a: &Value) -> Result<String> {
             Ok(format!("Updated the {}", res.singular.replace('_', " ")))
         }
         "remind_invoice" => {
-            let id = match a["id"].as_str() { Some(t) => r.text(tx, t).await?.trim().parse().ok(), None => current(r, "documents") };
+            let id = match named(a) { Some(t) => r.text(tx, t).await?.trim().parse().ok(), None => current(r, "documents") };
             let id: Uuid = id.ok_or_else(|| Error::Bad("There is no invoice here".into()))?;
             let (subject, message) = (r.text(tx, a["subject"].as_str().unwrap_or("")).await?, r.text(tx, a["message"].as_str().unwrap_or("")).await?);
             let me = as_author(tx, r).await?;
@@ -75,6 +75,8 @@ pub async fn run(tx: &mut Tx, r: &mut Run<'_>, a: &Value) -> Result<String> {
     }
 }
 /// The record of that type a step is about: the one a repeat is at, else the one that started this.
+/// The record a step names itself. Before steps had ids of their own this was `id`, and the API still takes that.
+fn named(a: &Value) -> Option<&str> { a["record_id"].as_str().or_else(|| a["id"].as_str().filter(|t| t.contains('{') || t.parse::<Uuid>().is_ok())) }
 fn current(r: &Run<'_>, key: &str) -> Option<Uuid> { if r.each_resource.is_some_and(|x| x.key == key) { id_in(&r.each, "id") } else { r.resource.filter(|x| x.key == key).and_then(|_| id_in(&r.record, "id")) } }
 fn made(r: &mut Run<'_>, item: Value) -> Result<String> {
     let s = format!("Created {}", item["name"].as_str().unwrap_or("an item"));

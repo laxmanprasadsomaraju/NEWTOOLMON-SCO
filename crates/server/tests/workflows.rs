@@ -267,7 +267,7 @@ async fn records_start_workflows_as_items_do() {
     let p = t.post(&format!("{at}/publish"), json!({})).await; let chase = p["id"].as_str().unwrap().to_string();
     sql(&t, &format!("update documents set status = 'sent', number = 'INV-1', issue_date = org_today() - 14, due_date = org_today() where id = '{inv}'")).await;
     // Later than the hour the trigger names, or the moment hasn't come today.
-    sql(&t, &format!("update automations set trigger = trigger || '{{\"at\": \"00:00\"}}', triggers = jsonb_set(triggers, '{{0,at}}', '\"00:00\"') where id = '{chase}'")).await;
+    sql(&t, &format!("update automations set armed_at = now() - interval '1 day', trigger = trigger || '{{\"at\": \"00:00\"}}', triggers = jsonb_set(triggers, '{{0,at}}', '\"00:00\"') where id = '{chase}'")).await;
     run(&t).await; let r = last(&t, &chase).await; assert_eq!((r["status"].as_str(), steps(&r)), (Some("waiting"), s(&[("grace", "waiting")])), "{r}");
     later(&t).await; let r = last(&t, &chase).await; assert_eq!(steps(&r), s(&[("grace", "ok"), ("first", "ok"), ("week", "waiting")]), "{r}");
     assert_eq!(one(&t, "select count(*) n from email_outbox where to_email = 'pay@globex.example'").await["n"], 1);

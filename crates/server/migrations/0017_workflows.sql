@@ -11,6 +11,11 @@ alter table automations add column kind text not null default 'simple' check (ki
   add column settings jsonb not null default '{}',                              -- {"repeat": "always"|"one_at_a_time"|"once"}
   add column version int not null default 0,                                    -- 0: never published
   add column published_at timestamptz;
+-- `id` is now the id of a step, so an action that names a record says `record_id`.
+select set_config('app.system', 'on', true);
+update automations set actions = (select jsonb_agg(case when a->>'type' in ('update_record','remind_invoice') and a ? 'id' then a - 'id' || jsonb_build_object('record_id', a->'id') else a end order by n) from jsonb_array_elements(actions) with ordinality x(a, n))
+  where actions @? '$[*] ? ((@.type == "update_record" || @.type == "remind_invoice") && exists(@.id))';
+select set_config('app.system', '', true);
 
 -- Every published definition. A run keeps following the version it started with.
 create table automation_versions (id uuid primary key default gen_random_uuid(), org_id uuid not null default cur_org() references orgs on delete cascade,

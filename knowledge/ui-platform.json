@@ -68,6 +68,7 @@
    "depends_on": [
     "ui-kit-platform",
     "notifications",
+    "workflows",
     "activity",
     "content-cms"
    ],
@@ -162,20 +163,25 @@
   },
   {
    "id": "ui-automations",
-   "name": "Automation builder, runs and webhooks",
+   "name": "Automate: workflow builder, alerts, runs and webhooks",
    "depends_on": [
     "ui-kit-platform",
     "automations",
-    "webhooks"
+    "webhooks",
+    "workflows",
+    "alerts"
    ],
    "code": [
     "apps/web/src/components/automations",
-    "apps/web/src/lib/automation.ts"
+    "apps/web/src/lib/automation.ts",
+    "apps/web/src/lib/workflow.ts",
+    "apps/web/src/lib/use-wide.ts"
    ],
    "routes": [],
    "tables": [],
    "tests": [
-    "apps/web/src/lib/automation.test.ts"
+    "apps/web/src/lib/automation.test.ts",
+    "apps/web/src/lib/workflow.test.ts"
    ]
   },
   {

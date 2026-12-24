@@ -86,8 +86,8 @@ pub static ACTIONS: LazyLock<Vec<Spec>> = LazyLock::new(|| vec![
     act("stop_timer", "Stop timers", "Stop every timer running on the item", "Time", vec![]),
     act("create_doc", "Create a doc", "Start a doc attached to the item", "Items", vec![f("title", "text", "Title").req(), f("body", "long", "Text"), f("column", "column", "Doc column").of(&["doc"])]),
     act_free("create_record", "Create a record", "Add a company, deal, project or any other record", "Business", vec![f("resource", "resource", "Record type").req(), f("values", "fields", "Values").req()]),
-    act_free("update_record", "Update a record", "Change the record that triggered this, or another one", "Business", vec![f("resource", "resource", "Record type").req(), f("id", "text", "Record id"), f("values", "fields", "Values").req()]),
-    act_free("remind_invoice", "Send a payment reminder", "Email the client about an unpaid invoice", "Business", vec![f("id", "text", "Invoice id").help("Leave empty for the invoice that triggered this"), f("subject", "text", "Subject"), f("message", "long", "Message").help("Leave empty for the usual text. The outstanding amount and due date are added")]),
+    act_free("update_record", "Update a record", "Change the record that triggered this, or another one", "Business", vec![f("resource", "resource", "Record type").req(), f("record_id", "text", "Record id"), f("values", "fields", "Values").req()]),
+    act_free("remind_invoice", "Send a payment reminder", "Email the client about an unpaid invoice", "Business", vec![f("record_id", "text", "Invoice id").help("Leave empty for the invoice that triggered this"), f("subject", "text", "Subject"), f("message", "long", "Message").help("Leave empty for the usual text. The outstanding amount and due date are added")]),
     act_free("call_webhook", "Call a webhook", "Send the data to another system", "Integrations", vec![f("url", "url", "Address").req(), f("method", "enum", "Method").of(&["POST", "PUT", "PATCH", "GET", "DELETE"]), f("body", "json", "Body").help("Leave empty to send the item")]),
 ]);
 

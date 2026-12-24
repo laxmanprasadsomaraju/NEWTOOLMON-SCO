@@ -44,7 +44,7 @@ pub fn span(f: &Value, today: NaiveDate, week_start: i32) -> Option<(NaiveDate, 
 }
 /// The report as a plain table: `{columns, rows, from, to, currency}`.
 async fn compute(tx: &mut Tx, r: &Value) -> Result<Value> {
-    let (s, o) = (&r["settings"], org(tx).await?); let f = &s["filters"]; let id = |v: &Value| v.as_str().and_then(|x| x.parse().ok()); let span = span(f, o.today, o.week_start); let users = f["users"].as_array().filter(|u| !u.is_empty());
+    let (s, o) = (&r["settings"], org(tx).await?); let f = &if s["filters"].is_object() { super::dashboards::mine(&s["filters"], tx.who.user) } else { Value::Null }; let id = |v: &Value| v.as_str().and_then(|x| x.parse().ok()); let span = span(f, o.today, o.week_start); let users = f["users"].as_array().filter(|u| !u.is_empty());
     let source = s["query"]["source"].as_str().or(s["source"].as_str()).unwrap_or_default();
     let mut with = vec![];
     if let (Some((a, z)), Some(k)) = (span, s["date_field"].as_str()) { let z = if k.ends_with("_at") { json!(format!("{z}T23:59:59Z")) } else { json!(z) }; with.push(json!({"field": k, "op": "between", "value": [a, z]})); }

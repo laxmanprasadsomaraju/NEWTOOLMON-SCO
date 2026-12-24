@@ -179,3 +179,9 @@ The interface has no hue of its own: black is the action and the place you are, 
 
 ## [2026-12-24] tokens | A backup token does one thing
 Ordinary tokens still can't take everything at once. An owner can make one that downloads the full export and opens nothing else, so a scheduled backup doesn't hold a key to the data.
+
+## [2026-12-24] reports | A figure and its records come from one statement
+The records behind a report figure are read from the same rows the report adds up, not from a second query that is meant to agree. A test opens every figure of every report and adds the records up.
+
+## [2026-12-24] dashboards | One description for people, agents and links
+A dashboard is one piece of JSON. The gallery, the editor, the API, MCP and the CLI all read and write it, and the engine works out which filter reaches which widget, so all of them show the same figures. Viewing, changing and sharing are separate rights; the default stays "everyone in the organisation may change it", and the web app asks when a dashboard is made.

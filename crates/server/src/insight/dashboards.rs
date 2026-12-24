@@ -247,7 +247,13 @@ fn chosen<'a>(c: &Value, f: &'a Value) -> Option<&'a Value> {
     (!v.is_null() && v.as_array().is_none_or(|a| !a.is_empty()) && v.as_str().is_none_or(|s| !s.is_empty())).then_some(v)
 }
 /// What a widget shows, as a table, with the filters that reached it and those that couldn't. `None` in `data`: only the app draws it.
+/// `me` in a filter stands for whoever is reading, so one dashboard shows each person their own.
+pub fn mine(f: &Value, me: Option<Uuid>) -> Value {
+    let mut f = f.clone(); let put = |v: &mut Value| if let Some(l) = v.as_array_mut() { for x in l.iter_mut().filter(|x| **x == "me") { *x = json!(me); } };
+    put(&mut f["users"]); if let Some(m) = f["more"].as_object_mut() { m.values_mut().for_each(put); } f
+}
 async fn answer(tx: &mut Tx, k: &Kind, s: &Map<String, Value>, f: &Value, controls: &Value, trying: bool, within: &Value) -> Result<Value> {
+    let f = &if f.is_object() { mine(f, tx.who.user) } else { f.clone() };
     if matches!(k.shape, Text | Url | Date | Planner | Board | MaybeBoard) { return Ok(json!({"data": null, "settings": s})); }
     if k.shape == Goal { let id = s.get("goal_id").and_then(Value::as_str).and_then(|i| i.parse().ok()).ok_or_else(|| Error::Bad("Choose a goal".into()))?; let g = crud::fetch(tx, crud::resource("goals")?, id).await?; let kr: Vec<Value> = sqlx::query_scalar("select jsonb_build_object('name', name, 'kind', kind, 'start', start_value, 'target', target_value, 'current', current_value) from key_results where goal_id = $1 and deleted_at is null order by created_at").bind(id).fetch_all(&mut *tx.c).await?; return Ok(json!({"data": {"goal": g, "key_results": kr}})); }
     let o = org(tx).await?; let (mut with, mut used, mut left) = (vec![], vec![], vec![]); let (mut span, mut who) = (None, reports::Only::default());
@@ -330,7 +336,7 @@ async fn catalog_h(ctx: Ctx, Query(w): Query<Which>) -> Result<Json<Value>> {
         "widget_types": KINDS.iter().map(|k| json!({"type": k.key, "label": k.label, "about": k.about, "groups": {"min": k.groups.0, "max": k.groups.1}, "size": {"w": k.w, "h": k.h}, "settings": SETTINGS.iter().filter(|s| s.3.contains(&k.shape)).map(|s| s.0).collect::<Vec<_>>()})).collect::<Vec<_>>(),
         "settings": SETTINGS.iter().map(|s| json!({"key": s.0, "kind": s.1, "about": s.2})).collect::<Vec<_>>(),
         "measures": AGGS.iter().map(|a| json!({"key": a.0, "about": a.1})).collect::<Vec<_>>(), "buckets": BUCKETS, "periods": PERIODS, "formats": FORMATS,
-        "filters": {"kinds": FILTERS.iter().map(|f| json!({"kind": f.0, "about": f.1, "choice": f.2})).collect::<Vec<_>>(), "shape": "{key, kind, label, of, field}", "usual": usual(), "reach": "A widget's own `filters` say which field each filter applies to: {\"period\": \"due_date\", \"people\": false}. Left out, the obvious field is used; false leaves the widget out."},
+        "filters": {"kinds": FILTERS.iter().map(|f| json!({"kind": f.0, "about": f.1, "choice": f.2})).collect::<Vec<_>>(), "shape": "{key, kind, label, of, field}", "usual": usual(), "me": "In a filter for people, `me` stands for whoever opens the dashboard", "reach": "A widget's own `filters` say which field each filter applies to: {\"period\": \"due_date\", \"people\": false}. Left out, the obvious field is used; false leaves the widget out."},
         "query_filter": "{\"field\", \"op\", \"value\"} or {\"and\": [...]}, {\"or\": [...]}, {\"not\": ...}. op: eq ne gt gte lt lte contains not_contains starts_with in not_in empty not_empty between within",
         "sources": sources, "reports": reports::readable(&tx).iter().map(|r| json!({"name": r.0, "label": r.1, "group_by": r.2})).collect::<Vec<_>>(), "metrics": metrics, "example": example(),
     })))

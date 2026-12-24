@@ -99,3 +99,22 @@ async fn people_keep_their_own_filters() {
     let mine = ann.get(&p).await; assert_eq!(mine.as_array().unwrap().len(), 2); assert_eq!(mine[0]["name"], "Mine"); assert_eq!(mine[0]["starts"], true); let hers = t.get(&p).await; assert_eq!(hers.as_array().unwrap().len(), 1); assert_eq!(hers[0]["starts"], false);
     ann.fails(Method::POST, &p, json!({"name": "For all", "choices": {}, "shared": true}), 403).await; ann.fails(Method::DELETE, &format!("/filter-sets/{}", hers[0]["id"].as_str().unwrap()), Value::Null, 404).await; ann.post(&p, json!({"name": "Other", "choices": {}, "starts": true})).await; assert_eq!(ann.get(&p).await.as_array().unwrap().iter().filter(|s| s["starts"] == true).count(), 1);
 }
+
+#[tokio::test]
+async fn me_is_whoever_is_reading() {
+    let t = boot().await; let (ann, bob) = (t.member("ann", "manager", &[]).await, t.member("bob", "manager", &[]).await); let c = t.company("Globex").await; let p = t.post("/r/projects", json!({"name": "Site", "company_id": c["id"]})).await;
+    for (who, m) in [(&ann, 60), (&bob, 25)] { t.post("/r/time_entries", json!({"project_id": p["id"], "user_id": who.user, "minutes": m, "date": "2026-03-02"})).await; }
+    let d = ann.post("/dashboards/build", json!({"name": "Mine", "start_with": {"people": ["me"]}, "widgets": [{"type": "number", "settings": {"query": {"source": "time_entries", "measure": "sum:minutes"}}}]})).await; let at = format!("/dashboards/{}/figures", biz::id(&d));
+    num!(ann.post(&at, json!({})).await["widgets"][0]["data"]["rows"][0]["value"], 60); let b = bob.post(&at, json!({})).await; num!(b["widgets"][0]["data"]["rows"][0]["value"], 25);
+    num!(bob.post("/query/drill", b["widgets"][0]["ask"].clone()).await["value"], 25);
+}
+
+#[tokio::test]
+async fn ready_made_dashboards_leave_no_holes() {
+    let t = boot().await;
+    for g in t.get("/dashboards/gallery").await["dashboards"].as_array().unwrap() {
+        let d = t.get(&format!("/dashboards/gallery/{}", g["key"].as_str().unwrap())).await; let n = |v: &Value| v.as_i64().unwrap(); let mut free = std::collections::BTreeMap::<i64, i64>::new();
+        for w in d["widgets"].as_array().unwrap() { for y in n(&w["y"])..n(&w["y"]) + n(&w["h"]) { *free.entry(y).or_insert(12) -= n(&w["w"]); } }
+        assert!(free.values().all(|f| *f == 0), "{}: {free:?}", g["key"]); assert_eq!(free.keys().copied().collect::<Vec<_>>(), (0..free.len() as i64).collect::<Vec<_>>());
+    }
+}

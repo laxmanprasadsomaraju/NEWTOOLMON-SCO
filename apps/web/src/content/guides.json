@@ -171,7 +171,7 @@
   "what": "Figures and charts from your real records, side by side.",
   "steps": [
    {
-    "text": "Start a dashboard.",
+    "text": "Start from a ready-made one, or an empty one.",
     "at": "dashboards.list.new-dashboard"
    }
   ],
@@ -181,15 +181,53 @@
  },
  "/dashboards/[id]": {
   "title": "Dashboard",
-  "what": "Drag widgets to arrange them. Each person sees figures from the records they may open.",
+  "what": "Click any figure to see the records behind it, or to filter the page by it. Each person sees figures from the records they may open.",
   "steps": [
+   {
+    "text": "Choose a period and people. Each widget says which filters reach it.",
+    "at": "dashboards.filters.period"
+   },
+   {
+    "text": "Keep the filters you use often, and start with them.",
+    "at": "dashboards.filter-sets.open"
+   },
    {
     "text": "Add a chart, number, list or report.",
     "at": "dashboards.dashboard-page.add-widget"
    },
    {
-    "text": "Share it, also on a screen in the office.",
+    "text": "Decide who may look or change, and see who opened it.",
     "at": "dashboards.share"
+   }
+  ],
+  "cases": [
+   "management-overview"
+  ]
+ },
+ "/dashboards/gallery": {
+  "title": "Ready-made dashboards",
+  "what": "Dashboards for each area and role, shown with your own data.",
+  "steps": [
+   {
+    "text": "Search for what you want to follow.",
+    "at": "dashboards.gallery.search"
+   },
+   {
+    "text": "Or choose who it is for.",
+    "at": "dashboards.gallery.persona"
+   }
+  ],
+  "cases": [
+   "management-overview"
+  ]
+ },
+ "/dashboards/gallery/[key]": {
+  "title": "Ready-made dashboard",
+  "what": "A preview with your own data. Nothing is saved until you use it.",
+  "steps": [
+   {
+    "text": "Make it yours, then change what you like.",
+    "at": "dashboards.gallery.use"
    }
   ],
   "cases": [
@@ -518,7 +556,7 @@
  },
  "/reports/[name]": {
   "title": "Business report",
-  "what": "Change the period and grouping. Click a row to see what is behind it.",
+  "what": "Change the period and grouping. Click any figure to see the records behind it.",
   "steps": [
    {
     "text": "Group by client, project, person and more.",
@@ -531,6 +569,27 @@
    {
     "text": "Take the figures to a spreadsheet.",
     "at": "reports.report-page.download-csv"
+   }
+  ],
+  "cases": [
+   "watch-margin"
+  ]
+ },
+ "/reports/drill": {
+  "title": "Records behind a figure",
+  "what": "The records a figure was made of. Together they add up to it.",
+  "steps": [
+   {
+    "text": "Split them, then open a group to go one level deeper.",
+    "at": "reports.drill.split-by"
+   },
+   {
+    "text": "Choose the columns you need.",
+    "at": "reports.drill.columns"
+   },
+   {
+    "text": "Take them to a spreadsheet.",
+    "at": "dashboards.drill.export-csv"
    }
   ],
   "cases": [

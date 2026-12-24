@@ -21,8 +21,9 @@ export function RefMulti({ of, value, onChange, label, 'data-action': act, 'data
 }
 function Choice({ c, value, onChange }: { c: Control; value: string[]; onChange: (v: string[]) => void }) {
   const f = useFields(c.source).find((x) => x.key === c.field), members = useMembers().data ?? []
-  if (c.kind === 'person') return <MultiSelect data-action="dashboards.filters.people" label={c.label} placeholder={c.key === 'people' ? 'Anyone' : `Any ${c.label.toLowerCase()}`} className="h-7.5! w-36" value={value} onChange={onChange} options={members.map((m) => ({ value: m.user_id, label: m.name, icon: <Avatar name={m.name} src={m.avatar_url} color={m.color} size={20} /> }))} />
-  if (c.kind === 'record') return <RefMulti data-action={c.key === 'project' ? 'dashboards.filters.project' : 'dashboards.filters.record'} data-item={c.key} of={c.of!} label={c.label} value={value} onChange={onChange} />
+  if (c.kind === 'person') return <MultiSelect data-action="dashboards.filters.people" label={c.label} placeholder={c.key === 'people' ? 'Anyone' : `Any ${c.label.toLowerCase()}`} className="h-7.5! w-36" value={value} onChange={onChange} options={[{ value: 'me', label: 'Me' }, ...members.map((m) => ({ value: m.user_id, label: m.name, icon: <Avatar name={m.name} src={m.avatar_url} color={m.color} size={20} /> }))]} />
+  if (c.key === 'project' && c.kind === 'record') return <RefMulti data-action="dashboards.filters.project" of={c.of!} label={c.label} value={value} onChange={onChange} />
+  if (c.kind === 'record') return <RefMulti data-action="dashboards.filters.record" data-item={c.key} of={c.of!} label={c.label} value={value} onChange={onChange} />
   return f?.options ? <MultiSelect data-action="dashboards.filters.choice" label={c.label} placeholder={`Any ${c.label.toLowerCase()}`} className="h-7.5! w-36" value={value} onChange={onChange} options={f.options} /> : <div className="w-44" aria-label={c.label}><TagInput value={value} onChange={onChange} /></div>
 }
 /** The filters of a page of figures. Everything chosen is visible, also what was clicked in a chart. */

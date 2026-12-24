@@ -117,7 +117,8 @@ async fn remove_member(ctx: Ctx, Path(user): Path<Uuid>) -> Result<StatusCode> {
     may_manage(&ctx.who.role, &role)?;
     if role == "owner" && active { keep_an_owner(&mut tx, user).await?; }
     cut_access(&mut tx, user).await?;
-    for t in ["team_members", "board_members", "workspace_members", "subscriptions", "bundle_holders", "portal_people"] { sqlx::query(&format!("delete from {t} where user_id = $1")).bind(user).execute(&mut *tx.c).await?; }
+    for t in ["team_members", "board_members", "workspace_members", "subscriptions", "bundle_holders", "portal_people", "notification_mail"] { sqlx::query(&format!("delete from {t} where user_id = $1")).bind(user).execute(&mut *tx.c).await?; }
+    sqlx::query("delete from alerts where owner_id = $1 and not shared").bind(user).execute(&mut *tx.c).await?;
     sqlx::query("delete from memberships where org_id = cur_org() and user_id = $1").bind(user).execute(&mut *tx.c).await?;
     let name: String = sqlx::query_scalar("select name from users where id = $1").bind(user).fetch_one(&mut *tx.c).await?;
     super::audit(&mut tx, "deleted", "member", user, &name, json!({"role": role})).await?;
@@ -225,11 +226,11 @@ async fn export(ctx: Ctx) -> Result<impl IntoResponse> {
     if ctx.session.is_none() { return bad("Sign in to export; API tokens can't"); }
     let mut tx = ctx.tx().await?;
     let tables: Vec<String> = sqlx::query_scalar("select c.table_name::text from information_schema.columns c join information_schema.tables t using (table_schema, table_name) where c.table_schema = 'core' and c.column_name = 'org_id' and t.table_type = 'BASE TABLE'
-        and c.table_name not in ('sessions','api_tokens','invites','events','email_outbox','webhook_deliveries','automation_runs','notifications','agreement_codes','agreement_links','agreement_form_links','agreement_jobs','agreement_progress','signing_secrets','signing_settings','signing_sessions','room_links') order by 1").fetch_all(&mut *tx.c).await?;
+        and c.table_name not in ('sessions','api_tokens','invites','events','email_outbox','webhook_deliveries','automation_runs','automation_run_steps','alert_states','notifications','notification_mail','agreement_codes','agreement_links','agreement_form_links','agreement_jobs','agreement_progress','signing_secrets','signing_settings','signing_sessions','room_links') order by 1").fetch_all(&mut *tx.c).await?;
     let mut data = Map::new();
     for t in tables {
         let scope = if t == "memberships" { "where org_id = cur_org()" } else { "" };
-        let rows: Value = sqlx::query_scalar(&format!("select coalesce(jsonb_agg(to_jsonb(t) - 'org_id' - 'secret' - 'token' - 'hook_hash' - 'password_hash' - 'storage_key'), '[]') from {t} t {scope}")).fetch_one(&mut *tx.c).await?;
+        let rows: Value = sqlx::query_scalar(&format!("select coalesce(jsonb_agg(to_jsonb(t) - 'org_id' - 'secret' - 'token' - 'hook_hash' - 'chat_url' - 'password_hash' - 'storage_key'), '[]') from {t} t {scope}")).fetch_one(&mut *tx.c).await?;
         data.insert(t, rows);
     }
     let users: Value = sqlx::query_scalar("select coalesce(jsonb_agg(jsonb_build_object('id', u.id, 'name', u.name, 'email', u.email, 'title', u.title)), '[]') from users u join memberships m on m.user_id = u.id where m.org_id = cur_org()").fetch_one(&mut *tx.c).await?;

@@ -1,5 +1,5 @@
 //! How a project is doing financially. The arithmetic is the SQL function `project_financials`.
-use crate::{ctx::{App, Ctx}, crud, error::Result};
+use crate::{ctx::{App, Ctx, Tx}, crud, error::Result};
 use axum::{Json, Router, extract::Path, routing::get};
 use keystead_core::caps::{Access, Module};
 use serde_json::{Value, json};
@@ -26,6 +26,11 @@ async fn financials_h(ctx: Ctx, Path(id): Path<Uuid>) -> Result<Json<Value>> {
         from projects p join project_financials($1, null, null, null) f on f.project_id = p.id where p.id = $1").bind(id).bind(money).fetch_one(&mut *tx.c).await?;
     if !money { hours_only(&mut v); }
     Ok(Json(v))
+}
+/// Percent of the budget that is used: of the hours if hours are budgeted, else of the amount. Null without a budget.
+pub async fn budget_used(tx: &mut Tx, id: Uuid) -> Result<Value> {
+    Ok(sqlx::query_scalar::<_, Option<Value>>("select to_jsonb(case when p.budget_hours > 0 then round(f.minutes / 60.0 / p.budget_hours * 100, 2) when p.budget_amount > 0 then round(f.work_value / (p.budget_amount * coalesce(fx_rate(p.currency, org_today()), 1)) * 100, 2) end)
+        from projects p join project_financials($1, null, null, null) f on f.project_id = p.id where p.id = $1").bind(id).fetch_optional(&mut *tx.c).await?.flatten().unwrap_or_default())
 }
 fn hours_only(v: &mut Value) {
     if v["budget"]["hours"].is_null() { v["budget_used_pct"] = Value::Null; }

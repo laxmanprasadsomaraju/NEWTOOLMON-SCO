@@ -138,20 +138,21 @@ async fn call(app: &App, delivery: i64, url: &str, method: &str, secret: Option<
     }
 }
 
-type Due = (i64, Uuid, Option<Uuid>, Option<Uuid>, String, String, Option<String>, Value, i32);
+type Due = (i64, Uuid, Option<Uuid>, Option<Uuid>, Option<Uuid>, String, String, Option<String>, Value, i32);
 pub async fn run_due(app: &App) -> Result<()> {
     loop {
         // The claim is a lease: if this process dies mid-call, the delivery comes up again.
         let mut c = Tx::all_orgs(&app.pool).await?;
         let batch: Vec<Due> = sqlx::query_as("with due as (select d.id from webhook_deliveries d left join webhooks w on w.id = d.webhook_id where d.next_attempt_at <= now() and (d.webhook_id is null or (w.active and w.deleted_at is null)) order by d.next_attempt_at limit 20 for update of d skip locked),
             claimed as (update webhook_deliveries d set attempts = d.attempts + 1, next_attempt_at = now() + interval '2 minutes' from due where d.id = due.id returning d.*)
-            select d.id, d.org_id, d.webhook_id, d.automation_id, coalesce(w.url, d.url, ''), d.method, w.secret, d.payload, d.attempts from claimed d left join webhooks w on w.id = d.webhook_id").fetch_all(&mut *c).await?;
+            select d.id, d.org_id, d.webhook_id, d.automation_id, d.alert_id, coalesce(w.url, d.url, a.chat_url, ''), d.method, w.secret, d.payload, d.attempts from claimed d left join webhooks w on w.id = d.webhook_id left join alerts a on a.id = d.alert_id").fetch_all(&mut *c).await?;
         c.commit().await?;
         if batch.is_empty() { return Ok(()); }
         for r in futures::future::join_all(batch.into_iter().map(|d| deliver(app, d))).await { r?; }
     }
 }
-async fn deliver(app: &App, (id, org, hook, automation, url, method, secret, body, attempts): Due) -> Result<()> {
+async fn deliver(app: &App, (id, org, hook, automation, alert, url, method, secret, body, attempts): Due) -> Result<()> {
+    let url = if alert.is_some() { sealed::open(app, &url).unwrap_or_default() } else { url };
     let out = call(app, id, &url, &method, secret.as_deref(), &body).await;
     let mut tx = Tx::begin(&app.pool, Who::system(org, "system")).await?;
     let (status, why) = match out {
@@ -166,6 +167,7 @@ async fn deliver(app: &App, (id, org, hook, automation, url, method, secret, bod
     let last = attempts >= MAX_ATTEMPTS || gone;
     sqlx::query("update webhook_deliveries set status = $2, error = $3, next_attempt_at = case when $4 then null else now() + make_interval(secs => $5) end where id = $1").bind(id).bind(status).bind(&why).bind(last).bind(backoff(attempts)).execute(&mut *tx.c).await?;
     if let (true, Some(a)) = (last, automation) { sqlx::query("update automations set last_error = $2 where id = $1").bind(a).bind(format!("Webhook call gave up: {why}")).execute(&mut *tx.c).await?; }
+    if let (true, Some(a)) = (last, alert) { sqlx::query("update alerts set last_error = $2 where id = $1").bind(a).bind(format!("The chat didn't accept the message: {why}")).execute(&mut *tx.c).await?; }
     if let Some(h) = hook {
         let off: Option<(Option<Uuid>, Option<Uuid>)> = sqlx::query_as("with f as (update webhooks set failures = failures + 1, active = active and not ($2 or failures + 1 >= $3) where id = $1 and active returning active, created_by, board_id) select created_by, board_id from f where not active").bind(h).bind(gone).bind(GIVE_UP).fetch_optional(&mut *tx.c).await?;
         if let Some((by, board)) = off {

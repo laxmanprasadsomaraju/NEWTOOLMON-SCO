@@ -1,5 +1,5 @@
 //! `keystead`: the API from a terminal, a script or an agent.
-mod agreements; mod client; mod import; mod mcp; mod show;
+mod agreements; mod automate; mod client; mod import; mod mcp; mod show;
 use clap::{Args, CommandFactory, Parser, Subcommand};
 use client::{Client, Fail, Res, Saved, usage};
 use keystead_core::tools::{self, Effect, TOOLS, encode};
@@ -40,6 +40,12 @@ enum Cmd {
     Items { #[command(subcommand)] cmd: Items },
     /// Contracts, proposals and other documents to sign
     Agreements { #[command(subcommand)] cmd: agreements::Agreements },
+    /// Automations and workflows, and what they did
+    Workflows { #[command(subcommand)] cmd: automate::Workflows },
+    /// Decisions workflows are waiting for
+    Approvals { #[command(subcommand)] cmd: automate::Approvals },
+    /// "Tell me when…"
+    Alerts { #[command(subcommand)] cmd: automate::Alerts },
     /// Everything connected to a record: `keystead context company <id>`
     Context { r#type: String, id: String },
     /// Track time
@@ -247,6 +253,9 @@ async fn run(cli: Cli) -> Res<()> {
             }
         },
         Cmd::Agreements { cmd } => agreements::run(&c, cmd, cli.json).await?,
+        Cmd::Workflows { cmd } => automate::run(&c, cmd, cli.json).await?,
+        Cmd::Approvals { cmd } => automate::approvals(&c, cmd, cli.json).await?,
+        Cmd::Alerts { cmd } => automate::alerts(&c, cmd, cli.json).await?,
         Cmd::Context { r#type, id } => show::json(&c.get(&format!("/context/{}/{}", encode(&r#type), encode(&id))).await?),
         Cmd::Time { cmd } => {
             let mut b = Map::new(); let mut add = |k: &str, v: Option<String>| if let Some(v) = v { b.insert(k.into(), v.into()); };

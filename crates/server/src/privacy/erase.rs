@@ -126,6 +126,11 @@ async fn history(tx: &mut Tx, pass: &Pass<'_>, contacts: &[Uuid], out: &mut Repo
     if n > 0 { out.goes.push(Goes { what: "Activity log", how: "content removed", count: n }); }
     sqlx::query("delete from webhook_deliveries where payload->'object'->>'id' = any($1)").bind(&gone).execute(&mut *tx.c).await?;
     sqlx::query("update automation_runs set detail = jsonb_build_object('object_id', detail->'object_id') where detail->>'object_id' = any($1)").bind(&gone).execute(&mut *tx.c).await?;
+    // A run about someone who is gone has nothing left to do, and mustn't remember what it knew.
+    sqlx::query("update automation_run_steps s set summary = null, detail = '{}' from automation_runs r where r.id = s.run_id and r.object_id = any($1)").bind(&ids).execute(&mut *tx.c).await?;
+    sqlx::query("update workflow_approvals set title = 'Removed person', message = null, status = case when status = 'pending' then 'cancelled' else status end where object_id = any($1)").bind(&ids).execute(&mut *tx.c).await?;
+    sqlx::query("update automation_runs set state = '{}', title = null, error = null, wait_for = null, wake_at = null, finished_at = coalesce(finished_at, now()), status = case when status in ('running','waiting') then 'cancelled' else status end where object_id = any($1)").bind(&ids).execute(&mut *tx.c).await?;
+    sqlx::query("delete from notification_mail where object_id = any($1)").bind(&ids).execute(&mut *tx.c).await?;
     Ok(())
 }
 

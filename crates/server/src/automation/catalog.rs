@@ -17,6 +17,7 @@ impl F {
         let mut v = json!({"name": self.name, "type": control, "label": self.label, "required": self.required});
         if self.ty == "enum" { v["options"] = self.of.iter().map(|o| json!({"value": o, "label": o.replace('_', " ")})).collect(); }
         if self.ty == "column" && !self.of.is_empty() { v["column_types"] = json!(self.of); }
+        if self.ty == "field" && !self.of.is_empty() { v["field_kind"] = self.of[0].into(); }
         if self.ty == "value" { v["value_of"] = "column".into(); }
         if !self.help.is_empty() { v["help"] = self.help.into(); }
         v
@@ -28,7 +29,7 @@ impl Spec {
 fn on(ty: &'static str, label: &'static str, about: &'static str, group: &'static str, scope: &'static str, fields: Vec<F>) -> Spec { Spec { ty, label, about, group, scope, item: scope == "board", fields } }
 /// An action on an item; each can be pointed at the item just created, or the parent, instead of the triggering item.
 fn act(ty: &'static str, label: &'static str, about: &'static str, group: &'static str, mut fields: Vec<F>) -> Spec {
-    fields.push(f("target", "enum", "Apply to").of(&["item", "created", "parent"]).help("The item that triggered this, the one an earlier step created, or the parent item"));
+    fields.push(f("target", "enum", "Apply to").of(&["item", "created", "parent", "each"]).help("The item that triggered this, the one an earlier step created, the parent item, or the one a repeat is at"));
     Spec { ty, label, about, group, scope: "any", item: true, fields }
 }
 fn act_free(ty: &'static str, label: &'static str, about: &'static str, group: &'static str, fields: Vec<F>) -> Spec { Spec { ty, label, about, group, scope: "any", item: false, fields } }
@@ -53,7 +54,11 @@ pub static TRIGGERS: LazyLock<Vec<Spec>> = LazyLock::new(|| vec![
     on("form_submitted", "Form is submitted", "When a form creates an item", "Collaboration", "board", vec![]),
     on("time_tracked", "Time is tracked", "When time is logged on an item", "Time", "board", vec![]),
     on("timer_stopped", "Timer stops", "When a running timer is stopped", "Time", "board", vec![]),
-    on("record_changed", "Record changes", "When a company, deal, invoice or any other record is created or changed", "Business", "global", vec![f("resource", "resource", "Record type").req(), f("field", "text", "Field").help("Leave empty for any change"), f("to", "value", "To")]),
+    on("record_changed", "Record changes", "When a company, deal, invoice or any other record is created or changed", "Business", "global", vec![f("resource", "resource", "Record type").req(), f("field", "field", "Field").help("Leave empty for any change"), f("from", "value", "From"), f("to", "value", "To")]),
+    on("record_created", "Record is created", "When a company, deal, invoice, project or any other record is added", "Business", "global", vec![f("resource", "resource", "Record type").req()]),
+    on("record_date_arrives", "Record's date arrives", "On, before or after a date on a record: an invoice's due date, an agreement's renewal", "Business", "global", vec![f("resource", "resource", "Record type").req(), f("field", "field", "Date").of(&["date"]).req(), f("offset_days", "number", "Days after").help("0 is the day itself, -30 is thirty days before"), f("at", "time", "At")]),
+    on("record_schedule", "On a schedule, for each record", "Every day, week or month, once for each record that matches the conditions", "Business", "global", vec![f("resource", "resource", "Record type").req(), f("unit", "enum", "Every").of(&["hour", "day", "week", "month"]).req(), f("interval", "number", "How many"), f("at", "time", "At"), f("weekday", "number", "Weekday").help("1 is Monday, 7 is Sunday"), f("day", "number", "Day of month")]),
+    on("record_commented", "Comment on a record", "When someone comments on a record", "Business", "global", vec![f("resource", "resource", "Record type").req()]),
     on("webhook_received", "Webhook is received", "When another system calls this automation's address", "Integrations", "any", vec![]),
 ]);
 
@@ -82,8 +87,21 @@ pub static ACTIONS: LazyLock<Vec<Spec>> = LazyLock::new(|| vec![
     act("create_doc", "Create a doc", "Start a doc attached to the item", "Items", vec![f("title", "text", "Title").req(), f("body", "long", "Text"), f("column", "column", "Doc column").of(&["doc"])]),
     act_free("create_record", "Create a record", "Add a company, deal, project or any other record", "Business", vec![f("resource", "resource", "Record type").req(), f("values", "fields", "Values").req()]),
     act_free("update_record", "Update a record", "Change the record that triggered this, or another one", "Business", vec![f("resource", "resource", "Record type").req(), f("id", "text", "Record id"), f("values", "fields", "Values").req()]),
+    act_free("remind_invoice", "Send a payment reminder", "Email the client about an unpaid invoice", "Business", vec![f("id", "text", "Invoice id").help("Leave empty for the invoice that triggered this"), f("subject", "text", "Subject"), f("message", "long", "Message").help("Leave empty for the usual text. The outstanding amount and due date are added")]),
     act_free("call_webhook", "Call a webhook", "Send the data to another system", "Integrations", vec![f("url", "url", "Address").req(), f("method", "enum", "Method").of(&["POST", "PUT", "PATCH", "GET", "DELETE"]), f("body", "json", "Body").help("Leave empty to send the item")]),
 ]);
+
+/// Steps only workflows have: they decide what happens next instead of doing something.
+pub static FLOW: LazyLock<Vec<Spec>> = LazyLock::new(|| {
+    const UNITS: &[&str] = &["minutes", "hours", "days", "working_days", "weeks"];
+    vec![
+        act_free("wait", "Wait", "For a while, until a date, or until something happens", "Flow", vec![f("mode", "enum", "Wait for").of(&["time", "date", "condition", "event"]).req(), f("amount", "number", "How long"), f("unit", "enum", "Unit").of(UNITS), f("at", "time", "Continue at"), f("field", "text", "Date"), f("offset_days", "number", "Days after"), f("timeout_amount", "number", "Give up after"), f("timeout_unit", "enum", "Unit").of(UNITS)]),
+        act_free("if", "If", "Take a different path depending on the values", "Flow", vec![f("subject", "enum", "Look at").of(&["trigger", "each"])]),
+        act_free("for_each", "For each", "Repeat steps for subitems, linked items or records", "Flow", vec![f("over", "enum", "Repeat for").of(&["subitems", "linked", "items", "records"]).req(), f("column", "column", "Connection column").of(&["relation"]), f("board_id", "board", "Board"), f("resource", "resource", "Record type"), f("field", "text", "Linked by").help("The field that points at the record that triggered this"), f("limit", "number", "At most").help("Up to 200")]),
+        act_free("approval", "Ask for approval", "Wait until someone says yes or no", "Flow", vec![f("title", "text", "Question").req(), f("message", "long", "Details"), f("approvers", "users", "Who decides").req(), f("rule", "enum", "Needed").of(&["any", "all"]), f("not_starter", "bool", "Whoever started this can't approve it"), f("due_amount", "number", "Answer within"), f("due_unit", "enum", "Unit").of(UNITS), f("remind_amount", "number", "Remind after"), f("remind_unit", "enum", "Unit").of(UNITS), f("escalate_to", "users", "Then ask"), f("on_due", "enum", "Without an answer").of(&["decline", "approve", "wait"])]),
+        act_free("stop", "Stop here", "End this run", "Flow", vec![f("reason", "text", "Reason")]),
+    ]
+});
 pub fn find<'a>(list: &'a [Spec], ty: &str) -> Option<&'a Spec> { list.iter().find(|s| s.ty == ty) }
 
 /// (category, name, description, trigger, actions). Settings left out are the ones the editor asks for.
@@ -143,7 +161,9 @@ pub static CATALOG: LazyLock<Value> = LazyLock::new(|| {
     let slug = |s: &str| s.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect::<String>();
     json!({
         "triggers": TRIGGERS.iter().map(Spec::json).collect::<Vec<_>>(), "actions": ACTIONS.iter().map(Spec::json).collect::<Vec<_>>(),
-        "tokens": ["{item.name}", "{item.key}", "{item.url}", "{item.group}", "{column.<key>}", "{user.name}", "{user.email}", "{today}", "{board.name}", "{parent.name}", "{created.id}", "{created.name}", "{record.<field>}", "{payload.<path>}"],
+        "tokens": ["{item.name}", "{item.key}", "{item.url}", "{item.group}", "{column.<key>}", "{user.name}", "{user.email}", "{today}", "{board.name}", "{parent.name}", "{created.id}", "{created.name}", "{record.<field>}", "{record.<link>.<field>}", "{each.<field>}", "{approval.decision}", "{approval.by}", "{approval.note}", "{payload.<path>}"],
+        "flow": FLOW.iter().map(Spec::json).collect::<Vec<_>>(), "templates": super::templates::all(),
+        "figures": super::engine::FIGURES.iter().map(|(r, k, l)| json!({"resource": r, "key": k, "label": l})).collect::<Vec<_>>(),
         "recipes": recipes().into_iter().map(|(category, name, about, trigger, actions)| json!({"key": slug(name), "name": name, "description": about, "category": category, "trigger": trigger, "conditions": {}, "actions": actions})).collect::<Vec<_>>()
     })
 });

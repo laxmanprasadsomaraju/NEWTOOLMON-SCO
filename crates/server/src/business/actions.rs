@@ -68,8 +68,8 @@ async fn recipient(tx: &mut Tx, d: &Doc, given: Option<&str>) -> Result<Option<S
     if let Some(t) = given.map(str::trim).filter(|t| !t.is_empty()) { return Ok(Some(t.into())); }
     Ok(sqlx::query_scalar("select coalesce((select nullif(email, '') from contacts where id = $1), (select nullif(email, '') from companies where id = $2))").bind(d.contact_id).bind(d.company_id).fetch_one(&mut *tx.c).await?)
 }
-async fn letter(tx: &mut Tx, ctx: &Ctx, d: &Doc, s: &Send, to: &str, reminder: bool) -> Result<()> {
-    if s.share_url.as_ref().is_some_and(|u| !u.starts_with(&format!("{}/", ctx.app.cfg.public_url.trim_end_matches('/')))) { return field("share_url", "The link must point to this workspace"); }
+async fn letter(tx: &mut Tx, d: &Doc, s: &Send, to: &str, reminder: bool) -> Result<()> {
+    if s.share_url.as_ref().is_some_and(|u| !u.starts_with(&crate::platform::mail::absolute("/"))) { return field("share_url", "The link must point to this workspace"); }
     let from = org(tx).await?.name;
     let (what, name) = (noun(&d.kind), d.name());
     let given = |s: &Option<String>| s.clone().filter(|m| !m.trim().is_empty());
@@ -87,17 +87,26 @@ async fn send_h(ctx: Ctx, Path(id): Path<Uuid>, Maybe(s): Maybe<Send>) -> Result
     if !matches!(load(&mut tx, id).await?.status.as_str(), "sent" | "viewed" | "overdue" | "partially_paid") { set(&mut tx, id, "sent").await?; }
     let d = load(&mut tx, id).await?;
     let to = if s.silent { None } else { recipient(&mut tx, &d, s.to.as_deref()).await? };
-    if let Some(to) = &to { letter(&mut tx, &ctx, &d, &s, to, false).await?; }
+    if let Some(to) = &to { letter(&mut tx, &d, &s, to, false).await?; }
     let mut v = crud::fetch(&mut tx, docs()?, id).await?; v["emailed_to"] = json!(to);
     tx.commit().await?; Ok(Json(v))
 }
+/// A reminder a workflow sends, by the same rules as the button. Returns the address.
+pub async fn remind(tx: &mut Tx, id: Uuid, subject: &str, message: &str) -> Result<String> {
+    tx.who.need(Module::Finance, Access::Write)?;
+    chase(tx, id, &Send { subject: Some(subject.into()), message: Some(message.into()), ..Default::default() }).await
+}
+async fn chase(tx: &mut Tx, id: Uuid, s: &Send) -> Result<String> {
+    let d = load(tx, id).await?;
+    if !d.kind.ends_with("invoice") || !matches!(d.status.as_str(), "sent" | "viewed" | "overdue" | "partially_paid") || d.balance <= Decimal::ZERO { return Err(Error::Conflict("Only unpaid invoices can be chased".into())); }
+    let Some(to) = recipient(tx, &d, s.to.as_deref()).await? else { return field("to", "The client has no email address. Enter one.") };
+    letter(tx, &d, s, &to, true).await?;
+    system_update(tx, "documents", id, json!({"last_reminded_at": Utc::now()})).await?;
+    Ok(to)
+}
 async fn remind_h(ctx: Ctx, Path(id): Path<Uuid>, Maybe(s): Maybe<Send>) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?; tx.who.need(Module::Finance, Access::Write)?;
-    let d = load(&mut tx, id).await?;
-    if !d.kind.ends_with("invoice") || !matches!(d.status.as_str(), "sent" | "viewed" | "overdue" | "partially_paid") || d.balance <= Decimal::ZERO { return Err(Error::Conflict("Only unpaid invoices can be chased".into())); }
-    let Some(to) = recipient(&mut tx, &d, s.to.as_deref()).await? else { return field("to", "The client has no email address. Enter one.") };
-    letter(&mut tx, &ctx, &d, &s, &to, true).await?;
-    system_update(&mut tx, "documents", id, json!({"last_reminded_at": Utc::now()})).await?;
+    let to = chase(&mut tx, id, &s).await?;
     let mut v = crud::fetch(&mut tx, docs()?, id).await?; v["emailed_to"] = json!(to);
     tx.commit().await?; Ok(Json(v))
 }

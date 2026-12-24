@@ -2,7 +2,7 @@ import type { Filter, Row } from './api'
 import type { BoardDef } from './fields'
 import { human } from './format'
 export type Spec = { type: string; label: string; description?: string; group: string; scope: 'board' | 'global' | 'any'; fields: FieldSpec[] }
-export type FieldSpec = { name: string; type: string; label: string; required?: boolean; options?: { value: string; label: string }[]; help?: string; column_types?: string[]; value_of?: string }
+export type FieldSpec = { name: string; type: string; label: string; required?: boolean; options?: { value: string; label: string }[]; help?: string; column_types?: string[]; value_of?: string; field_kind?: string }
 export type Step = { type: string; [k: string]: unknown }
 export type Recipe = { key: string; name: string; description: string; category?: string; trigger: Step; conditions?: Filter; actions: Step[] }
 export type Catalog = { triggers: Spec[]; actions: Spec[]; recipes: Recipe[]; tokens?: string[] }
@@ -11,6 +11,12 @@ export type Draft = { id?: string; board_id: string | null; name: string; enable
 export type StepResult = { type: string; status?: string; summary?: string; detail?: string; error?: string }
 /** People named by their relation to the item instead of by account. */
 export const PEOPLE_WORDS = [{ value: 'assignees', label: 'Whoever is assigned' }, { value: 'creator', label: 'Whoever created it' }, { value: 'actor', label: 'Whoever triggered this' }, { value: 'subscribers', label: 'Everyone following it' }]
+/** People by their role in the organisation, whoever has it at the time. */
+export const ROLE_WORDS = [['owner', 'Every owner'], ['admin', 'Every admin'], ['manager', 'Every manager'], ['member', 'Every member']].map(([v, label]) => ({ value: `role:${v}`, label: label! }))
+type Person = string | { kind?: string; id: string }
+/** A person, team or role as one string for a picker, and back. */
+export const personKey = (p: Person) => (typeof p === 'string' ? p : p.kind && p.kind !== 'user' ? `${p.kind}:${p.id}` : p.id)
+export const personOf = (k: string): Person => { const m = /^(role|team):(.+)$/.exec(k); return m ? { kind: m[1]!, id: m[2]! } : k }
 /** Calculated columns: automations read these but can't write them. */
 export const READONLY_COLUMNS = new Set(['formula', 'mirror', 'rollup', 'auto_number', 'item_id', 'created_log', 'updated_log', 'time_tracking', 'file', 'button'])
 const CREATES = new Set(['create_item', 'create_subitem', 'duplicate_item'])

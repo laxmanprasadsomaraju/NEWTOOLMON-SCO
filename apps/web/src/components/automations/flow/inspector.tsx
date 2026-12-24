@@ -1,0 +1,63 @@
+'use client'
+import { ArrowDown, ArrowUp, Copy, Plus, Trash2 } from 'lucide-react'
+import { createsBefore, type FieldSpec, type Step } from '@/lib/automation'
+import { useResource } from '@/lib/data'
+import { useBoardDef } from '@/lib/fields'
+import { human } from '@/lib/format'
+import { boardAt, eachOf, find, recordOf, subjectFields, waysOf, type Branch, type Flow, type FlowCatalog, type FlowStep, type Problem } from '@/lib/workflow'
+import { FilterBuilder } from '@/components/filter-builder'
+import { Button, FormField, IconButton, Input, Select } from '@/components/ui'
+import { StepField, tokensFor } from '../step-field'
+type Common = { flow: Flow; catalog: FlowCatalog; home: string | null; problems: Problem[] }
+const errOf = (ps: Problem[], field: string) => ps.find((x) => x.field === field)?.message
+/** Changing what a setting depends on clears what no longer fits. */
+export function setIn(s: Step, name: string, v: unknown): Step { const n: Step = { ...s, [name]: v }; const drop = ({ column: ['from', 'to', 'value'], board_id: ['group_id', 'cells', ...(s.type === 'for_each' ? ['conditions'] : [])], resource: ['field', 'from', 'to', 'values', 'conditions'], field: s.type === 'wait' || s.type === 'for_each' ? [] : ['from', 'to'], target: ['column', 'value', 'group_id'], over: ['column', 'board_id', 'resource', 'field', 'conditions'], mode: ['amount', 'unit', 'at', 'field', 'offset_days', 'conditions', 'on', ...(v === 'time' ? ['timeout_amount', 'timeout_unit'] : [])] } as Record<string, string[]>)[name]; for (const k of drop ?? []) delete n[k]; return n }
+export function TriggerForm({ flow, catalog, home, problems, at, onChange, onSwap, onRemove, onAdd }: Common & { at: number; onChange: (t: Step) => void; onSwap: () => void; onRemove: () => void; onAdd: () => void }) {
+  const t = flow.triggers[at], def = useBoardDef(home).data, spec = catalog.triggers.find((x) => x.type === t?.type), ps = problems.filter((x) => x.step === `trigger.${at}`)
+  if (!t) return <Button icon={Plus} onClick={onSwap}>Choose what starts it</Button>
+  return <div className="grid gap-4"><div className="flex items-center gap-2"><p className="min-w-0 flex-1 text-sm text-ink-2">{spec?.description}</p><Button size="xs" onClick={onSwap}>Change</Button></div><Errors ps={ps} fields={spec?.fields} />{spec?.fields.map((f) => <StepField key={`${t.type}.${f.name}`} spec={f} step={t} set={(v) => onChange(setIn(t, f.name, v))} def={def} writing={false} tokens={[]} canCreated={false} error={errOf(ps, f.name)} />)}
+    <div className="flex flex-wrap gap-2 border-t border-line pt-3"><Button icon={Plus} onClick={onAdd}>Or when something else happens</Button>{flow.triggers.length > 1 && <Button icon={Trash2} variant="ghost" onClick={onRemove}>Remove this trigger</Button>}</div></div>
+}
+const Errors = ({ ps, fields }: { ps: Problem[]; fields?: FieldSpec[] }) => { const rest = ps.filter((p) => !fields?.some((f) => f.name === p.field)); return rest.length ? <ul role="alert" className="grid gap-0.5 text-sm text-danger">{rest.map((p, i) => <li key={i}>{p.message}</li>)}</ul> : null }
+export function ConditionsForm({ flow, catalog, home, problems, onChange }: Common & { onChange: (f: Flow['conditions']) => void }) {
+  const def = useBoardDef(home).data, res = useResource(recordOf(flow) ?? ''), err = errOf(problems.filter((x) => x.step === null), 'conditions'), fields = subjectFields(res, def, catalog)
+  return <div className="grid gap-3"><p className="text-sm text-ink-2">When something starts this workflow, it only goes on if these hold. What didn’t match is listed under Runs.</p>{err && <p role="alert" className="text-sm text-danger">{err}</p>}{fields.length ? <FilterBuilder key={recordOf(flow)} fields={fields} value={flow.conditions} onChange={onChange} empty="It runs every time." /> : <p className="text-sm text-ink-3">There is nothing to compare yet. Choose a trigger on a board or a type of record first.</p>}</div>
+}
+/** Which settings of a step matter, given the others. */
+export function shown(s: FlowStep, fields: FieldSpec[]): FieldSpec[] {
+  const only = (...n: string[]) => fields.filter((f) => n.includes(f.name))
+  if (s.type === 'wait') return s.mode === 'date' ? only('mode', 'field', 'offset_days', 'at', 'timeout_amount', 'timeout_unit') : s.mode === 'time' ? only('mode', 'amount', 'unit', ...(['minutes', 'hours'].includes(s.unit as string) ? [] : ['at'])) : only('mode', 'timeout_amount', 'timeout_unit')
+  if (s.type === 'if') return []
+  if (s.type === 'for_each') return only('over', ...(s.over === 'linked' ? ['column'] : s.over === 'items' ? ['board_id'] : s.over === 'records' ? ['resource', 'field'] : []), 'limit')
+  if (s.type === 'approval') return fields.filter((f) => (f.name !== 'due_unit' || s.due_amount) && (f.name !== 'remind_unit' || s.remind_amount) && (!['escalate_to', 'on_due'].includes(f.name) || s.due_amount))
+  return fields
+}
+export function StepForm({ flow, catalog, home, problems, id, onChange, onSwap, onRemove, onMove, onCopy }: Common & { id: string; onChange: (s: FlowStep) => void; onSwap: () => void; onRemove: () => void; onMove: (by: -1 | 1) => void; onCopy: () => void }) {
+  const at = find(flow.flow, id), board = at ? boardAt(flow.flow, id, home) : null, def = useBoardDef(board).data, homeDef = useBoardDef(home).data, record = recordOf(flow), res = useResource(record ?? ''), inner = at ? eachOf(at.each, home) : { board: null, sub: false }, over = at?.step.type === 'for_each' ? eachOf([at.step], home) : null, eachDef = useBoardDef(over?.board ?? inner.board).data, eachRes = useResource(over?.resource ?? inner.resource ?? '')
+  if (!at) return null
+  const s = at.step, spec = catalog.flow.find((x) => x.type === s.type) ?? catalog.actions.find((x) => x.type === s.type), ps = problems.filter((x) => x.step === id), steps = [...at.before, s], inEach = at.each.length > 0
+  const eachFields = inEach ? (inner.resource ? eachRes?.fields.map((f) => f.name) : ['name', ...(eachDef?.columns.filter((c) => (c.scope === 'subitem') === inner.sub).map((c) => c.key) ?? [])]) ?? ['name'] : []
+  const tokens = [...tokensFor(catalog.tokens.filter((t) => !/^\{(each|approval)\./.test(t)), homeDef, res?.fields.map((f) => f.name)), ...eachFields.map((f) => `{each.${f}}`), ...(at.before.some((x) => x.type === 'approval') ? ['{approval.decision}', '{approval.by}', '{approval.note}'] : [])].filter((t) => home || !t.startsWith('{item.'))
+  const set = (name: string, v: unknown) => onChange(setIn(s, name, v) as FlowStep), main = subjectFields(res, homeDef, catalog), about = s.subject === 'each' || (s.subject === undefined && inEach) ? subjectFields(eachRes, eachDef, catalog, inner.sub) : main
+  const field = (f: FieldSpec) => <StepField key={`${s.type}.${f.name}`} spec={f.name === 'over' && !home ? { ...f, options: f.options?.filter((o) => o.value === 'records' || o.value === 'items') } : f} step={s} set={(v) => set(f.name, v)} def={s.type === 'wait' || s.type === 'for_each' ? homeDef : def} writing={!catalog.flow.some((x) => x.type === s.type)} tokens={tokens} canCreated={createsBefore(steps, at.before.length)} canEach={inEach} record={record} error={errOf(ps, f.name)} />
+  return <div className="grid gap-4"><div className="flex items-start gap-1"><p className="min-w-0 flex-1 text-sm text-ink-2">{spec?.description}</p>{!waysOf(s).length && <Button size="xs" onClick={onSwap}>Change</Button>}<IconButton label="Move up" icon={ArrowUp} disabled={at.index === 0} onClick={() => onMove(-1)} /><IconButton label="Move down" icon={ArrowDown} disabled={at.index === at.siblings - 1} onClick={() => onMove(1)} /><IconButton label="Duplicate step" icon={Copy} onClick={onCopy} /><IconButton label="Remove step" icon={Trash2} onClick={onRemove} /></div>
+    <Errors ps={ps} fields={shown(s, spec?.fields ?? [])} />
+    {s.type === 'if' && <Branches step={s} each={inEach} fields={about} onChange={onChange} />}
+    <div className="grid gap-3">{shown(s, spec?.fields ?? []).map((f) => tokenHelp(f, s) ? { ...f, help: tokenHelp(f, s) } : f).map(field)}</div>
+    {s.type === 'wait' && s.mode === 'condition' && <Conditions label="Until" fields={main} value={s.conditions as Branch['conditions']} onChange={(v) => set('conditions', v)} error={errOf(ps, 'conditions')} empty="Say what has to be true." />}
+    {s.type === 'wait' && s.mode === 'event' && <EventForm step={s} catalog={catalog} home={home} record={record} ps={ps} onChange={(on) => set('on', on)} />}
+    {s.type === 'for_each' && <Conditions key={`${s.over}${s.resource}${s.board_id}`} label="Only those where" fields={subjectFields(eachRes, eachDef, catalog, over?.sub)} value={s.conditions as Branch['conditions']} onChange={(v) => set('conditions', v)} error={errOf(ps, 'conditions')} empty="All of them." />}</div>
+}
+const tokenHelp = (f: FieldSpec, s: FlowStep) => (s.type === 'wait' && f.name === 'timeout_amount' ? (s.mode === 'event' || s.mode === 'condition' ? 'Leave empty to wait as long as it takes. With a limit you can add steps for when it runs out.' : 'Leave empty to wait as long as it takes.') : undefined)
+const Conditions = ({ label, fields, value, onChange, error, empty }: { label: string; fields: Parameters<typeof FilterBuilder>[0]['fields']; value: Branch['conditions']; onChange: (v: Branch['conditions']) => void; error?: string; empty: string }) => <section aria-label={label} className="grid gap-1.5"><h3 className="text-sm font-medium text-ink-2">{label}</h3><FilterBuilder fields={fields} value={value ?? {}} onChange={onChange} empty={empty} />{error && <p role="alert" className="text-xs text-danger">{error}</p>}</section>
+function Branches({ step: s, each, fields, onChange }: { step: FlowStep; each: boolean; fields: Parameters<typeof FilterBuilder>[0]['fields']; onChange: (s: FlowStep) => void }) {
+  const bs = s.branches ?? [], put = (b: Branch[]) => onChange({ ...s, branches: b })
+  return <div className="grid gap-3">{each && <FormField label="Look at">{(p) => <Select {...p} value={(s.subject as string) ?? 'each'} options={[{ value: 'each', label: 'What the repeat is at' }, { value: 'trigger', label: 'What started the workflow' }]} onChange={(v) => onChange({ ...s, subject: v ?? undefined })} />}</FormField>}
+    {bs.map((b, i) => <section key={i} data-item={`branch-${i}`} className="card grid gap-2 p-3"><div className="flex items-center gap-2"><span className="w-9 text-sm font-semibold text-accent-ink">{i ? 'Or if' : 'If'}</span><Input aria-label={`Name of path ${i + 1}`} placeholder="Name this path" value={b.name ?? ''} onChange={(e) => put(bs.map((x, k) => (k === i ? { ...x, name: e.target.value } : x)))} className="h-8 flex-1" />{bs.length > 1 && <IconButton label="Remove path" icon={Trash2} disabled={b.steps.length > 0} title={b.steps.length ? 'Remove its steps first' : undefined} onClick={() => put(bs.filter((_, k) => k !== i))} />}</div><FilterBuilder key={`${s.id}.${i}.${s.subject}`} fields={fields} value={b.conditions} onChange={(conditions) => put(bs.map((x, k) => (k === i ? { ...x, conditions } : x)))} empty="Say when to take this path." /></section>)}
+    <p className="text-sm text-ink-2">The first path that fits is taken. If none does, “Otherwise” is.</p><div><Button icon={Plus} disabled={bs.length >= 10} onClick={() => put([...bs, { name: '', conditions: {}, steps: [] }])}>Add a path</Button></div></div>
+}
+const NEVER = new Set(['every', 'date_arrives', 'record_schedule', 'record_date_arrives', 'webhook_received', 'record_created', 'item_created'])
+function EventForm({ step: s, catalog, home, record, ps, onChange }: { step: FlowStep; catalog: FlowCatalog; home: string | null; record?: string; ps: Problem[]; onChange: (on: Step) => void }) {
+  const def = useBoardDef(home).data, on = (s.on as Step | undefined) ?? null, spec = catalog.triggers.find((x) => x.type === on?.type), can = catalog.triggers.filter((t) => !NEVER.has(t.type) && (record ? t.type.startsWith('record_') : t.scope === 'board'))
+  return <section className="grid gap-3"><FormField label="What has to happen" required error={errOf(ps, 'on')}>{(p) => <Select {...p} value={on?.type ?? null} options={can.map((t) => ({ value: t.type, label: t.label }))} onChange={(t) => t && onChange({ type: t, ...(record ? { resource: record } : {}) })} />}</FormField>{on && spec?.fields.filter((f) => f.name !== 'resource').map((f) => <StepField key={`${on.type}.${f.name}`} spec={f} step={on} set={(v) => onChange(setIn(on, f.name, v))} def={def} writing={false} tokens={[]} canCreated={false} error={errOf(ps, `on.${f.name}`)} />)}{record && <p className="text-xs text-ink-3">It waits for this to happen to the same {human(record).toLowerCase().replace(/s$/, '')}.</p>}</section>
+}

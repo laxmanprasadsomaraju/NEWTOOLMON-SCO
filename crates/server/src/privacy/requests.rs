@@ -44,7 +44,7 @@ async fn link(tx: &mut Tx, id: Uuid, email: &str) -> Result<String> {
 }
 async fn tell(tx: &mut Tx, email: &str, body: &str, button: Option<(&str, &str)>) -> Result<()> {
     let org: String = sqlx::query_scalar("select name from orgs where id = cur_org()").fetch_one(&mut *tx.c).await?;
-    mail::queue(tx, Mail { to: email, table: None, subject: &format!("Your privacy request to {org}"), heading: "Your privacy request", body, button, sensitive: true, forget: true, purpose: Purpose::Essential, related: None }).await?;
+    mail::queue(tx, Mail { to: email, subject: &format!("Your privacy request to {org}"), heading: "Your privacy request", body, button, sensitive: true, forget: true, purpose: Purpose::Essential, ..Default::default() }).await?;
     Ok(())
 }
 

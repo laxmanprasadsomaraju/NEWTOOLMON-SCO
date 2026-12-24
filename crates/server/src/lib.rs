@@ -40,6 +40,7 @@ pub async fn connect(cfg: config::Config) -> Result<App> {
     sqlx::migrate!("./migrations").run(&pool).await?;
     let _ = platform::mail::PUBLIC_URL.set(cfg.public_url.clone());
     let key = sealed::key(cfg.secret_key.as_deref(), &cfg.data_dir)?;
+    let _ = platform::mail::KEY.set(key);
     let (live, _) = tokio::sync::broadcast::channel(4096);
     let http = reqwest::Client::builder().timeout(std::time::Duration::from_secs(30)).redirect(reqwest::redirect::Policy::none()).user_agent("Keystead").build()?;
     let app = App { limits: Default::default(), pool, cfg: Arc::new(cfg), http, live, key };

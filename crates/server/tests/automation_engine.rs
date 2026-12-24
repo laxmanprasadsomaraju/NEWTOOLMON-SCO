@@ -203,7 +203,7 @@ async fn trying_one_out_changes_nothing() {
     let r = t.post(&format!("/automations/{}/test", a["id"].as_str().unwrap()), json!({"item_id": i})).await;
     assert_eq!((&r["matched"], &r["status"], r["actions"].as_array().unwrap().len()), (&json!(false), &json!("failed"), 3)); assert!(r["actions"][0]["summary"].as_str().unwrap().contains('2'));
     assert_eq!(read(&t, i).await["cells"]["points"], 1); assert_eq!(mark, one(&t, "select (select max(id) from events) e, (select count(*) from email_outbox) m").await);
-    let c = t.get("/automations/catalog").await; assert!(c["recipes"].as_array().unwrap().len() >= 40); assert_eq!((c["triggers"].as_array().unwrap().len(), c["actions"].as_array().unwrap().len()), (20, 25));
+    let c = t.get("/automations/catalog").await; assert!(c["recipes"].as_array().unwrap().len() >= 40); assert_eq!((c["triggers"].as_array().unwrap().len(), c["actions"].as_array().unwrap().len()), (24, 26));
 }
 
 #[tokio::test]

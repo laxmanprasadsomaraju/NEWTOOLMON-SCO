@@ -129,9 +129,9 @@ fn column(key: &str, title: &str, ty: &str, s: &Value) -> Col {
     let mut col = Col::new(key, title, to, target);
     col.settings = match to {
         "status" | "dropdown" => {
-            // Current shape: labels:[{id,label,color,is_done}]. Older boards: labels:{"1":"Done"} with labels_colors beside it.
+            // Current shape: labels:[{id,label,color:<number>,hex,index,is_done}], where index is the order people see. Older boards: labels:{"1":"Done"} with labels_colors beside it.
             let opts: Vec<Value> = match &s["labels"] {
-                Value::Array(a) => a.iter().filter(|l| l["is_deactivated"] != true).map(|l| json!({"label": l["label"].as_str().or(l["name"].as_str()), "color": hex(&l["color"]), "done": l["is_done"]})).collect(),
+                Value::Array(a) => { let mut a: Vec<&Value> = a.iter().filter(|l| l["is_deactivated"] != true).collect(); a.sort_by_key(|l| l["index"].as_i64()); a.into_iter().map(|l| json!({"label": l["label"].as_str().or(l["name"].as_str()), "color": hex(&l["hex"]), "done": l["is_done"]})).collect() }
                 Value::Object(m) => m.iter().map(|(k, l)| json!({"label": l, "color": hex(&s["labels_colors"][k]["color"]), "done": s["done_colors"].as_array().is_some_and(|d| d.iter().any(|x| id(x) == *k))})).collect(), _ => vec![] };
             json!({"options": opts.into_iter().filter(|o| o["label"].as_str().is_some_and(|l| !l.is_empty())).collect::<Vec<_>>(), "multiple": to == "dropdown" && s["limit_select"] != true})
         }

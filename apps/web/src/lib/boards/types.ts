@@ -6,7 +6,7 @@ export type ColumnType =
   | 'week' | 'hour' | 'people' | 'country' | 'location' | 'color' | 'timezone' | 'vote' | 'time_tracking' | 'file' | 'relation' | 'dependency' | 'record'
   | 'button' | 'doc' | 'formula' | 'mirror' | 'rollup' | 'auto_number' | 'item_id' | 'created_log' | 'updated_log'
 export type ColumnSettings = {
-  options?: Option[]; multiple?: boolean; unit?: string; unit_position?: 'before' | 'after'; decimals?: number; footer?: Footer; with_time?: boolean; max?: number; icon?: string
+  options?: Option[]; multiple?: boolean; unit?: string; unit_position?: 'left' | 'right'; decimals?: number; footer?: Footer; with_time?: boolean; max?: number; icon?: string
   board_ids?: string[]; two_way_column_id?: string; resource?: string; label?: string; color?: string; expression?: string; format?: string
   relation_column?: string; source_column?: string; agg?: string
 }
@@ -39,7 +39,7 @@ export type Board = {
   item_name: string; key_prefix: string; object_type_id: string | null; permissions: 'edit' | 'content' | 'assigned' | 'view'
   settings: { dependency_mode?: 'none' | 'flexible' | 'strict'; sprints_enabled?: boolean } & Record<string, unknown>; archived_at: string | null; created_by?: string | null
 }
-export type BoardFull = { board: Board; access: Access; groups: Group[]; columns: Column[]; views: View[]; members: { user_id: string; access: Access }[]; can?: { structure: boolean; items: boolean; manage: boolean } }
+export type BoardFull = { board: Board; access: Access; groups: Group[]; columns: Column[]; views: View[]; members: { user_id: string; access: Access; scope?: 'all' | 'assigned'; role?: string }[]; can?: { structure: boolean; items: boolean; manage: boolean } }
 export type PersonRef = { id: string; kind: 'user' | 'team' }
 export type DepType = 'FS' | 'SS' | 'FF' | 'SF'
 export type DepRef = { id: string; type: DepType; lag: number }

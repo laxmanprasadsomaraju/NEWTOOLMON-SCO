@@ -179,3 +179,12 @@ The interface has no hue of its own: black is the action and the place you are, 
 
 ## [2026-12-24] tokens | A backup token does one thing
 Ordinary tokens still can't take everything at once. An owner can make one that downloads the full export and opens nothing else, so a scheduled backup doesn't hold a key to the data.
+
+## [2026-12-24] bundles | Rights are worked out from inside the organisation
+A trigger that recalculated rights ran while an invitation was being accepted, before the transaction belonged to the organisation. Row security hid the bundles, so everyone's rights and limits were emptied. `refresh_access` now sets the organisation itself. A trigger that reads other tables must never rely on its caller's scope.
+
+## [2026-12-24] projects | Own statuses count as a built-in one
+`project_statuses` holds an organisation's own names and colours; each counts as planned, active, on hold, completed or cancelled. `projects.status` stays the built-in one and is kept in step in the database, so reports, alerts and capacity need no change. Managers add and change custom fields; removing one stays with admins.
+
+## [2026-12-24] outside-people | Part of a board, enforced in the database
+A guest's seat has a scope. `assigned` works out the visible items once per transaction (`enter_outside`) and restrictive policies on items, comments, files and events do the rest, so no endpoint can forget it. Tagging a guest on an item shows it to them. Asking for access always answers the same, so it can't reveal what exists.

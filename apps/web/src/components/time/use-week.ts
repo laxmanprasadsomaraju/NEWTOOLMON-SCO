@@ -6,7 +6,7 @@ import { planEdit, rowKey, type GridRow } from '@/lib/timesheet'
 export type Week = { user_id: string; start: string; end: string; rows: GridRow[]; totals: Record<string, number>; timesheet: Row | null; locked_until: string | null }
 const key = (user: string, start: string) => ['time_entries', 'week', user, start]
 export const useWeek = (user: string, start: string) => useQuery({ queryKey: key(user, start), enabled: !!user, queryFn: () => api.get<Week>(`/time/week${qs({ user_id: user, start })}`) })
-export const AFFECTED = ['time_entries', 'timesheets', 'projects', 'reports', 'planner', 'retainers']
+export const AFFECTED = ['time_entries', 'timesheets', 'projects', 'reports', 'planner', 'retainers', 'calendar', 'suggestions']
 /** Writes one cell. The grid shows the new value at once and is corrected if the server refuses. */
 export function useCell(user: string, start: string) {
   const qc = useQueryClient(); const k = key(user, start)

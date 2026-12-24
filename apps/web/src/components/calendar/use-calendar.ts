@@ -1,0 +1,31 @@
+'use client'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { useEffect, useState } from 'react'
+import { api, qs, type Row } from '@/lib/api'
+import { useAction, useMe } from '@/lib/data'
+import { days, type Block, type Calendar, type Suggestion } from '@/lib/calendar'
+import { dragSpan } from '@/lib/planner'
+
+/** What a change to anybody's time can touch. */
+export const TOUCHED = ['calendar', 'time_entries', 'timesheets', 'activities', 'bookings', 'planner', 'time_off', 'time_blocks', 'reports', 'projects', 'suggestions']
+export const useCalendar = (p: { from: string; to: string; user_ids?: string; team_id?: string; layers?: string }, enabled = true) => useQuery({ queryKey: ['calendar', p], enabled, placeholderData: keepPreviousData, refetchInterval: 120_000, queryFn: () => api.get<Calendar>(`/calendar${qs(p)}`) })
+export const useSuggestions = (from: string, to: string, enabled = true) => useQuery({ queryKey: ['suggestions', from, to], enabled, queryFn: () => api.get<{ data: Suggestion[] }>(`/time/suggestions${qs({ from, to })}`).then((r) => r.data) })
+export type Prefs = { off: string[]; zone2?: string | null }
+export function usePrefs(): [Prefs, (p: Partial<Prefs>) => void] {
+  const saved = (useMe().data?.user.settings?.calendar ?? {}) as Partial<Prefs>; const [now, setNow] = useState<Partial<Prefs>>({}); const save = useAction((v: Prefs) => api.patch('/auth/me', { settings: { calendar: v } }), ['me'], true); const v: Prefs = { off: [], ...saved, ...now }
+  return [v, (p) => { const next = { ...v, ...p }; setNow(next); save.mutate(next) }]
+}
+/** The time, to the minute. */
+export function useNow() { const [now, set] = useState(() => new Date()); useEffect(() => { const i = setInterval(() => set(new Date()), 30_000); return () => clearInterval(i) }, []); return now }
+
+/** Whether it can be dragged. Items on boards are changed where they live. */
+export const movable = (b: Block) => !!b.editable && ((b.kind === 'time' || b.kind === 'planned') && !b.untimed || b.kind === 'meeting' || b.kind === 'task' && !!b.activity_kind)
+export const stretchable = (b: Block) => !!b.editable && !!b.all_day && (b.kind === 'booking' || b.kind === 'block')
+export function useMove() {
+  return useAction(async ({ b, start, end, by, how }: { b: Block; start?: Date; end?: Date; by?: number; how?: 'move' | 'start' | 'end' }): Promise<Row> => {
+    if (start && end) { const x = { start: start.toISOString(), end: end.toISOString() }; return b.kind === 'time' || b.kind === 'planned' ? api.patch(`/r/time_entries/${b.row_id}`, { started_at: x.start, ended_at: x.end }) : api.patch(`/r/activities/${b.row_id}`, { starts_at: x.start, ends_at: x.end }) }
+    return api.patch(`/r/${b.kind === 'booking' ? 'bookings' : 'time_blocks'}/${b.row_id}`, dragSpan(days(b), how ?? 'move', by ?? 0))
+  }, TOUCHED)
+}
+export const useLog = () => useAction((v: { entries: object[] }) => api.post<{ logged: Row[]; skipped: { reason: string }[] }>('/time/log', v), TOUCHED)
+export const useSkip = () => useAction((v: { origins: string[]; undo?: boolean }) => api.post('/time/skip', v), TOUCHED)

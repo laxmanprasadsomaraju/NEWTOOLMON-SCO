@@ -138,3 +138,14 @@ Measures run as the reader. What someone may not see is left out silently, since
 
 ## [2026-12-24] notifications | Quiet hours hold back mail, never the inbox
 Mail that people can't switch off (sign-in, legal documents, privacy, approvals sent to clients) goes round the waiting table altogether.
+## [2026-12-24] duplicates | Certain takes a strong key, never a name
+Two clients can have the same name and one client two spellings. A merge without a person therefore needs the same email, tax number, website, code or phone, and nothing that contradicts it.
+
+## [2026-12-24] duplicates | References are found in the catalogue
+A merge reads foreign keys and id columns from Postgres. Columns that must not move are listed with the reason in `refs.rs`, and a test fails when a new id column is in neither place.
+
+## [2026-12-24] duplicates | The old id is a pointer, not a copy
+`merged_into(id)` answers for a merged record, so links, API calls and imports by the old id reach the kept one. Undo clears the pointer and moves back only what still sits where the merge put it.
+
+## [2026-12-24] import | A second id for a record only fills gaps
+Two rows for one record would overwrite each other on every import. The later id is stored as an alias, and an alias never replaces a value.

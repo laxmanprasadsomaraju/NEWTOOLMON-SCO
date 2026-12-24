@@ -1,5 +1,5 @@
 //! `keystead`: the API from a terminal, a script or an agent.
-mod agreements; mod automate; mod client; mod import; mod mcp; mod show;
+mod agreements; mod automate; mod client; mod duplicates; mod import; mod mcp; mod show;
 use clap::{Args, CommandFactory, Parser, Subcommand};
 use client::{Client, Fail, Res, Saved, usage};
 use keystead_core::tools::{self, Effect, TOOLS, encode};
@@ -46,6 +46,8 @@ enum Cmd {
     Approvals { #[command(subcommand)] cmd: automate::Approvals },
     /// "Tell me when…"
     Alerts { #[command(subcommand)] cmd: automate::Alerts },
+    /// Find and merge records that are there twice
+    Duplicates { #[command(subcommand)] cmd: duplicates::Duplicates },
     /// Everything connected to a record: `keystead context company <id>`
     Context { r#type: String, id: String },
     /// Track time
@@ -83,7 +85,7 @@ enum Cmd {
     #[arg(long, allow_hyphen_values = true)] sort: Option<String>, #[arg(long, default_value_t = 50)] limit: u32, #[arg(long, default_value_t = 0)] offset: u32, /// Deleted records
     #[arg(long)] trashed: bool, /// Columns to show, comma-separated
     #[arg(long, value_delimiter = ',')] fields: Vec<String> }
-#[derive(Args)] struct DataArgs { /// field=value pairs; custom.key=value for custom fields; field= clears
+#[derive(Args)] pub struct DataArgs { /// field=value pairs; custom.key=value for custom fields; field= clears
     set: Vec<String>, /// JSON object, @file, or - for standard input
     #[arg(long)] data: Option<String> }
 #[derive(Subcommand)] enum Items {
@@ -122,7 +124,7 @@ fn query(q: &[(&str, Option<String>)]) -> String { let s: Vec<String> = q.iter()
 fn split(s: &str) -> Res<(&str, &str)> { s.split_once('=').ok_or_else(|| Fail::Usage(format!("`{s}` isn't field=value"))) }
 
 /// Values typed on a command line are text; the schema says what each field wants ("01" stays "01" in a phone number).
-async fn fields(c: &Client, resource: &str, d: &DataArgs) -> Res<Value> {
+pub async fn fields(c: &Client, resource: &str, d: &DataArgs) -> Res<Value> {
     let mut o = match &d.data { Some(j) => match json_arg(j)? { Value::Object(m) => m, _ => return usage("--data must be a JSON object") }, None => Map::new() };
     if o.is_empty() && d.set.is_empty() { return usage("Nothing to set. Give field=value pairs or --data."); }
     if d.set.is_empty() { return Ok(o.into()); }
@@ -252,6 +254,7 @@ async fn run(cli: Cli) -> Res<()> {
                 print(&c.send(c.request(Method::PATCH, &path).json(&body)).await?, &[]);
             }
         },
+        Cmd::Duplicates { cmd } => duplicates::run(&c, cmd, cli.json).await?,
         Cmd::Agreements { cmd } => agreements::run(&c, cmd, cli.json).await?,
         Cmd::Workflows { cmd } => automate::run(&c, cmd, cli.json).await?,
         Cmd::Approvals { cmd } => automate::approvals(&c, cmd, cli.json).await?,

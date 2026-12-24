@@ -13,7 +13,7 @@ import { RecordTable } from '@/components/records'
 import { UpdatesThread } from '@/components/updates'
 import { Chart } from '@/components/charts'
 import { Everything } from '@/components/agreements/everything'
-import { type Agg, Connections, EventFeed, FilesPanel, Rows, Section, Stats, useAgg, useBase, useFinance, useParam } from '@/components/business'
+import { type Agg, Connections, EventFeed, FilesPanel, Rows, Section, Stats, useAgg, useBase, useFinance, useFollow, useParam } from '@/components/business'
 import { InlineFields } from '@/components/inline-fields'
 import { DocumentsPanel } from '@/components/finance/documents-panel'
 import { Activities } from './activities'
@@ -41,7 +41,7 @@ function Numbers({ id }: { id: string }) {
     {fin.see && series.some((r) => r.value) && <div className="card p-4"><h2 className="mb-2 text-sm">Invoiced per month, excl. tax</h2><Chart title="Invoiced per month" type="bar" format="money" height={180} x="month" rows={series} series={[{ key: 'value', label: 'Invoiced' }]} /></div>}</div>
 }
 export function CompanyPage({ id }: { id: string }) {
-  const q = useRow('companies', id); const c = q.data; const me = useMe().data; const can = useCan(); const edit = can('crm', true); const fin = useFinance(); const router = useRouter(); const [tab, setTab] = useParam('tab', 'overview'); const [contact, setContact] = useParam('contact'); const del = useRemove('companies'); const [ask, setAsk] = useState(false)
+  const q = useRow('companies', id); const c = q.data; useFollow(id, c, (to) => router.replace(`/companies/${to}`)); const me = useMe().data; const can = useCan(); const edit = can('crm', true); const fin = useFinance(); const router = useRouter(); const [tab, setTab] = useParam('tab', 'overview'); const [contact, setContact] = useParam('contact'); const del = useRemove('companies'); const [ask, setAsk] = useState(false)
   if (q.error) return <PageFrame title="Company" crumbs={[{ label: 'Companies', href: '/companies' }]}><ErrorState error={q.error} retry={() => q.refetch()} /></PageFrame>
   if (!c) return <PageFrame title=" "><Rows /></PageFrame>
   const mine: Filter = { field: 'company_id', op: 'eq', value: id }; const site = c.website ? (/^https?:\/\//.test(c.website) ? c.website : `https://${c.website}`) : null; const supplier = c.kind === 'supplier'

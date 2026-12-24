@@ -6,7 +6,7 @@ import { useCan, useList, useRemove, useRow, useSave } from '@/lib/data'
 import { human, money, pct } from '@/lib/format'
 import { Confirm, Drawer, ErrorState, IconButton, PageFrame, Pill, Tabs } from '@/components/ui'
 import { RecordTable, RefPicker } from '@/components/records'
-import { Gate, Rows, Section, useBase, useParam } from '@/components/business'
+import { Gate, Rows, Section, useBase, useFollow, useParam } from '@/components/business'
 import { InlineFields } from '@/components/inline-fields'
 import { NumCell } from './num-cell'
 import { RateMatrix } from './rate-matrix'
@@ -19,7 +19,7 @@ function Bundle({ product, canEdit }: { product: Row; canEdit: boolean }) {
     {canEdit && <RefPicker data-action="finance.products-page.add-a-part" resource="products" placeholder="Add a part" aria-label="Add a part" filter={{ field: 'id', op: 'not_in', value: [product.id, ...ids] }} value={null} onChange={(id) => id && put([...parts, { product_id: id, quantity: 1 }])} />}</Section>
 }
 function ProductDrawer({ id, onClose }: { id: string; onClose: () => void }) {
-  const q = useRow('products', id || null); const p = q.data; const can = useCan()('finance', true); const base = useBase(); const del = useRemove('products'); const [ask, setAsk] = useState(false); const m = p && Number(p.price) ? ((Number(p.price) - Number(p.cost)) / Number(p.price)) * 100 : null
+  const q = useRow('products', id || null); const p = q.data; const [, follow] = useParam('product'); useFollow(id, p, follow); const can = useCan()('finance', true); const base = useBase(); const del = useRemove('products'); const [ask, setAsk] = useState(false); const m = p && Number(p.price) ? ((Number(p.price) - Number(p.cost)) / Number(p.price)) * 100 : null
   return <Drawer data-action="finance.products-page.product" open={!!id} onOpenChange={(v) => !v && onClose()} title={p?.name ?? 'Product'}><header className="flex items-start gap-1 border-b border-line px-5 py-3"><div className="min-w-0 flex-1"><p className="truncate text-lg font-semibold">{p?.name ?? ' '}</p>{p && <p className="text-sm text-ink-2">{money(p.price, base)}{p.unit && ` per ${p.unit}`}{m !== null && ` · ${pct(m, 0)} margin`}</p>}</div>{can && p && <IconButton data-action="finance.products-page.delete-product" label="Delete product" icon={Trash2} onClick={() => setAsk(true)} />}<IconButton data-action="finance.products-page.close" label="Close" icon={X} onClick={onClose} /></header><div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{q.error ? <ErrorState error={q.error} retry={() => q.refetch()} /> : !p ? <Rows /> : <div className="grid gap-6"><InlineFields resource="products" row={p} fields={['name', 'code', ['kind', 'Type'], 'unit', 'price', 'cost', ['tax_id', 'Tax'], 'category', ['job_role_id', 'Done by role'], ['ledger_account_id', 'Ledger account'], 'active', 'description']} /><Bundle key={p.id} product={p} canEdit={can} /></div>}</div><Confirm data-action="finance.products-page.delete-this-product" open={ask} onOpenChange={setAsk} title="Delete this product?" body="It moves to the trash. Documents that already use it don’t change." action="Delete product" loading={del.isPending} onConfirm={() => del.mutate(id, { onSuccess: () => { setAsk(false); onClose() } })} /></Drawer>
 }
 function Products() {

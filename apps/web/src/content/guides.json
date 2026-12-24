@@ -664,7 +664,9 @@
    }
   ],
   "cases": [
-   "bring-data"
+   "bring-data",
+   "duplicates",
+   "import-again"
   ]
  },
  "/ontology": {
@@ -775,6 +777,28 @@
   "steps": [],
   "cases": [
    "approval-workflow"
+  ]
+ },
+ "/duplicates": {
+  "title": "Duplicates",
+  "what": "Records that look like the same client, person, product, deal or project, with the reasons. Merging can be undone for 30 days.",
+  "steps": [
+   {
+    "text": "Every record is compared once a day. Start a comparison yourself after a big change.",
+    "at": "duplicates.scan"
+   },
+   {
+    "text": "Merge two records that you know belong together.",
+    "at": "duplicates.merge-two"
+   },
+   {
+    "text": "Decide what makes two records the same, and whether a double is refused.",
+    "at": "duplicates.tab.rules"
+   }
+  ],
+  "cases": [
+   "duplicates",
+   "bring-data"
   ]
  }
 }

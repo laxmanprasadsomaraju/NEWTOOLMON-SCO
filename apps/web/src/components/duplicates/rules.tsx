@@ -1,0 +1,28 @@
+'use client'
+import { useQuery } from '@tanstack/react-query'
+import { X } from 'lucide-react'
+import { useState } from 'react'
+import { api } from '@/lib/api'
+import { useAction, useResource } from '@/lib/data'
+import { fieldLabel } from '@/lib/duplicates'
+import { cn } from '@/lib/format'
+import { Rows } from '@/components/business'
+import { Button, Checkbox, ErrorState, FormField, IconButton, Select, Switch } from '@/components/ui'
+type Rule = { field: string; how: string; strong: boolean; on: boolean }
+type Rules = { resource: string; label: string; enabled: boolean; on_create: string; fields: Rule[]; defaults: Rule[]; custom_fields: { key: string; name: string }[] }
+const HOW: Record<string, string> = { email: 'Email address', phone: 'Phone number', domain: 'Website or email domain', tax: 'Tax number', code: 'Code, exactly', name: 'Name, roughly', text: 'Text, roughly', same: 'The same value' }
+export function RulesPanel() {
+  const q = useQuery({ queryKey: ['duplicates', 'rules'], queryFn: () => api.get<{ data: Rules[]; can_edit: boolean }>('/duplicates/rules') })
+  if (q.error) return <ErrorState error={q.error} retry={() => q.refetch()} />; if (!q.data) return <Rows n={8} />
+  return <div className="grid max-w-3xl gap-8"><p className="text-sm text-ink-2">What makes two records the same. A strong field is enough by itself; the others only add up.{q.data.can_edit ? '' : ' Admins can change this.'}</p>{q.data.data.map((r) => <Kind key={r.resource} r={r} can={q.data.can_edit} />)}</div>
+}
+function Kind({ r, can }: { r: Rules; can: boolean }) {
+  const [draft, setDraft] = useState<Rule[] | null>(null), [adding, setAdding] = useState<string | null>(null), fields = draft ?? r.fields, res = useResource(r.resource), save = useAction((b: Partial<Rules> & { reset?: boolean }) => api.put(`/duplicates/rules/${r.resource}`, b), ['duplicates'], true)
+  const put = (f: string, c: Partial<Rule>) => setDraft(fields.map((x) => (x.field === f ? { ...x, ...c } : x))), label = (f: string) => r.custom_fields.find((c) => `custom.${c.key}` === f)?.name ?? fieldLabel(f)
+  const more = [...(res?.fields ?? []).filter((f) => ['text', 'long', 'enum', 'ref', 'date', 'num', 'money', 'int'].includes(f.type) && f.of !== 'users').map((f) => ({ value: f.name, label: fieldLabel(f.name) })), ...r.custom_fields.map((c) => ({ value: `custom.${c.key}`, label: c.name, hint: 'Custom field' }))].filter((o) => !fields.some((f) => f.field === o.value))
+  return <section aria-label={r.label} data-item={r.resource}><div className="mb-3 flex flex-wrap items-center gap-3"><h2 className="flex-1 text-base">{r.label}</h2><span className="flex items-center gap-2 text-sm text-ink-2">Look for duplicates<Switch data-action="duplicates.rules.on" label={`Look for duplicate ${r.label.toLowerCase()}`} checked={r.enabled} disabled={!can || save.isPending} onChange={(enabled) => save.mutate({ enabled })} /></span></div>
+    <div className={cn('grid gap-3', !r.enabled && 'opacity-55')}><FormField label="When someone adds one that exists" className="max-w-xs">{(p) => <Select data-action="duplicates.rules.on-create" {...p} disabled={!can || !r.enabled} value={r.on_create} options={[{ value: 'warn', label: 'Warn them' }, { value: 'block', label: 'Refuse it', hint: 'Only when a strong field is the same' }, { value: 'off', label: 'Say nothing' }]} onChange={(v) => v && save.mutate({ on_create: v })} />}</FormField>
+      <ul className="divide-y divide-line border-y border-line">{fields.map((f) => <li key={f.field} data-item={f.field} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-2 text-sm"><Checkbox data-action="duplicates.rules.field" label={`Compare ${label(f.field)}`} checked={f.on} disabled={!can} onChange={(on) => put(f.field, { on })} /><span className={cn('min-w-28 flex-1 font-medium', !f.on && 'text-ink-3')}>{label(f.field)}</span><Select data-action="duplicates.rules.how" aria-label={`How to compare ${label(f.field)}`} className="h-8 w-48" disabled={!can || !f.on} value={f.how} options={Object.entries(HOW).map(([value, l]) => ({ value, label: l }))} onChange={(how) => how && put(f.field, { how, ...(['name', 'text'].includes(how) ? { strong: false } : {}) })} /><label className="flex items-center gap-1.5 text-ink-2"><Checkbox data-action="duplicates.rules.strong" label={`${label(f.field)} is strong`} checked={f.strong} disabled={!can || !f.on || ['name', 'text'].includes(f.how)} onChange={(strong) => put(f.field, { strong })} />Strong</label>{can && <IconButton data-action="duplicates.rules.remove-field" label={`Remove ${label(f.field)}`} onClick={() => setDraft(fields.filter((x) => x !== f))}><X /></IconButton>}</li>)}</ul>
+      {save.error && <p role="alert" className="text-sm text-danger">{save.error.message}</p>}
+      {can && <div className="flex flex-wrap items-center gap-2"><Select data-action="duplicates.rules.add-field" aria-label="Add a field" className="h-7.5 w-44" placeholder="Add a field" value={adding} options={more} onChange={(v) => { if (v) setDraft([...fields, { field: v, how: v.startsWith('custom.') ? 'code' : 'same', strong: false, on: true }]); setAdding(null) }} /><span className="flex-1" />{draft ? <><Button data-action="duplicates.rules.cancel" onClick={() => { setDraft(null); save.reset() }}>Cancel</Button><Button data-action="duplicates.rules.save" variant="primary" loading={save.isPending} onClick={() => save.mutate({ fields }, { onSuccess: () => setDraft(null) })}>Save fields</Button></> : JSON.stringify(r.fields) !== JSON.stringify(r.defaults) && <Button data-action="duplicates.rules.reset" onClick={() => save.mutate({ reset: true })}>Back to the standard rules</Button>}</div>}</div></section>
+}

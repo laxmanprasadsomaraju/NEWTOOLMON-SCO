@@ -8,7 +8,7 @@ import { probability } from '@/lib/pipeline'
 import { Confirm, Drawer, ErrorState, IconButton, TabPanel, Tabs } from '@/components/ui'
 import { UpdatesThread } from '@/components/updates'
 import { Everything } from '@/components/agreements/everything'
-import { Connections, EventFeed, FilesPanel, Rows, useBase, useFinance } from '@/components/business'
+import { Connections, EventFeed, FilesPanel, Rows, useBase, useFinance, useFollow, useParam } from '@/components/business'
 import { InlineFields } from '@/components/inline-fields'
 import { DocumentsPanel } from '@/components/finance/documents-panel'
 import { Activities } from './activities'
@@ -16,7 +16,7 @@ import type { Closing } from './close-deal'
 import { useMoveDeal, usePipelines } from './use-pipeline'
 
 export function DealDrawer({ id, onClose, onCloseDeal }: { id: string; onClose: () => void; onCloseDeal: (c: Closing) => void }) {
-  const q = useRow('deals', id || null); const { stages } = usePipelines(); const move = useMoveDeal(); const del = useRemove('deals'); const can = useCan()('crm', true); const fin = useFinance(); const base = useBase(); const [tab, setTab] = useState('activities'); const [ask, setAsk] = useState(false)
+  const q = useRow('deals', id || null); const [, follow] = useParam('deal'); useFollow(id, q.data, follow); const { stages } = usePipelines(); const move = useMoveDeal(); const del = useRemove('deals'); const can = useCan()('crm', true); const fin = useFinance(); const base = useBase(); const [tab, setTab] = useState('activities'); const [ask, setAsk] = useState(false)
   useEffect(() => setTab('activities'), [id]); const d = q.data; const own = stages.filter((s) => s.pipeline_id === d?.pipeline_id), stage = own.find((s) => s.id === d?.stage_id), at = own.findIndex((x) => x.id === stage?.id)
   const go = (sid: string) => { const s = own.find((x) => x.id === sid); if (!d || !s || s.id === d.stage_id) return; if (s.kind === 'open') move.mutate({ id: d.id, stage_id: s.id }); else onCloseDeal({ deal: d, stage: s }) }
   return <Drawer data-action="crm.deal-drawer.deal" open={!!id} onOpenChange={(v) => !v && onClose()} title={d?.name ?? 'Deal'}>

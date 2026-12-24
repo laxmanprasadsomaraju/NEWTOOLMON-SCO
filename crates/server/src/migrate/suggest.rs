@@ -41,6 +41,8 @@ const TELLS: &[(&str, &[&str])] = &[
     ("time_entries", &["hours", "minutes", "duration", "time_spent", "billable", "timer"]),
 ];
 
+const NAMES: &[(&str, &[&str])] = &[("companies", &["companies", "company", "clients", "customers", "accounts", "suppliers", "organisations", "organizations"]), ("contacts", &["contacts", "people", "leads"]), ("deals", &["deals", "opportunities"]), ("products", &["products", "price_list"])];
+
 /// The field a header most likely means on a resource, `new` when nothing fits.
 fn resource_field(resource: &str, header: &str) -> Option<String> {
     let h = infer::slug(header); let r = registry::get(resource)?;
@@ -79,7 +81,9 @@ pub async fn columns(tx: &mut Tx, t: &Table, target: &str, board: Option<Uuid>) 
 
 fn table_target(t: &Table) -> String {
     let heads: Vec<String> = t.cols.iter().map(|c| infer::slug(&c.name)).collect();
-    TELLS.iter().map(|(r, tells)| (heads.iter().filter(|h| tells.contains(&h.as_str())).count(), r)).filter(|(n, _)| *n >= 2).max_by_key(|(n, _)| *n).map_or("board".into(), |(_, r)| r.to_string())
+    // A file called “clients” that holds a website or a phone number is about clients.
+    let file = infer::slug(&t.name); let named = NAMES.iter().find(|n| n.1.contains(&file.as_str())).map(|n| n.0); let reach = heads.iter().any(|h| ["email", "e_mail", "phone", "telephone"].contains(&h.as_str()));
+    TELLS.iter().map(|(r, tells)| { let n = heads.iter().filter(|h| tells.contains(&h.as_str())).count(); (if named == Some(*r) && (n > 0 || reach) { n + 2 } else { n }, r) }).filter(|(n, _)| *n >= 2).max_by_key(|(n, _)| *n).map_or("board".into(), |(_, r)| r.to_string())
 }
 
 /// Types the untyped columns from a sample of rows, fills in suggestions and opens the job for review.

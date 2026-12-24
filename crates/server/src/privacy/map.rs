@@ -56,7 +56,7 @@ fn t(name: &'static str, label: &'static str, rows: Rows, cols: &'static str) ->
 }
 
 /// Lists, settings and counters that aren't about people.
-pub const NOTHING: &[&str] = &["counters", "exchange_rates", "taxes", "ledger_accounts", "job_roles", "work_types", "holidays", "pipelines", "deal_stages", "link_types", "rate_cards", "file_orphans", "restricted_records"];
+pub const NOTHING: &[&str] = &["counters", "exchange_rates", "taxes", "ledger_accounts", "job_roles", "work_types", "holidays", "pipelines", "deal_stages", "link_types", "rate_cards", "file_orphans", "restricted_records", "duplicate_index", "duplicate_keys"];
 /// Added to tenant tables by `std()`, so not repeated in every line below.
 pub const STANDARD: &[(&str, K)] = &[("custom", K::Json), ("created_by", K::User)];
 
@@ -119,7 +119,7 @@ pub static MAP: LazyLock<Vec<Table>> = LazyLock::new(|| { use Rows::*; vec![
     t("rates", "Rates", Scrub, "user_id:user"),
     t("budget_targets", "Targets", Scrub, "scope user_id:user metric"),
     // ── money ──
-    t("documents", "Quotes, invoices and other financial documents", Scrub, "kind number title:text status contact_id:contact currency intro:text terms:text reference:text owner_id:user approved_by:user accepted_by_name:text kept_contact:text"),
+    t("documents", "Quotes, invoices and other financial documents", Scrub, "kind number title:text status contact_id:contact currency intro:text terms:text reference:text owner_id:user approved_by:user accepted_by_name:text kept_contact:text kept_company:json"),
     t("document_lines", "Document lines", Scrub, "section:text name:text description:text unit"),
     t("payments", "Payments", Scrub, "method reference:text"),
     t("expenses", "Expenses", Clear("note = null"), "name:text user_id:who currency category status note:own"),
@@ -178,6 +178,10 @@ pub static MAP: LazyLock<Vec<Table>> = LazyLock::new(|| { use Rows::*; vec![
     t("import_jobs", "Imports", Scrub, "source name:text status mapping:json stats errors:json kind tables:json people:json"),
     t("import_rows", "Rows waiting to be imported", DropMentions, "data:json"),
     t("external_ids", "Ids in the tool data came from", DropMentions, "source external_type external_id:text object_type"),
+    // Reasons say which fields are alike, not what is in them.
+    t("duplicate_rules", "Rules for finding duplicates", Scrub, "object_type on_create fields updated_by:user"),
+    t("duplicate_pairs", "Possible duplicates", Scrub, "object_type level reasons dismissed_by:user"),
+    t("merges", "Merged records", Delete, "object_type from_id:about into_id:contact title:text moves:json before:json undone_by:user"),
     // ── privacy ──
     t("privacy_requests", "Privacy requests", Clear("subject_email = null, subject_name = null, message = null, decision = null, custom = '{}'"), "kind subject_email:email subject_name:own place message:own status source decision:own"),
     t("privacy_codes", "Confirmation codes", Scrub, "email:addr email_hash:secret code_hash:secret tokens:secret"),

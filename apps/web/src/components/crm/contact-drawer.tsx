@@ -6,12 +6,12 @@ import { useCan, useRemove, useRow } from '@/lib/data'
 import { Avatar, Confirm, Drawer, ErrorState, IconButton, TabPanel, Tabs } from '@/components/ui'
 import { RecordTable } from '@/components/records'
 import { UpdatesThread } from '@/components/updates'
-import { Connections, FilesPanel, Rows } from '@/components/business'
+import { Connections, FilesPanel, Rows, useFollow, useParam } from '@/components/business'
 import { InlineFields } from '@/components/inline-fields'
 import { useRouter } from 'next/navigation'
 import { Activities } from './activities'
 export function ContactDrawer({ id, onClose }: { id: string; onClose: () => void }) {
-  const q = useRow('contacts', id || null); const c = q.data; const can = useCan()('crm', true); const del = useRemove('contacts'); const [tab, setTab] = useState('activities'); const [ask, setAsk] = useState(false); const router = useRouter()
+  const q = useRow('contacts', id || null); const c = q.data; const [, follow] = useParam('contact'); useFollow(id, c, follow); const can = useCan()('crm', true); const del = useRemove('contacts'); const [tab, setTab] = useState('activities'); const [ask, setAsk] = useState(false); const router = useRouter()
   useEffect(() => setTab('activities'), [id])
   return <Drawer data-action="crm.contact-drawer.contact" open={!!id} onOpenChange={(v) => !v && onClose()} title={c?.name ?? 'Contact'}>
     <header className="flex items-center gap-2 border-b border-line px-5 py-3">{c && <Avatar name={c.name} size={36} />}<div className="min-w-0 flex-1"><p className="truncate text-lg font-semibold">{c?.name ?? ' '}</p>{c && <p className="truncate text-sm text-ink-2">{c.position}{c.position && c.company_id && ' at '}{c.company_id && <Link data-action="crm.contact-drawer.open-companies" href={`/companies/${c.company_id}`} className="text-accent hover:underline">{c._labels?.company_id}</Link>}</p>}</div>{c?.email && <IconButton data-action="crm.contact-drawer.email" label={`Email ${c.name}`} icon={Mail} onClick={() => window.location.assign(`mailto:${c.email}`)} />}{c?.phone && <IconButton data-action="crm.contact-drawer.call" label={`Call ${c.phone}`} icon={Phone} onClick={() => window.location.assign(`tel:${c.phone}`)} />}{can && c && <IconButton data-action="crm.contact-drawer.delete-contact" label="Delete contact" icon={Trash2} onClick={() => setAsk(true)} />}<IconButton data-action="crm.contact-drawer.close" label="Close" icon={X} onClick={onClose} /></header>

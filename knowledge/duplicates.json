@@ -1,0 +1,52 @@
+{
+ "features": [
+  {
+   "id": "duplicates",
+   "name": "Finding, merging and unmerging duplicates",
+   "depends_on": [
+    "registry",
+    "tenancy",
+    "events",
+    "crm"
+   ],
+   "code": [
+    "crates/core/src/dedupe.rs",
+    "crates/server/src/duplicates",
+    "crates/server/migrations/0016_duplicates.sql"
+   ],
+   "routes": [
+    "/duplicates*"
+   ],
+   "tables": [
+    "duplicate_rules",
+    "duplicate_index",
+    "duplicate_keys",
+    "duplicate_pairs",
+    "merges"
+   ],
+   "tests": [
+    "crates/server/tests/duplicates.rs",
+    "crates/server/tests/duplicates_import.rs"
+   ]
+  },
+  {
+   "id": "ui-duplicates",
+   "name": "Duplicates screen and the warning on create",
+   "depends_on": [
+    "duplicates",
+    "ui-kit-platform"
+   ],
+   "code": [
+    "apps/web/src/components/duplicates",
+    "apps/web/src/lib/duplicates.ts",
+    "apps/web/src/app/(app)/(main)/duplicates"
+   ],
+   "routes": [],
+   "tables": [],
+   "tests": [
+    "apps/web/src/lib/duplicates.test.ts",
+    "apps/web/e2e/duplicates.cjs"
+   ]
+  }
+ ]
+}

@@ -2597,6 +2597,7 @@
 {"id":"time.rules.save","kind":"button","label":"Save rules","pages":["/time"]},
 {"id":"time.rules.save-reminder","kind":"button","label":"Save reminder","pages":["/time"]},
 {"id":"time.rules.shortest","kind":"field","label":"Shortest entry","pages":["/time"]},
+{"id":"time.rules.view","kind":"switch","label":"Ways to fill it in","pages":["/time"]},
 {"id":"time.rules.who","kind":"switch","label":"Who","pages":["/time"]},
 {"id":"time.rules.year","kind":"button","label":"","pages":["/time"]},
 {"id":"time.sheets.approve","kind":"button","label":"Approve","pages":["/time"]},

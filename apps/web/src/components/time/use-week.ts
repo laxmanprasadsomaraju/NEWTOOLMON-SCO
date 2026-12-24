@@ -22,3 +22,5 @@ export function useCell(user: string, start: string) {
     onSettled: () => { if (qc.isMutating({ predicate: (m) => m.options.scope?.id === `cells-${user}` }) <= 1) for (const x of AFFECTED) void qc.invalidateQueries({ queryKey: [x] }) },
   })
 }
+/** The person's own time zone, which may not be the one of this device. */
+export const useZone = () => useQuery({ queryKey: ['time_policies', 'mine'], staleTime: 60_000, queryFn: () => api.get<{ timezone: string }>('/time/policy') }).data?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone

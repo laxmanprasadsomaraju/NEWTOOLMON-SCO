@@ -18,6 +18,8 @@ const run = async () => {
   const b = await chromium.launch(), people = {}
   const fresh = async (o = {}) => { const c = await b.newContext({ viewport: { width: 1360, height: 860 }, acceptDownloads: true, ...o }); c.setDefaultTimeout(10000); const p = await c.newPage(); p.bad = []; p.on('pageerror', (e) => p.bad.push(e.message)); p.on('response', (r) => r.status() >= 500 && r.url().startsWith(d.url) && p.bad.push(`${r.status()} ${r.url()}`)); p.on('console', (m) => /Content Security Policy/.test(m.text()) && p.bad.push(m.text().slice(0, 200))); return p }
   const page = async (who) => { if (!people[who]) { const p = await fresh(); if (d[who]) { await signIn(p, d[who]); await p.waitForURL(/home|portal/) } people[who] = p } return people[who] }
+  // An earlier run's organisation may still hold the domain; its sign-in page would offer single sign-on to everybody here.
+  if (db) sql("update core.org_domains set verified_at = null where domain = 'example.com'")
   if (db) provider = await idp.start(port, () => someone)
   for (const s of steps) {
     let p
@@ -57,7 +59,7 @@ step('a lost device is signed out', 'owner', async (p, _, page) => {
 })
 if (db) {
   step('a domain shows the record to add', 'owner', async (p) => {
-    sql("update core.org_domains set verified_at = null where domain = 'example.com'"); await open(p, 'sign-in'); await act(p, 'settings.protection.sign-in.domain').fill('Example.COM'); await act(p, 'settings.protection.sign-in.add-domain').click(); await p.getByText('Waiting for the record').waitFor(); is((await p.getByLabel('Value of the record').inputValue()).startsWith('keystead-verify='), 'no record'); await fits(p)
+    await open(p, 'sign-in'); await act(p, 'settings.protection.sign-in.domain').fill('Example.COM'); await act(p, 'settings.protection.sign-in.add-domain').click(); await p.getByText('Waiting for the record').waitFor(); is((await p.getByLabel('Value of the record').inputValue()).startsWith('keystead-verify='), 'no record'); await fits(p)
     sql(`update core.org_domains set verified_at = now() where domain = 'example.com' and org_id = '${(await api(p, 'GET', '/auth/me')).org.id}'`); await p.reload(); await p.getByText('Verified', { exact: true }).waitFor()
   })
   step('a provider is connected, tested and switched on', 'owner', async (p) => {

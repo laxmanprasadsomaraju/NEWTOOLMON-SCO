@@ -14,10 +14,11 @@ export function Login({ next, org, problem }: { next?: string; /** Short name of
   const [email, setEmail] = useState(''), [password, setPassword] = useState(''), [code, setCode] = useState(''), [second, setSecond] = useState(false), [tried, setTried] = useState(false), [found, setFound] = useState<Found | null>(null), [byPassword, setByPassword] = useState(false), [keys, setKeys] = useState(false); const codeRef = useRef<HTMLInputElement>(null)
   // A full page load, so nothing cached for a previous person survives.
   const done = () => location.assign(safeNext(next)), domain = email.split('@')[1]?.trim().toLowerCase() ?? '', theirs = found && found.for === domain ? found.name : null
+  const wall = (e: unknown) => { if (e instanceof ApiError && e.code === 'sso_required') setByPassword(false) }
   const go = useMutation({
-    meta: { quiet: true }, mutationFn: () => api.post('/auth/login', { email, password, ...(second ? { code: code.trim() } : {}) }), onSuccess: done, onError: (e) => { if (e instanceof ApiError && e.field === 'code') setSecond(true); else setSecond(false) },
+    meta: { quiet: true }, mutationFn: () => api.post('/auth/login', { email, password, ...(second ? { code: code.trim() } : {}) }), onSuccess: done, onError: (e) => { wall(e); if (e instanceof ApiError && e.field === 'code') setSecond(true); else setSecond(false) },
   })
-  const key = useMutation({ meta: { quiet: true }, mutationFn: async () => api.post('/auth/passkey', await askPasskey()), onSuccess: done })
+  const key = useMutation({ meta: { quiet: true }, mutationFn: async () => api.post('/auth/passkey', await askPasskey()), onSuccess: done, onError: wall })
   const sso = useMutation({ meta: { quiet: true }, mutationFn: (slug?: string) => leave('/auth/sso/start', { next: safeNext(next), ...(slug ? { org: slug } : { email }) }) })
   const look = async () => { if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim()) || found?.for === domain) return; const r = await api.post<{ name: string | null }>('/auth/sso/discover', { email: email.trim() }).catch(() => null); if (r) setFound({ for: domain, name: r.name }) }
   useEffect(() => { if (second) codeRef.current?.focus() }, [second]); useEffect(() => setKeys(hasPasskeys()), [])

@@ -188,3 +188,9 @@ Imports and column changes run in full inside a transaction that is never commit
 
 ## [2026-12-24] lookups | Computed values enter SQL as one typed object
 Formulas and lookups exist only in Rust. For questions they are worked out for the whole board with the reader's rights, put in a transaction setting and read once by the query, so grouping and filtering use the same SQL as stored columns and nothing stored can go stale.
+
+## [2026-12-24] engine | Postgres doesn't compile our statements
+The connections of the engine run with `jit` off. The counting statement behind the ontology has some 70 branches, and once a few tables were large its estimate crossed the threshold: Postgres spent 15 seconds compiling what ran in a third of a second.
+
+## [2026-12-24] ontology | The designer writes the same steps an agent would
+Every gesture in the designer is one step of `POST /model`, previewed first when values are already there. Where a card sits is kept in the browser: it is how one person likes to look at the model, and says nothing about it.

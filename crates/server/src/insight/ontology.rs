@@ -107,7 +107,7 @@ fn json_ld(o: &Value, base: &str) -> Value {
         if let Some(p) = t["parent"].as_str() { c["rdfs:subClassOf"] = json!({"@id": id(p.into())}); }
         if t["synonyms"].as_array().is_some_and(|x| !x.is_empty()) { c["skos:altLabel"] = t["synonyms"].clone(); }
         graph.push(c);
-        for p in t["properties"].as_array().into_iter().flatten().filter(|p| !matches!(p["type"].as_str(), Some("ref" | "refs" | "relation" | "record"))) {
+        for p in t["properties"].as_array().into_iter().flatten().filter(|p| !matches!(p["type"].as_str(), Some("ref" | "refs" | "relation" | "record" | "object"))) {
             let range = match p["type"].as_str().unwrap_or_default() { "int" => "xsd:integer", "num" | "money" | "pct" | "number" | "rating" | "progress" => "xsd:decimal", "date" => "xsd:date", "datetime" => "xsd:dateTime", "bool" | "checkbox" => "xsd:boolean", _ => "xsd:string" };
             graph.push(json!({"@id": id(format!("{key}.{}", s(&p["key"]))), "@type": "owl:DatatypeProperty", "rdfs:label": p["name"], "rdfs:domain": {"@id": id(key.clone())}, "rdfs:range": {"@id": range}}));
         }

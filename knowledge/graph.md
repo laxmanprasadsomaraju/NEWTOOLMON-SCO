@@ -44,6 +44,8 @@ graph LR
   metrics["Certified metrics"]
   ontology["Ontology & links"]
   own-objects["A place for the records of user-defined types"]
+  data-model["Data model as a document, templates and history"]
+  lookups["Lookups and roll-ups across links"]
   object-graph["Object graph"]
   duplicates["Finding, merging and unmerging duplicates"]
   ui-duplicates["Duplicates screen and the warning on create"]
@@ -251,6 +253,12 @@ graph LR
   own-objects --> ontology
   own-objects --> boards
   own-objects --> column_types
+  data-model --> own-objects
+  data-model --> custom-fields
+  data-model --> column_types
+  lookups --> boards
+  lookups --> column_types
+  lookups --> registry
   object-graph --> ontology
   duplicates --> registry
   duplicates --> tenancy
@@ -538,9 +546,9 @@ graph LR
 | **One template to many, public forms** (`bulk-and-forms`) | agreement-send | — | `crates/server/src/agreements/bulk.rs` |
 | **Rooms for clients** (`rooms`) | agreements, files | ui-rooms | `crates/server/src/agreements/rooms.rs` |
 | **Everything about one record** (`context`) | ontology, agreements | ui-everything | `crates/server/src/agreements/context.rs` |
-| **Column types & values** (`column_types`) | filters | formulas, boards, items, schedule, forms, own-objects | `crates/core/src/columns.rs`<br>`crates/core/src/value.rs`<br>`crates/core/src/matching.rs` |
+| **Column types & values** (`column_types`) | filters | formulas, boards, items, schedule, forms, own-objects, data-model, lookups | `crates/core/src/columns.rs`<br>`crates/core/src/value.rs`<br>`crates/core/src/matching.rs` |
 | **Formula engine** (`formulas`) | column_types | boards, items | `crates/core/src/formula.rs` |
-| **Boards, groups, columns, views & templates** (`boards`) | tenancy, events, registry, column_types, formulas | items, schedule, agile, files, forms, search, own-objects, demo, client-portal, import | `crates/server/src/boards/mod.rs`<br>`crates/server/src/boards/model.rs`<br>`crates/server/src/boards/board.rs`<br>`crates/server/src/boards/groups.rs`<br>`crates/server/src/boards/column.rs`<br>`crates/server/src/boards/views.rs`<br>`crates/server/src/boards/templates.rs` |
+| **Boards, groups, columns, views & templates** (`boards`) | tenancy, events, registry, column_types, formulas | items, schedule, agile, files, forms, search, own-objects, lookups, demo, client-portal, import | `crates/server/src/boards/mod.rs`<br>`crates/server/src/boards/model.rs`<br>`crates/server/src/boards/board.rs`<br>`crates/server/src/boards/groups.rs`<br>`crates/server/src/boards/column.rs`<br>`crates/server/src/boards/views.rs`<br>`crates/server/src/boards/templates.rs` |
 | **Items, subitems, links & bulk edits** (`items`) | boards, column_types, formulas, events, filters, schedule | agile, board_export, files, forms, search | `crates/server/src/boards/items.rs`<br>`crates/server/src/boards/compute.rs`<br>`crates/server/src/boards/query.rs`<br>`crates/server/src/boards/links.rs`<br>`crates/server/src/boards/transfer.rs` |
 | **Timelines, dependencies & baselines** (`schedule`) | boards, column_types | items | `crates/core/src/schedule.rs`<br>`crates/server/src/boards/schedule.rs` |
 | **Sprints & flow reports** (`agile`) | items, boards, events, registry | — | `crates/server/src/boards/agile.rs` |
@@ -565,14 +573,16 @@ graph LR
 | **Recurring rules** (`recurring`) | documents | ui-recurring | `crates/server/src/business/recurring.rs`<br>`crates/server/src/business/recur.rs`<br>`crates/server/src/business/jobs.rs` |
 | **Reports & targets** (`reports`) | time, expenses, payments, retainers, projects, planner | saved-reports, alerts, ui-projects, ui-reports, ui-dashboards | `crates/server/src/business/reports/mod.rs`<br>`crates/server/src/business/reports/work.rs`<br>`crates/server/src/business/reports/money.rs`<br>`crates/server/src/business/reports/sales.rs`<br>`crates/server/src/business/reports/targets.rs` |
 | **Saved, shared and emailed reports** (`saved-reports`) | query, reports, email, registry | ui-reports | `crates/server/src/insight/saved.rs`<br>`crates/server/migrations/0012_saved_reports.sql` |
-| **Query engine** (`query`) | registry, filters | saved-reports, metrics, ontology, dashboards, ui-dashboards, ui-goals | `crates/server/src/insight/query.rs`<br>`crates/server/src/insight/fields.rs` |
+| **Query engine** (`query`) | registry, filters | saved-reports, metrics, ontology, dashboards, ui-dashboards, ui-goals | `crates/server/src/insight/query.rs`<br>`crates/server/src/insight/fields.rs`<br>`crates/server/src/insight/late.rs` |
 | **Certified metrics** (`metrics`) | query, documents, crm, time | ui-dashboards, ui-goals, ui-ontology | `crates/server/src/insight/metrics.rs` |
 | **Ontology & links** (`ontology`) | registry, query | context, own-objects, object-graph, ui-ontology | `crates/server/src/insight/ontology.rs`<br>`crates/server/src/insight/links.rs` |
-| **A place for the records of user-defined types** (`own-objects`) | ontology, boards, column_types | — | `crates/server/src/insight/home.rs` |
+| **A place for the records of user-defined types** (`own-objects`) | ontology, boards, column_types | data-model | `crates/server/src/insight/home.rs`<br>`crates/server/src/insight/props.rs`<br>`crates/server/src/insight/sync.rs` |
+| **Data model as a document, templates and history** (`data-model`) | own-objects, custom-fields, column_types | — | `crates/server/src/insight/model.rs`<br>`crates/server/src/insight/models.json`<br>`crates/server/migrations/0020_schema.sql` |
+| **Lookups and roll-ups across links** (`lookups`) | boards, column_types, registry | — | `crates/server/src/boards/lookup.rs` |
 | **Object graph** (`object-graph`) | ontology | ui-ontology | `crates/server/src/insight/graph.rs` |
 | **Finding, merging and unmerging duplicates** (`duplicates`) | registry, tenancy, events, crm | ui-duplicates, import | `crates/core/src/dedupe.rs`<br>`crates/server/src/duplicates`<br>`crates/server/migrations/0016_duplicates.sql` |
 | **Duplicates screen and the warning on create** (`ui-duplicates`) | duplicates, ui-kit-platform | — | `apps/web/src/components/duplicates`<br>`apps/web/src/lib/duplicates.ts`<br>`apps/web/src/app/(app)/(main)/duplicates` |
-| **Resource registry & generic CRUD** (`registry`) | tenancy, events, filters | agreements, boards, agile, files, search, crm, projects, people, saved-reports, query, ontology, duplicates, dashboards, goals, personal, visibility, docs, custom-fields, openapi, automations, workflows, recurring-items, import, agent-tools, cli, ui-board-core, ui-board-index, ui-business-kit, ui-kit-platform, ui-browse | `crates/core/src/registry.rs`<br>`crates/server/src/crud.rs`<br>`crates/server/src/hooks.rs` |
+| **Resource registry & generic CRUD** (`registry`) | tenancy, events, filters | agreements, boards, agile, files, search, crm, projects, people, saved-reports, query, ontology, lookups, duplicates, dashboards, goals, personal, visibility, docs, custom-fields, openapi, automations, workflows, recurring-items, import, agent-tools, cli, ui-board-core, ui-board-index, ui-business-kit, ui-kit-platform, ui-browse | `crates/core/src/registry.rs`<br>`crates/server/src/crud.rs`<br>`crates/server/src/hooks.rs` |
 | **Tenant isolation & permissions** (`tenancy`) | — | boards, money, duplicates, registry, events, auth, account, access-bundles, organisation, visibility, email, personal-data-map, privacy-places, sealed-secrets, security-policy, operations, import, mcp, content-cms | `crates/server/src/ctx.rs`<br>`crates/core/src/caps.rs` |
 | **Event spine** (`events`) | tenancy | boards, items, agile, files, documents, duplicates, registry, organisation, updates, activity, automations, webhooks, privacy-person, security-log, import | `crates/server/src/events.rs` |
 | **Filter language** (`filters`) | — | column_types, items, query, registry, share, automations, ui-board-core, ui-kit-platform | `crates/core/src/filter.rs`<br>`crates/server/src/sqlfilter.rs` |
@@ -598,7 +608,7 @@ graph LR
 | **Activity feed & realtime stream** (`activity`) | events, visibility, auth | webhooks, ui-home, ui-browse | `crates/server/src/platform/feed.rs` |
 | **Docs, versions & conflict detection** (`docs`) | registry, rich-text | share, automations, ui-docs, ui-canvas | `crates/server/src/platform/docs.rs` |
 | **Public share links** (`share`) | visibility, notifications, rate-limits, docs, filters | demo, client-portal, ui-docs, ui-dashboards | `crates/server/src/platform/share.rs` |
-| **Custom field validation** (`custom-fields`) | registry | ui-custom-fields | `crates/server/src/platform/custom.rs` |
+| **Custom field validation** (`custom-fields`) | registry | data-model, ui-custom-fields | `crates/server/src/platform/custom.rs` |
 | **OpenAPI description** (`openapi`) | registry | — | `crates/server/src/platform/openapi.rs` |
 | **Safe requests to user-supplied addresses** (`egress`) | — | signing-provider, alerts, webhooks | `crates/server/src/egress.rs` |
 | **Automations** (`automations`) | events, filters, visibility, notifications, email, updates, docs, registry, webhooks, rate-limits | workflows, alerts, recurring-items, ui-automations | `crates/server/src/automation/mod.rs`<br>`crates/server/src/automation/catalog.rs`<br>`crates/server/src/automation/validate.rs`<br>`crates/server/src/automation/engine.rs`<br>`crates/server/src/automation/actions.rs`<br>`crates/server/src/automation/worker.rs`<br>`crates/server/src/automation/items.rs` |

@@ -179,3 +179,12 @@ The interface has no hue of its own: black is the action and the place you are, 
 
 ## [2026-12-24] tokens | A backup token does one thing
 Ordinary tokens still can't take everything at once. An owner can make one that downloads the full export and opens nothing else, so a scheduled backup doesn't hold a key to the data.
+
+## [2026-12-24] data-model | A property and its columns are matched by key and only differences travel
+Boards keep their own copy of each definition, so everything that reads columns works unchanged. A change is passed on as what differs, never as the whole definition, so a table keeps its widths, order and colours of its own.
+
+## [2026-12-24] data-model | A preview is the real thing, rolled back
+Imports and column changes run in full inside a transaction that is never committed, and the history rows they wrote are the answer. There is no second code path that could disagree about what will happen.
+
+## [2026-12-24] lookups | Computed values enter SQL as one typed object
+Formulas and lookups exist only in Rust. For questions they are worked out for the whole board with the reader's rights, put in a transaction setting and read once by the query, so grouping and filtering use the same SQL as stored columns and nothing stored can go stale.

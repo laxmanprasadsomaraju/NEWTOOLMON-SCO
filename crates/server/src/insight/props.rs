@@ -101,24 +101,25 @@ async fn currency(tx: &mut Tx) -> Result<String> { Ok(sqlx::query_scalar("select
 /// What a column says about the property it holds, without the key.
 pub async fn from_column(tx: &mut Tx, c: &Column) -> Result<Value> {
     let set = &c.settings; let mut p = json!({"name": c.name});
-    let mut take = |keys: &[(&str, &str)]| for (from, to) in keys { let v = &set[*from]; if !v.is_null() && *v != "" && *v != false { p[*to] = v.clone(); } };
-    let rule: &[(&str, &str)] = &[("pattern", "pattern"), ("pattern_hint", "hint")]; take(&[("default", "default")]);
+    fn copy(set: &Value, p: &mut Value, keys: &[(&str, &str)]) { for (from, to) in keys { let v = &set[*from]; if !v.is_null() && *v != "" && *v != false { p[*to] = v.clone(); } } }
+    macro_rules! take { ($k:expr) => { copy(set, &mut p, $k) } }
+    let rule: &[(&str, &str)] = &[("pattern", "pattern"), ("pattern_hint", "hint")]; take!(&[("default", "default")]);
     let ty = match c.ty {
-        T::Text => { take(rule); "text" } T::LongText => { take(rule); "long" } T::Link => { take(rule); "link" } T::Email => { take(rule); "email" } T::Phone => { take(rule); "phone" }
+        T::Text => { take!(rule); "text" } T::LongText => { take!(rule); "long" } T::Link => { take!(rule); "link" } T::Email => { take!(rule); "email" } T::Phone => { take!(rule); "phone" }
         T::Number => {
-            take(&[("min", "min"), ("max", "max"), ("decimals", "decimals")]); let u = s(set, "unit");
-            if u == "%" { "pct" } else if u.len() == 3 && u.bytes().all(|b| b.is_ascii_uppercase()) { if u != currency(tx).await? { take(&[("unit", "unit")]); } "money" } else { take(&[("unit", "unit")]); "num" }
+            take!(&[("min", "min"), ("max", "max"), ("decimals", "decimals")]); let u = s(set, "unit");
+            if u == "%" { "pct" } else if u.len() == 3 && u.bytes().all(|b| b.is_ascii_uppercase()) { if u != currency(tx).await? { take!(&[("unit", "unit")]); } "money" } else { take!(&[("unit", "unit")]); "num" }
         }
-        T::Date => { take(&[("min", "min"), ("max", "max")]); if set["with_time"] == true { "datetime" } else { "date" } }
-        T::Checkbox => "bool", T::Tags => "tags", T::Location => "location", T::File => "file", T::Rating => { if set["max"] != 5 { take(&[("max", "max")]); } "rating" } T::People => { if set["multiple"] != false { p["multiple"] = true.into(); } "people" }
-        T::Status | T::Dropdown => { take(&[("options", "options"), ("multiple", "multiple")]); if c.ty == T::Dropdown && set["multiple"] != true { p["column"] = "dropdown".into(); } p["of"] = columns::options(set).iter().map(|o| o["label"].clone()).collect(); "enum" }
-        T::Record => { take(&[("resource", "of"), ("on_delete", "on_delete")]); if set["multiple"] != false { p["multiple"] = true.into(); } "record" }
+        T::Date => { take!(&[("min", "min"), ("max", "max")]); if set["with_time"] == true { "datetime" } else { "date" } }
+        T::Checkbox => "bool", T::Tags => "tags", T::Location => "location", T::File => "file", T::Rating => { if set["max"] != 5 { take!(&[("max", "max")]); } "rating" } T::People => { if set["multiple"] != false { p["multiple"] = true.into(); } "people" }
+        T::Status | T::Dropdown => { take!(&[("options", "options"), ("multiple", "multiple")]); if c.ty == T::Dropdown && set["multiple"] != true { p["column"] = "dropdown".into(); } p["of"] = columns::options(set).iter().map(|o| o["label"].clone()).collect(); "enum" }
+        T::Record => { take!(&[("resource", "of"), ("on_delete", "on_delete")]); if set["multiple"] != false { p["multiple"] = true.into(); } "record" }
         T::Relation => match home_type(tx, &ids(&set["board_ids"])).await? {
-            Some(k) => { take(&[("on_delete", "on_delete")]); if set["multiple"] != false { p["multiple"] = true.into(); } p["of"] = k.into(); "object" }
+            Some(k) => { take!(&[("on_delete", "on_delete")]); if set["multiple"] != false { p["multiple"] = true.into(); } p["of"] = k.into(); "object" }
             None => { p["settings"] = json!({"board_ids": set["board_ids"], "multiple": set["multiple"], "on_delete": set["on_delete"]}); "relation" }
         },
-        T::Mirror => { take(&[("relation_column", "through"), ("source_column", "field"), ("filter", "filter")]); p["agg"] = if s(set, "agg").is_empty() { json!("list") } else { set["agg"].clone() }; "lookup" }
-        T::Formula => { p["expression"] = set["expression"].clone(); if set["format"] != "auto" { take(&[("format", "format")]); } "formula" }
+        T::Mirror => { take!(&[("relation_column", "through"), ("source_column", "field"), ("filter", "filter")]); p["agg"] = if s(set, "agg").is_empty() { json!("list") } else { set["agg"].clone() }; "lookup" }
+        T::Formula => { p["expression"] = set["expression"].clone(); if set["format"] != "auto" { take!(&[("format", "format")]); } "formula" }
         t => { let mut x = set.clone(); if let Some(m) = x.as_object_mut() { m.shift_remove("default"); } if x.as_object().is_some_and(|m| !m.is_empty()) { p["settings"] = x; } t.key() }
     };
     p["type"] = ty.into(); if c.required { p["required"] = true.into(); } if c.uniq { p["unique"] = true.into(); } if let Some(d) = c.description.as_deref().filter(|d| !d.is_empty()) { p["description"] = d.into(); }

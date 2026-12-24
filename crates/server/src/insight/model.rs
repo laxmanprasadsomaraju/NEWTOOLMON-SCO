@@ -160,7 +160,7 @@ impl Run {
                     if f["options"].is_array() && f["of"].is_null() && let Some(m) = base.as_object_mut() { m.shift_remove("of"); }
                     for (k, v) in f.as_object().into_iter().flatten() { base[k] = v.clone(); } next = base;
                 }
-                if s(&next, "type") == "relation" { let l: Vec<Uuid> = boards::ids(&next["settings"]["board_ids"]); let l: Vec<Uuid> = sqlx::query_scalar("select id from boards where id = any($1) and deleted_at is null").bind(l).fetch_all(&mut *tx.c).await?; next["settings"]["board_ids"] = json!(l); }
+                if s(&next, "type") == "relation" { let l: Vec<Uuid> = boards::model::ids(&next["settings"]["board_ids"]); let l: Vec<Uuid> = sqlx::query_scalar("select id from boards where id = any($1) and deleted_at is null").bind(l).fetch_all(&mut *tx.c).await?; next["settings"]["board_ids"] = json!(l); }
                 // Formulas and lookups come in the second round, when what they read is there.
                 if !all && props::computed(&next) { continue; }
                 match had { Some(i) => out[i] = next, None => out.push(next) }

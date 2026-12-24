@@ -11,7 +11,7 @@ pub const COLUMN: &str = "to_jsonb(c) - 'org_id' - 'custom' - 'deleted_at'";
 /// Names items already use for their own fields; a column can't take them as its key.
 pub const RESERVED: &[&str] = &["id", "name", "group_id", "parent_id", "created_at", "updated_at", "created_by", "updated_by", "position", "seq", "sprint_id", "board_id"];
 
-async fn one(tx: &mut Tx, id: Uuid) -> Result<Value> { Ok(sqlx::query_scalar(&format!("select {COLUMN} from columns c where id = $1")).bind(id).fetch_one(&mut *tx.c).await?) }
+pub async fn one(tx: &mut Tx, id: Uuid) -> Result<Value> { Ok(sqlx::query_scalar(&format!("select {COLUMN} from columns c where id = $1")).bind(id).fetch_one(&mut *tx.c).await?) }
 async fn home(tx: &mut Tx, id: Uuid) -> Result<(Board, Column)> {
     let b: Option<Uuid> = sqlx::query_scalar("select board_id from columns where id = $1 and deleted_at is null").bind(id).fetch_optional(&mut *tx.c).await?;
     let b = Board::load(tx, b.ok_or_else(|| not_found("column"))?).await.map_err(|_| not_found("column"))?;

@@ -35,7 +35,7 @@ pub async fn board_fields(tx: &mut Tx, board: Uuid, cols: &[(String, String, Val
     let keys: Vec<String> = cols.iter().map(|c| c.0.clone()).collect(); let mut got = lookup::whole_board(tx, board, &keys).await?; let mut out = HashMap::new();
     for (k, name, set) in cols {
         // Nothing to go by on an empty board: a total of it is still 0, unless the formula was never written.
-        let blank = set["expression"].as_str().is_some_and(|e| e.trim().is_empty()) || set["relation_column"] == ""; let empty = if numeric == Some(k) && !blank { Ty::Num } else { Ty::Text };
+        let blank = ["expression", "relation_column", "source_column"].iter().all(|k| set[*k].as_str().unwrap_or("").trim().is_empty()); let empty = if numeric == Some(k) && !blank { Ty::Num } else { Ty::Text };
         let t = publish(tx, &slot(board, k), got.remove(k).unwrap_or_default(), empty).await?; let mut f = field(name, t);
         if f.target.ty == Ty::Num { match set["format"].as_str() { Some("money" | "currency") => f.format = Some("money"), Some("percent") => f.format = Some("percent"), _ if set["agg"] == "percent_done" => f.format = Some("percent"), _ => {} } }
         out.insert(k.clone(), f);

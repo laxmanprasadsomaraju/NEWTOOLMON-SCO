@@ -36,9 +36,10 @@ pub async fn one(app: &App, org: Uuid, user: Option<Uuid>, client: &Client, acti
     let mut c = Tx::all_orgs(&app.pool).await?; write(&mut c, org, l).await?; Ok(c.commit().await?)
 }
 
-struct Sealed<'a> { org: Uuid, seq: i64, at: DateTime<Utc>, actor: Option<Uuid>, source: &'a str, action: &'a str, object_type: &'a str, object_id: Option<Uuid>, ok: bool, detail_hash: &'a str, prev: &'a str }
+/// What the chain covers directly. Ids of people are covered through the detail, so they can be erased with it.
+struct Sealed<'a> { org: Uuid, seq: i64, at: DateTime<Utc>, source: &'a str, action: &'a str, object_type: &'a str, ok: bool, detail_hash: &'a str, prev: &'a str }
 impl Sealed<'_> {
-    fn hash(&self) -> String { let s = self; hex::encode(mac(KEY.get().map_or(&[], |k| k.as_slice()), json!([s.org, s.seq, s.at.timestamp_micros(), s.actor, s.source, s.action, s.object_type, s.object_id, s.ok, s.detail_hash, s.prev]).to_string().as_bytes())) }
+    fn hash(&self) -> String { let s = self; hex::encode(mac(KEY.get().map_or(&[], |k| k.as_slice()), json!([s.org, s.seq, s.at.timestamp_micros(), s.source, s.action, s.object_type, s.ok, s.detail_hash, s.prev]).to_string().as_bytes())) }
 }
 fn digest(detail: &str) -> String { hex::encode(Sha256::digest(detail.as_bytes())) }
 
@@ -49,8 +50,8 @@ pub async fn write(c: &mut sqlx::PgConnection, org: Uuid, l: Line) -> Result<()>
     // Postgres keeps microseconds; hash what will be read back.
     let at = DateTime::from_timestamp_micros(Utc::now().timestamp_micros()).unwrap_or_default(); let seq = seq + 1;
     // Without salt, a short detail could be guessed from its hash after it was erased.
-    let mut d = l.detail; d.insert("salt".into(), hex::encode(rand::random::<[u8; 16]>()).into()); let detail = Value::Object(d).to_string(); let detail_hash = digest(&detail);
-    let hash = Sealed { org, seq, at, actor: l.actor, source: &l.source, action: &l.action, object_type: &l.object_type, object_id: l.object_id, ok: l.ok, detail_hash: &detail_hash, prev: &prev }.hash();
+    let mut d = l.detail; d.insert("actor_id".into(), json!(l.actor)); d.insert("object_id".into(), json!(l.object_id)); d.insert("salt".into(), hex::encode(rand::random::<[u8; 16]>()).into()); let detail = Value::Object(d).to_string(); let detail_hash = digest(&detail);
+    let hash = Sealed { org, seq, at, source: &l.source, action: &l.action, object_type: &l.object_type, ok: l.ok, detail_hash: &detail_hash, prev: &prev }.hash();
     sqlx::query("insert into security_log (org_id, seq, at, actor_id, source, action, object_type, object_id, ok, detail, detail_hash, prev_hash, hash) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)")
         .bind(org).bind(seq).bind(at).bind(l.actor).bind(&l.source).bind(&l.action).bind(&l.object_type).bind(l.object_id).bind(l.ok).bind(detail).bind(detail_hash).bind(prev).bind(&hash).execute(&mut *c).await?;
     sqlx::query("update security_log_heads set seq = $2, hash = $3 where org_id = $1").bind(org).bind(seq).bind(hash).execute(&mut *c).await?;
@@ -111,8 +112,11 @@ pub async fn verify(tx: &mut Tx) -> Result<Value> {
         if batch.is_empty() { break; }
         for (n, at, actor, source, action, object_type, object_id, ok, detail, detail_hash, before, hash) in batch {
             if n != seq + 1 { return broken(seq + 1, "missing"); }
-            if before != prev || (Sealed { org, seq: n, at, actor, source: &source, action: &action, object_type: &object_type, object_id, ok, detail_hash: &detail_hash, prev: &prev }).hash() != hash { return broken(n, "changed"); }
-            match detail { Some(d) if digest(&d) != detail_hash => return broken(n, "changed"), None => erased += 1, _ => {} }
+            if before != prev || (Sealed { org, seq: n, at, source: &source, action: &action, object_type: &object_type, ok, detail_hash: &detail_hash, prev: &prev }).hash() != hash { return broken(n, "changed"); }
+            match detail {
+                None => erased += 1,
+                Some(d) => { let v: Value = serde_json::from_str(&d).unwrap_or_default(); if digest(&d) != detail_hash || v["actor_id"] != json!(actor) || v["object_id"] != json!(object_id) { return broken(n, "changed"); } }
+            }
             seq = n; prev = hash;
         }
     }
@@ -121,10 +125,10 @@ pub async fn verify(tx: &mut Tx) -> Result<Value> {
 }
 async fn verify_h(ctx: Ctx) -> Result<Json<Value>> { ctx.who.admin()?; let mut tx = ctx.tx().await?; Ok(Json(verify(&mut tx).await?)) }
 
-/// Takes what identifies erased people out of old entries. Their account's id stays; it leads nowhere once the account is gone.
+/// Takes what identifies erased people out of old entries. The chain stays whole, and says how many entries that was.
 pub async fn erase(tx: &mut Tx, users: &[Uuid], ids: &[Uuid], emails: &[String]) -> Result<u64> {
     let ids: Vec<Uuid> = users.iter().chain(ids).copied().collect(); let words: Vec<String> = emails.iter().map(|e| e.to_lowercase()).chain(ids.iter().map(Uuid::to_string)).collect();
-    Ok(sqlx::query("update security_log set detail = null where detail is not null and (actor_id = any($1) or object_id = any($1) or exists (select 1 from unnest($2::text[]) w where strpos(lower(detail), w) > 0))").bind(&ids).bind(&words).execute(&mut *tx.c).await?.rows_affected())
+    Ok(sqlx::query("update security_log set detail = null, actor_id = case when actor_id = any($1) then null else actor_id end, object_id = case when object_id = any($1) then null else object_id end where detail is not null and (actor_id = any($1) or object_id = any($1) or exists (select 1 from unnest($2::text[]) w where strpos(lower(detail), w) > 0))").bind(&ids).bind(&words).execute(&mut *tx.c).await?.rows_affected())
 }
 
 // ── jobs ──

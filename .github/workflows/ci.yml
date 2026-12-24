@@ -45,6 +45,6 @@ jobs:
           docker compose up -d --build --wait
           curl -fsS --retry 30 --retry-delay 2 --retry-all-errors http://localhost:3000/api/v1/health
       - run: npm i --no-save --prefix apps/web playwright && npx --prefix apps/web playwright install --with-deps chromium
-      - run: node tools/demo.mjs http://localhost:3000 > demo.json && node apps/web/e2e/core.cjs demo.json && node apps/web/e2e/access.cjs demo.json && node apps/web/e2e/ids.cjs demo.json
+      - run: node tools/demo.mjs http://localhost:3000 > demo.json && node apps/web/e2e/core.cjs demo.json && node apps/web/e2e/access.cjs demo.json && node apps/web/e2e/ids.cjs demo.json && node apps/web/e2e/security.cjs demo.json
       - if: failure()
         run: docker compose logs --tail 200

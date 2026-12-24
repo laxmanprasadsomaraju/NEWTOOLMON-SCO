@@ -1,7 +1,7 @@
 # Log
 
 ## [2026-12-24] sso | A provider's word counts in its own organisation only
-Whoever runs an organisation's provider can make it say anything. So single sign-on never opens another organisation, never picks an account by an address outside that organisation's DNS-verified domains, and never takes an account whose owner hasn't proven the address (a password reset followed by a full sign-in). Accepting an invitation proves nothing: the inviter sees the link.
+Whoever runs an organisation's provider can make it say anything. So single sign-on never opens another organisation, never picks an account by an address outside that organisation's DNS-verified domains, and never brings in an account from outside whose owner hasn't proven the address (a password reset followed by a full sign-in). Accepting an invitation proves nothing: the inviter sees the link.
 
 ## [2026-12-24] sso | Which organisation, not which person, limits a session
 A session from a provider carries `sso_org` and can't switch organisation or change the account itself. Policy is asked for on every request through `org_gate()`, so a rule works at once and not at the next sign-in.

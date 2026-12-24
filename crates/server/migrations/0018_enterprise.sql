@@ -89,7 +89,8 @@ create function log_guard() returns trigger language plpgsql as $$
 begin
   if current_setting('app.erase', true) = 'on' then
     if tg_op = 'DELETE' then return old; end if;
-    if tg_op = 'UPDATE' and new.detail is null and to_jsonb(new) - 'detail' = to_jsonb(old) - 'detail' then return new; end if;
+    if tg_op = 'UPDATE' and new.detail is null and (new.actor_id is null or new.actor_id = old.actor_id) and (new.object_id is null or new.object_id = old.object_id)
+      and to_jsonb(new) - '{detail,actor_id,object_id}'::text[] = to_jsonb(old) - '{detail,actor_id,object_id}'::text[] then return new; end if;
   end if;
   raise exception 'The security log is append-only'; end $$;
 create trigger log_guard before update or delete on security_log for each row execute function log_guard();

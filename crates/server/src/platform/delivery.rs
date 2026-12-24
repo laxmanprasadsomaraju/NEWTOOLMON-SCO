@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 pub fn routes() -> Router<App> {
     Router::new().route("/notification-settings", get(mine).put(save_mine)).route("/org/notification-settings", get(ours).put(save_ours))
-        .route("/notifications/{id}/why", get(why)).route("/notifications/{id}/stop", post(stop))
+        .route("/notification-settings/stopped", get(stopped).post(resume)).route("/notifications/{id}/why", get(why)).route("/notifications/{id}/stop", post(stop))
         .route("/public/unsubscribe/{token}", get(unsubscribe_info).post(unsubscribe))
 }
 
@@ -242,6 +242,25 @@ async fn stop(ctx: Ctx, Path(id): Path<Uuid>, Json(b): Json<Stop>) -> Result<Sta
         "kind" => set_kind(&mut tx, ctx.user, &t.kind, json!({"email": "off", "inbox": false})).await?,
         _ => return field("what", "Use source, object, email or kind"),
     }
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+/// What this person stopped, so it can be taken back.
+async fn stopped(ctx: Ctx) -> Result<Json<Value>> {
+    let mut tx = ctx.tx().await?;
+    let rows: Vec<(String, Uuid)> = sqlx::query_as("select object_type, object_id from subscriptions where user_id = cur_user() and muted order by object_type, object_id limit 200").fetch_all(&mut *tx.c).await?;
+    let mut out = vec![];
+    for (kind, id) in rows {
+        let title = match source_name(&mut tx, Some((&kind, id))).await? { Some(n) => n, None if super::visible(&mut tx, &kind, id).await? => super::title_of(&mut tx, &kind, id).await?, None => continue };
+        if !title.is_empty() { out.push(json!({"object_type": kind, "object_id": id, "title": title})); }
+    }
+    Ok(Json(json!({"total": out.len(), "data": out})))
+}
+#[derive(Deserialize)] #[serde(deny_unknown_fields)] struct Resume { object_type: String, object_id: Uuid }
+/// Needs no look at the object: whatever comes afterwards is checked when it is sent.
+async fn resume(ctx: Ctx, Json(b): Json<Resume>) -> Result<StatusCode> {
+    let mut tx = ctx.tx().await?;
+    if sqlx::query("update subscriptions set muted = false where user_id = cur_user() and object_type = $1 and object_id = $2 and muted").bind(&b.object_type).bind(b.object_id).execute(&mut *tx.c).await?.rows_affected() == 0 { return Err(not_found("That")); }
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }

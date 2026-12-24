@@ -7,7 +7,7 @@ import type { FlowCatalog, Template, Workflow } from '@/lib/workflow'
 import { BoardPicker } from '@/components/source-picker'
 import { Button, Dialog, FormField, Input } from '@/components/ui'
 /** Whether a template needs a board to stand on, may have one, or never does. */
-export const boardNeed = (t: Template | null, c: FlowCatalog): 'must' | 'may' | 'none' => { if (!t) return 'may'; const s = t.definition.triggers.map((x) => c.triggers.find((y) => y.type === x.type)?.scope); return s.includes('board') ? 'must' : s.includes('global') ? 'none' : 'may' }
+export const boardNeed = (t: Template | null, c: FlowCatalog): 'must' | 'may' | 'none' => { if (!t) return 'may'; const s = t.definition.triggers.map((x) => c.triggers.find((y) => y.type === x.type)?.scope); return s.includes('board') ? 'must' : 'none' }
 /** Names a workflow and says where it lives; the builder opens on the draft. */
 export function NewWorkflow({ template, catalog, boardId, onClose }: { template: Template | null; catalog: FlowCatalog; boardId?: string; onClose: () => void }) {
   const router = useRouter(), role = useMe().data?.role, manages = role === 'owner' || role === 'admin' || role === 'manager', [name, setName] = useState(template?.name ?? ''), [board, setBoard] = useState<string | null>(boardId ?? null), need = boardNeed(template, catalog)

@@ -96,6 +96,9 @@ async fn summaries_and_chat() {
     let nid = n["id"].as_str().unwrap(); let why = bob.get(&format!("/notifications/{nid}/why")).await; assert!(why["text"].as_str().unwrap().contains("Monday") && why["stops"][0]["what"] == "source", "{why}");
     bob.req(Method::POST, &format!("/notifications/{nid}/stop"), json!({"what": "source"})).await; let before = bob.get("/notifications").await["data"][0]["count"].clone(); check(&t).await;
     assert_eq!(bob.get("/notifications").await["data"][0]["count"], before); assert_eq!(bob.get(&at).await["muted"], true);
+    let l = bob.get("/notification-settings/stopped").await; assert_eq!(l["data"][0]["title"], "Monday", "{l}"); let back = json!({"object_type": "alert", "object_id": l["data"][0]["object_id"]});
+    assert_eq!(t.get("/notification-settings/stopped").await["total"], 0); assert_eq!(bob.req(Method::POST, "/notification-settings/stopped", back.clone()).await.0, StatusCode::NO_CONTENT); assert_eq!(bob.get(&at).await["muted"], false);
+    assert_eq!(bob.req(Method::POST, "/notification-settings/stopped", back).await.0, StatusCode::NOT_FOUND);
     assert_eq!(bob.req(Method::PATCH, &at, json!({"name": "x"})).await.0, StatusCode::NOT_FOUND);
     t.del(&at).await; assert_eq!(t.get("/alerts").await["total"], 0);
 }

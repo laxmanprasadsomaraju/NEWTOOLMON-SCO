@@ -1,5 +1,5 @@
 import type { Filter, Row } from './api'
-import { phrase, stepBoard, type Automation, type Catalog, type Spec, type Step } from './automation'
+import { phrase, ROLE_WORDS, stepBoard, type Automation, type Catalog, type Spec, type Step } from './automation'
 import { boardFields, resourceFields, type BoardDef, type FieldDef } from './fields'
 import type { Resource } from './data'
 import { human } from './format'
@@ -59,14 +59,16 @@ const UNIT: Record<string, string> = { minutes: 'minute', hours: 'hour', days: '
 export const span = (n: unknown, unit: unknown) => { const u = UNIT[String(unit ?? 'days')] ?? String(unit); return `${n ?? 1} ${u}${Number(n ?? 1) === 1 ? '' : 's'}` }
 /** One step in a few words, for the canvas. */
 export function say(s: FlowStep, c: FlowCatalog, def?: BoardDef, people?: (id: string) => string | undefined): string {
-  const who = (v: unknown) => (Array.isArray(v) ? v : v ? [v] : []).map((x) => { const id = typeof x === 'object' && x ? (x as { id: string }).id : String(x); return people?.(id) ?? human(id) }).join(', ')
+  const who = (v: unknown) => (Array.isArray(v) ? v : v ? [v] : []).map((x) => { const id = typeof x === 'object' && x ? (x as { id: string }).id : String(x); return people?.(id) ?? ((x as { kind?: string })?.kind === 'role' ? ROLE_WORDS.find((r) => r.value === `role:${id}`)?.label : (x as { kind?: string })?.kind === 'team' ? 'a team' : undefined) ?? human(id) }).join(', ')
   switch (s.type) {
     case 'wait': return s.mode === 'date' ? `Until ${Number(s.offset_days) ? `${Math.abs(Number(s.offset_days))} days ${Number(s.offset_days) < 0 ? 'before' : 'after'} ` : ''}${def?.columns.find((x) => x.key === s.field)?.name ?? (s.field ? human(String(s.field)).toLowerCase() : 'a date')}` : s.mode === 'condition' ? `Until conditions hold${s.timeout_amount ? `, up to ${span(s.timeout_amount, s.timeout_unit)}` : ''}` : s.mode === 'event' ? `Until: ${phrase((s.on as Step) ?? { type: 'something happens' }, c.triggers.find((t) => t.type === (s.on as Step | undefined)?.type), def)}${s.timeout_amount ? `, up to ${span(s.timeout_amount, s.timeout_unit)}` : ''}` : `${span(s.amount, s.unit)}${s.at ? `, then at ${s.at}` : ''}`
-    case 'if': return `${(s.branches ?? []).length + (((s.else as unknown[]) ?? []).length ? 1 : 0)} ways`
+    case 'if': return (s.branches ?? []).map((b, i) => b.name || `Path ${i + 1}`).join(', ') + ', or otherwise'
+    case 'update_record': return `${human(String(s.resource ?? 'record'))}: ${Object.entries((s.values as Record<string, unknown>) ?? {}).map(([k, v]) => `${human(k).toLowerCase()} ${typeof v === 'object' ? '' : human(String(v)).toLowerCase()}`).join(', ')}`
     case 'for_each': return s.over === 'records' ? `Each of the ${human(String(s.resource ?? 'record')).toLowerCase()}` : s.over === 'items' ? 'Each item on a board' : s.over === 'linked' ? 'Each linked item' : 'Each subitem'
     case 'approval': return `${s.title || 'Ask a question'}${s.approvers ? `: ${who(s.approvers)}` : ''}`
     case 'stop': return String(s.reason ?? 'End this run')
     case 'notify': return `${s.to ? `${who(s.to)}: ` : ''}${s.message ?? ''}` || 'Send a notification'
+    case 'post_update': return String(s.body ?? '')
     case 'send_email': return `${s.to ?? ''}: ${s.subject ?? ''}`
     default: return phrase(s, c.actions.find((x) => x.type === s.type), def).replace(/^[^:]*: /, '')
   }

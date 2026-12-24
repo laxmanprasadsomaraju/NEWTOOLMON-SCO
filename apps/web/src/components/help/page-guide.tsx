@@ -1,4 +1,5 @@
 'use client'
+import { usePathname } from 'next/navigation'
 import { ArrowRight, CircleHelp, Eye, X } from 'lucide-react'
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
@@ -13,13 +14,15 @@ export type PageGuide = { title: string; what: string; steps: GuideStep[]; cases
 type Tips = { seen?: string[]; off?: boolean }
 const ALL = guides as Record<string, PageGuide>
 export const guideFor = (page: string): PageGuide | undefined => ALL[page]
+/** One settings page can have its own guide; the others share one. */
+const useGuidePage = () => { const path = usePathname(), page = usePage(); return ALL[path] ? path : page }
 /** The visible control with this id, or nothing when this person or this moment doesn't have it. */
 const find = (id?: string) => id ? [...document.querySelectorAll<HTMLElement>(`[data-action="${id}"]`)].find((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.right > 0 && r.left < innerWidth }) : undefined
 export const showTour = (steps: GuideStep[]) => window.dispatchEvent(new CustomEvent('ks:tour', { detail: steps }))
 
 /** The help for the page you are on: a button that is always in the same place, and a line of introduction the first time. */
 export function PageHelp() {
-  const page = usePage(), g = guideFor(page), [open, setOpen] = useState(false), [cases, setCases] = useState<UseCase[]>([]), [here, setHere] = useState<Set<string>>(new Set())
+  const page = useGuidePage(), g = guideFor(page), [open, setOpen] = useState(false), [cases, setCases] = useState<UseCase[]>([]), [here, setHere] = useState<Set<string>>(new Set())
   useEffect(() => setOpen(false), [page])
   useEffect(() => { if (!open || !g) return; setHere(new Set(g.steps.flatMap((s) => find(s.at) ? [s.at!] : []))); void import('@/content/use-cases.json').then((m) => setCases((m.default as UseCase[]).filter((c) => g.cases.includes(c.id)))) }, [open, g])
   return <><Tip label="How this page works"><Button data-action="shell.page-help" variant="ghost" size="icon" aria-label="How this page works" aria-expanded={open} onClick={() => setOpen(!open)}><CircleHelp /></Button></Tip>
@@ -31,7 +34,7 @@ export function PageHelp() {
         <Link data-action="shell.page-help.all" href="/help" className="text-sm text-accent-ink hover:underline">Open the help centre</Link></div></Drawer></>
 }
 export function PageTip() {
-  const page = usePage(), g = guideFor(page), [tips, save] = useUserSetting<Tips>('tips'), [has, setHas] = useState(false)
+  const page = useGuidePage(), g = guideFor(page), [tips, save] = useUserSetting<Tips>('tips'), [has, setHas] = useState(false)
   const show = !!g && g.steps.length > 0 && !tips.off && !tips.seen?.includes(page), done = () => save({ seen: [...new Set([...(tips.seen ?? []), page])] })
   useEffect(() => { setHas(false); if (!show) return; const t = setInterval(() => { if (g!.steps.some((s) => find(s.at))) { setHas(true); clearInterval(t) } }, 500); return () => clearInterval(t) }, [show, g])
   if (!show) return null
@@ -40,7 +43,7 @@ export function PageTip() {
 }
 /** Points at real controls one after the other. The page stays usable underneath, so people can try as they go. */
 export function Tour() {
-  const [steps, setSteps] = useState<GuideStep[]>([]), [i, setI] = useState(0), [box, setBox] = useState<DOMRect | null>(null), page = usePage(), s = steps[i], end = () => setSteps([])
+  const [steps, setSteps] = useState<GuideStep[]>([]), [i, setI] = useState(0), [box, setBox] = useState<DOMRect | null>(null), page = useGuidePage(), s = steps[i], end = () => setSteps([])
   useEffect(() => { const on = (e: Event) => { const all = (e as CustomEvent<GuideStep[]>).detail.filter((x) => find(x.at)); setI(0); setSteps(all) }; addEventListener('ks:tour', on); return () => removeEventListener('ks:tour', on) }, [])
   useEffect(() => { setSteps([]) }, [page])
   useEffect(() => {

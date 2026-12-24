@@ -8,6 +8,7 @@ Whole jobs, step by step. Every picture is taken by `apps/web/e2e/use-cases.cjs`
 - [Get through your day](daily-work.md): You see what is due, answer what waits for you, and finish work without looking for it.
 - [Give people exactly the access their job needs](access.md): A bundle for each job, so a consultant sees their own projects and a bookkeeper sees the money.
 - [Let an AI assistant or a script work with your data](connect-agents.md): Your assistant, the command line and your own scripts work as you, with your access and no more.
+- [Sign in without a password](passkey.md): Your fingerprint, face or security key opens your account, and a stolen password does not.
 - [Choose what reaches you, and when](quiet.md): What matters comes at once, the rest comes as one summary, and evenings stay quiet.
 
 ## Winning work
@@ -45,9 +46,12 @@ Whole jobs, step by step. Every picture is taken by `apps/web/e2e/use-cases.cjs`
 ## Making it yours
 
 - [Move in from a spreadsheet or another tool](bring-data.md): Your data is here with the right types, and one click takes it back if it isn’t.
+- [Import the same list again without doubles](import-again.md): New rows come in, known ones are brought up to date, and nothing is there twice.
+- [Clean up records that are there twice](duplicates.md): One record with everything from both. Old links still work, and you can take it back for 30 days.
 - [Let routine steps happen by themselves](automate.md): Reminders and hand-overs happen on time without anybody thinking of them.
 - [Build a process with an approval and two outcomes](approval-workflow.md): The right person is asked, and the work goes on by itself either way.
 - [Get told when something needs you](alerts.md): One message when a budget, a date or a record needs attention, and silence when nothing does.
+- [Meet your company’s security rules](protect.md): Company sign-in, limits on sessions and sharing, and a log that shows if anybody tampered with it.
 - [Add your own fields to companies, deals or projects](own-fields.md): The records hold what your business needs, in forms, lists, reports and the API at once.
 - [Add a record type of your own](own-record-types.md): Vehicles, venues, policies: your things get their own lists, links and reports.
 

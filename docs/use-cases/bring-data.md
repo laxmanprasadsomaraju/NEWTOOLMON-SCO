@@ -12,6 +12,10 @@ For admins. About 10 minutes.
 
 ![Step 2](../../apps/web/public/help/bring-data-2.webp)
 
-## 3. Import. You see what was created, and anything that needs a look. If it isn’t right, undo the whole import and try again.
+## 3. Check before importing. You see how many rows are new, how many you already have, and which ones need your decision.
 
 ![Step 3](../../apps/web/public/help/bring-data-3.webp)
+
+## 4. Import. You see what was created, and anything that needs a look. If it isn’t right, undo the whole import and try again.
+
+![Step 4](../../apps/web/public/help/bring-data-4.webp)

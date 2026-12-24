@@ -69,7 +69,7 @@ pub fn spawn_workers(app: &App) {
     automation::spawn(app);
     privacy::spawn(app);
     agreements::spawn(app);
-    duplicates::scan::spawn(app.clone());
+    duplicates::scan::spawn(app);
     security::spawn(app);
     tokio::spawn(business::jobs::run(app.clone()));
 }

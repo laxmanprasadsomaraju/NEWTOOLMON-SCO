@@ -606,8 +606,65 @@
     "shot": "bring-data-2.webp"
    },
    {
-    "text": "Import. You see what was created, and anything that needs a look. If it isn’t right, undo the whole import and try again.",
+    "text": "Check before importing. You see how many rows are new, how many you already have, and which ones need your decision.",
     "shot": "bring-data-3.webp"
+   },
+   {
+    "text": "Import. You see what was created, and anything that needs a look. If it isn’t right, undo the whole import and try again.",
+    "shot": "bring-data-4.webp"
+   }
+  ]
+ },
+ {
+  "id": "import-again",
+  "group": "Making it yours",
+  "title": "Import the same list again without doubles",
+  "who": "admins",
+  "needs": "work",
+  "result": "New rows come in, known ones are brought up to date, and nothing is there twice.",
+  "minutes": 5,
+  "steps": [
+   {
+    "text": "Load the file as usual, and choose what happens to rows you already have: update them, skip them, or decide one by one.",
+    "href": "/import",
+    "shot": "import-again-1.webp"
+   },
+   {
+    "text": "Check it. The file has one company twice, and the check says so before anything is written.",
+    "shot": "import-again-2.webp"
+   },
+   {
+    "text": "Import, then load the same file again later: every row is recognised, and none is new.",
+    "shot": "import-again-3.webp"
+   }
+  ]
+ },
+ {
+  "id": "duplicates",
+  "group": "Making it yours",
+  "title": "Clean up records that are there twice",
+  "who": "anyone who looks after clients",
+  "needs": "crm",
+  "result": "One record with everything from both. Old links still work, and you can take it back for 30 days.",
+  "minutes": 4,
+  "steps": [
+   {
+    "text": "When you add a client that exists, you are told before you save.",
+    "href": "/companies",
+    "shot": "duplicates-1.webp"
+   },
+   {
+    "text": "Open Duplicates to see all pairs, with the reasons. Records are compared every day, or when you press Check now.",
+    "href": "/duplicates",
+    "shot": "duplicates-2.webp"
+   },
+   {
+    "text": "Compare the two side by side. Choose which one stays and which value is right, and see what moves along.",
+    "shot": "duplicates-3.webp"
+   },
+   {
+    "text": "Merge. If it was a mistake, undo it under Merged.",
+    "shot": "duplicates-4.webp"
    }
   ]
  },
@@ -685,6 +742,64 @@
    {
     "text": "Save it. It tells each reader only about records they may open, and stays quiet until the figure has recovered.",
     "shot": "alerts-3.webp"
+   }
+  ]
+ },
+ {
+  "id": "passkey",
+  "group": "Getting started",
+  "title": "Sign in without a password",
+  "who": "everyone",
+  "result": "Your fingerprint, face or security key opens your account, and a stolen password does not.",
+  "minutes": 2,
+  "steps": [
+   {
+    "text": "Open your sign-in settings and choose to add a passkey.",
+    "href": "/settings/security",
+    "shot": "passkey-1.webp"
+   },
+   {
+    "text": "Name it after your device and confirm with your password. Your device asks for your finger, face or code.",
+    "shot": "passkey-2.webp"
+   },
+   {
+    "text": "Write down the recovery codes. From now on the sign-in page has a button for your passkey.",
+    "shot": "passkey-3.webp"
+   }
+  ]
+ },
+ {
+  "id": "protect",
+  "group": "Making it yours",
+  "title": "Meet your company’s security rules",
+  "who": "owners",
+  "result": "Company sign-in, limits on sessions and sharing, and a log that shows if anybody tampered with it.",
+  "minutes": 10,
+  "steps": [
+   {
+    "text": "Open Security. The checklist shows what is in place and what is open.",
+    "href": "/settings/protection",
+    "shot": "protect-1.webp"
+   },
+   {
+    "text": "Prove your email domain and connect your identity provider. Test it before you switch it on. New people can then join, and leave, through your directory.",
+    "href": "/settings/protection?tab=sign-in",
+    "shot": "protect-2.webp"
+   },
+   {
+    "text": "Limit how long sessions last, from which networks people work, and who may make links, tokens and exports.",
+    "href": "/settings/protection?tab=rules",
+    "shot": "protect-3.webp"
+   },
+   {
+    "text": "See everyone’s sessions, tokens and links in one list. Sign out a lost laptop from here.",
+    "href": "/settings/protection?tab=access",
+    "shot": "protect-4.webp"
+   },
+   {
+    "text": "Search the log, download it, or keep a copy elsewhere. Check it to prove that no entry was changed.",
+    "href": "/settings/protection?tab=log",
+    "shot": "protect-5.webp"
    }
   ]
  },

@@ -8,7 +8,7 @@ const PORTAL = ['portal', `portal/projects/${ids.project}`, `portal/documents/${
 const audit = () => {
   const seen = new Map(), none = [], text = (e) => (e.getAttribute('aria-label') || e.innerText || e.placeholder || e.title || '').trim().replace(/\s+/g, ' ').slice(0, 40)
   for (const e of document.querySelectorAll('button,a[href],input:not([type=hidden]),select,textarea,[role=button],[role=tab],[role=menuitem],[role=option],[role=switch],[role=checkbox],[role=radio],[role=combobox],[contenteditable=true]')) {
-    if (!e.checkVisibility({ visibilityProperty: true }) || e.closest('[aria-hidden=true]:not([data-action])') || e.closest('nextjs-portal,[data-sonner-toaster]')) continue
+    if (!e.checkVisibility({ visibilityProperty: true }) || e.closest('[aria-hidden=true]:not([data-action])') || e.closest('nextjs-portal,.excalidraw,[data-sonner-toaster]')) continue
     const own = e.closest('[data-action]'); if (!e.dataset.action && !(own && own.contains(e) && e.matches('[contenteditable=true]'))) { none.push(`${e.tagName.toLowerCase()} “${text(e)}” in ${e.parentElement?.closest('[data-action],[data-item],[data-region]')?.dataset.action ?? e.parentElement?.className.toString().slice(0, 50)}`); continue }
     let at = `${e.dataset.action}=${e.dataset.value ?? e.getAttribute('href') ?? ''}`; for (let p = e; p; p = p.parentElement) for (const k of ['item', 'region', 'field']) if (p.dataset?.[k]) at += `<${p.dataset[k]}`
     seen.set(at, [...(seen.get(at) ?? []), text(e)])

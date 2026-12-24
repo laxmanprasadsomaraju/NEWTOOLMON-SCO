@@ -10,6 +10,8 @@
 - **Permissions**: hide what `useCan` denies; the server still enforces.
 
 ## Identifiers
+The drawing surface on a canvas is a third-party component: its own toolbar has no ids of ours. Everything around it does.
+
 Everything a person or an agent can click or fill in has a permanent id, so automation never depends on wording, language or layout.
 - `data-action="reports.builder.save-report"`: the control. Written into the source once and never derived again; don't rename one.
 - `data-item="<id>"` on the row, card or list entry around it: which of many. `[data-item="<uuid>"] [data-action="records.edit"]` is one button.

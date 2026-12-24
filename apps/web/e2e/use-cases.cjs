@@ -247,7 +247,7 @@ if (arg === 'check') {
   const { chromium } = require('playwright'), sharp = mode === 'pictures' && require(require.resolve('sharp', { paths: [web] })), only = process.env.ONLY?.split(','), todo = cases.filter((c) => !only || only.includes(c.id)), b = await chromium.launch(); let failed = 0; const states = {}, t0 = Date.now()
   if (mode === 'pictures') { mkdirSync(pics, { recursive: true }); mkdirSync(docs, { recursive: true }) }
   const opts = { viewport: { width: 1280, height: 800 }, deviceScaleFactor: mode === 'pictures' ? 2 : 1, reducedMotion: 'reduce', colorScheme: 'light' }
-  for (const who of ['owner', 'client', 'member']) { const c = await b.newContext(opts), p = await c.newPage(); await p.goto(`${d.url}/login`); await p.getByLabel(/email/i).fill(d[who]); await p.getByLabel(/password/i).first().fill(d.password); await p.keyboard.press('Enter'); await p.waitForURL(/home|portal/)
+  for (const who of ['owner', 'client', 'member', 'consultant']) { const c = await b.newContext(opts), p = await c.newPage(); await p.goto(`${d.url}/login`); await p.getByLabel(/email/i).fill(d[who]); await p.getByLabel(/password/i).first().fill(d.password); await p.keyboard.press('Enter'); await p.waitForURL(/home|portal/)
     // The pictures show the pages, not the first-visit hints on top of them.
     await p.evaluate(async () => { const h = { 'x-keystead': '1', 'content-type': 'application/json' }, me = await (await fetch('/api/v1/auth/me')).json(); await fetch('/api/v1/auth/me', { method: 'PATCH', headers: h, body: JSON.stringify({ settings: { ...me.user.settings, tips: { off: true } } }) }) }); states[who] = await c.storageState(); await c.close() }
   const run = async (c) => {

@@ -17,7 +17,8 @@ pub fn routes() -> Router<App> {
 pub fn draft(v: &Value) -> Result<Flow> {
     if v.to_string().len() > 200_000 { return field("draft", "This workflow is too large"); }
     let mut f: Flow = serde_json::from_value(v.clone()).map_err(|e| Error::Field { field: "draft".into(), message: format!("The draft isn't right: {e}") })?;
-    if f.conditions.is_null() { f.conditions = json!({}); } if f.settings.is_null() { f.settings = json!({}); }
+    if f.conditions.is_null() { f.conditions = json!({}); }
+    if f.settings.is_null() { f.settings = json!({}); }
     flow::identify(&mut f.flow, &mut Default::default());
     Ok(f)
 }
@@ -139,7 +140,7 @@ async fn run_of(tx: &mut Tx, id: i64) -> Result<(Uuid, String)> {
 async fn detail(tx: &mut Tx, id: i64) -> Result<Value> {
     let mut v: Value = sqlx::query_scalar(&format!("select {RUN} || jsonb_build_object('steps', coalesce((select jsonb_agg(to_jsonb(s) - 'org_id' - 'run_id' order by s.id) from automation_run_steps s where s.run_id = r.id), '[]'), 'started_by', (select name from users where id::text = r.state->>'actor')) from automation_runs r join automations a on a.id = r.automation_id where r.id = $1")).bind(id).fetch_one(&mut *tx.c).await?;
     if let (Some(a), Some(n)) = (v["automation_id"].as_str().and_then(|s| s.parse().ok()), v["version"].as_i64().filter(|n| *n > 0)) { v["definition"] = json!(workflow::version_of(tx, a, n as i32).await?); }
-    if let (Some(k), Some(i)) = (v["object_type"].as_str().map(str::to_string), v["object_id"].as_str().and_then(|s| s.parse().ok())) { if platform::visible(tx, &k, i).await? { let b = platform::board_of(tx, &k, i).await?; v["object_url"] = platform::path_of(&k, i, b).into(); } }
+    if let (Some(k), Some(i)) = (v["object_type"].as_str().map(str::to_string), v["object_id"].as_str().and_then(|s| s.parse().ok())) && platform::visible(tx, &k, i).await? { let b = platform::board_of(tx, &k, i).await?; v["object_url"] = platform::path_of(&k, i, b).into(); }
     Ok(v)
 }
 async fn run(ctx: Ctx, Path(id): Path<i64>) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; run_of(&mut tx, id).await?; Ok(Json(detail(&mut tx, id).await?)) }

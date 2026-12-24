@@ -156,7 +156,9 @@ fn figure(v: Decimal) -> String {
 async fn measure(tx: &mut Tx, m: &Value) -> Result<Vec<Reading>> {
     let one = |name: &str, v: Decimal| vec![Reading { key: String::new(), name: name.into(), value: v, object: None }];
     let ids: Vec<&str> = m["ids"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
-    let and = |mut l: Vec<Value>| { if !ids.is_empty() { l.push(json!({"field": "id", "op": "in", "value": ids})); } if m["conditions"].as_object().is_some_and(|c| !c.is_empty()) { l.push(m["conditions"].clone()); } if l.is_empty() { json!({}) } else { json!({"and": l}) } };
+    let and = |mut l: Vec<Value>| { if !ids.is_empty() { l.push(json!({"field": "id", "op": "in", "value": ids})); }
+        if m["conditions"].as_object().is_some_and(|c| !c.is_empty()) { l.push(m["conditions"].clone()); }
+        if l.is_empty() { json!({}) } else { json!({"and": l}) } };
     let rows = async |tx: &mut Tx, res: &str, f: Value| -> Result<Vec<Value>> { let q = crud::ListQ { filter: Some(f.to_string()), limit: Some(MAX_ROWS), ..Default::default() }; Ok(crud::list(tx, crud::resource(res)?, &q).await?["data"].as_array().cloned().unwrap_or_default()) };
     let of = |res: &'static str, row: &Value, v: Decimal| -> Option<Reading> { let r = registry::get(res)?; let id: Uuid = row["id"].as_str()?.parse().ok()?; Some(Reading { key: id.to_string(), name: row[r.title].as_str().unwrap_or("Untitled").into(), value: v, object: Some((r.singular.into(), id)) }) };
     let mut out = vec![];

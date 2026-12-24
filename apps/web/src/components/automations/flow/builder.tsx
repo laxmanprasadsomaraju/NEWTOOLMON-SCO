@@ -38,7 +38,7 @@ function Builder({ w }: { w: Workflow }) {
   const look = () => api.post<{ problems: Problem[] }>(`/automations/${w.id}/validate`).then((v) => setProblems(v.problems)).catch(() => {})
   useEffect(() => { void look(); return () => { void flush() } }, []) // eslint-disable-line react-hooks/exhaustive-deps -- once, on opening and leaving
   useEffect(() => { const f = (e: BeforeUnloadEvent) => { if (pending.current) { void flush(); e.preventDefault() } }; addEventListener('beforeunload', f); return () => removeEventListener('beforeunload', f) })
-  const change = (f: Flow) => { setFlow(f); setChanged(true); pending.current = f; clearTimeout(timer.current); timer.current = setTimeout(() => void flush(), 700) }, steps = (s: FlowStep[]) => change({ ...flow, flow: s })
+  const change = (f: Flow) => { setFlow(f); setChanged(true); setState('saving'); pending.current = f; clearTimeout(timer.current); timer.current = setTimeout(() => void flush(), 700) }, steps = (s: FlowStep[]) => change({ ...flow, flow: s })
   // A wide workflow is taller and wider than the screen: start at its trigger, and keep the chosen step beside the panel.
   const pane = useRef<HTMLDivElement>(null), picked = JSON.stringify(pick)
   useEffect(() => { const box = pane.current, card = box?.querySelector<HTMLElement>('[data-node][aria-pressed=true]') ?? box?.querySelector<HTMLElement>('[data-node]'); if (!box || !card) return; const b = box.getBoundingClientRect(), c = card.getBoundingClientRect(); if (c.left < b.left || c.right > b.right) box.scrollLeft += c.left + c.width / 2 - b.left - b.width / 2 }, [picked, wide])

@@ -1,6 +1,7 @@
 //! Workflows a consulting business starts from. Settings only the organisation knows are left out; the editor asks for them.
 use serde_json::{Value, json};
 
+#[allow(clippy::too_many_arguments)]
 fn t(key: &str, category: &str, name: &str, about: &str, triggers: Value, conditions: Value, settings: Value, flow: Value) -> Value {
     json!({"key": key, "category": category, "name": name, "description": about, "definition": {"triggers": triggers, "conditions": conditions, "settings": settings, "flow": flow}})
 }

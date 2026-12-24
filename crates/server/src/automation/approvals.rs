@@ -46,7 +46,7 @@ pub async fn ask(tx: &mut Tx, run: &mut Run<'_>, run_id: Option<i64>, path: &str
         return Ok(waits(format!("Waiting for {asked}"), json!({"approval_id": id, "due_at": at[0]}), at.into_iter().flatten().min(), None));
     };
     let a: Row = sqlx::query_as("select id, title, message, status, due_at, remind_at, escalated_at, note from workflow_approvals where id = $1 for update").bind(id).fetch_one(&mut *tx.c).await?;
-    if a.status != "pending" { return Ok(answered(tx, run, &a, None).await?); }
+    if a.status != "pending" { return answered(tx, run, &a, None).await; }
     let open: Vec<Uuid> = sqlx::query_scalar("select p.user_id from workflow_approvers p join memberships m on m.user_id = p.user_id and m.org_id = cur_org() and m.active where p.approval_id = $1 and p.decision is null").bind(id).fetch_all(&mut *tx.c).await?;
     let detail = json!({"approval_id": id, "due_at": a.due_at});
     if a.due_at.is_some_and(|d| d <= now) || open.is_empty() {
@@ -67,7 +67,7 @@ pub async fn ask(tx: &mut Tx, run: &mut Run<'_>, run_id: Option<i64>, path: &str
             return Ok(waits(format!("Overdue; still waiting for {}", name_list(&names(tx, &open).await?)), detail, None, None));
         } _ => "declined" };
         sqlx::query("update workflow_approvals set status = $2, decided_at = now(), note = 'Nobody answered in time' where id = $1").bind(id).bind(d).execute(&mut *tx.c).await?;
-        return Ok(answered(tx, run, &Row { status: d.into(), note: Some("Nobody answered in time".into()), ..a }, Some("Nobody answered in time")).await?);
+        return answered(tx, run, &Row { status: d.into(), note: Some("Nobody answered in time".into()), ..a }, Some("Nobody answered in time")).await;
     }
     if a.remind_at.is_some_and(|r| r <= now) {
         sqlx::query("update workflow_approvals set remind_at = null where id = $1").bind(id).execute(&mut *tx.c).await?;

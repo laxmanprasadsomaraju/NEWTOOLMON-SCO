@@ -79,3 +79,10 @@ async fn members_read_teams_and_custom_field_definitions_but_only_admins_change_
         }
     }
 }
+
+#[tokio::test]
+async fn unreadable_bodies_are_refused_as_json() {
+    let t = boot().await;
+    let (s, v) = t.req(Method::POST, "/auth/login", json!({"password": 5})).await;
+    assert!(s.is_client_error() && v["error"]["code"] == "bad_request" && v["error"]["message"].as_str().is_some_and(|m| m.starts_with("The request body isn't right")), "{s} {v}");
+}

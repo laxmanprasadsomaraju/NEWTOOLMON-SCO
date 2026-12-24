@@ -82,6 +82,7 @@ pub fn router(app: App) -> Router {
         .merge(insight::routes())
         .merge(portal::routes())
         .merge(privacy::routes());
+    let api = api.layer(axum::middleware::map_response(plain_refusal));
     // Last: MCP tools call back into every route merged above.
     let api = mcp::attach(app.clone(), api.with_state(app));
     Router::new().nest("/api/v1", api)
@@ -89,4 +90,14 @@ pub fn router(app: App) -> Router {
         .layer(SetResponseHeaderLayer::if_not_present(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff")))
         .layer(SetResponseHeaderLayer::if_not_present(header::CACHE_CONTROL, HeaderValue::from_static("no-store")))
         .layer(CompressionLayer::new()).layer(TraceLayer::new_for_http())
+}
+
+/// A body or parameter the framework can't read is refused in plain text. Callers get the same shape as for every other error.
+async fn plain_refusal(r: axum::response::Response) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    let plain = r.headers().get(header::CONTENT_TYPE).is_some_and(|v| v.as_bytes().starts_with(b"text/plain"));
+    if !r.status().is_client_error() || !plain { return r; }
+    let status = r.status(); let text = axum::body::to_bytes(r.into_body(), 4096).await.unwrap_or_default();
+    let text = String::from_utf8_lossy(&text); let message = text.strip_prefix("Failed to deserialize the JSON body into the target type: ").map(|t| format!("The request body isn't right: {t}")).unwrap_or_else(|| text.to_string());
+    (status, axum::Json(serde_json::json!({"error": {"code": "bad_request", "message": message, "field": null}}))).into_response()
 }

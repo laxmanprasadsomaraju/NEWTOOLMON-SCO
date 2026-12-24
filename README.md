@@ -11,6 +11,8 @@ One open-source system for running work and the business around it. Tasks, clien
 | **Deliver** | Projects with budgets, a resource planner, retainers, time off. |
 | **Bill** | Time tracking and timesheets, expenses with approval, invoices from tracked work, recurring invoices, payments, purchase orders, profitability reports. |
 | **Agree** | Agreements, signing, sealed PDFs and evidence. [Which rules apply where](docs/COMPLIANCE.md). |
+| **Share** | Access bundles decide which clients and projects each person sees. Clients get one login that shows only what you share: projects, tasks, documents, agreements and messages. |
+| **Report** | Ready-made reports for tasks, delivery, people, sales and money, and a builder for your own. Save, schedule and email them. |
 | **Automate** | When-this-then-that rules, webhooks, custom fields, custom record types and an ontology linking all of it. |
 | **Connect** | REST API with OpenAPI, a command line, an MCP server for AI agents, and imports from spreadsheets, files and other tools. |
 
@@ -21,7 +23,7 @@ Your own fields and record types appear in the API, the command line, imports an
 You need Docker with Compose.
 
 ```bash
-git clone <repo-url> keystead && cd keystead && cp .env.example .env
+git clone https://github.com/laxmanprasadsomaraju/NEWTOOLMON-SCO.git keystead && cd keystead && cp .env.example .env
 ```
 
 Fill in the empty secrets in `.env` (`openssl rand -hex 32` makes a good one), then:
@@ -57,6 +59,8 @@ keystead report profitability --from 2026-01-01 --group-by project
 ```
 
 Agents connect to `<your address>/api/v1/mcp` with the same token, or run `keystead mcp` locally. A token can never do more than the person who made it, and can be read-only.
+
+Agents that work in a browser can rely on the page itself: every button, field and option carries a permanent `data-action` id. `GET /ui-map?q=save report` finds the right one ([how it works](docs/FRONTEND.md#identifiers)).
 
 ## Develop
 

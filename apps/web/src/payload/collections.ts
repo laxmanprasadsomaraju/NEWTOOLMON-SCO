@@ -8,7 +8,9 @@ const engineSession: AuthStrategy = {
   authenticate: async ({ headers, payload }) => {
     const cookie = headers.get('cookie')
     if (!cookie?.includes('ks_session=')) return { user: null }
-    const res = await fetch(`${API}/api/v1/auth/me`, { headers: { cookie }, cache: 'no-store' }).catch(() => null)
+    // Where the visitor is counts for organisations that only let their own networks in.
+    const from: Record<string, string> = { cookie, 'x-keystead-idle': '1' }; for (const h of ['x-forwarded-for', 'x-proxy-secret', 'user-agent']) { const v = headers.get(h); if (v) from[h] = v }
+    const res = await fetch(`${API}/api/v1/auth/me`, { headers: from, cache: 'no-store' }).catch(() => null)
     if (!res?.ok) return { user: null }
     const me = await res.json()
     // Where two-factor sign-in is required, nothing opens before it is set up.

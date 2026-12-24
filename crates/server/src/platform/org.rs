@@ -34,7 +34,7 @@ async fn update(ctx: Ctx, Json(b): Json<Map<String, Value>>) -> Result<Json<Valu
             "default_reach" => if !matches!(s, Some("assigned" | "team" | "all")) { return field(k, "Use assigned, team or all"); },
             "require_2fa" => match v.as_bool() {
                 None => return field(k, "Must be true or false"),
-                Some(true) => { let mine: bool = sqlx::query_scalar("select totp_enabled from users where id = $1").bind(ctx.user).fetch_one(&mut *tx.c).await?; if !mine { return field(k, "Turn on two-factor authentication for yourself first"); } }
+                Some(true) => { let mine: bool = sqlx::query_scalar("select mfa from users where id = $1").bind(ctx.user).fetch_one(&mut *tx.c).await?; if !mine { return field(k, "Turn on two-factor authentication for yourself first"); } }
                 _ => {}
             },
             "base_currency" => {
@@ -57,7 +57,7 @@ async fn update(ctx: Ctx, Json(b): Json<Map<String, Value>>) -> Result<Json<Valu
 // ── members ──
 fn rank(role: &str) -> Option<i32> { Some(match role { "owner" => 5, "admin" => 4, "manager" => 3, "member" => 2, "viewer" | "custom" => 1, "guest" => 0, _ => return None }) }
 /// Admins manage people up to their own level; only owners make or touch owners.
-fn may_manage(actor: &str, target: &str) -> Result<()> {
+pub(crate) fn may_manage(actor: &str, target: &str) -> Result<()> {
     let r = rank(target).ok_or_else(|| Error::Field { field: "role".into(), message: "Unknown role".into() })?;
     if r > rank(actor).unwrap_or(0) { Err(Error::Forbidden(if target == "owner" { "Only an owner can do this" } else { "That role is above your own" }.into())) } else { Ok(()) }
 }
@@ -67,7 +67,7 @@ async fn members(ctx: Ctx) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?;
     // Guests are outsiders: they see names so people columns make sense, not contact details or permissions.
     let v: Value = sqlx::query_scalar("select coalesce(jsonb_agg(jsonb_build_object('user_id', u.id, 'name', u.name, 'email', case when $1 then null else u.email end, 'color', u.color, 'avatar_url', u.avatar_url, 'title', case when $1 then null else u.title end, 'role', m.role,
-        'grants', case when $1 then '{}' else m.grants end, 'reach', case when $1 then null else m.reach end, 'bundle_ids', case when $1 then '{}' else array(select h.bundle_id from bundle_holders h join access_bundles b on b.id = h.bundle_id and b.deleted_at is null where h.user_id = u.id) end, 'active', m.active, 'totp_enabled', case when $2 then u.totp_enabled end, 'last_seen_at', case when $2 then u.last_seen_at end, 'created_at', case when $1 then null else m.created_at end,
+        'grants', case when $1 then '{}' else m.grants end, 'reach', case when $1 then null else m.reach end, 'bundle_ids', case when $1 then '{}' else array(select h.bundle_id from bundle_holders h join access_bundles b on b.id = h.bundle_id and b.deleted_at is null where h.user_id = u.id) end, 'active', m.active, 'totp_enabled', case when $2 then u.mfa end, 'last_seen_at', case when $2 then u.last_seen_at end, 'created_at', case when $1 then null else m.created_at end,
         'team_ids', case when $1 then '{}' else array(select tm.team_id from team_members tm join teams t on t.id = tm.team_id and t.deleted_at is null where tm.user_id = u.id) end, 'lead_team_ids', case when $1 then '{}' else array(select team_id from team_members where user_id = u.id and lead) end) order by u.name), '[]')
         from memberships m join users u on u.id = m.user_id where m.org_id = cur_org()
         -- One client must not learn who the others are, and someone with no board has no use for the team's names either.
@@ -76,16 +76,16 @@ async fn members(ctx: Ctx) -> Result<Json<Value>> {
 }
 
 /// Locks the organisation's memberships so two simultaneous demotions can't remove the last owner.
-async fn target_role(tx: &mut Tx, user: Uuid) -> Result<(String, bool)> {
+pub(crate) async fn target_role(tx: &mut Tx, user: Uuid) -> Result<(String, bool)> {
     sqlx::query("select 1 from orgs where id = cur_org() for update").execute(&mut *tx.c).await?;
     sqlx::query_as("select role, active from memberships where org_id = cur_org() and user_id = $1").bind(user).fetch_optional(&mut *tx.c).await?.ok_or_else(|| not_found("Member"))
 }
-async fn keep_an_owner(tx: &mut Tx, leaving: Uuid) -> Result<()> {
+pub(crate) async fn keep_an_owner(tx: &mut Tx, leaving: Uuid) -> Result<()> {
     let others: bool = sqlx::query_scalar("select exists(select 1 from memberships where org_id = cur_org() and role = 'owner' and active and user_id <> $1)").bind(leaving).fetch_one(&mut *tx.c).await?;
     if others { Ok(()) } else { Err(Error::Conflict("An organisation needs at least one owner. Make someone else an owner first.".into())) }
 }
 /// Ends access through this organisation only: the person's account and other organisations are not ours to touch.
-async fn cut_access(tx: &mut Tx, user: Uuid) -> Result<()> {
+pub(crate) async fn cut_access(tx: &mut Tx, user: Uuid) -> Result<()> {
     sqlx::query("delete from sessions where user_id = $1 and org_id = cur_org()").bind(user).execute(&mut *tx.c).await?;
     sqlx::query("update api_tokens set revoked_at = now() where user_id = $1 and org_id = cur_org() and revoked_at is null").bind(user).execute(&mut *tx.c).await?;
     Ok(())
@@ -117,7 +117,7 @@ async fn remove_member(ctx: Ctx, Path(user): Path<Uuid>) -> Result<StatusCode> {
     may_manage(&ctx.who.role, &role)?;
     if role == "owner" && active { keep_an_owner(&mut tx, user).await?; }
     cut_access(&mut tx, user).await?;
-    for t in ["team_members", "board_members", "workspace_members", "subscriptions", "bundle_holders", "portal_people", "notification_mail"] { sqlx::query(&format!("delete from {t} where user_id = $1")).bind(user).execute(&mut *tx.c).await?; }
+    for t in ["team_members", "board_members", "workspace_members", "subscriptions", "bundle_holders", "portal_people", "notification_mail", "sso_identities", "directory_members", "directory_people"] { sqlx::query(&format!("delete from {t} where user_id = $1")).bind(user).execute(&mut *tx.c).await?; }
     sqlx::query("delete from alerts where owner_id = $1 and not shared").bind(user).execute(&mut *tx.c).await?;
     sqlx::query("delete from memberships where org_id = cur_org() and user_id = $1").bind(user).execute(&mut *tx.c).await?;
     let name: String = sqlx::query_scalar("select name from users where id = $1").bind(user).fetch_one(&mut *tx.c).await?;
@@ -165,6 +165,7 @@ async fn invite(ctx: Ctx, Json(mut b): Json<NewInvite>) -> Result<impl IntoRespo
 }
 /// Creates and mails an invitation. Whether the caller may invite someone like this must already be checked.
 pub async fn send_invite(tx: &mut Tx, ctx: &Ctx, email: &str, role: &str, bundles: &[Uuid], portal: Option<Value>, client: Option<&str>) -> Result<Value> {
+    if role == "guest" { ctx.may("guests")?; }
     ctx.app.limits.take("invites", &ctx.who.org.to_string(), 200, 3600)?;
     let already: bool = sqlx::query_scalar("select exists(select 1 from memberships m join users u on u.id = m.user_id where m.org_id = cur_org() and lower(u.email) = $1 and (m.active or m.role = 'owner'))").bind(email).fetch_one(&mut *tx.c).await?;
     if already { return field("email", "That person is already a member"); }
@@ -224,9 +225,10 @@ async fn outbox(ctx: Ctx, Query(q): Query<OutboxQ>) -> Result<Json<Value>> {
 async fn export(ctx: Ctx) -> Result<impl IntoResponse> {
     if ctx.who.role != "owner" { return Err(Error::Forbidden("Only an owner can export the organisation".into())); }
     if ctx.session.is_none() { return bad("Sign in to export; API tokens can't"); }
+    ctx.may("exports")?;
     let mut tx = ctx.tx().await?;
     let tables: Vec<String> = sqlx::query_scalar("select c.table_name::text from information_schema.columns c join information_schema.tables t using (table_schema, table_name) where c.table_schema = 'core' and c.column_name = 'org_id' and t.table_type = 'BASE TABLE'
-        and c.table_name not in ('sessions','api_tokens','invites','events','email_outbox','webhook_deliveries','automation_runs','automation_run_steps','alert_states','notifications','notification_mail','agreement_codes','agreement_links','agreement_form_links','agreement_jobs','agreement_progress','signing_secrets','signing_settings','signing_sessions','room_links') order by 1").fetch_all(&mut *tx.c).await?;
+        and c.table_name not in ('sessions','api_tokens','invites','events','email_outbox','webhook_deliveries','automation_runs','automation_run_steps','alert_states','notifications','notification_mail','agreement_codes','agreement_links','agreement_form_links','agreement_jobs','agreement_progress','signing_secrets','signing_settings','signing_sessions','room_links','auth_ceremonies','org_security','org_domains','sso_connections','security_log','security_log_heads') order by 1").fetch_all(&mut *tx.c).await?;
     let mut data = Map::new();
     for t in tables {
         let scope = if t == "memberships" { "where org_id = cur_org()" } else { "" };

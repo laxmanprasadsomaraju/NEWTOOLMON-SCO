@@ -1,7 +1,7 @@
 //! People, collaboration and everything objects have in common: visibility, comments, notifications, sharing.
 pub mod access; pub mod account; pub mod custom; pub mod delivery; pub mod docs; pub mod feed; mod guide; pub mod limits; pub mod mail; pub mod notify; pub mod openapi; mod ui_map; pub mod org; pub mod richtext; pub mod share; pub mod updates;
 
-use crate::{crud, ctx::{App, Tx, Who}, error::{Error, Result, not_found}, events::{self, Ev}};
+use crate::{crud, ctx::{App, Tx, Who}, error::{Error, Result, not_found}, events::{self, Ev}, security};
 use axum::Router;
 use chrono::{NaiveDate, Utc};
 use chrono_tz::Tz;
@@ -15,8 +15,9 @@ pub fn routes() -> Router<App> {
 }
 pub fn spawn(app: &App) { tokio::spawn(mail::run_loop(app.clone())); }
 
-/// Records an administrative act. The audit trail is the event log.
+/// Records an administrative act, in the activity everyone's tools read and in the security log.
 pub async fn audit(tx: &mut Tx, verb: &str, object_type: &str, id: Uuid, title: &str, data: Value) -> Result<i64> {
+    security::log::add(tx, verb, object_type, Some(id), title, data.clone());
     events::emit(tx, Ev { verb, object_type, object_id: id, board_id: None, title: Some(title), data }).await
 }
 

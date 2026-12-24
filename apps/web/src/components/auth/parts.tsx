@@ -6,12 +6,12 @@ import { ApiError } from '@/lib/api'
 import { Button, Input } from '@/components/ui'
 import { cn } from '@/lib/format'
 
-export function AuthForm({ title, body, action, loading, error, fields, onSubmit, children, foot }: { title: string; body?: ReactNode; action: string; loading: boolean; error: unknown; fields: string[]; onSubmit: () => void; children: ReactNode; foot?: ReactNode }) {
+export function AuthForm({ title, body, action, loading, error, fields, onSubmit, children, foot, or }: { title: string; body?: ReactNode; action: string; loading: boolean; error: unknown; fields: string[]; onSubmit: () => void; children: ReactNode; foot?: ReactNode; /** Other ways to do the same, below the button. */ or?: ReactNode }) {
   const e = error instanceof Error ? error : null; const beside = e instanceof ApiError && e.field && fields.includes(e.field)
   return <form noValidate onSubmit={(ev: FormEvent) => { ev.preventDefault(); onSubmit() }} className="grid gap-4">
     <div><h1 className="text-2xl">{title}</h1>{body && <p className="mt-1.5 text-ink-2">{body}</p>}</div>
     {e && !beside && <p role="alert" className="rounded-md bg-danger-soft px-3 py-2 text-sm text-danger">{e.message}</p>}
-    {children}<Button data-action="auth.parts.submit" type="submit" variant="primary" size="lg" loading={loading}>{action}</Button>{foot && <div className="text-sm text-ink-2">{foot}</div>}
+    {children}<Button data-action="auth.parts.submit" type="submit" variant="primary" size="lg" loading={loading}>{action}</Button>{or}{foot && <div className="text-sm text-ink-2">{foot}</div>}
   </form>
 }
 /** Message for one field, when the server blamed that field. */

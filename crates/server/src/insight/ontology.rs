@@ -85,6 +85,7 @@ async fn ontology_h(ctx: Ctx) -> Result<Json<Value>> { let mut tx = ctx.tx().awa
 
 #[derive(Deserialize)] struct Q { format: Option<String> }
 async fn export_h(ctx: Ctx, Query(q): Query<Q>) -> Result<Response> {
+    ctx.may("exports")?;
     let mut tx = ctx.tx().await?;
     let o = build(&mut tx).await?;
     let (body, mime, name) = match q.format.as_deref().unwrap_or("json-ld") {

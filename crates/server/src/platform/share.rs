@@ -28,6 +28,7 @@ async fn list(ctx: Ctx, Query(q): Query<ListQ>) -> Result<Json<Value>> {
 async fn create(ctx: Ctx, Json(b): Json<NewLink>) -> Result<(StatusCode, Json<Value>)> {
     if !matches!(b.object_type.as_str(), "document" | "doc" | "dashboard" | "board") { return field("object_type", "Only documents, docs, dashboards and boards can be shared"); }
     if ctx.who.role == "guest" { return Err(Error::Forbidden("Guests can't create public links".into())); }
+    ctx.may("links")?;
     let access = b.access.unwrap_or_else(|| "view".into());
     if !(access == "view" || (access == "approve" && b.object_type == "document")) { return field("access", "Access must be view, or approve for a document"); }
     if b.expires_at.is_some_and(|t| t <= Utc::now()) { return field("expires_at", "Pick a time in the future"); }
@@ -59,6 +60,7 @@ async fn revoke(ctx: Ctx, Path(id): Path<Uuid>) -> Result<StatusCode> {
 }
 async fn log(tx: &mut Tx, verb: &str, kind: &str, id: Uuid, data: Value) -> Result<()> {
     let title = super::title_of(tx, kind, id).await?;
+    crate::security::log::add(tx, verb, kind, Some(id), &title, data.clone());
     events::emit(tx, Ev { verb, object_type: kind, object_id: id, board_id: (kind == "board").then_some(id), title: Some(&title), data }).await?;
     Ok(())
 }
@@ -69,7 +71,7 @@ struct Link { id: Uuid, kind: String, object: Uuid, access: String, view: Option
 async fn resolve(app: &App, client: &Client, token: &str, password: Option<String>) -> Result<(Tx, Link)> {
     app.limits.take("share", &client.ip, 120, 60)?;
     type Row = (Uuid, Uuid, String, Uuid, String, Option<String>, Option<Uuid>, bool);
-    let row: Option<Row> = { let mut c = Tx::all_orgs(&app.pool).await?; sqlx::query_as("select org_id, id, object_type, object_id, access, password_hash, view_id, decided_at is not null from share_links where token = $1 and deleted_at is null and (expires_at is null or expires_at > now())").bind(token).fetch_optional(&mut *c).await? };
+    let row: Option<Row> = { let mut c = Tx::all_orgs(&app.pool).await?; sqlx::query_as("select org_id, id, object_type, object_id, access, password_hash, view_id, decided_at is not null from share_links where token = $1 and deleted_at is null and org_gate(org_id, null)->>'links' <> 'nobody' and (expires_at is null or expires_at > now())").bind(token).fetch_optional(&mut *c).await? };
     let (org, id, kind, object, access, hash, view, decided) = row.ok_or_else(|| not_found("Link"))?;
     if hash.is_some() {
         let Some(p) = password.filter(|p| !p.is_empty()) else { return field("password", "This link is protected. Enter its password.") };

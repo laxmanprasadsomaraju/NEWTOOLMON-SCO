@@ -27,6 +27,8 @@ Keystead is one system for running work and the business around it: boards and t
 | One `documents` table for quotes → bills | Conversion lineage is a `source_id`; totals have one implementation. |
 | Merged ids stay valid (`merged_into(id)`) | Links, API calls and imports by the old id reach the kept record. A new id column must be moved by a merge or listed in `duplicates/refs.rs` with the reason; a test enforces it. |
 | Links are data | Every relation is an ontology link, so the graph is queryable across modules. |
+| Security rules asked for on every request | `org_gate()` returns an organisation's networks, session limits and sign-in rule with the session, so a change holds at once. |
+| OpenID Connect only | SAML and LDAP go through an optional sign-in server, so there is no XML signature code of ours. A provider's word counts in its own organisation only. |
 
 ## Rules for every feature
 1. Mutate through `Tx`; emit an event through `events::emit` (generic CRUD does it for you).

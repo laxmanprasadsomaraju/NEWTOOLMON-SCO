@@ -166,9 +166,12 @@ fn explain(v: &Value, st: StatusCode) -> String {
 async fn reenter(s: &Mcp, headers: &HeaderMap, method: &str, path: &str, body: Option<Value>) -> R<(StatusCode, Value)> {
     let internal = |e: String| Rpc { code: -32603, message: e, data: Value::Null, status: StatusCode::OK };
     let mut r = Request::builder().method(Method::from_bytes(method.as_bytes()).map_err(|e| internal(e.to_string()))?).uri(path);
-    for h in [header::AUTHORIZATION, header::COOKIE, HeaderName::from_static("x-keystead")] { for v in headers.get_all(&h) { r = r.header(&h, v); } }
+    for h in [header::AUTHORIZATION, header::COOKIE, HeaderName::from_static("x-keystead"), HeaderName::from_static("x-forwarded-for"), HeaderName::from_static("x-proxy-secret"), header::USER_AGENT] { for v in headers.get_all(&h) { r = r.header(&h, v); } }
     let body = match body { Some(b) => { r = r.header(header::CONTENT_TYPE, "application/json"); Body::from(b.to_string()) } None => Body::empty() };
-    let res = s.api.clone().oneshot(r.body(body).map_err(|e| internal(e.to_string()))?).await.map_err(|e| internal(e.to_string()))?;
+    let mut r = r.body(body).map_err(|e| internal(e.to_string()))?;
+    // The inner request comes from wherever this one did.
+    if let Some(p) = crate::security::peer() { r.extensions_mut().insert(p); }
+    let res = s.api.clone().oneshot(r).await.map_err(|e| internal(e.to_string()))?;
     let st = res.status();
     let bytes = to_bytes(res.into_body(), 50 * 1024 * 1024).await.map_err(|_| internal("The result is too large".into()))?;
     Ok((st, serde_json::from_slice(&bytes).unwrap_or_else(|_| if bytes.is_empty() { Value::Null } else { json!({"error": {"message": String::from_utf8_lossy(&bytes)}}) })))

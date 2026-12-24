@@ -56,7 +56,7 @@ fn t(name: &'static str, label: &'static str, rows: Rows, cols: &'static str) ->
 }
 
 /// Lists, settings and counters that aren't about people.
-pub const NOTHING: &[&str] = &["counters", "exchange_rates", "taxes", "ledger_accounts", "job_roles", "work_types", "holidays", "pipelines", "deal_stages", "link_types", "rate_cards", "file_orphans", "restricted_records", "duplicate_index", "duplicate_keys"];
+pub const NOTHING: &[&str] = &["counters", "exchange_rates", "taxes", "ledger_accounts", "job_roles", "work_types", "holidays", "pipelines", "deal_stages", "link_types", "rate_cards", "file_orphans", "restricted_records", "duplicate_index", "duplicate_keys", "org_domains", "security_log_heads"];
 /// Added to tenant tables by `std()`, so not repeated in every line below.
 pub const STANDARD: &[(&str, K)] = &[("custom", K::Json), ("created_by", K::User)];
 
@@ -66,10 +66,19 @@ pub static MAP: LazyLock<Vec<Table>> = LazyLock::new(|| { use Rows::*; vec![
         "first_name:own last_name:own name:computed email:email phone:own position:own tags:own owner_id:user notes:own"),
     t("users", "Account", Apart, "email:email name:own password_hash:secret avatar_url:own color title:own phone:own timezone locale totp_secret:secret settings:own recovery_codes:secret"),
     t("memberships", "Membership", Delete, "user_id:who role grants bundle_grants reach reach_companies:computed reach_projects:computed"),
-    t("sessions", "Sign-ins", Delete, "token_hash:secret user_id:who user_agent:own ip:own"),
+    t("sessions", "Sign-ins", Delete, "token_hash:secret user_id:who method user_agent:own ip:own"),
     t("api_tokens", "Access tokens", Delete, "user_id:who name:own token_hash:secret prefix:secret scope"),
     t("password_resets", "Password resets", Apart, "token_hash:secret user_id:who"),
     t("invites", "Invitations", Delete, "email:email role token_hash:secret invited_by:user bundle_ids:computed portal"),
+    t("passkeys", "Passkeys", Apart, "user_id:who credential_id:secret data:secret name:own"),
+    t("auth_ceremonies", "Sign-ins under way", Apart, "token_hash:secret kind user_id:who data:secret"),
+    t("sso_identities", "Single sign-on accounts", Delete, "issuer subject:own user_id:who email:email"),
+    t("directory_people", "People from the directory", Delete, "user_id:who external_id:own"),
+    t("directory_members", "Groups from the directory", Delete, "user_id:who"),
+    t("directory_groups", "Directory groups", Scrub, "source name:text external_id"),
+    t("security_log", "Security log", Apart, "actor_id:trace source action object_type detail:json detail_hash prev_hash hash"),
+    t("sso_connections", "Single sign-on settings", Apart, "name issuer client_id client_secret:secret scopes groups_claim required default_role default_bundles:computed test:json"),
+    t("org_security", "Security settings", Apart, "ip_ranges tokens links guests exports log_url log_secret:secret log_error scim_hash:secret scim_prefix scim_old_hash:secret"),
     t("people_profiles", "People profiles", Delete, "user_id:who skills:own department:own manager_id:user location:own bio:own"),
     t("teams", "Teams", Scrub, "name description:text color icon"),
     t("team_members", "Team membership", Delete, "user_id:who"),

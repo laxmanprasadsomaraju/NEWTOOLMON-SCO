@@ -245,7 +245,7 @@ async fn a_waiting_workflow_goes_on_with_the_kept_record() {
     let a = t.post("/automations", json!({"name": "Follow up", "kind": "workflow", "draft": {"triggers": [{"type": "record_created", "resource": "deals"}], "flow": [
         {"id": "w", "type": "wait", "mode": "time", "amount": 3, "unit": "days"},
         {"id": "n", "type": "notify", "to": [{"kind": "user", "id": bob.user}], "message": "Call about {record.name}"}]}})).await;
-    let id = a["id"].as_str().unwrap(); t.post(&format!("/automations/{id}/publish"), json!({})).await;
+    run(&t).await; let id = a["id"].as_str().unwrap(); t.post(&format!("/automations/{id}/publish"), json!({})).await;
     let gone = add(&t, "deals", json!({"name": "Fit out", "company_id": co})).await; run(&t).await;
     let about = async || kit::one(&t, "select object_id, status from automation_runs where status = 'waiting'").await;
     assert_eq!(about().await["object_id"], json!(gone)); let was = dump(&t).await;

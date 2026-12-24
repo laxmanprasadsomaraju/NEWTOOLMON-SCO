@@ -15,13 +15,15 @@ fn csv_kind() -> String { "csv".into() }
 
 /// Spreadsheets run cells that start with these as formulas, so text gets a leading quote.
 pub fn safe(s: &str) -> String { if s.starts_with(['=', '+', '-', '@', '\t', '\r']) { format!("'{s}") } else { s.into() } }
-fn quote(s: &str) -> String { if s.contains([',', '"', '\n', '\r']) { format!("\"{}\"", s.replace('"', "\"\"")) } else { s.into() } }
+pub fn quote(s: &str) -> String { if s.contains([',', '"', '\n', '\r']) { format!("\"{}\"", s.replace('"', "\"\"")) } else { s.into() } }
 fn excel(e: XlsxError) -> Error { Error::Internal(e.into()) }
 
 enum Cell { Num(rust_decimal::Decimal), Date(chrono::NaiveDate), Text(String) }
 
 pub async fn export_h(ctx: Ctx, Path(id): Path<Uuid>, Query(q): Query<ExportQ>) -> Result<Response> {
+    ctx.may("exports")?;
     let mut tx = ctx.tx().await?; let b = Board::load(&mut tx, id).await?; let clock = Clock::load(&mut tx).await?;
+    crate::security::log::add(&mut tx, "exported", "board", Some(id), &b.name, json!({"format": q.format}));
     let all = query::find_all(&mut tx, &b, Q { filter: q.filter.map(Value::from).unwrap_or(Value::Null), include_subitems: q.subitems.unwrap_or(true), ..Default::default() }, &clock).await?;
     let names = people(&mut tx).await?; let linked = compute::labels(&mut tx, &b, &all.iter().collect::<Vec<_>>()).await?;
     let groups: HashMap<Uuid, String> = sqlx::query_as("select id, name from groups where board_id = $1").bind(id).fetch_all(&mut *tx.c).await?.into_iter().collect();

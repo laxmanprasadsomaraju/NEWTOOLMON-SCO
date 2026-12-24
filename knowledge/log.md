@@ -1,5 +1,17 @@
 # Log
 
+## [2026-12-24] sso | A provider's word counts in its own organisation only
+Whoever runs an organisation's provider can make it say anything. So single sign-on never opens another organisation, never picks an account by an address outside that organisation's DNS-verified domains, and never brings in an account from outside whose owner hasn't proven the address (a password reset followed by a full sign-in). Accepting an invitation proves nothing: the inviter sees the link.
+
+## [2026-12-24] sso | Which organisation, not which person, limits a session
+A session from a provider carries `sso_org` and can't switch organisation or change the account itself. Policy is asked for on every request through `org_gate()`, so a rule works at once and not at the next sign-in.
+
+## [2026-12-24] security-log | Entries are chained at commit
+Each entry carries a keyed hash of itself and the one before. Lines wait in `Tx.log` and are written last, so the per-organisation head row is locked for a moment only and never in between other locks. Cutting off the end can't be noticed from the database alone; that is what the copy to another system is for.
+
+## [2026-12-24] sso | No SAML of our own
+XML signature checking is where such code goes wrong, and there was no mature, permissively licensed crate for it. The optional sign-in server (compose profile `sso`) translates SAML and LDAP to OpenID Connect, the only thing the engine speaks.
+
 ## [2026-12-23] filters | Typos must not match everything
 An untagged serde enum with an empty `All {}` variant accepted any object, so a misspelt nested filter matched every row. `Empty` now denies unknown fields.
 

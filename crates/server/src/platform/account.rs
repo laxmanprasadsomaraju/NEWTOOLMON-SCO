@@ -1,6 +1,6 @@
 //! Your own account: profile, password, second factor, sessions, API tokens, accepting an invitation.
 use super::{limits::Client, mail::{self, Mail}};
-use crate::{auth::{hash_password, record_failure, start_session, valid_email, verify_password}, ctx::{App, Ctx, Tx, Who, hash_token, new_token}, error::{Error, Result, bad, field, not_found}, sealed};
+use crate::{auth::{Method, good_password, hash_secret, land, record_failure, start_session, valid_email, verify_password}, ctx::{App, Ctx, Tx, Via, Who, hash_token, new_token}, error::{Error, Result, bad, field, not_found}, sealed, security::{self, log}};
 use axum::{Json, Router, extract::{Path, State}, http::{StatusCode, header}, response::{AppendHeaders, IntoResponse}, routing::{delete, get, patch, post}};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -21,13 +21,21 @@ pub fn routes() -> Router<App> {
 /// The only paths open to a member who still has to turn on two-factor authentication.
 pub fn allowed_without_2fa(path: &str) -> bool {
     let p = path.strip_prefix("/api/v1").unwrap_or(path);
-    p == "/auth/me" || p == "/auth/logout" || p == "/auth/switch-org" || p.starts_with("/auth/2fa/")
+    p == "/auth/me" || p == "/auth/logout" || p == "/auth/switch-org" || p.starts_with("/auth/2fa/") || p == "/auth/passkeys" || p.starts_with("/auth/passkeys/")
 }
 /// Credentials may only be changed from a signed-in browser: a leaked API token must not become an account takeover.
-fn session_only(ctx: &Ctx) -> Result<&str> { ctx.session.as_deref().ok_or_else(|| Error::Forbidden("Sign in with your password to change account security".into())) }
+pub(crate) fn session_only(ctx: &Ctx) -> Result<&str> { ctx.session.as_deref().ok_or_else(|| Error::Forbidden("Sign in with your password to change account security".into())) }
+
+/// Changing the account itself. It belongs to the person, not to one organisation, so a session that one organisation's provider opened isn't enough.
+pub(crate) fn own_account(ctx: &Ctx) -> Result<&str> {
+    if ctx.via == Via::Sso { return Err(Error::Forbidden("You signed in through your organisation. To change your password or second step, sign in with your password; “Forgot password” sets one.".into())); }
+    session_only(ctx)
+}
+/// For the security log of the organisation somebody is working in.
+fn noted(ctx: &Ctx, what: &'static str) -> impl Future<Output = Result<()>> { let c = ctx.clone(); async move { log::one(&c.app, c.who.org, Some(c.user), &c.client, what, true, json!({})).await } }
 
 /// Re-checks the password of a signed-in user, slowly enough that a stolen session can't be used to guess it.
-async fn confirm_password(ctx: &Ctx, p: String, name: &str) -> Result<()> {
+pub(crate) async fn confirm_password(ctx: &Ctx, p: String, name: &str) -> Result<()> {
     let key = ctx.user.to_string();
     ctx.app.limits.take("confirm", &key, 10, 900)?;
     let hash: String = sqlx::query_scalar("select password_hash from users where id = $1").bind(ctx.user).fetch_one(&ctx.app.pool).await?;
@@ -54,6 +62,10 @@ async fn profile(ctx: Ctx, Json(b): Json<Map<String, Value>>) -> Result<Json<Val
             _ => return field(k, format!("`{k}` can't be changed here")),
         }
     }
+    if ctx.via == Via::Sso && b.keys().any(|k| matches!(k.as_str(), "name" | "title" | "phone" | "avatar_url")) {
+        let elsewhere: bool = sqlx::query_scalar("select exists(select 1 from memberships where user_id = $1 and org_id <> $2)").bind(ctx.user).bind(ctx.who.org).fetch_one(&ctx.app.pool).await?;
+        if elsewhere { return Err(Error::Forbidden("You also belong to other organisations. Sign in with your password to change how they see you.".into())); }
+    }
     // Settings merge one level deep, so two open tabs don't erase each other's preferences.
     sqlx::query("update users u set name = trim(p.name), title = p.title, phone = p.phone, locale = p.locale, timezone = p.timezone, color = p.color, avatar_url = p.avatar_url, settings = u.settings || p.settings
         from jsonb_populate_record((select x from users x where x.id = $1), $2) p where u.id = $1").bind(ctx.user).bind(Value::Object(b)).execute(&ctx.app.pool).await?;
@@ -62,16 +74,18 @@ async fn profile(ctx: Ctx, Json(b): Json<Map<String, Value>>) -> Result<Json<Val
 
 #[derive(Deserialize)] struct Password { current: String, next: String }
 async fn password(ctx: Ctx, Json(b): Json<Password>) -> Result<StatusCode> {
-    let session = session_only(&ctx)?.to_string();
+    let session = own_account(&ctx)?.to_string();
     confirm_password(&ctx, b.current, "current").await?;
-    let hash = hash_password(b.next).await.map_err(|e| match e { Error::Field { message, .. } => Error::Field { field: "next".into(), message }, e => e })?;
+    let hash = strong(&ctx.app, ctx.user, b.next).await.map_err(|e| match e { Error::Field { message, .. } => Error::Field { field: "next".into(), message }, e => e })?;
     let mut c = ctx.app.pool.begin().await?;
     sqlx::query("update users set password_hash = $2 where id = $1").bind(ctx.user).bind(hash).execute(&mut *c).await?;
     sqlx::query("delete from sessions where user_id = $1 and token_hash <> $2").bind(ctx.user).bind(session).execute(&mut *c).await?;
     sqlx::query("delete from password_resets where user_id = $1").bind(ctx.user).execute(&mut *c).await?;
-    c.commit().await?;
+    c.commit().await?; noted(&ctx, "password_changed").await?;
     Ok(StatusCode::NO_CONTENT)
 }
+/// A new password, good enough for every organisation the person belongs to.
+async fn strong(app: &App, user: Uuid, p: String) -> Result<String> { let min: i32 = sqlx::query_scalar("select password_floor($1)").bind(user).fetch_one(&app.pool).await?; good_password(&p, min)?; hash_secret(p).await }
 
 #[derive(Deserialize)] struct Forgot { email: String }
 /// Always 204, and answers before doing the work, so neither the status nor the timing reveals who has an account.
@@ -99,23 +113,32 @@ async fn send_reset(app: &App, email: &str) -> Result<()> {
 #[derive(Deserialize)] struct Reset { token: String, password: String }
 async fn reset(State(app): State<App>, client: Client, Json(b): Json<Reset>) -> Result<StatusCode> {
     app.limits.take("reset", &client.ip, 20, 900)?;
-    let hash = hash_password(b.password).await?;
+    // Before the link is spent, so a password that is too short can be tried again.
+    let whose: Option<Uuid> = sqlx::query_scalar("select user_id from password_resets where token_hash = $1 and used_at is null and expires_at > now()").bind(hash_token(&b.token)).fetch_optional(&app.pool).await?;
+    let hash = match whose { Some(u) => strong(&app, u, b.password).await?, None => { good_password(&b.password, 10)?; String::new() } };
     let mut c = app.pool.begin().await?;
     let user: Option<Uuid> = sqlx::query_scalar("update password_resets set used_at = now() where token_hash = $1 and used_at is null and expires_at > now() returning user_id").bind(hash_token(&b.token)).fetch_optional(&mut *c).await?;
     let Some(user) = user else { return field("token", "This link has expired or was already used. Ask for a new one.") };
-    sqlx::query("update users set password_hash = $2, failed_logins = 0, locked_until = null where id = $1").bind(user).bind(hash).execute(&mut *c).await?;
+    sqlx::query("update users set password_hash = $2, failed_logins = 0, locked_until = null, email_read_at = now(), email_verified_at = case when mfa then email_verified_at else coalesce(email_verified_at, now()) end where id = $1").bind(user).bind(hash).execute(&mut *c).await?;
+    // The link came by mail, so the address is theirs. With a second step on, whoever set that up could be somebody else; then it counts once they have signed in with both.
     // Whoever forgot a password may have lost it to someone else, who could have left a token behind.
     sqlx::query("delete from sessions where user_id = $1").bind(user).execute(&mut *c).await?;
     sqlx::query("update api_tokens set revoked_at = now() where user_id = $1 and revoked_at is null").bind(user).execute(&mut *c).await?;
+    let orgs: Vec<Uuid> = sqlx::query_scalar("select org_id from memberships where user_id = $1 and active").bind(user).fetch_all(&mut *c).await?;
     c.commit().await?;
+    for o in orgs { log::one(&app, o, Some(user), &client, "password_reset", true, json!({})).await?; }
     Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Deserialize)] struct SwitchOrg { org_id: Uuid }
 async fn switch_org(ctx: Ctx, Json(b): Json<SwitchOrg>) -> Result<Json<Value>> {
-    let session = session_only(&ctx)?;
+    let session = session_only(&ctx)?; let here: bool = sqlx::query_scalar("select exists(select 1 from memberships where org_id = $1 and user_id = $2 and active)").bind(b.org_id).bind(ctx.user).fetch_one(&ctx.app.pool).await?;
+    if !here { return Err(not_found("Organisation")); }
+    let how = match ctx.via { Via::Sso if b.org_id != ctx.who.org => return Err(Error::Forbidden("You signed in through your organisation. Sign out and in with your password to open another one.".into())), Via::Sso => return Ok(Json(json!({"org_id": b.org_id}))), Via::Passkey => Method::Passkey, _ => Method::Password };
+    land(&ctx.app, ctx.user, b.org_id, &ctx.client, how).await??;
     let n = sqlx::query("update sessions s set org_id = $2 from memberships m where s.token_hash = $1 and m.org_id = $2 and m.user_id = s.user_id and m.active").bind(session).bind(b.org_id).execute(&ctx.app.pool).await?.rows_affected();
     if n == 0 { return Err(not_found("Organisation")); }
+    log::one(&ctx.app, b.org_id, Some(ctx.user), &ctx.client, "signed_in", true, json!({"method": how.key(), "switched": true})).await?;
     Ok(Json(json!({"org_id": b.org_id})))
 }
 
@@ -141,7 +164,7 @@ pub async fn second_factor(app: &App, user: Uuid, code: &str) -> Result<bool> {
 }
 
 async fn setup_2fa(ctx: Ctx) -> Result<Json<Value>> {
-    session_only(&ctx)?;
+    own_account(&ctx)?;
     let secret = totp_rs::Secret::generate_secret().to_encoded().to_string();
     let email: Option<String> = sqlx::query_scalar("update users set totp_secret = $2 where id = $1 and not totp_enabled returning email").bind(ctx.user).bind(sealed::seal(&ctx.app, &secret)?).fetch_optional(&ctx.app.pool).await?;
     let Some(email) = email else { return bad("Two-factor authentication is already on") };
@@ -150,34 +173,41 @@ async fn setup_2fa(ctx: Ctx) -> Result<Json<Value>> {
 }
 #[derive(Deserialize)] struct Code { code: String }
 async fn enable_2fa(ctx: Ctx, Json(b): Json<Code>) -> Result<Json<Value>> {
-    session_only(&ctx)?;
+    own_account(&ctx)?;
     ctx.app.limits.take("confirm", &ctx.user.to_string(), 10, 900)?;
     let (on, secret): (bool, Option<String>) = sqlx::query_as("select totp_enabled, totp_secret from users where id = $1").bind(ctx.user).fetch_one(&ctx.app.pool).await?;
     if on { return bad("Two-factor authentication is already on"); }
     if secret.is_none() { return bad("Start the setup first"); }
     if !second_factor(&ctx.app, ctx.user, &b.code).await? { return field("code", "That code is incorrect or expired"); }
+    let (codes, hashes) = recovery_codes();
+    sqlx::query("update users set totp_enabled = true, recovery_codes = $2 where id = $1").bind(ctx.user).bind(hashes).execute(&ctx.app.pool).await?;
+    noted(&ctx, "two_factor_on").await?;
+    Ok(Json(json!({"recovery_codes": codes})))
+}
+/// Ways in without the second step, each good once, and what is kept of them.
+pub(crate) fn recovery_codes() -> (Vec<String>, Vec<String>) {
     let codes: Vec<String> = (0..8).map(|_| { let h = hex::encode(rand::random::<[u8; 10]>()); [&h[..5], &h[5..10], &h[10..15], &h[15..]].join("-") }).collect();
     let hashes: Vec<String> = codes.iter().map(|c| hash_token(&c.replace('-', ""))).collect();
-    sqlx::query("update users set totp_enabled = true, recovery_codes = $2 where id = $1").bind(ctx.user).bind(hashes).execute(&ctx.app.pool).await?;
-    Ok(Json(json!({"recovery_codes": codes})))
+    (codes, hashes)
 }
 #[derive(Deserialize)] struct PasswordOnly { password: String }
 async fn disable_2fa(ctx: Ctx, Json(b): Json<PasswordOnly>) -> Result<StatusCode> {
-    session_only(&ctx)?;
+    own_account(&ctx)?;
     confirm_password(&ctx, b.password, "password").await?;
-    sqlx::query("update users set totp_enabled = false, totp_secret = null, recovery_codes = '{}' where id = $1").bind(ctx.user).execute(&ctx.app.pool).await?;
+    sqlx::query("update users set totp_enabled = false, totp_secret = null, recovery_codes = case when has_passkey then recovery_codes else '{}' end where id = $1").bind(ctx.user).execute(&ctx.app.pool).await?;
+    noted(&ctx, "two_factor_off").await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
 // ── sessions & tokens ──
 async fn sessions(ctx: Ctx) -> Result<Json<Value>> {
-    let v: Value = sqlx::query_scalar("select coalesce(jsonb_agg(jsonb_build_object('id', id, 'user_agent', user_agent, 'ip', ip, 'created_at', created_at, 'last_seen_at', last_seen_at, 'expires_at', expires_at, 'current', token_hash is not distinct from $2) order by last_seen_at desc), '[]') from sessions where user_id = $1 and expires_at > now()")
-        .bind(ctx.user).bind(&ctx.session).fetch_one(&ctx.app.pool).await?;
+    let v: Value = sqlx::query_scalar("select coalesce(jsonb_agg(jsonb_build_object('id', id, 'user_agent', user_agent, 'ip', ip, 'created_at', created_at, 'last_seen_at', last_seen_at, 'expires_at', expires_at, 'method', method, 'current', token_hash is not distinct from $2) order by last_seen_at desc), '[]') from sessions where user_id = $1 and expires_at > now() and ($3::uuid is null or org_id = $3)")
+        .bind(ctx.user).bind(&ctx.session).bind((ctx.via == Via::Sso).then_some(ctx.who.org)).fetch_one(&ctx.app.pool).await?;
     Ok(Json(v))
 }
 async fn end_session(ctx: Ctx, Path(id): Path<Uuid>) -> Result<StatusCode> {
     session_only(&ctx)?;
-    let n = sqlx::query("delete from sessions where id = $1 and user_id = $2").bind(id).bind(ctx.user).execute(&ctx.app.pool).await?.rows_affected();
+    let n = sqlx::query("delete from sessions where id = $1 and user_id = $2 and ($3::uuid is null or org_id = $3)").bind(id).bind(ctx.user).bind((ctx.via == Via::Sso).then_some(ctx.who.org)).execute(&ctx.app.pool).await?.rows_affected();
     if n == 0 { Err(not_found("Session")) } else { Ok(StatusCode::NO_CONTENT) }
 }
 async fn tokens(ctx: Ctx) -> Result<Json<Value>> {
@@ -185,17 +215,21 @@ async fn tokens(ctx: Ctx) -> Result<Json<Value>> {
     Ok(Json(v))
 }
 #[derive(Deserialize)] struct NewToken { name: String, #[serde(default)] scope: Option<String>, #[serde(default)] expires_in_days: Option<i32> }
-async fn create_token(ctx: Ctx, Json(b): Json<NewToken>) -> Result<impl IntoResponse> {
-    session_only(&ctx)?;
+async fn create_token(ctx: Ctx, Json(mut b): Json<NewToken>) -> Result<impl IntoResponse> {
+    session_only(&ctx)?; ctx.may("tokens")?;
     if b.name.trim().is_empty() || b.name.len() > 200 { return field("name", "Name this token, so you can recognise it later"); }
     let scope = b.scope.unwrap_or_else(|| "write".into());
     if !matches!(scope.as_str(), "read" | "write") { return field("scope", "Scope must be read or write"); }
     if b.expires_in_days.is_some_and(|d| !(1..=3650).contains(&d)) { return field("expires_in_days", "Choose between 1 and 3650 days"); }
+    if let Some(max) = ctx.policy.token_max_days {
+        if b.expires_in_days.is_some_and(|d| i64::from(d) > max) { return field("expires_in_days", format!("Your organisation lets tokens live for up to {max} days")); }
+        b.expires_in_days = b.expires_in_days.or(Some(max as i32));
+    }
     let token = new_token("ks_pat_");
     let mut tx = ctx.tx().await?;
     let id: Uuid = sqlx::query_scalar("insert into api_tokens (org_id, user_id, name, token_hash, prefix, scope, expires_at) values ($1,$2,$3,$4,$5,$6, now() + make_interval(days => $7)) returning id")
         .bind(ctx.who.org).bind(ctx.user).bind(b.name.trim()).bind(hash_token(&token)).bind(&token[..14]).bind(&scope).bind(b.expires_in_days).fetch_one(&mut *tx.c).await?;
-    super::audit(&mut tx, "created", "api_token", id, b.name.trim(), json!({"scope": scope})).await?;
+    super::audit(&mut tx, "created", "api_token", id, b.name.trim(), json!({"scope": scope, "expires_in_days": b.expires_in_days})).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(json!({"id": id, "token": token}))))
 }
@@ -219,24 +253,25 @@ async fn invite(State(app): State<App>, client: Client, Path(token): Path<String
     let (_, _, email, role, org_name, user) = find_invite(&app, &token).await?;
     Ok(Json(json!({"email": email, "role": role, "org_name": org_name, "existing": user.is_some()})))
 }
-#[derive(Deserialize)] struct Accept { #[serde(default)] name: String, password: String, #[serde(default)] code: Option<String> }
+#[derive(Deserialize)] struct Accept { #[serde(default)] name: String, #[serde(default)] password: String, #[serde(default)] code: Option<String>, /** Instead of password and code, by somebody who has an account. */ #[serde(default)] passkey: Option<security::passkeys::Answer> }
 /// A new person sets a password; someone who already has an account proves it is theirs. Holding the link is never
 /// enough to act as an existing user.
 async fn accept(State(app): State<App>, client: Client, Path(token): Path<String>, Json(b): Json<Accept>) -> Result<impl IntoResponse> {
     app.limits.take("login", &client.ip, 30, 300)?;
     let (id, org, email, role, _, existing) = find_invite(&app, &token).await?;
     let new_hash = match existing {
+        Some(user) if b.passkey.is_some() => { if security::passkeys::whose(&app, b.passkey).await? != user { return field("password", "That passkey belongs to another account"); } None }
         Some(user) => {
-            let (hash, totp, locked): (String, bool, bool) = sqlx::query_as("select password_hash, totp_enabled, coalesce(locked_until > now(), false) from users where id = $1").bind(user).fetch_one(&app.pool).await?;
+            let (hash, totp, locked): (String, bool, bool) = sqlx::query_as("select password_hash, mfa, coalesce(locked_until > now(), false) from users where id = $1").bind(user).fetch_one(&app.pool).await?;
             if locked { return Err(Error::TooMany); }
-            if !verify_password(b.password, Some(hash)).await? { record_failure(&app, user).await?; return field("password", "You already have an account. Enter its password to join."); }
+            if !verify_password(b.password, Some(hash)).await? { record_failure(&app, user, &client, "password").await?; return field("password", "You already have an account. Enter its password to join."); }
             if totp {
                 let Some(code) = b.code.filter(|c| !c.trim().is_empty()) else { return field("code", "Enter the 6-digit code from your authenticator app") };
-                if !second_factor(&app, user, &code).await? { record_failure(&app, user).await?; return field("code", "That code is incorrect or expired"); }
+                if !second_factor(&app, user, &code).await? { record_failure(&app, user, &client, "code").await?; return field("code", "That code is incorrect or expired"); }
             }
             None
         }
-        None => { if b.name.trim().is_empty() { return field("name", "Enter your name"); } Some(hash_password(b.password).await?) }
+        None => { if b.name.trim().is_empty() { return field("name", "Enter your name"); } let min: Option<i32> = { let mut tx = Tx::begin(&app.pool, Who::system(org, "system")).await?; sqlx::query_scalar("select password_min from org_security").fetch_optional(&mut *tx.c).await? }; good_password(&b.password, min.unwrap_or(10))?; Some(hash_secret(b.password).await?) }
     };
     let mut c = app.pool.begin().await?;
     let claimed = sqlx::query("update invites set accepted_at = now() where id = $1 and accepted_at is null").bind(id).execute(&mut *c).await?.rows_affected();
@@ -245,16 +280,16 @@ async fn accept(State(app): State<App>, client: Client, Path(token): Path<String
         Some(u) => u,
         None => sqlx::query_scalar("insert into users (email, name, password_hash) values (lower($1),$2,$3) returning id").bind(&email).bind(b.name.trim()).bind(new_hash).fetch_one(&mut *c).await?,
     };
+    // This proves nothing about the address: whoever sent the invitation sees its link too.
     sqlx::query("insert into memberships (org_id, user_id, role) values ($1,$2,$3) on conflict (org_id, user_id) do update set role = excluded.role, active = true").bind(org).bind(user).bind(&role).execute(&mut *c).await?;
     c.commit().await?;
     let mut tx = Tx::begin(&app.pool, Who { org, user: Some(user), role: role.clone(), grants: vec![], source: "user", depth: 0, system: false, reach: Default::default() }).await?;
     sqlx::query("insert into people_profiles (user_id) values ($1) on conflict do nothing").bind(user).execute(&mut *tx.c).await?;
-    sqlx::query("insert into bundle_holders (bundle_id, user_id) select b.id, $2 from invites i join access_bundles b on b.id = any(i.bundle_ids) and b.deleted_at is null where i.id = $1 on conflict do nothing").bind(id).bind(user).execute(&mut *tx.c).await?;
-    sqlx::query("insert into portal_people (user_id, company_id, finance, decide, project_ids, invited_by) select $2, c.id, coalesce((i.portal->>'finance')::boolean, false), coalesce((i.portal->>'decide')::boolean, false), case when jsonb_typeof(i.portal->'project_ids') = 'array' then array(select jsonb_array_elements_text(i.portal->'project_ids')::uuid) end, i.invited_by
-        from invites i join companies c on c.id::text = i.portal->>'company_id' where i.id = $1 on conflict (org_id, user_id, company_id) do nothing").bind(id).bind(user).execute(&mut *tx.c).await?;
+    security::directory::use_invite(&mut tx, id, user).await?;
     super::audit(&mut tx, "joined", "member", user, &email, json!({"role": role})).await?;
     tx.commit().await?;
     app.limits.refund("login", &client.ip);
-    let cookie = start_session(&app, user, org, &client).await?;
+    // Joined; whether they may come in this way is up to the organisation.
+    let cookie = match land(&app, user, org, &client, Method::Password).await? { Ok(()) => start_session(&app, user, org, &client, Method::Password).await?, Err(e) => return Err(e) };
     Ok((AppendHeaders([(header::SET_COOKIE, cookie)]), Json(json!({"user_id": user, "org_id": org}))))
 }

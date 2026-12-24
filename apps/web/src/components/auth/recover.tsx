@@ -1,8 +1,10 @@
 'use client'
 import { useMutation, useQuery } from '@tanstack/react-query'
+import { KeyRound } from 'lucide-react'
 import { useState } from 'react'
 import { api } from '@/lib/api'
-import { FormField, Input, Skeleton } from '@/components/ui'
+import { askPasskey, hasPasskeys } from '@/lib/passkey'
+import { Button, FormField, Input, Skeleton } from '@/components/ui'
 import { AuthForm, fieldError, PasswordInput, TextLink } from './parts'
 
 const Note = ({ title, body, href, link }: { title: string; body: string; href: string; link: string }) => <div role="status" className="grid gap-3"><h1 className="text-2xl">{title}</h1><p className="text-ink-2">{body}</p><p><TextLink data-action="auth.recover.link" href={href}>{link}</TextLink></p></div>
@@ -19,11 +21,11 @@ export function Reset({ token }: { token: string }) {
     <FormField label="New password" error={fieldError(go.error, 'password')} hint="At least 10 characters.">{(p) => <PasswordInput data-action="auth.recover.new-password" {...p} autoFocus autoComplete="new-password" value={password} onChange={(e) => set(e.target.value)} className="h-10" />}</FormField></AuthForm>
 }
 export function Invite({ token }: { token: string }) {
-  const inv = useQuery({ queryKey: ['invite', token], queryFn: () => api.get<{ email: string; org_name: string }>(`/auth/invite/${encodeURIComponent(token)}`), retry: false }); const [name, setName] = useState(''), [password, setPassword] = useState('')
-  const go = useMutation({ meta: { quiet: true }, mutationFn: () => api.post(`/auth/invite/${encodeURIComponent(token)}`, { name, password }), onSuccess: () => location.assign('/home') })
+  const inv = useQuery({ queryKey: ['invite', token], queryFn: () => api.get<{ email: string; org_name: string; existing: boolean }>(`/auth/invite/${encodeURIComponent(token)}`), retry: false }); const [name, setName] = useState(''), [password, setPassword] = useState('')
+  const go = useMutation({ meta: { quiet: true }, mutationFn: () => api.post(`/auth/invite/${encodeURIComponent(token)}`, { name, password }), onSuccess: () => location.assign('/home') }), key = useMutation({ meta: { quiet: true }, mutationFn: async () => api.post(`/auth/invite/${encodeURIComponent(token)}`, { passkey: await askPasskey() }), onSuccess: () => location.assign('/home') })
   if (inv.isPending) return <div className="grid gap-4"><Skeleton className="h-8 w-2/3" /><Skeleton className="h-10" /><Skeleton className="h-10" /></div>
   if (inv.error) return <Note title="This invitation doesn't work" body={`${inv.error.message}. It may have expired or been used already. Ask whoever invited you to send a new one.`} href="/login" link="Go to sign in" />
-  return <AuthForm title={`Join ${inv.data.org_name}`} body={<>You were invited as <strong className="font-medium text-ink">{inv.data.email}</strong>. If you already have an account with that email, enter its password.</>} action={`Join ${inv.data.org_name}`} loading={go.isPending || go.isSuccess} error={go.error} fields={['name', 'password']} onSubmit={() => go.mutate()}>
+  return <AuthForm title={`Join ${inv.data.org_name}`} body={<>You were invited as <strong className="font-medium text-ink">{inv.data.email}</strong>. If you already have an account with that email, enter its password.</>} action={`Join ${inv.data.org_name}`} loading={go.isPending || go.isSuccess} error={key.error ?? go.error} fields={['name', 'password']} onSubmit={() => { key.reset(); go.mutate() }} or={inv.data.existing && hasPasskeys() && <Button data-action="auth.recover.join-with-a-passkey" size="lg" icon={KeyRound} loading={key.isPending} onClick={() => key.mutate()}>Join with a passkey</Button>}>
     <input type="hidden" autoComplete="username" value={inv.data.email} readOnly /><FormField label="Your name" error={fieldError(go.error, 'name')}>{(p) => <Input data-action="auth.recover.your-name" {...p} autoFocus autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} className="h-10" />}</FormField>
     <FormField label="Password" error={fieldError(go.error, 'password')} hint="At least 10 characters.">{(p) => <PasswordInput data-action="auth.recover.password" {...p} autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} className="h-10" />}</FormField></AuthForm>
 }

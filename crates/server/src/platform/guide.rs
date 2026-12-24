@@ -21,11 +21,14 @@ const ORG: &[(&str, &str)] = &[
     ("project", "exists(select 1 from projects where deleted_at is null)"),
     ("signing", "exists(select 1 from agreement_templates where deleted_at is null) or exists(select 1 from agreements where deleted_at is null)"),
     ("automate", "exists(select 1 from automations where deleted_at is null)"),
+    ("alerts", "exists(select 1 from alerts where deleted_at is null)"),
+    ("duplicates", "exists(select 1 from merges) or exists(select 1 from duplicate_pairs where dismissed_at is not null)"),
+    ("protection", "exists(select 1 from org_security where session_hours is not null or idle_minutes is not null or cardinality(ip_ranges) > 0) or exists(select 1 from sso_connections where enabled)"),
     ("dashboard", "exists(select 1 from dashboards where deleted_at is null)"),
-    ("two_factor", "exists(select 1 from users where id = cur_user() and totp_enabled)"),
+    ("two_factor", "exists(select 1 from users where id = cur_user() and mfa)"),
 ];
 const MINE: &[(&str, &str)] = &[
-    ("two_factor", "exists(select 1 from users where id = cur_user() and totp_enabled)"),
+    ("two_factor", "exists(select 1 from users where id = cur_user() and mfa)"),
     ("time", "exists(select 1 from time_entries where user_id = cur_user() and deleted_at is null)"),
     ("comment", "exists(select 1 from updates where created_by = cur_user())"),
     ("notifications", "exists(select 1 from users where id = cur_user() and settings ? 'notifications')"),

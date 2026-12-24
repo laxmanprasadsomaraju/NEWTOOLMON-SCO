@@ -693,6 +693,32 @@
   ],
   "cases": []
  },
+ "/settings/protection": {
+  "title": "Security",
+  "what": "How people sign in, what they may hand out, and a log of who did what that can't be changed unnoticed.",
+  "steps": [
+   {
+    "text": "The checklist shows what is still open. Each point leads to its setting.",
+    "at": "settings.protection.tabs.overview"
+   },
+   {
+    "text": "Let people sign in with your company's own accounts, and add or remove them from there.",
+    "at": "settings.protection.tabs.sign-in"
+   },
+   {
+    "text": "Limit sessions, networks, links and exports.",
+    "at": "settings.protection.tabs.rules"
+   },
+   {
+    "text": "Look up who did what, and check that nothing was changed afterwards.",
+    "at": "settings.protection.tabs.log"
+   }
+  ],
+  "cases": [
+   "protect",
+   "passkey"
+  ]
+ },
  "/settings/[section]": {
   "title": "Settings",
   "what": "Your profile and, for admins, the organisation: people, access, fields, signing and privacy.",
@@ -705,7 +731,8 @@
    "access",
    "first-day",
    "connect-agents",
-   "quiet"
+   "quiet",
+   "passkey"
   ]
  },
  "/r": {

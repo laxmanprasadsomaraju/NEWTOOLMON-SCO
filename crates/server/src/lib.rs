@@ -6,6 +6,7 @@ pub mod business;
 pub mod config;
 pub mod crud;
 pub mod ctx;
+pub mod duplicates;
 pub mod egress;
 pub mod error;
 pub mod events;
@@ -64,6 +65,7 @@ pub fn spawn_workers(app: &App) {
     automation::spawn(app);
     privacy::spawn(app);
     agreements::spawn(app);
+    duplicates::scan::spawn(app);
     tokio::spawn(business::jobs::run(app.clone()));
 }
 
@@ -78,6 +80,7 @@ pub fn router(app: App) -> Router {
         .merge(automation::routes())
         .merge(crud::routes())
         .merge(migrate::routes())
+        .merge(duplicates::routes())
         .merge(business::routes())
         .merge(insight::routes())
         .merge(portal::routes())

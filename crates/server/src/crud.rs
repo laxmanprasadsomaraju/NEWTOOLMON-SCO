@@ -167,6 +167,9 @@ pub async fn check_ref(tx: &mut Tx, to: &str, id: Uuid) -> Result<bool> {
     Ok(sqlx::query_scalar(&sql).bind(id).fetch_one(&mut *tx.c).await?)
 }
 
+/// Where the id of a merged record leads now.
+pub(crate) async fn merged(tx: &mut Tx, to: &str, id: Uuid) -> Result<Option<Uuid>> { if !crate::duplicates::covers(to) { return Ok(None); } Ok(sqlx::query_scalar("select merged_into($1)").bind(id).fetch_one(&mut *tx.c).await?) }
+
 pub(crate) async fn validate(tx: &mut Tx, r: &Resource, body: &mut Map<String, Value>, creating: bool) -> Result<()> {
     // Rows round-tripped from a GET carry these; ignore rather than reject.
     for k in ["id", "_labels", "created_at", "updated_at", "created_by", "deleted_at", "org_id"] { body.remove(k); }
@@ -182,7 +185,7 @@ pub(crate) async fn validate(tx: &mut Tx, r: &Resource, body: &mut Map<String, V
             Kind::Enum(opts) => if !v.as_str().is_some_and(|s| opts.contains(&s)) { return field(&k, format!("`{k}` must be one of {}", opts.join(", "))); },
             Kind::Ref(to) => {
                 let id = v.as_str().and_then(|s| Uuid::parse_str(s).ok());
-                match id { Some(id) if check_ref(tx, to, id).await? => {}, _ => return field(&k, format!("`{k}` doesn't match an existing record")) }
+                match id { Some(id) if check_ref(tx, to, id).await? => { if let Some(now) = merged(tx, to, id).await? { body.insert(k, now.to_string().into()); } }, _ => return field(&k, format!("`{k}` doesn't match an existing record")) }
             }
             Kind::Text | Kind::Long => match v { Value::String(s) if f.required && s.trim().is_empty() => return field(&k, format!("`{k}` can't be empty")), Value::String(_) => {}, _ => return field(&k, format!("`{k}` must be text")) },
             Kind::Bool => if !v.is_boolean() { return field(&k, format!("`{k}` must be true or false")); },
@@ -262,6 +265,8 @@ pub async fn update(tx: &mut Tx, r: &Resource, id: Uuid, body: Value) -> Result<
 
 pub async fn delete(tx: &mut Tx, r: &Resource, id: Uuid) -> Result<()> {
     tx.who.need(r.module, Access::Write)?;
+    // Whoever still holds the old id means a record that is gone, not the one it became part of.
+    if merged(tx, r.key, id).await?.is_some() { return Err(Error::Conflict(format!("This {} was merged into another one. Delete that one if you mean it.", r.singular))); }
     let old = fetch(tx, r, id).await?;
     own_row_rule(tx, r, &old)?;
     hooks::before_delete(tx, r, id, &old).await?;
@@ -273,6 +278,7 @@ pub async fn delete(tx: &mut Tx, r: &Resource, id: Uuid) -> Result<()> {
 
 pub async fn restore(tx: &mut Tx, r: &Resource, id: Uuid) -> Result<Value> {
     tx.who.need(r.module, Access::Write)?;
+    if merged(tx, r.key, id).await?.is_some() { return Err(Error::Conflict(format!("This {} was merged into another one. Undo the merge to get it back.", r.singular))); }
     sqlx::query(&format!("update {} set deleted_at = null where id = $1", r.key)).bind(id).execute(&mut *tx.c).await?;
     let row = fetch(tx, r, id).await?;
     own_row_rule(tx, r, &row)?;
@@ -283,9 +289,9 @@ pub async fn restore(tx: &mut Tx, r: &Resource, id: Uuid) -> Result<Value> {
 fn board_of(row: &Value) -> Option<Uuid> { row.get("board_id").and_then(Value::as_str).and_then(|s| s.parse().ok()) }
 
 async fn list_h(ctx: Ctx, Path(res): Path<String>, Query(q): Query<ListQ>) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; Ok(Json(list(&mut tx, resource(&res)?, &q).await?)) }
-async fn get_h(ctx: Ctx, Path((res, id)): Path<(String, Uuid)>) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; Ok(Json(fetch(&mut tx, resource(&res)?, id).await?)) }
+async fn get_h(ctx: Ctx, Path((res, id)): Path<(String, Uuid)>) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; let r = resource(&res)?; let id = merged(&mut tx, r.key, id).await?.unwrap_or(id); Ok(Json(fetch(&mut tx, r, id).await?)) }
 async fn create_h(ctx: Ctx, Path(res): Path<String>, Json(b): Json<Value>) -> Result<(StatusCode, Json<Value>)> { let mut tx = ctx.tx().await?; let v = insert(&mut tx, resource(&res)?, b).await?; tx.commit().await?; Ok((StatusCode::CREATED, Json(v))) }
-async fn update_h(ctx: Ctx, Path((res, id)): Path<(String, Uuid)>, headers: axum::http::HeaderMap, Json(b): Json<Value>) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; if res == "docs" { crate::platform::docs::if_match(&mut tx, id, &headers).await?; } let v = update(&mut tx, resource(&res)?, id, b).await?; tx.commit().await?; Ok(Json(v)) }
+async fn update_h(ctx: Ctx, Path((res, id)): Path<(String, Uuid)>, headers: axum::http::HeaderMap, Json(b): Json<Value>) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; if res == "docs" { crate::platform::docs::if_match(&mut tx, id, &headers).await?; } let r = resource(&res)?; let id = merged(&mut tx, r.key, id).await?.unwrap_or(id); let v = update(&mut tx, r, id, b).await?; tx.commit().await?; Ok(Json(v)) }
 async fn delete_h(ctx: Ctx, Path((res, id)): Path<(String, Uuid)>) -> Result<StatusCode> { let mut tx = ctx.tx().await?; delete(&mut tx, resource(&res)?, id).await?; tx.commit().await?; Ok(StatusCode::NO_CONTENT) }
 async fn restore_h(ctx: Ctx, Path((res, id)): Path<(String, Uuid)>) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; let v = restore(&mut tx, resource(&res)?, id).await?; tx.commit().await?; Ok(Json(v)) }
 

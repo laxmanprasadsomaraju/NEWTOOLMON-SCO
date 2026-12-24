@@ -61,7 +61,7 @@ async fn list(ctx: Ctx, Query(q): Query<ListQ>) -> Result<Json<Value>> {
     // Hidden events leave gaps, so keep reading until the page is full; bounded in case nearly everything is hidden.
     for _ in 0..10 {
         let mut rows: Vec<Value> = sqlx::query_scalar("select to_jsonb(e) - 'org_id' - 'processed_at' - 'depth' - 'cause_id' - 'attempts' || jsonb_build_object('actor_name', u.name, 'actor_color', u.color, 'actor_avatar_url', u.avatar_url) from events e left join users u on u.id = e.actor_id
-            where ($1::text is null or e.object_type = $1) and ($2::uuid is null or e.object_id = $2) and ($3::uuid is null or e.board_id = $3) and ($4::bigint is null or e.id < $4) order by e.id desc limit $5")
+            where ($1::text is null or e.object_type = $1) and ($2::uuid is null or e.object_id = any(with_merged($2))) and ($3::uuid is null or e.board_id = $3) and ($4::bigint is null or e.id < $4) order by e.id desc limit $5")
             .bind(&kind).bind(q.object_id).bind(q.board_id).bind(before).bind(limit as i64).fetch_all(&mut *tx.c).await?;
         let n = rows.len();
         before = rows.last().and_then(|r| r["id"].as_i64()).filter(|_| n == limit);

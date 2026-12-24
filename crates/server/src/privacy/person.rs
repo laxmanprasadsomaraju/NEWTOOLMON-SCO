@@ -63,6 +63,9 @@ impl Person {
     }
     async fn complete(mut self, tx: &mut Tx) -> Result<Self> {
         self.member = sqlx::query_scalar("select exists(select 1 from memberships where org_id = cur_org() and active and user_id = any($1))").bind(&self.users).fetch_one(&mut *tx.c).await?;
+        // Records merged into theirs were theirs too, under whatever address they had.
+        let merged: Vec<(Uuid, Option<String>)> = sqlx::query_as("select c.id, lower(c.email) from contacts c where not (c.id = any($1)) and c.id in (select x from unnest($1::uuid[]) t(i), unnest(with_merged(coalesce(merged_into(t.i), t.i))) x)").bind(&self.contacts).fetch_all(&mut *tx.c).await?;
+        for (id, email) in merged { self.contacts.push(id); if let Some(e) = email.filter(|e| valid_email(e) && !self.emails.contains(e)) { self.emails.push(e); } }
         let names: Vec<String> = sqlx::query_scalar("select distinct trim(n) from (select name n from contacts where id = any($1) union all select name from users where id = any($2) union all select name from agreement_recipients where lower(email) = any($3)) x where trim(n) <> 'Removed person'").bind(&self.contacts).bind(&self.users).bind(&self.emails).fetch_all(&mut *tx.c).await?;
         for n in names.into_iter().filter(|n| distinctive(n)) {
             // Replacing a name two people share would damage the other one's records.

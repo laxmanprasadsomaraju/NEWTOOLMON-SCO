@@ -30,7 +30,7 @@ const CLIENTS: &str = "Name,Website,Phone,VAT number\n\
 
 #[tokio::test]
 async fn a_file_is_matched_before_anything_is_written() {
-    let t = boot().await;
+    let t = boot().await; assert_eq!(file(&t, "clients.csv", "Name,Website\nA,a.example\n").await["tables"][0]["suggested_target"], "companies"); assert_eq!(file(&t, "clients.csv", "Name,Status\nA,Open\n").await["tables"][0]["suggested_target"], "board");
     let h = add(&t, "companies", json!({"name": "Harbour Coffee Ltd", "website": "harbour.coffee", "notes": "Ours"})).await; let b = add(&t, "companies", json!({"name": "Bright Dental"})).await;
     let j = file(&t, "clients.csv", CLIENTS).await; let m = map(&j, "companies", json!({}));
     let p = preview(&t, &j, &m).await; assert_eq!(n(&p), [5, 2, 1, 1, 1], "{p}");

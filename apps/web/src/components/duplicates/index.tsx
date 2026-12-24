@@ -7,7 +7,7 @@ import { toast } from 'sonner'
 import { api, qs, type Page, type Row } from '@/lib/api'
 import { useAction, useSchema } from '@/lib/data'
 import { COVERED, fieldLabel, LEVEL, why, type Merge, type Pair, type Side } from '@/lib/duplicates'
-import { ago, cn, date, num } from '@/lib/format'
+import { ago, cn, date, human, num } from '@/lib/format'
 import { Rows, useParam } from '@/components/business'
 import { RefPicker } from '@/components/records'
 import { Button, Confirm, Dialog, Empty, ErrorState, FormField, PageFrame, Pill, Select, TabPanel, Tabs } from '@/components/ui'
@@ -35,7 +35,7 @@ function Certain({ resource, label, n }: { resource: string; label: string; n: n
     <Confirm data-action="duplicates.merge-certain" danger={false} open={ask} onOpenChange={setAsk} title={`Merge ${what}?`} body="The older record stays, gaps are filled from the newer one, and everything moves along. Each merge can be undone for 30 days." action="Merge" loading={go.isPending} onConfirm={() => go.mutate(undefined, { onSuccess: (r) => { setAsk(false); setOut(r); toast.success(`${num(r.merged.length)} merged${r.refused.length ? `, ${r.refused.length} left alone` : ''}`) } })} /></div>
 }
 function Card({ s, other }: { s: Side; other: Side }) {
-  const theirs = new Map(other.details?.map((d) => [d.field, d.text])); return <div className="min-w-0"><Link data-action="duplicates.open-record" data-item={s.id} href={s.url} className="font-medium break-words hover:underline">{s.title || 'Untitled'}</Link><dl className="mt-1 grid gap-0.5 text-sm">{s.details?.map((d) => <div key={d.field} className="flex gap-2"><dt className="w-20 shrink-0 text-ink-3">{fieldLabel(d.field)}</dt><dd className={cn('min-w-0 break-words', theirs.get(d.field)?.toLowerCase() === d.text.toLowerCase() ? 'text-ink' : 'text-ink-2')}>{d.text}</dd></div>)}<div className="flex gap-2"><dt className="w-20 shrink-0 text-ink-3">Added</dt><dd className="text-ink-2">{date(s.created_at)}</dd></div></dl></div>
+  const theirs = new Map(other.details?.map((d) => [d.field, d.text])); return <div className="min-w-0"><Link data-action="duplicates.open-record" data-item={s.id} href={s.url} className="font-medium break-words hover:underline">{s.title || 'Untitled'}</Link><dl className="mt-1 grid gap-0.5 text-sm">{s.details?.map((d) => <div key={d.field} className="flex gap-2"><dt className="w-20 shrink-0 text-ink-3">{fieldLabel(d.field)}</dt><dd className={cn('min-w-0 break-words', theirs.get(d.field)?.toLowerCase() === d.text.toLowerCase() ? 'text-ink' : 'text-ink-2')}>{['kind', 'status'].includes(d.field) ? human(d.text) : d.text}</dd></div>)}<div className="flex gap-2"><dt className="w-20 shrink-0 text-ink-3">Added</dt><dd className="text-ink-2">{date(s.created_at)}</dd></div></dl></div>
 }
 function Pairs({ status, type, onMerge, empty }: { status: 'open' | 'dismissed'; type: string; onMerge: (t: Two) => void; empty: { title: string; body: string } }) {
   const [level, setLevel] = useParam('level'), [at, setAt] = useState({ key: '', page: 0 }), key = `${status}${type}${level}`, page = at.key === key ? at.page : 0, move = (n: number) => setAt({ key, page: n }), decide = useAction(({ id, to }: { id: string; to: 'dismiss' | 'reopen' }) => api.post(`/duplicates/${id}/${to}`), ['duplicates'])

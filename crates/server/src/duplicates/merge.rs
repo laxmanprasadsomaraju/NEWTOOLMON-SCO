@@ -169,7 +169,7 @@ async fn merge(tx: &mut Tx, ask: &Ask, preview: bool) -> Result<Value> {
         let brief = |v: &Value| json!({"id": v["id"], "title": v[r.title], "url": url(r, uuid(&v["id"])), "created_at": v["created_at"]});
         let mut out = json!({"resource": r.key, "keep": brief(&a), "remove": brief(&b), "fields": fields, "undo_days": UNDO_DAYS});
         let done = if stop.is_empty() { match carry_out(tx, &me, r, &a, &b, changes).await { Ok(d) => Some(d), Err(e) if preview && e.parts().0.is_client_error() => { stop.push(e.parts().2); None } Err(e) => return Err(e) } } else { None };
-        if let Some(d) = &done { out["moved"] = json!(d.moved); out["warnings"] = json!(d.warnings); if !preview { out["merge_id"] = json!(d.id); out["undo_until"] = json!(Utc::now() + chrono::Duration::days(UNDO_DAYS)); out["record"] = d.row.clone(); } }
+        if let Some(d) = &done { out["moved"] = json!(d.moved); out["warnings"] = json!(d.warnings); if !preview { out["merge_id"] = json!(d.id); out["undo_until"] = json!(Utc::now() + chrono::Duration::days(UNDO_DAYS)); out["keep"] = brief(&d.row); out["record"] = d.row.clone(); } }
         else { out["moved"] = json!([]); out["warnings"] = json!([]); }
         out["blockers"] = json!(stop); Ok(out)
     }.await;

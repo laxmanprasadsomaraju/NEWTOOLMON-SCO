@@ -52,8 +52,8 @@ Companies, contacts, products, deals and projects are compared with what you hav
 | The preview says | It means |
 |---|---|
 | New | Nothing like it here |
-| Already here | A strong key matches exactly one record |
-| Unsure | The name is close, or several records match. You decide per row; undecided rows are added as new, with a warning |
+| Already here | A strong key matches exactly one record and nothing speaks against it |
+| Unsure | The name is close, a strong key matches but the name is different, or several records match. You decide per row; undecided rows are added as new, with a warning |
 | Twice in the file | The same as an earlier row. The first row wins and later ones fill its gaps |
 
 *When a record already exists* (`existing`, `--existing`) decides what happens to those already here: `update` them (the default), `skip` the row, `create` another without looking, or `ask`, which leaves out every match until you decide. Decisions per row go into `decisions`: `{"12": "create", "14": "skip", "20": "<record id>", "21": "row:3"}`. Row 1 is the first below the header.

@@ -239,7 +239,7 @@
   "steps": [
    {
     "text": "Add a company.",
-    "at": "records.record-table.new"
+    "at": "records.new"
    },
    {
     "text": "Show only clients or suppliers.",
@@ -275,7 +275,7 @@
   "steps": [
    {
     "text": "Add a contact.",
-    "at": "records.record-table.new"
+    "at": "records.new"
    }
   ],
   "cases": [
@@ -380,7 +380,7 @@
   "steps": [
    {
     "text": "Add a product or service.",
-    "at": "records.record-table.new"
+    "at": "records.new"
    }
   ],
   "cases": [
@@ -460,7 +460,7 @@
   "steps": [
    {
     "text": "Set up a retainer.",
-    "at": "records.record-table.new"
+    "at": "records.new"
    }
   ],
   "cases": [
@@ -568,7 +568,7 @@
   "steps": [
    {
     "text": "Start from a template, a PDF or a quote.",
-    "at": "records.record-table.new"
+    "at": "records.new"
    }
   ],
   "cases": [
@@ -622,7 +622,7 @@
   "steps": [
    {
     "text": "Open a room.",
-    "at": "records.record-table.new"
+    "at": "records.new"
    }
   ],
   "cases": [

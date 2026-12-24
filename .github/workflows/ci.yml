@@ -12,6 +12,7 @@ jobs:
         options: --health-cmd pg_isready --health-interval 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.97 --profile minimal --component clippy && rustup default 1.97 # the version in deploy/server.Dockerfile, so new lints don't break old code
       - uses: Swatinem/rust-cache@v2
       - run: sudo apt-get update && sudo apt-get install -y poppler-utils # the PDF tests check files with an independent reader
       - run: PGPASSWORD=postgres psql -h localhost -U postgres -c "create role keystead login password 'keystead' createdb"

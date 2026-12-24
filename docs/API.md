@@ -13,14 +13,38 @@ Resources: teams job_roles people_profiles holidays workspaces folders tags spri
 Closed workspaces are visible only to their creator and members, and so are the folders, docs, dashboards and boards in them, in every list, search, label, event and export of the caller.
 
 ## Auth & organisation (module `platform`)
-`POST /auth/register {name,email,password,org_name,currency?,timezone?}` · `POST /auth/login {email,password,code?}` (422 field `code` = 2FA needed) · `POST /auth/logout` · `GET /auth/me` → `{user,org,role,grants,orgs,modules,must_setup_2fa}` · `PATCH /auth/me {name,title,phone,timezone,color,avatar_url,settings}`
+`POST /auth/register {name,email,password,org_name,currency?,timezone?}` · `POST /auth/login {email,password,code?}` (422 field `code` = 2FA needed) · `POST /auth/logout` · `GET /auth/me` → `{user,org,role,grants,orgs,modules,must_setup_2fa,signed_in_with,policy}` · `PATCH /auth/me {name,title,phone,timezone,color,avatar_url,settings}`
 `POST /auth/password {current,next}` · `POST /auth/forgot {email}` (always 204) · `POST /auth/reset {token,password}` (ends every session and revokes the person's API tokens; changing a known password with `/auth/password` keeps the tokens) · `POST /auth/switch-org {org_id}`
 `POST /auth/2fa/setup` → `{secret,otpauth_url}` · `POST /auth/2fa/enable {code}` → `{recovery_codes}` once (8, each usable once in place of a code) · `POST /auth/2fa/disable {password}`
 `GET /auth/sessions` · `DELETE /auth/sessions/{id}` · `GET|POST /auth/tokens {name,scope:read|write,expires_in_days?}` → `{id,token}` once · `DELETE /auth/tokens/{id}`
-`GET /auth/invite/{token}` → `{email,role,org_name,existing}` · `POST /auth/invite/{token} {name?,password,code?}` accepts and signs in; for `existing` accounts `password` (and 2FA `code`) prove who they are
+`GET /auth/invite/{token}` → `{email,role,org_name,existing}` · `POST /auth/invite/{token} {name?,password?,code?,passkey?:{token,credential}}` accepts and signs in; for `existing` accounts `password` (and 2FA `code`) or a `passkey` prove who they are
 `GET|PATCH /org` · `GET /org/members` → `[{user_id,name,email,color,avatar_url,title,role,grants,active,team_ids}]` · `PATCH|DELETE /org/members/{user_id} {role,grants,active}` · `GET|POST /org/invites {email,role}` → `{id,url}` · `DELETE /org/invites/{id}` · `PUT /teams/{id}/members {user_ids,lead_ids}`
 `GET /org/audit?object_type&actor_id&before&limit` · `GET /org/export` → full JSON bundle (owner, signed-in session only; no secrets) · `GET /org/outbox?status&limit` → `{configured,data:[{id,to_email,subject,status:queued|sent|failed|expired|suppressed,attempts,error,sent_at,created_at,sensitive,body_text}]}` (admin; bodies of `sensitive` mail are withheld)
 With `org.require_2fa`, members without 2FA get 403 everywhere except the calls that set it up. Sign-in, password reset, invitations, public links and inbound hooks are limited per client address (429); behind a proxy set `PROXY_SECRET` and send it as `x-proxy-secret`, or `x-forwarded-for` is ignored.
+
+### Signing in with a passkey or a provider
+`GET /auth/passkey` → `{token,options}`, the challenge a browser answers · `POST /auth/passkey {token,credential}` signs in; one passkey is two factors
+`GET /auth/passkeys` → `{data:[{id,name,created_at,last_used_at}],possible}` · `POST /auth/passkeys/new {password}` → `{token,options}` · `POST /auth/passkeys {token,name,credential}` → `{id,name,recovery_codes}`, the codes once and only for a first second step · `PATCH /auth/passkeys/{id} {name}` · `DELETE /auth/passkeys/{id} {password}`. The person's own, signed-in session only.
+`POST /auth/sso/discover {email}` → `{sso,name}`, answered from the domain alone · `POST /auth/sso/start {email?,org?,next?}` → `{url}` and a cookie that binds the visit to this browser; `org` is the organisation's short name · `POST /auth/sso/link {next?}` connects the signed-in account · `GET /auth/sso/callback?state&code&iss&error` is where the provider sends people back. It redirects, with `?sso_error=<word>` when it didn't work: `expired browser provider declined no_email email_unverified other_domain prove_first not_invited inactive other_identity network taken`.
+A password or passkey sign-in to an organisation that requires its provider answers 403 `sso_required`; `field` holds the short name for `/auth/sso/start`.
+
+### Security (admins read, owners change, never with an access token)
+`GET /org/security` → `{policy,counts,checklist:[{id,ok,count}],your_ip,knows_addresses,can_change}` · `PATCH /org/security {password_min,session_hours,idle_minutes,ip_ranges,tokens,token_max_days,links,guests,exports,log_keep_days,log_url}` → `{policy,log_secret}`. `tokens links guests exports` are `anyone|admins|nobody`; null switches a limit off. Ranges that leave out the caller's own address are refused. `log_secret` signs what goes to `log_url` and is shown when the address changes.
+`GET /org/sessions` · `DELETE /org/sessions/{id}` · `POST /org/members/{user_id}/sign-out` → `{sessions}` · `GET /org/tokens` · `DELETE /org/tokens/{id}` · `GET /org/share-links` · `DELETE /org/share-links/{id}`: everyone's, for admins
+`GET|POST /org/domains {domain}` → rows with `record_name` and `record_value`, the TXT record to add · `POST /org/domains/{id}/verify` · `DELETE /org/domains/{id}`
+`GET /org/sso` → `{connection,redirect_uri,sign_in_url,can_change}` · `PUT /org/sso {name?,issuer?,client_id?,client_secret?,scopes?,groups_claim?,enabled?,required?:off|domains|everyone,trust_email?,join_new?,default_role?,default_bundles?}` (the secret is never sent back; a new issuer needs a new secret; `enabled` and `required` need a passed test) · `DELETE /org/sso` · `POST /org/sso/test {next?}` → `{url}` · `GET /org/sso/people` · `DELETE /org/sso/people/{user_id}`
+`GET|POST /org/directory-groups {name}` · `PATCH /org/directory-groups/{id} {team_id,bundle_id}` sets both; leaving one out takes it away · `DELETE /org/directory-groups/{id}`
+`GET /org/scim` → `{on,url,prefix,made_at,last_used_at,previous_until,people}` · `POST /org/scim {keep_old_hours?}` → `{token,url}` once; the previous token works for up to 72 hours more if asked · `DELETE /org/scim`
+`GET /org/audit-log?action&object_type&actor_id&ok&from&to&q&before&limit` → `{data:[{id,at,actor_id,actor_name,source,action,object_type,object_id,ok,title,data,ip,agent,token}],actions}` · `GET /org/audit-log/export?format=csv|json` with the same filters · `GET /org/audit-log/verify` → `{ok,entries}` or `{ok:false,broken_at,reason}`
+A copy goes to `log_url` as `{"type":"security_log","org_id","entries"}` with `x-keystead-signature: t=<time>,v1=<HMAC-SHA-256 of "time.body">`, in order and at least once; `entries[].id` tells repeats.
+
+### SCIM 2.0
+Base `/api/v1/scim/v2`, `Authorization: Bearer ks_scim_…`, errors in SCIM's own form. Only people with an address in a verified domain can be managed.
+`GET|POST /scim/v2/Users?filter&startIndex&count` · `GET|PUT|PATCH|DELETE /scim/v2/Users/{id}` · `GET|POST /scim/v2/Groups?filter&startIndex&count` · `GET|PUT|PATCH|DELETE /scim/v2/Groups/{id}` · `GET /scim/v2/ServiceProviderConfig` · `GET /scim/v2/ResourceTypes` · `GET /scim/v2/Schemas`
+`DELETE` on a user and `active: false` both switch the person off here and end their sessions and tokens in this organisation at once. Their account, and what they do in other organisations, stays. The last owner can't be switched off.
+
+### Watching the server
+`GET /health` the process runs · `GET /ready` → `{ok,database,files}`, 503 when it can't serve · `GET /metrics` Prometheus text with `Authorization: Bearer <METRICS_TOKEN>`; 404 while that isn't set
 
 ### Access bundles
 A bundle is a named set of rights: `grants` (`"crm:read"`, `"finance:write"`…) and optionally `reach` (`all`, `team`, `assigned`) with extra `reach_companies` and `reach_projects`. Rights add up over a person's role, their bundles and their teams' bundles; the widest reach wins; without one, `org.default_reach` applies. Owners and admins always see everything. Row security enforces reach in every endpoint, report, search and export. The role `custom` has only what bundles give.

@@ -10,7 +10,7 @@ async fn main() -> anyhow::Result<()> {
     // `keystead-server unlock <organisation>`: a way back in for owners who locked themselves out.
     let mut args = std::env::args().skip(1);
     match (args.next().as_deref(), args.next()) {
-        (Some("unlock"), Some(org)) => { println!("{}", keystead_server::security::unlock(&app, &org).await?); return Ok(()); }
+        (Some("unlock"), org) => { let org = org.unwrap_or_default(); println!("{}", keystead_server::security::unlock(&app, &org).await?); return Ok(()); }
         (None, _) => {}
         _ => anyhow::bail!("Usage: keystead-server [unlock <short name of the organisation>]"),
     }

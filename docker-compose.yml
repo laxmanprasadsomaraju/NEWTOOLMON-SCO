@@ -19,6 +19,8 @@ services:
       OPEN_SIGNUP: ${OPEN_SIGNUP:-false}
       SECRET_KEY: ${SECRET_KEY:-}
       SSO_PRIVATE_HOSTS: ${SSO_PRIVATE_HOSTS:-}
+      METRICS_TOKEN: ${METRICS_TOKEN:-}
+      LOG_FORMAT: ${LOG_FORMAT:-}
       SMTP_URL: ${SMTP_URL:-}
       MAIL_FROM: ${MAIL_FROM:-keystead@localhost}
     volumes: [files:/data]

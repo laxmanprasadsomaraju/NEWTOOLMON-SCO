@@ -13,6 +13,7 @@ One open-source system for running work and the business around it. Tasks, clien
 | **Agree** | Agreements, signing, sealed PDFs and evidence. [Which rules apply where](docs/COMPLIANCE.md). |
 | **Share** | Access bundles decide which clients and projects each person sees. Clients get one login that shows only what you share: projects, tasks, documents, agreements and messages. |
 | **Report** | Ready-made reports for tasks, delivery, people, sales and money, and a builder for your own. Save, schedule and email them. |
+| **Protect** | Two-factor sign-in, passkeys, single sign-on, provisioning (SCIM), allowed networks, session rules and a tamper-evident security log. |
 | **Automate** | When-this-then-that rules, webhooks, custom fields, custom record types and an ontology linking all of it. |
 | **Connect** | REST API with OpenAPI, a command line, an MCP server for AI agents, and imports from spreadsheets, files and other tools. |
 
@@ -40,7 +41,7 @@ To look around with realistic data, start with `OPEN_SIGNUP=true` and run this. 
 node tools/demo.mjs http://localhost:3000
 ```
 
-**Back up** the `db` and `files` volumes together. The files volume also holds the key that encrypts stored secrets, unless you set `SECRET_KEY`.
+**Back up** with `deploy/backup.sh` and put it back with `deploy/restore.sh`. [Running it yourself](docs/SELF-HOSTING.md) covers TLS, upgrades, monitoring, several instances, and single sign-on with OpenID Connect, or with SAML and LDAP through an optional sign-in server.
 
 ## Bring your data
 

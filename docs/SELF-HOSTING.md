@@ -1,0 +1,235 @@
+# Running Keystead yourself
+
+For whoever installs it, keeps it running and answers the security questionnaire. People who only use Keystead don't need this page.
+
+## What runs
+
+| Part | What it does | Keeps |
+|---|---|---|
+| `web` | The pages, and the only part people reach. Passes `/api/v1` on to the engine. | `media` volume: files of the content admin |
+| `api` | The engine: API, permissions, automations, email, agent tools. | `files` volume: uploads, sealed agreements, and `secret.key` |
+| `db` | Postgres 16. Everything else. | `db` volume |
+
+Only `web` publishes a port. Keep it that way: nobody outside needs the engine or the database directly.
+
+## Size
+
+These are starting points from the shape of the software, not measured limits. Watch memory and the database, and give more where it is short.
+
+| People | Machine | Remarks |
+|---|---|---|
+| up to 25 | 2 cores, 4 GB | All three on one machine |
+| up to 200 | 4 cores, 8 GB | Fast disk for the database |
+| more | 4 cores or more for the database alone | See [more than one instance](#more-than-one-instance) |
+
+Building the images needs about 4 GB of memory and 15 GB of disk. A small server can run images built elsewhere.
+
+## Install
+
+```bash
+cp .env.example .env     # then fill in the empty secrets: openssl rand -hex 32
+docker compose up -d --build
+```
+
+The first person to register owns the installation. After that, registering is closed unless `OPEN_SIGNUP=true`, and people come by invitation or through [your provider](#single-sign-on).
+
+### Address, TLS and proxy
+
+Put a proxy that handles TLS in front of port 3000, and set in `.env`:
+
+```bash
+PUBLIC_URL=https://work.example.com
+TRUSTED_PROXIES=1
+```
+
+`PUBLIC_URL` is the exact address people open. It turns on Secure cookies, appears in emails and links, and passkeys and single sign-on are bound to it. **Changing it later makes existing passkeys useless**, so choose it before people add them.
+
+`TRUSTED_PROXIES` is how many proxies of yours a request passes. With too few, everybody seems to come from the proxy; with too many, visitors can invent their address. Sign-in limits, the security log and allowed networks all depend on it. Check it under Settings, Security, Rules: it shows the address you seem to come from.
+
+Caddy needs nothing more than this, and fetches certificates itself:
+
+```
+work.example.com {
+  reverse_proxy 127.0.0.1:3000
+}
+```
+
+nginx:
+
+```nginx
+server {
+  listen 443 ssl;
+  server_name work.example.com;
+  # ssl_certificate and ssl_certificate_key
+  client_max_body_size 100m;
+  location / {
+    proxy_pass http://127.0.0.1:3000;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Host $host;
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_buffering off;        # live updates are a stream that stays open
+    proxy_read_timeout 1h;
+  }
+}
+```
+
+With a proxy on the same machine, publish the port to that machine only: `PORT=127.0.0.1:3000`.
+
+### Settings of the server
+
+| Name | For | What it does |
+|---|---|---|
+| `POSTGRES_PASSWORD`, `APP_DB_PASSWORD` | db | The database's administrator, and the ordinary role the software uses. The engine refuses a role that can bypass row-level security. |
+| `DATABASE_URL` | api, web | Compose sets it from the above. |
+| `PUBLIC_URL` | api | The address people open. |
+| `SECRET_KEY` | api | At least 32 characters. Encrypts stored secrets (two-factor keys, webhook and provider secrets) and seals the security log. Empty: `secret.key` in the files volume does it. Don't change it: what it encrypted can't be read any more, and the log no longer checks out. |
+| `PROXY_SECRET` | api, web | Lets `web` vouch for visitors' addresses. Both need the same. |
+| `TRUSTED_PROXIES` | web | See above. |
+| `PAYLOAD_SECRET` | web | Secret of the content admin. |
+| `OPEN_SIGNUP` | api, web | `true` lets anyone create an organisation. |
+| `SMTP_URL`, `MAIL_FROM` | api | `smtp://user:password@host:587`. Without it, email waits under Settings, Email. |
+| `SSO_PRIVATE_HOSTS` | api | Sign-in servers on private addresses that may be used, as `host` or `host:port` with commas between. |
+| `METRICS_TOKEN` | api | Opens `/api/v1/metrics`. |
+| `LOG_FORMAT`, `RUST_LOG` | api | `json` for one JSON object a line. `RUST_LOG=debug` says more. |
+| `SECURE_COOKIES` | api | Follows `PUBLIC_URL`. |
+| `BIND`, `DATA_DIR`, `API_URL`, `MEDIA_DIR` | | Set inside the images. `API_URL` counts when the web image is **built**. |
+| `ALLOW_PRIVATE_EGRESS` | api | Lets webhooks and importers call private addresses. For development only: with it, any administrator can reach your internal network. |
+
+## Backup and restore
+
+```bash
+deploy/backup.sh /srv/backups      # a folder for each run, the newest 14 are kept; KEEP=30 keeps more
+deploy/restore.sh /srv/backups/keystead-20260101T020000Z
+docker compose up -d
+```
+
+A backup holds the database, the uploaded files with `secret.key`, the media files, checksums, and the sign-in server's database if you run it. It runs while people work. `.env` isn't in it: keep a copy somewhere safe, above all when you set `SECRET_KEY`.
+
+Restoring checks the checksums first, loads the dump beside the current database and only then swaps the two, so a damaged backup changes nothing. The files are replaced afterwards. It also works on an empty new machine with the same `.env`: clone, copy `.env`, `docker compose build`, restore, start.
+
+Run it every night from cron, copy the folder to another place, encrypted, because it can be read without any password, and **practise a restore** on a second machine now and then.
+
+```
+15 2 * * * cd /srv/keystead && deploy/backup.sh /srv/backups >> /var/log/keystead-backup.log 2>&1
+```
+
+To lose less than a day, add Postgres' own continuous archiving, or use a managed Postgres that has it.
+
+## Upgrade
+
+```bash
+deploy/backup.sh && git pull && docker compose build && docker compose up -d
+```
+
+The database is migrated when the engine starts; people see an error page for the few seconds that takes. Migrations only go forward: to go back, check out the old version and restore the backup from before.
+
+## Watching it
+
+| Address | Answers |
+|---|---|
+| `/api/v1/health` | 200 while the process runs. Restart it when this fails. |
+| `/api/v1/ready` | 200 when the database answers and files can be stored, otherwise 503. Send people elsewhere when this fails; don't restart. |
+| `/api/v1/metrics` | Counts in Prometheus' format, with `Authorization: Bearer <METRICS_TOKEN>`. No names and no organisations. |
+
+Worth an alarm: `keystead_events_waiting_seconds` over 300 (automations are behind), `keystead_mail_failed` rising, `keystead_database_connections_idle` at 0 for minutes, and the disk.
+
+Logs go to standard output, one event a line: `docker compose logs api`. They hold no passwords, tokens or message text. Who did what is in the product, under Settings, Security, Security log.
+
+When stopped, the engine finishes requests for up to 8 seconds.
+
+## More than one instance
+
+You can run several `api` and `web` containers against one database.
+
+Safe: all lasting state is in Postgres and the volumes. Background work (automations, webhooks, email, recurring work, reports, retention, the log copy) is claimed row by row, so it is done once however many run. Live updates travel through Postgres to every instance. Sign-ins may start on one instance and end on another. Migrations wait for each other.
+
+You have to provide:
+
+- **The same `files` volume** for every `api`, and the same `media` volume for every `web`: a network file system. There is no object storage support yet.
+- **The same `SECRET_KEY`**, set, rather than a generated file two instances could race to make.
+- **A direct or session-pooled database connection.** Live updates use `LISTEN`, which a transaction-mode pooler drops.
+- **Enough connections**: up to 20 for each `api` and 10 for each `web`.
+
+Limits:
+
+- Rate limits are counted in each instance, so with three a password guesser gets three times the tries. Limit sign-in at your proxy too.
+- Start one instance alone after an upgrade, then the others. Old and new versions side by side aren't supported.
+- One Postgres is still one Postgres. If it has to survive a machine, use a replica with automatic failover.
+
+## Single sign-on
+
+An owner sets it up under **Settings, Security, Single sign-on**. Any provider that speaks OpenID Connect with discovery works.
+
+1. **Domain.** Add your email domain and put the TXT record shown there into your DNS. Only addresses in a verified domain can be signed in or provisioned. The record has to stay: if the domain ever changes hands, the new holder can only take over once it is gone.
+2. **Provider.** Register a web application (confidential client, authorization code) with the redirect address `https://work.example.com/api/v1/auth/sso/callback`, and enter issuer, client ID and secret.
+3. **Test.** You go to the provider and back, stay signed in as yourself, and see what it said about you.
+4. **Switch on**, and later, if you like, make it the only way in.
+
+| Provider | Address to enter | Remarks |
+|---|---|---|
+| Google Workspace | `https://accounts.google.com` | Sends no groups. |
+| Microsoft Entra ID | `https://login.microsoftonline.com/<tenant id>/v2.0` | Use your tenant's own address, not `common`. Add the optional claims `email` and `xms_edov`, which says the address is verified. Groups arrive as ids unless you send names. |
+| Okta | `https://<you>.okta.com` or your custom domain | Add a groups claim to the ID token. |
+| Keycloak | `https://<host>/realms/<realm>` | See below. |
+
+**An address is only trusted when the provider calls it verified.** "Trust addresses it doesn't call verified" turns that off. Do that only where people can't change their own address at the provider: whoever can would get into other people's accounts in your organisation.
+
+**Existing accounts.** Somebody who already has an account here is connected by address only if they have shown that the address is theirs: by resetting their password through the emailed link and then signing in. Everyone else is told how. They can also sign in as before and connect under Settings, Sign-in and security. This matters because an account can belong to several organisations, and yours has no say over the others: a sign-in through your provider opens your organisation only.
+
+**Required.** Passwords and passkeys then no longer open the organisation. Owners always keep theirs, so there is a way in when the provider is down; that is why an owner must have two-factor authentication before switching this on. Access tokens go on working; limit them under Rules. Two-factor authentication is then the provider's job: a sign-in through it isn't asked for a second step here.
+
+**Leaving.** Switching somebody off at the provider stops new sign-ins, but a session that is open stays open until it ends, unless provisioning is on. Set a session length under Rules.
+
+### Provisioning (SCIM 2.0)
+
+Turn it on in the same place; enter the address and token at your provider. It creates people, updates them, and switches them off, which ends their sessions and access tokens at once. Groups can give a team, a bundle, or both. The last owner can't be switched off this way. Allowed networks don't apply to it, because it comes from the provider.
+
+### SAML, LDAP and Active Directory
+
+Keystead doesn't speak SAML itself. The optional sign-in server does, and translates. It is Keycloak, open source under Apache-2.0, connected like any other provider. Nothing in Keystead depends on it, and built-in sign-in works the same with or without it.
+
+1. In `.env`, set `KEYCLOAK_DB_PASSWORD`, `KEYCLOAK_ADMIN`, `KEYCLOAK_ADMIN_PASSWORD`, `KEYCLOAK_CLIENT_SECRET` and `KEYCLOAK_URL`. It refuses to start while one is empty; there are no default passwords.
+2. Give `KEYCLOAK_URL`, for example `https://login.example.com`, to your proxy and send it to `127.0.0.1:8180`, with the same headers as above. Keep `/admin` and `/realms/master` to your own network.
+3. `docker compose --profile sso up -d`. It gets a database and a role of its own on the same Postgres, which can't open Keystead's.
+4. Under Settings, Security, connect the provider `<KEYCLOAK_URL>/realms/keystead` with client ID `keystead` and the `KEYCLOAK_CLIENT_SECRET`.
+
+If the engine reaches that address at a private one (a company network, or a name that resolves to the same machine), name the host in `SSO_PRIVATE_HOSTS`. Everything else private stays out of reach, whatever an organisation's administrators enter.
+
+To try it on one machine, use `KEYCLOAK_URL=http://sso.localhost:8180` and `SSO_PRIVATE_HOSTS=sso.localhost:8180`. Plain http is accepted for hosts on that list only.
+
+The realm `keystead` is imported once with the client, PKCE required, one exact redirect address and a `groups` claim. Change it in Keycloak afterwards. There:
+
+- **LDAP or Active Directory**: User federation, add an LDAP provider. Choose the vendor, use `ldaps://`, a read-only bind account, and edit mode `READ_ONLY`. Turn on *Trust email*, which is right here because the directory decides addresses. Add a `group-ldap-mapper` for groups.
+- **SAML**: Identity providers, SAML v2.0, and give the address of the provider's metadata. Leave signature validation on. Add mappers for email, first and last name. Turn on *Trust email* only if that provider controls the addresses.
+- **People kept in Keycloak itself**: create them there, with a verified address.
+
+Set a mail server for the realm if Keycloak should confirm addresses or reset passwords. Upgrade by changing the version in `docker-compose.yml`, after a backup.
+
+## Locked out
+
+If an owner locked everybody out with allowed networks or a provider that stopped working, whoever has the server's shell can open the door again:
+
+```bash
+docker compose exec api keystead-server unlock <short name of the organisation>
+```
+
+It removes the allowed networks and the rule that single sign-on is the only way in, and says so in the security log. Without a name it lists the names there are.
+
+## The security log
+
+Under Settings, Security, Security log: sign-ins and failures, changes to access, tokens, links, exports, single sign-on and provisioning, with address and device. It can be filtered and downloaded.
+
+Each entry is sealed to the one before with a key that isn't in the database, so somebody with the database alone can't change or remove an entry in the middle unnoticed: *Check the log* finds it. Two limits, plainly: whoever has the server itself has the key as well, and entries cut off the **end** can't be missed from the inside. Send a copy to another system if either matters to you. The copy is signed the same way as webhooks and says each entry's number, so a gap shows.
+
+Erasing a person on request removes their details from the log and keeps the chain whole.
+
+## Checklist
+
+- [ ] `PUBLIC_URL` is https, and port 3000 can't be reached around the proxy
+- [ ] The address under Settings, Security, Rules is your own, not the proxy's
+- [ ] Backups run, are copied elsewhere, and one has been restored
+- [ ] `.env` is kept safe, readable by its owner only
+- [ ] `/ready` is watched, and the disk
+- [ ] Owners use two-factor authentication, and there are two of them

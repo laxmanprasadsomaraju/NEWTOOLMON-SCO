@@ -83,6 +83,14 @@ graph LR
   privacy-places["Deadlines per place, breach log, register & outside services"]
   sealed-secrets["Secrets at rest"]
   file-cleanup["Removing stored bytes nobody refers to"]
+  security-policy["Security policy, checklist, everyone's sessions, tokens and links"]
+  security-log["Security log: hash chain, export, copy to a webhook, retention"]
+  domains["Verified email domains"]
+  sso["Single sign-on with OpenID Connect"]
+  directory-groups["Groups from the provider give teams and bundles"]
+  scim["SCIM 2.0 provisioning"]
+  passkeys["Passkeys"]
+  operations["Readiness, metrics, backup and restore"]
   import["Imports from files, services and bundles"]
   agent-tools["Agent tool table"]
   mcp["MCP server"]
@@ -322,6 +330,27 @@ graph LR
   privacy-places --> tenancy
   sealed-secrets --> tenancy
   file-cleanup --> legal-holds
+  security-policy --> auth
+  security-policy --> tenancy
+  security-policy --> organisation
+  security-policy --> rate-limits
+  security-log --> events
+  security-log --> webhooks
+  security-log --> security-policy
+  domains --> organisation
+  domains --> security-log
+  sso --> domains
+  sso --> account
+  sso --> security-policy
+  sso --> directory-groups
+  directory-groups --> access-bundles
+  directory-groups --> organisation
+  scim --> domains
+  scim --> directory-groups
+  scim --> security-log
+  passkeys --> auth
+  passkeys --> account
+  operations --> tenancy
   import --> registry
   import --> tenancy
   import --> events
@@ -496,21 +525,21 @@ graph LR
 | **Ontology & links** (`ontology`) | registry, query | context, object-graph, ui-ontology | `crates/server/src/insight/ontology.rs`<br>`crates/server/src/insight/links.rs` |
 | **Object graph** (`object-graph`) | ontology | ui-ontology | `crates/server/src/insight/graph.rs` |
 | **Resource registry & generic CRUD** (`registry`) | tenancy, events, filters | agreements, boards, agile, files, search, crm, projects, people, saved-reports, query, ontology, dashboards, goals, personal, visibility, docs, custom-fields, openapi, automations, recurring-items, import, agent-tools, cli, ui-board-core, ui-board-index, ui-business-kit, ui-kit-platform, ui-browse | `crates/core/src/registry.rs`<br>`crates/server/src/crud.rs`<br>`crates/server/src/hooks.rs` |
-| **Tenant isolation & permissions** (`tenancy`) | — | boards, money, registry, events, auth, account, access-bundles, organisation, visibility, email, personal-data-map, privacy-places, sealed-secrets, import, mcp, content-cms | `crates/server/src/ctx.rs`<br>`crates/core/src/caps.rs` |
-| **Event spine** (`events`) | tenancy | boards, items, agile, files, documents, registry, organisation, updates, activity, automations, webhooks, privacy-person, import | `crates/server/src/events.rs` |
+| **Tenant isolation & permissions** (`tenancy`) | — | boards, money, registry, events, auth, account, access-bundles, organisation, visibility, email, personal-data-map, privacy-places, sealed-secrets, security-policy, operations, import, mcp, content-cms | `crates/server/src/ctx.rs`<br>`crates/core/src/caps.rs` |
+| **Event spine** (`events`) | tenancy | boards, items, agile, files, documents, registry, organisation, updates, activity, automations, webhooks, privacy-person, security-log, import | `crates/server/src/events.rs` |
 | **Filter language** (`filters`) | — | column_types, items, query, registry, share, automations, ui-board-core, ui-kit-platform | `crates/core/src/filter.rs`<br>`crates/server/src/sqlfilter.rs` |
-| **Sign-in & sessions** (`auth`) | tenancy | account, activity, mcp, content-cms | `crates/server/src/auth.rs` |
+| **Sign-in & sessions** (`auth`) | tenancy | account, activity, security-policy, passkeys, mcp, content-cms | `crates/server/src/auth.rs` |
 | **Dashboards & widgets data** (`dashboards`) | registry, query | — | `crates/core/src/registry.rs` |
 | **Goals & key results data** (`goals`) | registry | — | `crates/core/src/registry.rs` |
 | **Favorites & tags** (`personal`) | registry | — | `crates/core/src/registry.rs` |
 | **Demo data & browser journeys** (`demo`) | boards, documents, time, expenses, share | — | `tools/demo.mjs` |
 | **PDF pages, stamping, sealing and checking** (`paper`) | — | agreement-send, evidence | `crates/paper/src/certs.rs`<br>`crates/paper/src/csc.rs`<br>`crates/paper/src/der.rs`<br>`crates/paper/src/fonts.rs`<br>`crates/paper/src/identity.rs`<br>`crates/paper/src/image.rs`<br>`crates/paper/src/labels.rs`<br>`crates/paper/src/lib.rs`<br>`crates/paper/src/pdf/inspect.rs`<br>`crates/paper/src/pdf/merge.rs`<br>`crates/paper/src/pdf/mod.rs`<br>`crates/paper/src/pdf/object.rs`<br>`crates/paper/src/pdf/read.rs`<br>`crates/paper/src/pdf/write.rs`<br>`crates/paper/src/render.rs`<br>`crates/paper/src/seal.rs`<br>`crates/paper/src/stamp.rs`<br>`crates/paper/src/template.typ`<br>`crates/paper/src/tsa.rs`<br>`crates/paper/src/types.rs`<br>`crates/paper/src/verify.rs`<br>`crates/paper/data/labels.json`<br>`crates/paper/fonts/README.md` |
-| **Accounts, 2FA, tokens & invitations** (`account`) | auth, tenancy, email, rate-limits | ui-map, organisation, ui-auth, ui-settings | `crates/server/src/platform/account.rs` |
-| **Access bundles and reach (who may do what, and to which clients and projects)** (`access-bundles`) | tenancy, organisation | client-portal | `crates/server/src/platform/access.rs`<br>`crates/server/migrations/0010_access_bundles.sql` |
+| **Accounts, 2FA, tokens & invitations** (`account`) | auth, tenancy, email, rate-limits | ui-map, organisation, sso, passkeys, ui-auth, ui-settings | `crates/server/src/platform/account.rs` |
+| **Access bundles and reach (who may do what, and to which clients and projects)** (`access-bundles`) | tenancy, organisation | client-portal, directory-groups | `crates/server/src/platform/access.rs`<br>`crates/server/migrations/0010_access_bundles.sql` |
 | **Client portal: one view for people outside** (`client-portal`) | access-bundles, projects, documents, share, email, boards, agreements | ui-portal | `crates/server/src/portal.rs`<br>`crates/server/migrations/0011_client_portal.sql` |
 | **Permanent ids for every control, and a map to search** (`ui-map`) | account | — | `crates/server/src/platform/ui_map.rs`<br>`crates/server/src/ui-map.json`<br>`tools/ui-ids.mjs` |
-| **Organisation, members, teams, audit & export** (`organisation`) | account, tenancy, events, visibility, email | access-bundles, ui-settings | `crates/server/src/platform/org.rs` |
-| **Rate limits & client address** (`rate-limits`) | — | account, share, automations, privacy-requests | `crates/server/src/platform/limits.rs`<br>`apps/web/src/instrumentation-node.ts`<br>`apps/web/src/lib/visitor.ts` |
+| **Organisation, members, teams, audit & export** (`organisation`) | account, tenancy, events, visibility, email | access-bundles, security-policy, domains, directory-groups, ui-settings | `crates/server/src/platform/org.rs` |
+| **Rate limits & client address** (`rate-limits`) | — | account, share, automations, privacy-requests, security-policy | `crates/server/src/platform/limits.rs`<br>`apps/web/src/instrumentation-node.ts`<br>`apps/web/src/lib/visitor.ts` |
 | **Who may see which object** (`visibility`) | tenancy, registry | organisation, notifications, updates, activity, share, automations, webhooks | `crates/server/src/platform/mod.rs` |
 | **Email outbox & SMTP** (`email`) | tenancy | saved-reports, account, client-portal, organisation, notifications, automations, privacy-person, privacy-requests, privacy-restriction, ui-settings | `crates/server/src/platform/mail.rs` |
 | **Rich text sanitising** (`rich-text`) | — | updates, docs | `crates/server/src/platform/richtext.rs` |
@@ -523,7 +552,7 @@ graph LR
 | **OpenAPI description** (`openapi`) | registry | — | `crates/server/src/platform/openapi.rs` |
 | **Safe requests to user-supplied addresses** (`egress`) | — | signing-provider, webhooks | `crates/server/src/egress.rs` |
 | **Automations** (`automations`) | events, filters, visibility, notifications, email, updates, docs, registry, webhooks, rate-limits | recurring-items, ui-automations | `crates/server/src/automation/mod.rs`<br>`crates/server/src/automation/catalog.rs`<br>`crates/server/src/automation/validate.rs`<br>`crates/server/src/automation/engine.rs`<br>`crates/server/src/automation/actions.rs`<br>`crates/server/src/automation/worker.rs`<br>`crates/server/src/automation/items.rs` |
-| **Outgoing webhooks** (`webhooks`) | events, egress, visibility, activity, notifications | automations, ui-automations | `crates/server/src/automation/webhooks.rs` |
+| **Outgoing webhooks** (`webhooks`) | events, egress, visibility, activity, notifications | automations, security-log, ui-automations | `crates/server/src/automation/webhooks.rs` |
 | **Recurring items** (`recurring-items`) | automations, registry | ui-settings | `crates/server/src/automation/recurring.rs` |
 | **Map of personal data** (`personal-data-map`) | tenancy | privacy-person, privacy-restriction, legal-holds | `crates/server/src/privacy/map.rs` |
 | **Find, export and erase a person** (`privacy-person`) | personal-data-map, legal-holds, events, email | privacy-requests, retention | `crates/server/src/privacy/person.rs`<br>`crates/server/src/privacy/export.rs`<br>`crates/server/src/privacy/erase.rs`<br>`crates/server/src/privacy/mod.rs` |
@@ -534,6 +563,14 @@ graph LR
 | **Deadlines per place, breach log, register & outside services** (`privacy-places`) | tenancy | privacy-requests | `crates/server/src/privacy/places.rs`<br>`crates/server/data/privacy_places.json` |
 | **Secrets at rest** (`sealed-secrets`) | tenancy | — | `crates/server/src/sealed.rs` |
 | **Removing stored bytes nobody refers to** (`file-cleanup`) | legal-holds | — | `crates/server/src/privacy/files.rs` |
+| **Security policy, checklist, everyone's sessions, tokens and links** (`security-policy`) | auth, tenancy, organisation, rate-limits | security-log, sso | `crates/server/src/security/mod.rs`<br>`crates/server/migrations/0018_enterprise.sql` |
+| **Security log: hash chain, export, copy to a webhook, retention** (`security-log`) | events, webhooks, security-policy | domains, scim | `crates/server/src/security/log.rs` |
+| **Verified email domains** (`domains`) | organisation, security-log | sso, scim | `crates/server/src/security/domains.rs` |
+| **Single sign-on with OpenID Connect** (`sso`) | domains, account, security-policy, directory-groups | — | `crates/server/src/security/sso.rs`<br>`crates/server/src/security/oidc.rs`<br>`deploy/keycloak-realm.json`<br>`deploy/keycloak-db.sh`<br>`deploy/keycloak-start.sh` |
+| **Groups from the provider give teams and bundles** (`directory-groups`) | access-bundles, organisation | sso, scim | `crates/server/src/security/directory.rs` |
+| **SCIM 2.0 provisioning** (`scim`) | domains, directory-groups, security-log | — | `crates/server/src/security/scim.rs` |
+| **Passkeys** (`passkeys`) | auth, account | — | `crates/server/src/security/passkeys.rs` |
+| **Readiness, metrics, backup and restore** (`operations`) | tenancy | — | `crates/server/src/ops.rs`<br>`deploy/backup.sh`<br>`deploy/restore.sh`<br>`docker-compose.yml` |
 | **Imports from files, services and bundles** (`import`) | registry, tenancy, events, boards | cli, ui-import | `crates/server/src/migrate/mod.rs`<br>`crates/server/src/migrate/suggest.rs`<br>`crates/server/src/migrate/run.rs`<br>`crates/server/src/migrate/values.rs`<br>`crates/server/src/migrate/files.rs`<br>`crates/server/src/migrate/services/mod.rs`<br>`crates/server/src/migrate/bundle.rs`<br>`crates/server/src/migrate/ext.rs`<br>`crates/core/src/infer.rs`<br>`docs/MIGRATING.md` |
 | **Agent tool table** (`agent-tools`) | registry | mcp, cli | `crates/core/src/tools.rs` |
 | **MCP server** (`mcp`) | agent-tools, tenancy, auth | cli | `crates/server/src/mcp.rs` |

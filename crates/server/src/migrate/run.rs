@@ -2,8 +2,8 @@
 //! each, then links between rows that may have been created in any order. Rerunning finds earlier rows through
 //! `external_ids` and only touches what differs.
 use crate::boards;
-use super::{Col, Comment, Row, Table, ext, suggest, values::{self, CELL_TYPES, People, text}};
-use crate::{crud, ctx::{App, Tx, Who, hash_token}, error::{Error, Result, field}};
+use super::{Col, Comment, Row, Table, ext, suggest, twins::{self, Existing, Names, Unsure, Verdict}, values::{self, CELL_TYPES, People, text}};
+use crate::{crud, ctx::{App, Tx, Who, hash_token}, duplicates, error::{Error, Result, field}};
 use keystead_core::{caps::{Access, Module}, infer::slug, registry::{self, Kind, Resource}};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -25,13 +25,19 @@ pub struct TableMap {
     /// Update existing records whose value in this field is the same, instead of adding new ones.
     #[serde(default)] pub match_by: Option<String>,
     #[serde(default)] pub columns: BTreeMap<String, ColMap>,
+    /// When a record already exists: `update` it (the default), `skip` the row, `create` another, or `ask`.
+    #[serde(default)] pub existing: Option<Existing>,
+    /// Answers by row number: `create`, `skip`, the id of the record it is, or `row:12` for one earlier in the file.
+    #[serde(default)] pub decisions: BTreeMap<String, String>,
+    /// Rows that only look like something: added as new with a warning unless this is `skip`.
+    #[serde(default)] pub unsure: Option<Unsure>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum ColMap { Short(String), Full { target: String, #[serde(default, rename = "type")] ty: Option<String> } }
 
 /// A table with every choice made and checked.
-pub struct Plan { no: i32, pub table: Table, target: String, map: TableMap }
+pub struct Plan { pub no: i32, pub table: Table, pub target: String, pub map: TableMap }
 
 const ROLES: &[&str] = &["name", "group", "parent", "id", "description"];
 
@@ -99,6 +105,10 @@ fn check_resource(tx: &Tx, t: &Table, target: &str, map: &TableMap) -> Result<()
     for f in r.fields.iter().filter(|f| f.required) {
         if !has(f.name) && !matches!((target, f.name), ("documents", "kind")) && !(target == "contacts" && has("name")) { return field(f.name, format!("Choose which column of “{}” is the {}", t.name, f.name.trim_end_matches("_id").replace('_', " "))); }
     }
+    for (row, d) in &map.decisions {
+        let n: usize = row.parse().unwrap_or(0); let earlier = d.strip_prefix("row:").map(|x| x.parse::<usize>().is_ok_and(|x| x > 0 && x < n));
+        if n == 0 || n > t.rows || !(matches!(d.as_str(), "create" | "skip") || earlier == Some(true) || (earlier.is_none() && d.parse::<Uuid>().is_ok())) { return field("decisions", format!("Row {row} of “{}”: say create, skip, the id of a record, or row:N for an earlier row", t.name)); }
+    }
     if let Some(b) = &map.match_by && !has(b) { return field("match_by", format!("No column is mapped to `{b}`")); }
     Ok(())
 }
@@ -129,16 +139,24 @@ struct Run {
     cache: HashMap<(String, String), Uuid>,
     /// Ids that generic files use for their own rows, so one sheet can refer to another.
     local: HashMap<(String, String), Uuid>,
+    /// Company names behind the file's own ids.
+    names: Names,
+    rules: HashMap<&'static str, duplicates::Rules>,
+    /// Records this run has written, and which row of which table wrote them: another row for one of them is its twin.
+    written: HashMap<Uuid, (i32, i32)>, by_row: HashMap<(i32, i32), Uuid>,
 }
 #[derive(Default, Clone, Serialize)] struct Stats { total: usize, processed: usize, created: usize, updated: usize, skipped: usize, failed: usize, warnings: usize }
 #[derive(PartialEq, Clone, Copy)] enum Did { Created, Updated, Same }
+/// What became of a row that isn't known by its id.
+enum Fate { New, Is(Uuid), Out }
 
 pub async fn execute(app: App, who: Who, job: Uuid, source: String, m: Mapping, plans: Vec<Plan>) -> Result<()> {
     let mut tx = Tx::begin(&app.pool, who.clone()).await?;
     let mut people = People::load(&mut tx).await?; people.choose(&m.people);
     let currency: String = sqlx::query_scalar("select base_currency from orgs where id = cur_org()").fetch_one(&mut *tx.c).await?;
     let total = plans.iter().map(|p| p.table.rows).sum();
-    let mut r = Run { app, who, job, source, people, currency, stats: Stats { total, ..Default::default() }, errors: vec![], warned: HashSet::new(), late: vec![], cache: HashMap::new(), local: HashMap::new() };
+    let names = twins::names(&mut tx, job, &plans).await?;
+    let mut r = Run { names, rules: HashMap::new(), written: HashMap::new(), by_row: HashMap::new(), app, who, job, source, people, currency, stats: Stats { total, ..Default::default() }, errors: vec![], warned: HashSet::new(), late: vec![], cache: HashMap::new(), local: HashMap::new() };
     // Boards first, all of them: connected-board columns need the ids of the others.
     let mut boards: Vec<BoardPlan> = vec![];
     for p in &plans { boards.push(if p.target == "board" { BoardPlan { id: r.board(&mut tx, p).await?, ..Default::default() } } else { BoardPlan::default() }); }
@@ -170,9 +188,7 @@ impl Run {
     // ── boards ──
     async fn board(&mut self, tx: &mut Tx, p: &Plan) -> Result<Uuid> {
         if let Some(b) = p.map.board_id { return Ok(b); }
-        let name = p.map.board_name.as_deref().map(str::trim).filter(|s| !s.is_empty()).unwrap_or(&p.table.name);
-        // Asking for another name means wanting another board.
-        let key = if name == p.table.name { p.table.key.clone() } else { format!("{}:{name}", p.table.key) };
+        let name = p.map.board_name.as_deref().map(str::trim).filter(|s| !s.is_empty()).unwrap_or(&p.table.name); let key = board_key(p);
         if let Some(b) = ext::get(tx, &self.source, "board", &key).await? { return Ok(b); }
         let ws = self.workspace(tx, p).await?;
         let v = boards::create_board(tx, json!({"name": name, "workspace_id": ws, "item_name": p.table.item_name, "template": "blank"})).await?;
@@ -407,7 +423,7 @@ impl Run {
         let t = &p.table; let r = crud::resource(&p.target)?;
         let mut custom: HashMap<String, (String, String)> = HashMap::new();
         { let mut tx = Tx::begin(&self.app.pool, self.who.clone()).await?; for c in t.cols.iter().filter(|c| c.target == "new") { let f = self.custom_field(&mut tx, r, c).await?; custom.insert(c.key.clone(), f); } tx.commit().await?; }
-        let ty = if t.global_ids { r.singular.to_string() } else { format!("{}@{}", r.singular, t.key) };
+        let ty = ext_type(t, r);
         let id_col = t.cols.iter().find(|c| c.target == "id").map(|c| c.key.as_str());
         let mut seen: HashMap<String, usize> = HashMap::new();
         // Flat invoice exports repeat the document on every line.
@@ -445,7 +461,7 @@ impl Run {
     }
     /// (key, type) of the custom field for a column, created if the resource has none by that name.
     async fn custom_field(&mut self, tx: &mut Tx, r: &Resource, c: &Col) -> Result<(String, String)> {
-        let key: String = slug(&c.name).chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_').take(40).collect(); let key = if key.is_empty() { format!("field_{}", &hash_token(&c.name)[..6]) } else { key };
+        let key = custom_key(&c.name);
         let found: Option<String> = sqlx::query_scalar("select type from custom_fields where resource = $1 and key = $2 and deleted_at is null").bind(r.key).bind(&key).fetch_optional(&mut *tx.c).await?;
         if let Some(ty) = found { return Ok((key, ty)); }
         // Records keep labels as text: custom fields on them have no option ids to look up.
@@ -460,7 +476,7 @@ impl Run {
         loop {
             savepoint(tx, "set").await?; self.late.truncate(late_mark);
             match self.try_record(tx, no, p, r, custom, ty, ext_id, n, row, &dropped).await {
-                Ok(x) => { savepoint(tx, "ok").await?; self.local.insert((r.key.into(), ext_id.to_string()), x.0); return Ok(Ok(x)); }
+                Ok(x) => { savepoint(tx, "ok").await?; if !x.0.is_nil() { self.local.insert((r.key.into(), ext_id.to_string()), x.0); self.written.entry(x.0).or_insert((p.no, n)); self.by_row.insert((p.no, n), x.0); } return Ok(Ok(x)); }
                 Err(e) => {
                     savepoint(tx, "undo").await?; self.cache.clear(); self.late.truncate(late_mark);
                     // An optional value the rules reject shouldn't cost the whole record.
@@ -510,8 +526,19 @@ impl Run {
             // Lines and payments go in before the status, since a sent or paid document no longer accepts changes.
             status = body.remove("status").and_then(|s| s.as_str().map(String::from));
         }
+        let (mode, covered) = (p.map.existing.unwrap_or_default(), duplicates::covers(r.key));
+        let mut alias = covered && ext::alias(tx, &self.source, ty, ext_id).await?;
         let mut old = match ext::get(tx, &self.source, ty, ext_id).await? { Some(id) => Some(crud::fetch(tx, r, id).await?), None => None };
         if old.is_none() && let Some(id) = self.adopt(tx, p, r, &body).await? { ext::put(tx, &self.source, ty, ext_id, r.singular, id, None).await?; old = Some(crud::fetch(tx, r, id).await?); }
+        if old.is_none() && covered && mode != Existing::Create {
+            match self.fate(tx, p, r, n, row).await? {
+                Fate::New => {} Fate::Out => return Ok((Uuid::nil(), Did::Same)),
+                Fate::Is(id) => { alias = self.written.contains_key(&id); if alias { ext::put_alias(tx, &self.source, ty, ext_id, r.singular, id).await?; } else { ext::put(tx, &self.source, ty, ext_id, r.singular, id, None).await?; } old = Some(crud::fetch(tx, r, id).await?); }
+            }
+        }
+        // The first row about a record says how it is; its twins only add what is missing.
+        if let Some(o) = old.as_ref().filter(|_| alias) { let empty = duplicates::merge::blank; body.retain(|k, _| k == "custom" || empty(&o[k.as_str()])); if let Some(c) = body.get_mut("custom").and_then(Value::as_object_mut) { c.retain(|k, _| empty(&o["custom"][k.as_str()])); } }
+        if let Some(o) = old.as_ref().filter(|_| mode == Existing::Skip) { let id = uuid_of(o)?; if !(alias && self.written.contains_key(&id)) { return Ok((id, Did::Same)); } }
         let (id, mut did) = match &old {
             Some(o) => {
                 let id = uuid_of(o)?;
@@ -528,6 +555,27 @@ impl Run {
         if r.key == "documents" && self.document(tx, t, n, id, &format!("{ty}:{ext_id}"), lines, status, paid).await? && did == Did::Same { did = Did::Updated; }
         for mut l in later { if let Late::Field { id: x, .. } = &mut l { *x = id; } self.late.push((no, l)); }
         Ok((id, did))
+    }
+    /// Whether a row is a record that is already here, by the decision made for it or by the rules for duplicates.
+    async fn fate(&mut self, tx: &mut Tx, p: &Plan, r: &'static Resource, n: i32, row: &Row) -> Result<Fate> {
+        match p.map.decisions.get(&(n + 1).to_string()).map(String::as_str) {
+            Some("create") => return Ok(Fate::New), Some("skip") => return Ok(Fate::Out),
+            Some(d) => return match d.strip_prefix("row:") {
+                Some(x) => match x.parse::<i32>().ok().and_then(|x| self.by_row.get(&(p.no, x - 1))) { Some(id) => Ok(Fate::Is(*id)), None => field("decisions", format!("Row {x} wasn't imported, so this one can't be added to it")) },
+                None => Ok(Fate::Is(d.parse().map_err(|_| Error::Bad(format!("`{d}` is not an id")))?)) },
+            None => {}
+        }
+        if !self.rules.contains_key(r.key) { let rs = duplicates::rules(tx, r).await?; self.rules.insert(r.key, rs); }
+        let rs = &self.rules[r.key]; if !rs.enabled && p.map.existing.is_none() { return Ok(Fate::New); }
+        let f = twins::facts(&p.table, r, rs, row, &self.names); let hits = duplicates::like(tx, r, rs, &f, None).await?; let hits = twins::visible(tx, r, hits).await?;
+        let ask = p.map.existing == Some(Existing::Ask); let t = p.table.name.clone();
+        Ok(match twins::verdict(hits) {
+            Verdict::New => Fate::New,
+            Verdict::One(h) if !ask => Fate::Is(h.id),
+            Verdict::One(h) => { self.warn(&t, n, None, format!("Looks like “{}”. Left out until you decide.", h.title)); Fate::Out }
+            Verdict::Unsure(h) if ask || p.map.unsure == Some(Unsure::Skip) => { self.warn(&t, n, None, format!("Looks like “{}”. Left out until you decide.", h[0].title)); Fate::Out }
+            Verdict::Unsure(h) => { self.warn(&t, n, None, format!("Looks like “{}” but isn't certain, so it was added as a new one. See Duplicates.", h[0].title)); Fate::New }
+        })
     }
     /// An existing record to update instead of adding a twin: one named by `match_by`, or a bare record an earlier link created.
     async fn adopt(&mut self, tx: &mut Tx, p: &Plan, r: &Resource, body: &Map<String, Value>) -> Result<Option<Uuid>> {
@@ -595,6 +643,12 @@ impl Run {
         let visible = match to { "items" => "and board_access(board_id) <> 'none'", "boards" => "and board_access(id) <> 'none'", "deal_stages" => "and ($2::uuid is null or pipeline_id = $2)", _ => "" };
         let found: Option<Uuid> = sqlx::query_scalar(&format!("select id from {to} where deleted_at is null and lower({title}::text) = lower($1) and ($2::uuid is null or true) {visible} order by created_at limit 1")).bind(&s).bind(scope).fetch_optional(&mut *tx.c).await?;
         if let Some(id) = found { self.cache.insert(key, id); return Ok(Some(id)); }
+        // “Acme Ltd” is “Acme” unless there are two of them.
+        if to == "companies" {
+            let r = duplicates::resource(to)?; if !self.rules.contains_key(r.key) { let rs = duplicates::rules(tx, r).await?; self.rules.insert(r.key, rs); }
+            let rs = &self.rules[r.key];
+            if rs.enabled { let hits = duplicates::like(tx, r, rs, &duplicates::Facts::from([("name".into(), s.clone())]), None).await?; let hits: Vec<_> = twins::visible(tx, r, hits).await?.into_iter().filter(|h| h.found.reasons.iter().any(|x| x.text == "Same name")).collect(); if let [h] = &hits[..] { self.cache.insert(key, h.id); return Ok(Some(h.id)); } }
+        }
         if !matches!(to, "companies" | "contacts" | "projects" | "work_types" | "job_roles" | "teams") { return Ok(None); }
         let r = crud::resource(to)?; if !tx.who.can(r.module, Access::Write) { return Ok(None); }
         let v = crud::insert(tx, r, match to { "companies" => json!({"name": s, "kind": if by == "supplier_id" { "supplier" } else { "client" }}), "contacts" => { let (a, b) = split_name(&s); json!({"first_name": a, "last_name": b}) } _ => json!({"name": s}) }).await?;
@@ -650,6 +704,27 @@ pub fn same(a: &Value, b: &Value) -> bool {
         (Value::String(x), Value::String(y)) if x.contains('T') && y.contains('T') => x == y || matches!((chrono::DateTime::parse_from_rfc3339(x), chrono::DateTime::parse_from_rfc3339(y)), (Ok(x), Ok(y)) if x == y), _ => a == b }
 }
 /// An id for a row that has none: its text and how many times that text came before.
+pub fn custom_key(name: &str) -> String { let key: String = slug(name).chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_').take(40).collect(); if key.is_empty() { format!("field_{}", &hash_token(name)[..6]) } else { key } }
+pub fn ext_type(t: &Table, r: &Resource) -> String { if t.global_ids { r.singular.to_string() } else { format!("{}@{}", r.singular, t.key) } }
+/// Asking for another name means wanting another board.
+pub fn board_key(p: &Plan) -> String { let name = p.map.board_name.as_deref().map(str::trim).filter(|s| !s.is_empty()).unwrap_or(&p.table.name); if name == p.table.name { p.table.key.clone() } else { format!("{}:{name}", p.table.key) } }
+/// The outside id of a row, its own or made from what it says; `None` for a further line of the document above.
+pub fn row_key(t: &Table, r: Option<&Resource>, row: &Row, seen: &mut HashMap<String, usize>) -> Option<String> {
+    let get = |target: &str| t.cols.iter().find(|c| c.target == target).and_then(|c| row.cells.get(&c.key)).map(text).filter(|s| !s.is_empty());
+    if let Some(id) = get("id") { return Some(id); }
+    let Some(r) = r else { return Some(natural(&get("name").unwrap_or_default(), seen)) };
+    if t.cols.iter().any(|c| c.target.starts_with("line:")) { return get("number").or_else(|| seen.is_empty().then(|| natural("document", seen))); }
+    Some(natural(&natural_key(t, r, row), seen))
+}
+pub fn title(t: &Table, r: &Resource, row: &Row) -> String {
+    let get = |f: &str| t.cols.iter().find(|c| c.target == f).and_then(|c| row.cells.get(&c.key)).map(text).filter(|s| !s.is_empty());
+    get(r.title).or_else(|| Some([get("first_name"), get("last_name")].into_iter().flatten().collect::<Vec<_>>().join(" ")).filter(|s| !s.is_empty())).or_else(|| get("email")).unwrap_or_default()
+}
+/// Whether `match_by` finds a record for this row. A value several records share is reported when the import runs.
+pub async fn matched_by(tx: &mut Tx, t: &Table, r: &Resource, by: &str, row: &Row) -> Result<bool> {
+    let Some(f) = r.field(by) else { return Ok(false) }; let Some(v) = t.cols.iter().find(|c| c.target == by).and_then(|c| row.cells.get(&c.key)).map(text).filter(|s| !s.is_empty()) else { return Ok(false) };
+    Ok(sqlx::query_scalar(&format!("select exists(select 1 from {} where deleted_at is null and lower({}::text) = lower($1))", r.key, f.name)).bind(v).fetch_one(&mut *tx.c).await?)
+}
 fn natural(s: &str, seen: &mut HashMap<String, usize>) -> String { let h = hash_token(s)[..24].to_string(); let n = seen.entry(h.clone()).or_insert(0); *n += 1; format!("{h}#{n}") }
 /// What identifies a record without an id: a number, code, email or name if it has one, else everything in the row.
 fn natural_key(t: &Table, r: &Resource, row: &Row) -> String {

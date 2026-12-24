@@ -38,8 +38,8 @@ pub async fn run(app: &App, org: Uuid) -> Result<usize> {
         loop {
             let mut tx = Tx::begin(&app.pool, Who::system(org, "system")).await?;
             // One scan per type at a time: two that can't see each other's keys yet would miss a pair.
-            if !sqlx::query_scalar::<_, bool>("select pg_try_advisory_xact_lock(hashtextextended('scan:' || cur_org()::text || $1, 0))").bind(key).fetch_one(&mut *tx.c).await? { break; }
-            let ids: Vec<Uuid> = sqlx::query_scalar("select object_id from duplicate_index where org_id = cur_org() and object_type = $1 and scanned_at is null limit $2 for update skip locked").bind(key).bind(BATCH).fetch_all(&mut *tx.c).await?;
+            sqlx::query("select pg_advisory_xact_lock(hashtextextended('scan:' || cur_org()::text || $1, 0))").bind(key).execute(&mut *tx.c).await?;
+            let ids: Vec<Uuid> = sqlx::query_scalar("select object_id from duplicate_index where org_id = cur_org() and object_type = $1 and scanned_at is null limit $2 for update").bind(key).bind(BATCH).fetch_all(&mut *tx.c).await?;
             if ids.is_empty() { break; }
             let rs = rules(&mut tx, r).await?;
             if rs.enabled { key_with(&mut tx, &lens(r, &rs), &ids).await?; pairs(&mut tx, &lens(r, &rs), &ids, &mut seen).await?; }

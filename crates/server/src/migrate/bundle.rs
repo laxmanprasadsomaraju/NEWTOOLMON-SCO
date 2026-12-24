@@ -1,22 +1,28 @@
 //! `POST /import/bundle`: the format for writing your own importer. One request, one transaction, any record order.
 use crate::boards;
-use super::{ext, run::{same, uuid_of}, values::{self, People, text}};
-use crate::{crud, ctx::{Ctx, Tx, Who}, error::{Error, Result, bad, field}};
+use super::{ext, run::{same, uuid_of}, twins::{self, Existing, Verdict}, values::{self, People, text}};
+use crate::{crud, ctx::{Ctx, Tx, Who}, duplicates, error::{Error, Result, bad, field}};
 use axum::Json;
 use keystead_core::{caps::{Access, Module}, infer::slug, registry::{self, Kind, Resource}};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use uuid::Uuid;
 
 const MAX_RECORDS: usize = 5000;
 
 #[derive(Deserialize)]
 pub struct Bundle { source: String, records: Vec<Record>, /// Check everything, keep nothing.
-    #[serde(default)] dry_run: bool }
+    #[serde(default)] dry_run: bool,
+    /// What to do with companies, contacts, products, deals and projects that are already here under another id.
+    #[serde(default)] existing: Existing }
 #[derive(Deserialize, Clone)]
-pub struct Record { #[serde(rename = "type")] ty: String, external_id: Value, #[serde(default)] data: Map<String, Value>, #[serde(default)] refs: BTreeMap<String, Value> }
-#[derive(Clone, Copy, PartialEq)] enum Did { Created, Updated, Same }
+pub struct Record { #[serde(rename = "type")] ty: String, external_id: Value, #[serde(default)] data: Map<String, Value>, #[serde(default)] refs: BTreeMap<String, Value>,
+    /// Settles it for this record: `create`, `skip` or the id of the record it is.
+    #[serde(default, rename = "match")] is: Option<String> }
+/// Records the bundle wrote so far, and those a person should look at.
+#[derive(Default)] struct Twins { existing: Existing, written: HashSet<Uuid>, unsure: Vec<Value>, rules: HashMap<&'static str, duplicates::Rules> }
+#[derive(Clone, Copy, PartialEq)] enum Did { Created, Updated, Same, Left }
 struct Failure { error: Error, /// Set when a linked record isn't there yet, so trying again later may work.
     waiting: bool }
 impl<E: Into<Error>> From<E> for Failure { fn from(e: E) -> Self { Failure { error: e.into(), waiting: false } } }
@@ -28,31 +34,37 @@ pub async fn bundle_h(ctx: Ctx, Json(b): Json<Bundle>) -> Result<Json<Value>> {
     if b.records.len() > MAX_RECORDS { return bad(format!("A bundle can have at most {MAX_RECORDS} records. Send several: links to records from earlier bundles work.")); }
     let mut tx = Tx::begin(&ctx.app.pool, Who { source: "import", ..ctx.who.clone() }).await?;
     let people = People::load(&mut tx).await?;
-    let (mut ids, mut counts, mut errors) = (vec![Value::Null; b.records.len()], [0usize; 3], vec![]);
+    let (mut ids, mut counts, mut errors) = (vec![Value::Null; b.records.len()], [0usize; 4], vec![]);
     // Linked records first. What still waits after that links in a circle or to nothing: write it without the
     // missing links where those are optional, then set them once everything exists.
+    let mut twins = Twins { existing: b.existing, ..Default::default() };
     let mut todo = order(&b.records);
     let mut force = false; let mut patch: Vec<usize> = vec![];
     while !todo.is_empty() {
         let before = todo.len(); let mut rest = vec![];
         for i in todo {
             let r = &b.records[i]; sqlx::query("savepoint record").execute(&mut *tx.c).await?;
-            match write(&mut tx, &source, &people, r, force).await {
-                Ok((id, did, missing)) => { sqlx::query("release savepoint record").execute(&mut *tx.c).await?; ids[i] = json!({"type": r.ty, "external_id": r.external_id, "id": id}); counts[did as usize] += 1; if missing { patch.push(i); } }
+            match write(&mut tx, &source, &people, r, force, &mut twins).await {
+                Ok((id, did, missing)) => { sqlx::query("release savepoint record").execute(&mut *tx.c).await?; if did == Did::Left { if let Some(u) = twins.unsure.last_mut().filter(|u| u["index"].is_null()) { u["index"] = i.into(); } counts[3] += 1; continue; }
+                    if let Some(u) = twins.unsure.last_mut().filter(|u| u["index"].is_null()) { u["index"] = i.into(); }
+                    twins.written.insert(id); ids[i] = json!({"type": r.ty, "external_id": r.external_id, "id": id}); counts[did as usize] += 1; if missing { patch.push(i); } }
                 Err(f) => { sqlx::query("rollback to savepoint record").execute(&mut *tx.c).await?; if f.waiting { rest.push(i); } else { errors.push(problem(i, r, &f.error)); } }
             }
         }
-        if rest.len() == before && force { for i in rest { if let Err(f) = write(&mut tx, &source, &people, &b.records[i], true).await { errors.push(problem(i, &b.records[i], &f.error)); } } break; }
+        if rest.len() == before && force { for i in rest { if let Err(f) = write(&mut tx, &source, &people, &b.records[i], true, &mut twins).await { errors.push(problem(i, &b.records[i], &f.error)); } } break; }
         force = true; todo = rest;
     }
     for i in patch {
         let r = &b.records[i]; sqlx::query("savepoint record").execute(&mut *tx.c).await?;
-        match write(&mut tx, &source, &people, r, false).await { Ok(_) => { sqlx::query("release savepoint record").execute(&mut *tx.c).await?; } Err(f) => { sqlx::query("rollback to savepoint record").execute(&mut *tx.c).await?; let mut p = problem(i, r, &f.error); p["severity"] = "warning".into(); errors.push(p); } }
+        match write(&mut tx, &source, &people, r, false, &mut twins).await { Ok(_) => { sqlx::query("release savepoint record").execute(&mut *tx.c).await?; } Err(f) => { sqlx::query("rollback to savepoint record").execute(&mut *tx.c).await?; let mut p = problem(i, r, &f.error); p["severity"] = "warning".into(); errors.push(p); } }
     }
-    if b.dry_run { tx.c.rollback().await?; for i in &mut ids { if let Some(m) = i.as_object_mut() { m.remove("id"); } } } else { tx.commit().await?; }
+    if b.dry_run { tx.c.rollback().await?; for i in &mut ids { if let Some(m) = i.as_object_mut() { m.remove("id"); } }
+        // Neither can a candidate be one that this trial made and dropped again.
+        for u in &mut twins.unsure { if let Some(c) = u["candidates"].as_array_mut() { for c in c.iter_mut() { if c["id"].as_str().and_then(|i| i.parse().ok()).is_some_and(|i: Uuid| twins.written.contains(&i)) { c["id"] = Value::Null; } } } }
+    } else { tx.commit().await?; }
     errors.sort_by_key(|e| e["index"].as_u64());
     let failed = errors.iter().filter(|e| e["severity"] == "error").count();
-    Ok(Json(json!({"created": counts[0], "updated": counts[1], "unchanged": counts[2], "failed": failed, "errors": errors, "ids": ids.into_iter().filter(|v| !v.is_null()).collect::<Vec<_>>(), "dry_run": b.dry_run})))
+    Ok(Json(json!({"created": counts[0], "updated": counts[1], "unchanged": counts[2], "left_out": counts[3], "unsure": twins.unsure, "failed": failed, "errors": errors, "ids": ids.into_iter().filter(|v| !v.is_null()).collect::<Vec<_>>(), "dry_run": b.dry_run})))
 }
 /// Indexes with every record after the ones it links to, as far as circles allow.
 fn order(rs: &[Record]) -> Vec<usize> {
@@ -79,7 +91,7 @@ async fn follow(tx: &mut Tx, source: &str, name: &str, v: &Value, to: Option<&st
 }
 fn canonical(ty: &str) -> String { registry::REGISTRY.iter().find(|r| r.key == ty).map(|r| r.singular.to_string()).unwrap_or_else(|| match ty { "items" => "item", "boards" => "board", "groups" => "group", "columns" => "column", "comments" | "update" => "comment", o => o }.to_string()) }
 
-async fn write(tx: &mut Tx, source: &str, people: &People, r: &Record, force: bool) -> Outcome<(Uuid, Did, bool)> {
+async fn write(tx: &mut Tx, source: &str, people: &People, r: &Record, force: bool, twins: &mut Twins) -> Outcome<(Uuid, Did, bool)> {
     let ext_id = text(&r.external_id); if ext_id.is_empty() || ext_id.len() > 500 { return Err(Error::Field { field: "external_id".into(), message: "Give the record's id in the other system".into() }.into()); }
     let ty = canonical(&r.ty); let mut missing = false; let mut refs: Map<String, Value> = Map::new(); let mut cell_refs: Map<String, Value> = Map::new();
     let resource = registry::REGISTRY.iter().find(|x| x.singular == ty);
@@ -95,8 +107,10 @@ async fn write(tx: &mut Tx, source: &str, people: &People, r: &Record, force: bo
         if let Some(c) = name.strip_prefix("cells.") { cell_refs.insert(c.into(), json!(ids)); } else { refs.insert(name.clone(), json!(ids[0])); }
     }
     let old = ext::get(tx, source, &ty, &ext_id).await?;
+    let alias = old.is_some() && ext::alias(tx, source, &ty, &ext_id).await?;
+    let mut twin = false;
     let (id, did) = match (resource, ty.as_str()) {
-        (Some(x), _) => record(tx, people, x, r, refs, old).await?,
+        (Some(x), _) => { let (id, did, t) = record(tx, people, x, r, refs, old, alias, twins).await?; twin = t; (id, did) },
         (_, "board") => match old { Some(id) => (id, Did::Same), None => {
             let mut b = Value::Object(r.data.clone()); for (k, v) in refs { b[k] = v; } b["template"] = "blank".into();
             if b["workspace_id"].is_null() { b["workspace_id"] = json!(sqlx::query_scalar::<_, Uuid>("select id from workspaces where deleted_at is null and (visibility = 'open' or created_by = cur_user()) order by position, created_at limit 1").fetch_optional(&mut *tx.c).await?); }
@@ -112,7 +126,8 @@ async fn write(tx: &mut Tx, source: &str, people: &People, r: &Record, force: bo
         (_, "comment") => match old { Some(id) => (id, Did::Same), None => comment(tx, people, r, &refs).await? },
         _ => item(tx, people, r, refs, cell_refs, old).await?,
     };
-    if old != Some(id) { ext::put(tx, source, &ty, &ext_id, &ty, id, None).await?; }
+    if did == Did::Left { return Ok((id, did, false)); }
+    if old != Some(id) && twin { ext::put_alias(tx, source, &ty, &ext_id, &ty, id).await?; } else if old != Some(id) { ext::put(tx, source, &ty, &ext_id, &ty, id, None).await?; }
     Ok((id, did, missing))
 }
 /// A parent named in `refs`, or given directly by our id in `data`.
@@ -129,19 +144,39 @@ async fn define(tx: &mut Tx, x: &Resource, key: &str, v: &Value) -> Outcome<()> 
     Ok(())
 }
 
-async fn record(tx: &mut Tx, people: &People, x: &Resource, r: &Record, refs: Map<String, Value>, old: Option<Uuid>) -> Outcome<(Uuid, Did)> {
+/// Returns the record, what was done, and whether this is only another id for one the bundle already wrote.
+#[allow(clippy::too_many_arguments)]
+async fn record(tx: &mut Tx, people: &People, x: &'static Resource, r: &Record, refs: Map<String, Value>, mut old: Option<Uuid>, mut alias: bool, twins: &mut Twins) -> Outcome<(Uuid, Did, bool)> {
     let mut body = r.data.clone(); body.extend(refs);
     // People are given by email.
     for (k, v) in body.iter_mut() { if x.field(k).is_some_and(|f| f.kind == Kind::Ref("users")) && let Some(e) = v.as_str().filter(|s| s.contains('@')) { *v = json!(people.find(e).ok_or_else(|| Error::Field { field: k.clone(), message: format!("{e} isn't a member of this organisation") })?); } }
     if let Some(m) = body.get("custom").and_then(Value::as_object) { for (k, v) in m.clone() { define(tx, x, &k, &v).await?; } }
+    if old.is_none() && let Some(m) = &r.is {
+        match m.as_str() { "create" => {} "skip" => return Ok((Uuid::nil(), Did::Left, false)), id => old = Some(id.parse().map_err(|_| Error::Field { field: "match".into(), message: "Say create, skip or the id of a record".into() })?) }
+        alias = old.is_some_and(|i| twins.written.contains(&i));
+    } else if old.is_none() && duplicates::covers(x.key) && twins.existing != Existing::Create {
+        if !twins.rules.contains_key(x.key) { let rs = duplicates::rules(tx, x).await?; twins.rules.insert(x.key, rs); }
+        let rs = &twins.rules[x.key];
+        if rs.enabled {
+            let f = duplicates::facts(tx, x, rs, &body).await?; let hits = duplicates::like(tx, x, rs, &f, None).await?; let hits = twins::visible(tx, x, hits).await?; let ask = twins.existing == Existing::Ask;
+            let near = match twins::verdict(hits) { Verdict::New => vec![], Verdict::One(h) if !ask => { old = Some(h.id); alias = twins.written.contains(&h.id); vec![] } Verdict::One(h) => vec![h], Verdict::Unsure(h) => h };
+            if !near.is_empty() {
+                let mut c = vec![]; for h in near.iter().take(5) { c.extend(duplicates::brief(tx, x, h).await?); }
+                twins.unsure.push(json!({"index": null, "type": r.ty, "external_id": r.external_id, "written": !ask, "candidates": c}));
+                if ask { return Ok((Uuid::nil(), Did::Left, false)); }
+            }
+        }
+    }
     match old {
+        Some(id) if twins.existing == Existing::Skip && duplicates::covers(x.key) && !twins.written.contains(&id) => Ok((id, Did::Same, alias)),
         Some(id) => {
             let o = crud::fetch(tx, x, id).await?; body.retain(|k, v| if k == "custom" { v.as_object().is_some_and(|m| m.iter().any(|(k, v)| !same(&o["custom"][k.as_str()], v))) } else { !same(&o[k.as_str()], v) });
-            if body.is_empty() { return Ok((id, Did::Same)); } crud::update(tx, x, id, body.into()).await?; Ok((id, Did::Updated))
+            if alias { let empty = duplicates::merge::blank; body.retain(|k, _| k == "custom" || empty(&o[k.as_str()])); if let Some(c) = body.get_mut("custom").and_then(Value::as_object_mut) { c.retain(|k, _| empty(&o["custom"][k.as_str()])); if c.is_empty() { body.remove("custom"); } } }
+            if body.is_empty() { return Ok((id, Did::Same, alias)); } crud::update(tx, x, id, body.into()).await?; Ok((id, Did::Updated, alias))
         }
         None => {
             if x.key == "documents" && !body.contains_key("currency") { let c: String = sqlx::query_scalar("select base_currency from orgs where id = cur_org()").fetch_one(&mut *tx.c).await?; body.insert("currency".into(), c.into()); }
-            Ok((uuid_of(&crud::insert(tx, x, body.into()).await?)?, Did::Created))
+            Ok((uuid_of(&crud::insert(tx, x, body.into()).await?)?, Did::Created, false))
         }
     }
 }

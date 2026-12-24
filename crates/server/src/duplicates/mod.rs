@@ -91,7 +91,7 @@ impl Lens<'_> {
     pub fn print(&self, f: &Facts) -> Print { dedupe::print(self.kind, self.fields, |k| f.get(k).cloned()) }
     pub fn compare(&self, a: &Print, b: &Print) -> Option<Match> { dedupe::compare(self.kind, self.fields, a, b) }
     /// Hashed keys, each with how many records may share it before it says nothing.
-    fn keys(&self, p: &Print) -> Vec<(i64, usize)> {
+    pub fn keys(&self, p: &Print) -> Vec<(i64, usize)> {
         dedupe::keys(self.fields, p).into_iter().map(|k| { let h = Sha256::digest(k.as_bytes()); (i64::from_be_bytes(h[..8].try_into().expect("8 bytes")), if k.starts_with("t:") || k.starts_with("p:") { 60 } else { 200 }) }).collect()
     }
     /// SQL for one object holding every rule field of `t`. Names were checked against the registry.

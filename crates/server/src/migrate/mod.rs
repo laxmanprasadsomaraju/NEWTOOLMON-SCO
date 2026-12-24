@@ -2,7 +2,7 @@
 //!
 //! Every source is parsed into the same [`Table`]s and [`Row`]s, staged in `import_rows`, and written by
 //! [`run`]. A new source therefore only has to produce tables. `external_ids` makes re-runs update and rollback possible.
-mod bundle; mod ext; mod files; mod run; mod services; mod suggest; mod values;
+mod bundle; mod ext; mod files; mod run; mod services; mod suggest; pub mod twins; mod values;
 
 use crate::{ctx::{App, Ctx, Tx, Who}, error::{Error, Result, bad, field, not_found}};
 use axum::{Json, Router, extract::{DefaultBodyLimit, FromRequest, Multipart, Path, Query, Request}, http::{StatusCode, header}, response::IntoResponse, routing::{get, post}};
@@ -108,6 +108,7 @@ pub fn routes() -> Router<App> {
         .route("/import/bundle", post(bundle::bundle_h).layer(DefaultBodyLimit::max(MAX_FILE)))
         .route("/import/{id}", get(get_h))
         .route("/import/{id}/suggest", post(suggest_h))
+        .route("/import/{id}/preview", post(preview_h).layer(DefaultBodyLimit::max(MAX_FILE)))
         .route("/import/{id}/run", post(run_h))
         .route("/import/{id}/rollback", post(rollback_h))
 }
@@ -215,6 +216,15 @@ async fn suggest_h(ctx: Ctx, Path(id): Path<Uuid>, Json(b): Json<SuggestBody>) -
     let Some(t) = tables.iter().find(|t| t.name == b.table) else { return field("table", "This import has no such table") };
     let to = suggest::columns(&mut tx, t, &b.target, b.board_id).await?;
     Ok(Json(json!({"columns": t.cols.iter().zip(to).map(|(c, to)| { let mut v = json!({"target": to}); if to == "new" { v["type"] = c.ty.clone().into(); } (c.name.clone(), v) }).collect::<Map<_, _>>()})))
+}
+
+/// Counts what a run with this mapping would create and match, and writes nothing.
+async fn preview_h(ctx: Ctx, Path(id): Path<Uuid>, Json(b): Json<RunBody>) -> Result<Json<Value>> {
+    ctx.who.need(Module::Work, Access::Write)?;
+    let mut tx = Tx::begin(&ctx.app.pool, Who { source: "import", ..ctx.who.clone() }).await?;
+    let j = load(&mut tx, id).await?; let plans = run::plan(&mut tx, &j, &b.mapping).await?;
+    if !sqlx::query_scalar::<_, bool>("select exists(select 1 from import_rows where job_id = $1)").bind(id).fetch_one(&mut *tx.c).await? { return Err(Error::Conflict("The file of this import has expired. Upload it again.".into())); }
+    Ok(Json(twins::preview(&mut tx, id, j["source"].as_str().unwrap_or_default(), &plans).await?))
 }
 
 #[derive(Deserialize)] struct RunBody { #[serde(default)] mapping: run::Mapping }

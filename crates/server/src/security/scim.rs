@@ -99,7 +99,8 @@ fn filter(s: Option<&str>, col: impl Fn(&str) -> Option<(&'static str, bool)>) -
         let (c, exact) = col(&attr.to_lowercase()).ok_or_else(bad)?; let n = binds.len() + 1;
         sql += &match (op.to_lowercase().as_str(), exact) { ("eq", true) => format!(" and {c} = ${n}"), ("eq", _) => format!(" and lower({c}) = lower(${n})"), ("ne", _) => format!(" and {c} is distinct from ${n}"), ("co", false) => format!(" and strpos(lower({c}), lower(${n})) > 0"), ("sw", false) => format!(" and starts_with(lower({c}), lower(${n}))"), _ => return Err(bad()) };
         binds.push(value); let r = r.trim_start();
-        if r.is_empty() { break; } if !r.get(..4).is_some_and(|a| a.eq_ignore_ascii_case("and ")) { return Err(bad()); } rest = r[4..].trim_start(); if rest.is_empty() { return Err(bad()); }
+        if r.is_empty() { break; }
+        if !r.get(..4).is_some_and(|a| a.eq_ignore_ascii_case("and ")) { return Err(bad()); } rest = r[4..].trim_start(); if rest.is_empty() { return Err(bad()); }
     }
     Ok((sql, binds))
 }
@@ -149,6 +150,7 @@ async fn lock(tx: &mut Tx) -> R<()> { sqlx::query("select pg_advisory_xact_lock(
 async fn create_user(d: Directory, Json(b): Json<Value>) -> R<Response> {
     let p = read(&b)?; let Some(mail) = p.email.clone() else { return invalid("userName is required") };
     let mut tx = d.tx().await?; lock(&mut tx).await?; our_domain(&mut tx, &mail).await?;
+    #[allow(clippy::type_complexity)]
     let found: Option<(Uuid, bool, Option<bool>, Option<String>, bool)> = sqlx::query_as("select u.id, u.email_verified_at is not null, m.active, m.role, x.removed_at is not null from users u left join memberships m on m.user_id = u.id and m.org_id = cur_org() left join directory_people x on x.user_id = u.id and x.org_id = cur_org() where lower(u.email) = $1").bind(&mail).fetch_optional(&mut *tx.c).await?;
     let on = p.active.unwrap_or(true);
     let id = match found {

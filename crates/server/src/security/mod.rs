@@ -240,7 +240,8 @@ pub async fn unlock(app: &App, slug: &str) -> anyhow::Result<String> {
 /// The origin of the current request, for entries written on its behalf.
 pub(crate) fn note(m: &mut Map<String, Value>, who: Option<&Client>) {
     let o = who.map(|c| Origin { ip: c.ip.clone(), agent: c.agent.clone(), token: None }).or_else(here);
-    if let Some(o) = o { m.insert("ip".into(), o.ip.into()); if let Some(a) = o.agent { m.insert("agent".into(), a.into()); } if let Some(t) = o.token { m.insert("token".into(), t.into()); } }
+    if let Some(o) = o { m.insert("ip".into(), o.ip.into()); if let Some(a) = o.agent { m.insert("agent".into(), a.into()); }
+        if let Some(t) = o.token { m.insert("token".into(), t.into()); } }
 }
 
 // ── something started here that has to come back ──

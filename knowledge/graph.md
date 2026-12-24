@@ -91,6 +91,7 @@ graph LR
   scim["SCIM 2.0 provisioning"]
   passkeys["Passkeys"]
   operations["Readiness, metrics, backup and restore"]
+  ui-security["Screens: Settings, Security; signing in with a passkey or a provider"]
   import["Imports from files, services and bundles"]
   agent-tools["Agent tool table"]
   mcp["MCP server"]
@@ -351,6 +352,13 @@ graph LR
   passkeys --> auth
   passkeys --> account
   operations --> tenancy
+  ui-security --> security-policy
+  ui-security --> security-log
+  ui-security --> domains
+  ui-security --> sso
+  ui-security --> directory-groups
+  ui-security --> scim
+  ui-security --> passkeys
   import --> registry
   import --> tenancy
   import --> events
@@ -563,14 +571,15 @@ graph LR
 | **Deadlines per place, breach log, register & outside services** (`privacy-places`) | tenancy | privacy-requests | `crates/server/src/privacy/places.rs`<br>`crates/server/data/privacy_places.json` |
 | **Secrets at rest** (`sealed-secrets`) | tenancy | — | `crates/server/src/sealed.rs` |
 | **Removing stored bytes nobody refers to** (`file-cleanup`) | legal-holds | — | `crates/server/src/privacy/files.rs` |
-| **Security policy, checklist, everyone's sessions, tokens and links** (`security-policy`) | auth, tenancy, organisation, rate-limits | security-log, sso | `crates/server/src/security/mod.rs`<br>`crates/server/migrations/0018_enterprise.sql` |
-| **Security log: hash chain, export, copy to a webhook, retention** (`security-log`) | events, webhooks, security-policy | domains, scim | `crates/server/src/security/log.rs` |
-| **Verified email domains** (`domains`) | organisation, security-log | sso, scim | `crates/server/src/security/domains.rs` |
-| **Single sign-on with OpenID Connect** (`sso`) | domains, account, security-policy, directory-groups | — | `crates/server/src/security/sso.rs`<br>`crates/server/src/security/oidc.rs`<br>`deploy/keycloak-realm.json`<br>`deploy/keycloak-db.sh`<br>`deploy/keycloak-start.sh` |
-| **Groups from the provider give teams and bundles** (`directory-groups`) | access-bundles, organisation | sso, scim | `crates/server/src/security/directory.rs` |
-| **SCIM 2.0 provisioning** (`scim`) | domains, directory-groups, security-log | — | `crates/server/src/security/scim.rs` |
-| **Passkeys** (`passkeys`) | auth, account | — | `crates/server/src/security/passkeys.rs` |
+| **Security policy, checklist, everyone's sessions, tokens and links** (`security-policy`) | auth, tenancy, organisation, rate-limits | security-log, sso, ui-security | `crates/server/src/security/mod.rs`<br>`crates/server/migrations/0018_enterprise.sql` |
+| **Security log: hash chain, export, copy to a webhook, retention** (`security-log`) | events, webhooks, security-policy | domains, scim, ui-security | `crates/server/src/security/log.rs` |
+| **Verified email domains** (`domains`) | organisation, security-log | sso, scim, ui-security | `crates/server/src/security/domains.rs` |
+| **Single sign-on with OpenID Connect** (`sso`) | domains, account, security-policy, directory-groups | ui-security | `crates/server/src/security/sso.rs`<br>`crates/server/src/security/oidc.rs`<br>`deploy/keycloak-realm.json`<br>`deploy/keycloak-db.sh`<br>`deploy/keycloak-start.sh` |
+| **Groups from the provider give teams and bundles** (`directory-groups`) | access-bundles, organisation | sso, scim, ui-security | `crates/server/src/security/directory.rs` |
+| **SCIM 2.0 provisioning** (`scim`) | domains, directory-groups, security-log | ui-security | `crates/server/src/security/scim.rs` |
+| **Passkeys** (`passkeys`) | auth, account | ui-security | `crates/server/src/security/passkeys.rs` |
 | **Readiness, metrics, backup and restore** (`operations`) | tenancy | — | `crates/server/src/ops.rs`<br>`deploy/backup.sh`<br>`deploy/restore.sh`<br>`docker-compose.yml` |
+| **Screens: Settings, Security; signing in with a passkey or a provider** (`ui-security`) | security-policy, security-log, domains, sso, directory-groups, scim, passkeys | — | `apps/web/src/components/settings/protection/index.tsx`<br>`apps/web/src/components/auth/login.tsx`<br>`apps/web/src/lib/passkey.ts`<br>`apps/web/src/lib/sso.ts` |
 | **Imports from files, services and bundles** (`import`) | registry, tenancy, events, boards | cli, ui-import | `crates/server/src/migrate/mod.rs`<br>`crates/server/src/migrate/suggest.rs`<br>`crates/server/src/migrate/run.rs`<br>`crates/server/src/migrate/values.rs`<br>`crates/server/src/migrate/files.rs`<br>`crates/server/src/migrate/services/mod.rs`<br>`crates/server/src/migrate/bundle.rs`<br>`crates/server/src/migrate/ext.rs`<br>`crates/core/src/infer.rs`<br>`docs/MIGRATING.md` |
 | **Agent tool table** (`agent-tools`) | registry | mcp, cli | `crates/core/src/tools.rs` |
 | **MCP server** (`mcp`) | agent-tools, tenancy, auth | cli | `crates/server/src/mcp.rs` |

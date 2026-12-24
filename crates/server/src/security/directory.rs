@@ -43,7 +43,7 @@ pub async fn set_active(tx: &mut Tx, user: Uuid, on: bool) -> Result<()> {
 
 // ── groups ──
 const TEAM: &str = "team_members"; const BUNDLE: &str = "bundle_holders";
-async fn gives(tx: &mut Tx, group: Uuid) -> Result<(Option<Uuid>, Option<Uuid>)> { Ok(sqlx::query_as("select team_id, bundle_id from directory_groups where id = $1 for update").bind(group).fetch_optional(&mut *tx.c).await?.ok_or_else(|| not_found("Group"))?) }
+async fn gives(tx: &mut Tx, group: Uuid) -> Result<(Option<Uuid>, Option<Uuid>)> { sqlx::query_as("select team_id, bundle_id from directory_groups where id = $1 for update").bind(group).fetch_optional(&mut *tx.c).await?.ok_or_else(|| not_found("Group")) }
 /// Gives a group's team and bundle to these people.
 async fn grant(tx: &mut Tx, group: Uuid, users: &[Uuid]) -> Result<()> {
     let (team, bundle) = gives(tx, group).await?;

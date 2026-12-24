@@ -24,7 +24,8 @@ fn mac(key: &[u8], data: &[u8]) -> [u8; 32] { let mut m = Hmac::<Sha256>::new_fr
 pub struct Line { pub action: String, pub object_type: String, pub object_id: Option<Uuid>, pub actor: Option<Uuid>, pub source: String, pub ok: bool, detail: Map<String, Value> }
 impl Line {
     pub fn new(action: &str, object_type: &str, id: Option<Uuid>) -> Self { let mut detail = Map::new(); note(&mut detail, None); Self { action: action.into(), object_type: object_type.into(), object_id: id, actor: None, source: "system".into(), ok: true, detail } }
-    pub fn data(mut self, title: &str, data: Value) -> Self { if !title.is_empty() { self.detail.insert("title".into(), title.into()); } if data.as_object().is_some_and(|o| !o.is_empty()) { self.detail.insert("data".into(), data); } self }
+    pub fn data(mut self, title: &str, data: Value) -> Self { if !title.is_empty() { self.detail.insert("title".into(), title.into()); }
+        if data.as_object().is_some_and(|o| !o.is_empty()) { self.detail.insert("data".into(), data); } self }
 }
 /// Adds an entry to a transaction. It is chained on when that commits, and never appears if it doesn't.
 pub fn add(tx: &mut Tx, action: &str, object_type: &str, id: Option<Uuid>, title: &str, data: Value) {

@@ -129,7 +129,7 @@ async fn collect(app: &App, c: &Connection, q: &Back, verifier: &str, nonce: &st
     if match &q.iss { Some(i) => *i != p.issuer, None => p.authorization_response_iss_parameter_supported } { return Err(("provider", "The answer came from another provider".into())); }
     if let Some(e) = &q.error { return Err((if e == "access_denied" { "declined" } else { "provider" }, format!("The provider reported {}", e.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_').take(60).collect::<String>()))); }
     let Some(code) = &q.code else { return Err(("provider", "The provider sent no code".into())) };
-    let secret = sealed::open(app, &c.client_secret).map_err(|e| provider(e.into()))?;
+    let secret = sealed::open(app, &c.client_secret).map_err(&provider)?;
     oidc::collect(app, &p, &c.client_id, &secret, &redirect(app), code, verifier, nonce).await.map_err(provider)
 }
 
@@ -204,7 +204,8 @@ async fn save(ctx: Ctx, Json(b): Json<Save>) -> Result<Json<Value>> {
         if b.client_secret.as_deref().unwrap_or("").is_empty() { return field("client_secret", "Enter the client secret this provider gave you"); }
         c.issuer = oidc::discover(app, &i, true).await?.issuer; moved = !fresh; untested = true;
     }
-    if let Some(v) = b.client_id { let v = v.trim().to_string(); if v.is_empty() || v.len() > 500 { return field("client_id", "Enter the client ID your provider shows"); } if v != c.client_id { untested = true; moved |= !fresh; c.client_id = v; } }
+    if let Some(v) = b.client_id { let v = v.trim().to_string(); if v.is_empty() || v.len() > 500 { return field("client_id", "Enter the client ID your provider shows"); }
+        if v != c.client_id { untested = true; moved |= !fresh; c.client_id = v; } }
     if c.client_id.is_empty() { return field("client_id", "Enter the client ID your provider shows"); }
     if let Some(v) = b.client_secret.filter(|s| !s.is_empty()) { if v.len() > 2000 { return field("client_secret", "That secret is too long"); } c.client_secret = sealed::seal(app, v.trim())?; untested = true; }
     if let Some(v) = b.name { let v = v.trim(); if v.is_empty() || v.chars().count() > 60 { return field("name", "Use a name of up to 60 characters, such as your organisation's"); } c.name = v.into(); }

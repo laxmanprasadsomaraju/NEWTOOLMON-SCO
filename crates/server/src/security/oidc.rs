@@ -57,13 +57,15 @@ pub fn leave(p: &Provider, v: &Visit) -> Result<String> {
     { let mut q = u.query_pairs_mut();
       q.append_pair("response_type", "code").append_pair("client_id", v.client_id).append_pair("redirect_uri", v.redirect).append_pair("scope", v.scopes).append_pair("state", v.state).append_pair("nonce", v.nonce)
         .append_pair("code_challenge", &B64.encode(Sha256::digest(v.verifier.as_bytes()))).append_pair("code_challenge_method", "S256");
-      if let Some(h) = v.hint { q.append_pair("login_hint", h); } if v.again { q.append_pair("prompt", "select_account"); } }
+      if let Some(h) = v.hint { q.append_pair("login_hint", h); }
+        if v.again { q.append_pair("prompt", "select_account"); } }
     Ok(u.into())
 }
 
 #[derive(Deserialize)] struct Tokens { id_token: Option<String>, access_token: Option<String> }
 fn form(v: &[(&str, &str)]) -> Vec<u8> { url::form_urlencoded::Serializer::new(String::new()).extend_pairs(v).finish().into_bytes() }
 /// Trades the code for what the provider says about the person. Errors are for our own log and for owners testing; they never contain what the provider answered.
+#[allow(clippy::too_many_arguments)] // each is something the answer is checked against
 pub async fn collect(app: &App, p: &Provider, client_id: &str, secret: &str, redirect: &str, code: &str, verifier: &str, nonce: &str) -> Result<Map<String, Value>> {
     let mut body = vec![("grant_type", "authorization_code"), ("code", code), ("redirect_uri", redirect), ("code_verifier", verifier)];
     let mut r = Req::new(reqwest::Method::POST, &p.token_endpoint).header("content-type", "application/x-www-form-urlencoded").header("accept", "application/json");

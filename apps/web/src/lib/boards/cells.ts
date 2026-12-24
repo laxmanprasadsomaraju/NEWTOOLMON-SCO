@@ -44,7 +44,7 @@ export function spanPatch(item: Item, span: DateRange, start: Column, end?: Colu
 export function fmtNumber(v: unknown, s: Column['settings']) {
   const n = Number(v); if (v === null || v === undefined || Number.isNaN(n)) return ''
   const t = s.decimals === undefined || s.decimals === null ? num(n, 6) : new Intl.NumberFormat(undefined, { minimumFractionDigits: s.decimals, maximumFractionDigits: s.decimals }).format(n)
-  return s.unit ? (s.unit_position === 'after' || s.unit === '%' ? `${t}${s.unit.length > 1 ? ' ' : ''}${s.unit}` : `${s.unit}${t}`) : t
+  return s.unit ? (s.unit_position === 'right' || s.unit === '%' ? `${t}${s.unit.length > 1 ? ' ' : ''}${s.unit}` : `${s.unit}${t}`) : t
 }
 export const fmtDate = (iso: string) => (/^\d{4}-\d\d-\d\d/.test(iso) ? fmtDay(iso, { day: 'numeric', month: 'short', ...(iso.startsWith(today().slice(0, 4)) ? {} : { year: 'numeric' }) }) : iso)
 let regions: Intl.DisplayNames | undefined

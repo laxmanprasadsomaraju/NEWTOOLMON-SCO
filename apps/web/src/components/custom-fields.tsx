@@ -2,17 +2,19 @@
 import type { Field, Resource } from '@/lib/data'
 import { useList } from '@/lib/data'
 import { date } from '@/lib/format'
+import type { Look } from '@/lib/model'
+import { Looked } from '@/components/ontology/lookup-fields'
 import { MultiSelect } from '@/components/filter-builder'
 import { FieldInput } from '@/components/records'
 import { Checkbox, FormField, Input, Pill, Select, UserAvatar } from '@/components/ui'
-export const FIELD_TYPES = [{ value: 'text', label: 'Text' }, { value: 'number', label: 'Number' }, { value: 'date', label: 'Date' }, { value: 'checkbox', label: 'Yes or no' }, { value: 'select', label: 'Choice' }, { value: 'multi_select', label: 'Several choices' }, { value: 'url', label: 'Web address' }, { value: 'email', label: 'Email' }, { value: 'user', label: 'Person' }]
-export type CustomDef = { id: string; resource: string; key: string; name: string; type: string; settings: { options?: (string | { id: string; label: string })[] }; required: boolean; position: number }
+export const FIELD_TYPES = [{ value: 'text', label: 'Text' }, { value: 'number', label: 'Number' }, { value: 'date', label: 'Date' }, { value: 'checkbox', label: 'Yes or no' }, { value: 'select', label: 'Choice' }, { value: 'multi_select', label: 'Several choices' }, { value: 'url', label: 'Web address' }, { value: 'email', label: 'Email' }, { value: 'user', label: 'Person' }, { value: 'lookup', label: 'Lookup from linked records' }]
+export type CustomDef = { id: string; resource: string; key: string; name: string; type: string; settings: { options?: (string | { id: string; label: string })[] } & Look; required: boolean; position: number }
 export const optionsOf = (d: Pick<CustomDef, 'settings'>) => (d.settings?.options ?? []).map((o) => (typeof o === 'string' ? { value: o, label: o } : { value: o.id, label: o.label }))
 /** Fields an organisation added to a record type. Empty while loading, and for people who may not see definitions. */
 export function useCustomFields(resource?: Resource['key']) { const q = useList('custom_fields', { filter: { field: 'resource', op: 'eq', value: resource }, sort: 'position', limit: 200 }, !!resource && resource !== 'custom_fields'); return (q.data?.data ?? []) as unknown as CustomDef[] }
 const USER: Field = { name: 'user', type: 'ref', of: 'users', required: false, readonly: false }
 export function CustomInputs({ resource, value, onChange, error }: { resource: string; value: Record<string, unknown> | undefined; onChange: (v: Record<string, unknown>) => void; error?: { field?: string; message: string } | null }) {
-  const defs = useCustomFields(resource), v = value ?? {}
+  const defs = useCustomFields(resource).filter((d) => d.type !== 'lookup'), v = value ?? {}
   return <>{defs.map((d) => { const x = v[d.key], s = x === null || x === undefined ? '' : String(x), set = (n: unknown) => onChange({ ...v, [d.key]: n === '' || n === undefined ? null : n }); return <FormField key={d.key} data-item={d.key} label={d.name} required={d.required} error={error?.field === `custom.${d.key}` ? error.message : undefined}>{(p) => {
     switch (d.type) {
       case 'number': return <Input data-action="custom-fields.value" {...p} type="number" step="any" value={s} onChange={(e) => set(e.target.value === '' ? null : Number(e.target.value))} />
@@ -26,7 +28,7 @@ export function CustomInputs({ resource, value, onChange, error }: { resource: s
   }}</FormField> })}</>
 }
 export function CustomValue({ def, value }: { def: CustomDef; value: unknown }) {
-  if (value === null || value === undefined || value === '') return <span className="text-ink-3">Empty</span>; const o = optionsOf(def), name = (v: unknown) => o.find((x) => x.value === v)?.label ?? String(v)
+  if (def.type === 'lookup') return <Looked value={value} />; if (value === null || value === undefined || value === '') return <span className="text-ink-3">Empty</span>; const o = optionsOf(def), name = (v: unknown) => o.find((x) => x.value === v)?.label ?? String(v)
   switch (def.type) {
     case 'date': return <>{date(String(value))}</>; case 'checkbox': return <>{value ? 'Yes' : 'No'}</>; case 'user': return <UserAvatar id={String(value)} size={20} withName />; case 'select': return <Pill>{name(value)}</Pill>; case 'multi_select': return <span className="flex flex-wrap gap-1">{(value as unknown[]).map((v) => <Pill key={String(v)}>{name(v)}</Pill>)}</span>
     case 'url': return /^https?:\/\//.test(String(value)) ? <a data-action="custom-fields.link" href={String(value)} target="_blank" rel="noreferrer" className="break-all link">{String(value)}</a> : <>{String(value)}</>; case 'email': return <a data-action="custom-fields.value.link" href={`mailto:${value}`} className="link">{String(value)}</a>; default: return <>{String(value)}</>

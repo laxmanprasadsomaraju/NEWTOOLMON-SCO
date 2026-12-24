@@ -25,12 +25,16 @@ pub async fn build(tx: &mut Tx) -> Result<Value> {
     tx.who.need(Module::Ontology, Access::Read)?;
     let (mut objects, mut links): (Vec<Value>, Vec<Value>) = Default::default();
     let counts = counts(tx).await?;
-    let custom: Vec<(String, String, String, String)> = sqlx::query_as("select resource, key, name, type from custom_fields where deleted_at is null order by position").fetch_all(&mut *tx.c).await?;
+    let custom: Vec<(String, String, String, String, Value)> = sqlx::query_as("select resource, key, name, type, settings from custom_fields where deleted_at is null order by position").fetch_all(&mut *tx.c).await?;
     let link = |key: String, name: String, inverse: String, from: &str, to: &str, card: &str, builtin: bool, via: Value| json!({"key": key, "name": name, "inverse_name": inverse, "from": from, "to": to, "cardinality": card, "builtin": builtin, "via": via});
     for r in REGISTRY.iter().filter(|r| readable(tx, r.key)) {
         let fields: Vec<_> = r.fields.iter().filter(|f| !crud::hides(&tx.who, r, f.name)).collect();
         let mut props: Vec<Value> = fields.iter().map(|f| { let mut v = json!({"key": f.name, "name": humanise(f.name), "required": f.required, "readonly": f.readonly}); if let (Some(o), Ok(Value::Object(k))) = (v.as_object_mut(), serde_json::to_value(&f.kind)) { o.extend(k); } v }).collect();
-        props.extend(custom.iter().filter(|c| c.0 == r.key).map(|c| json!({"key": format!("custom.{}", c.1), "name": c.2, "type": c.3, "required": false, "readonly": false})));
+        props.extend(custom.iter().filter(|c| c.0 == r.key).map(|c| {
+            let mut p = json!({"key": format!("custom.{}", c.1), "name": c.2, "type": c.3, "required": false, "readonly": c.3 == "lookup"});
+            if c.3 == "lookup" { for k in ["through", "field", "agg", "filter"] { if let Some(v) = c.4.get(k) { p[k] = v.clone() } } }
+            p
+        }));
         objects.push(json!({"key": r.singular, "name": humanise(r.singular), "plural": r.label, "icon": r.icon, "color": null, "description": null, "synonyms": [], "certified": true, "source": r.key, "module": r.module, "properties": props, "count": counts.get(r.key)}));
         for f in fields {
             let (to, card) = match f.kind { Kind::Ref(t) => (t, "many_one"), Kind::Refs(t) => (t, "many_many"), _ => continue };
@@ -43,16 +47,16 @@ pub async fn build(tx: &mut Tx) -> Result<Value> {
     for (t, c, to) in SPECIAL_REFS { if readable(tx, t) && readable(tx, to) { links.push(link(format!("{}.{c}", singular(t)), humanise(c), SPECIAL.iter().find(|s| s.0 == *t).map_or(*t, |s| s.2).into(), singular(t), singular(to), "many_one", true, (*c).into())); } }
 
     // User-defined types take the columns of the boards bound to them as properties, and relation columns as links.
-    type Col = (Uuid, String, String, String, Value);
-    let cols: Vec<Col> = sqlx::query_as(&format!("select c.board_id, c.key, c.name, c.type, c.settings from columns c join boards b on b.id = c.board_id where c.deleted_at is null and c.scope = 'item' and b.deleted_at is null and b.object_type_id is not null and board_access(b.id) <> 'none' and {VISIBLE} order by c.position")).fetch_all(&mut *tx.c).await?;
+    type Col = (Uuid, String, String, String, Value, Uuid);
+    let cols: Vec<Col> = sqlx::query_as(&format!("select c.board_id, c.key, c.name, c.type, c.settings, c.id from columns c join boards b on b.id = c.board_id where c.deleted_at is null and c.scope = 'item' and b.deleted_at is null and b.object_type_id is not null and board_access(b.id) <> 'none' and {VISIBLE} order by c.position")).fetch_all(&mut *tx.c).await?;
     let boards: Vec<(Uuid, Uuid, String, i64)> = sqlx::query_as("select b.id, b.object_type_id, b.name, (select count(*) from items i where i.board_id = b.id and i.deleted_at is null and i.archived_at is null and i.parent_id is null) from boards b where b.deleted_at is null and b.object_type_id is not null and board_access(b.id) <> 'none' order by b.name").fetch_all(&mut *tx.c).await?;
     let types: Vec<UserType> = user_types(tx).await?;
     let of_board = |b: Uuid| boards.iter().find(|x| x.0 == b).and_then(|x| types.iter().find(|t| t.id == x.1)).map(|t| t.key.clone());
     for t in &types {
         let mine: Vec<_> = boards.iter().filter(|b| b.1 == t.id).collect();
         let mut props: Vec<Value> = t.properties.as_array().cloned().unwrap_or_default();
-        for (_, key, name, ty, settings) in cols.iter().filter(|c| mine.iter().any(|b| b.0 == c.0)) {
-            if !props.iter().any(|p| p["key"] == **key) { props.push(json!({"key": key, "name": name, "type": ty, "source": "column"})); }
+        for (_, key, name, ty, settings, col) in cols.iter().filter(|c| mine.iter().any(|b| b.0 == c.0)) {
+            if !props.iter().any(|p| p["key"] == **key || super::props::column_key(p).as_deref() == Some(key)) { props.push(json!({"key": key, "name": name, "type": ty, "source": "column", "column_id": col})); }
             let targets: Vec<Option<String>> = match ty.as_str() { "relation" => settings["board_ids"].as_array().into_iter().flatten().filter_map(|b| b.as_str()?.parse().ok()).map(|b| Some(of_board(b).unwrap_or_else(|| "item".into()))).collect(), "record" => vec![settings["resource"].as_str().and_then(table).filter(|r| readable(tx, r)).map(|r| singular(r).to_string())], "people" => vec![Some("user".into())], _ => vec![] };
             for to in targets.into_iter().flatten() {
                 let l = link(format!("{}.{key}", t.key), name.clone(), t.plural.clone().unwrap_or_else(|| t.name.clone()), &t.key, &to, "many_many", false, json!("column"));

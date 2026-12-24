@@ -6,9 +6,9 @@ export type ColumnType =
   | 'week' | 'hour' | 'people' | 'country' | 'location' | 'color' | 'timezone' | 'vote' | 'time_tracking' | 'file' | 'relation' | 'dependency' | 'record'
   | 'button' | 'doc' | 'formula' | 'mirror' | 'rollup' | 'auto_number' | 'item_id' | 'created_log' | 'updated_log'
 export type ColumnSettings = {
-  options?: Option[]; multiple?: boolean; unit?: string; unit_position?: 'before' | 'after'; decimals?: number; footer?: Footer; with_time?: boolean; max?: number; icon?: string
+  options?: Option[]; multiple?: boolean; unit?: string; unit_position?: 'left' | 'right'; decimals?: number; footer?: Footer; with_time?: boolean; max?: number; icon?: string
   board_ids?: string[]; two_way_column_id?: string; resource?: string; label?: string; color?: string; expression?: string; format?: string
-  relation_column?: string; source_column?: string; agg?: string
+  relation_column?: string; source_column?: string; agg?: string; filter?: Filter; min?: number | string; pattern?: string; pattern_hint?: string; on_delete?: 'keep' | 'clear' | 'refuse'
 }
 export type Footer = 'sum' | 'avg' | 'min' | 'max' | 'median' | 'count' | 'none'
 export type Column = {

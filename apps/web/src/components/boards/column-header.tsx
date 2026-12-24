@@ -1,13 +1,14 @@
 'use client'
 import { useDraggable, useDroppable } from '@dnd-kit/core'
 import { ArrowDown, ArrowUp, ChevronDown, Copy, EyeOff, Filter, Group, Info, Lock, Pencil, Plus, Repeat2, Settings2, Trash2 } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { GROUPABLE } from '@/lib/boards/cells'
 import { asGroup, kids, newCond, mkGroup, joiner } from '@/lib/boards/filters'
-import type { Column } from '@/lib/boards/types'
+import type { Column, ColumnTypeInfo } from '@/lib/boards/types'
 import { cn } from '@/lib/format'
-import { Confirm, Dialog, Input, Menu, Tip } from '@/components/ui'
-import { ColumnDialog, TypeGrid } from './column-form'
+import { Button, Confirm, Dialog, Input, Menu, Tip } from '@/components/ui'
+import { effectWords } from '@/lib/model'
+import { columnEffect, ColumnDialog, Touches, TypeGrid } from './column-form'
 import { useBoard } from './context'
 import { useSchemaActions } from './schema'
 import type { ViewState } from './view-state'
@@ -31,9 +32,19 @@ export function ColumnHeader({ col, width, onLive, v, sub }: { col: Column; widt
       ]} />}</>}
     {!shared && <Resizer width={width} label={`${col.name} width`} onLive={onLive} onEnd={(w) => { onLive(null); if (can.structure) void a.updateColumn(col.id, { width: w }) ; else onLive(w) }} />}
     {dialog === 'settings' && <ColumnDialog col={col} onClose={() => setDialog(null)} />}
-    {dialog === 'type' && <Dialog data-action="boards.column-header.change-type-of" open onOpenChange={() => setDialog(null)} title={`Change type of ${col.name}`} description="Values that fit the new type are converted. Others are cleared."><TypeGrid only={(t) => t.type !== col.type && !t.readonly} onPick={(t) => { setDialog(null); void a.updateColumn(col.id, { type: t.type, settings: t.default_settings ?? {} }) }} /></Dialog>}
+    {dialog === 'type' && <ChangeType col={col} onClose={() => setDialog(null)} />}
     {dialog === 'after' && <AddAfter col={col} onClose={() => setDialog(null)} />}
-    <Confirm data-action="boards.column-header.delete-2" open={dialog === 'delete'} onOpenChange={() => setDialog(null)} title={`Delete ${col.name}?`} body="Its values disappear from every item. You can undo this or restore it from the trash." action="Delete column" onConfirm={() => { setDialog(null); void a.deleteColumn(col) }} />
+    <Confirm data-action="boards.column-header.delete-2" open={dialog === 'delete'} onOpenChange={() => setDialog(null)} title={`Delete ${col.name}?`} body={<Loses col={col} />} action="Delete column" onConfirm={() => { setDialog(null); void a.deleteColumn(col) }} />
   </div>
+}
+/** Says what a new type does to the values before it does it. */
+function ChangeType({ col, onClose }: { col: Column; onClose: () => void }) {
+  const a = useSchemaActions(), [ask, setAsk] = useState<{ t: ColumnTypeInfo; list: string[] } | null>(null), [busy, setBusy] = useState(false), go = (t: ColumnTypeInfo) => { onClose(); void a.updateColumn(col.id, { type: t.type, settings: t.default_settings ?? {} }) }
+  const pick = async (t: ColumnTypeInfo) => { if (busy) return; setBusy(true); const p = await columnEffect(col.id, { type: t.type, settings: t.default_settings ?? {} }).catch(() => null), e = p && effectWords(p.effect); setBusy(false); if (e?.loud.length) setAsk({ t, list: [...e.loud, ...e.calm, ...p!.used_by.map((u) => `${u.kind} “${u.name}”${u.board ? ` on ${u.board}` : ''} reads it`)] }); else go(t) }
+  return <Dialog data-action="boards.column-header.change-type-of" open onOpenChange={onClose} title={ask ? `Change ${col.name} to ${ask.t.label.toLowerCase()}?` : `Change type of ${col.name}`} description={ask ? undefined : 'Values that fit the new type are converted. You see first if any would be lost.'} footer={ask ? <><Button data-action="boards.column-header.type-back" onClick={() => setAsk(null)}>Choose another</Button><Button data-action="boards.column-header.type-anyway" variant="danger" onClick={() => go(ask.t)}>Change it anyway</Button></> : undefined}>{ask ? <Touches list={ask.list} /> : <TypeGrid only={(t) => t.type !== col.type && !t.readonly} onPick={(t) => void pick(t)} />}</Dialog>
+}
+function Loses({ col }: { col: Column }) {
+  const [p, setP] = useState<Awaited<ReturnType<typeof columnEffect>> | null>(null); useEffect(() => { let on = true; void columnEffect(col.id, { delete: true }).then((r) => on && setP(r)).catch(() => {}); return () => { on = false } }, [col.id])
+  return <>{p?.filled ? `Its values disappear from ${p.filled} ${p.filled === 1 ? 'item' : 'items'}.` : 'Its values disappear from every item.'} You can undo this or restore it from the trash.{!!p?.used_by.length && <span className="mt-2 block">Used by {p.used_by.map((u) => `${u.kind} “${u.name}”${u.board ? ` on ${u.board}` : ''}`).join(', ')}.</span>}</>
 }
 function AddAfter({ col, onClose }: { col: Column; onClose: () => void }) { const { addColumn } = useSchemaActions(); return <Dialog data-action="boards.column-header.add-a-column-after" open onOpenChange={onClose} title={`Add a column after ${col.name}`}><TypeGrid onPick={(t) => { onClose(); void addColumn({ name: t.label, type: t.type, settings: t.default_settings ?? {}, scope: col.scope, after: col.id }) }} /></Dialog> }

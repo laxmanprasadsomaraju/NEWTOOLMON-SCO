@@ -5,7 +5,7 @@ import { Download, Lock, Paperclip, Trash2, Upload } from 'lucide-react'
 import { endOfMonth, endOfQuarter, endOfYear, startOfMonth, startOfQuarter, startOfYear, subMonths, subQuarters, subYears } from 'date-fns'
 import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
-import { useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, qs, type Row } from '@/lib/api'
 import { useAction, useCan, useMe, useSchema, type Module } from '@/lib/data'
 import { ago, cn, human, iso, shortDate } from '@/lib/format'
@@ -19,6 +19,8 @@ export function useParam(key: string, fallback = ''): [string, (v: string | null
   const sp = useSearchParams(); const path = usePathname(); const router = useRouter()
   return [sp.get(key) ?? fallback, (v) => { const n = new URLSearchParams(window.location.search); if (!v || v === fallback) n.delete(key); else n.set(key, v); router.replace(`${path}${n.size ? `?${n}` : ''}`, { scroll: false }) }]
 }
+/** The id of a merged record leads to the one that was kept; the address should say so too. */
+export function useFollow(id: string | null | undefined, row: { id: string } | undefined, go: (id: string) => void) { useEffect(() => { if (id && row && row.id !== id) go(row.id) }, [id, row?.id]) } // eslint-disable-line react-hooks/exhaustive-deps
 export function useBase() { return useMe().data?.org.base_currency ?? 'USD' }
 /** Cost, margin and rates are for people with finance access only. */
 export function useFinance() { const can = useCan(); return { see: can('finance'), edit: can('finance', true) } }
@@ -59,7 +61,7 @@ export function FilesPanel({ type, id, canWrite = true }: { type: string; id: st
     <Confirm data-action="business.delete-this-file" open={!!ask} onOpenChange={() => setAsk(null)} title="Delete this file?" body={ask?.name} action="Delete file" loading={del.isPending} onConfirm={() => del.mutate(ask!.id, { onSuccess: () => setAsk(null) })} /></div>
 }
 /** Events that don't read as “<verb> this”. */
-const DID: Record<string, string> = { client_message: 'wrote in the client conversation', lines_changed: 'changed the lines', timer_stopped: 'stopped a timer', commented: 'wrote an update' }
+const DID: Record<string, string> = { client_message: 'wrote in the client conversation', lines_changed: 'changed the lines', timer_stopped: 'stopped a timer', commented: 'wrote an update', merged: 'merged another record into this', unmerged: 'undid a merge into this' }
 export function EventFeed({ type, id }: { type: string; id: string }) {
   const q = useQuery({ queryKey: ['events', type, id], queryFn: () => api.get<Row[] | { data: Row[] }>(`/events${qs({ object_type: type, object_id: id, limit: 50 })}`).then(listOf) })
   if (q.isPending) return <Rows n={4} />; if (q.error) return <ErrorState error={q.error} retry={() => q.refetch()} />; if (!q.data.length) return <Empty title="No activity yet" />

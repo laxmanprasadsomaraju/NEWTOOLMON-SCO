@@ -13,7 +13,7 @@ import { RecordDialog, RecordTable } from '@/components/records'
 import { UpdatesThread } from '@/components/updates'
 import { useBoards } from '@/components/shell'
 import { Everything } from '@/components/agreements/everything'
-import { Connections, EventFeed, FilesPanel, Gate, Rows, Section, useFinance, useParam } from '@/components/business'
+import { Connections, EventFeed, FilesPanel, Gate, Rows, Section, useFinance, useFollow, useParam } from '@/components/business'
 import { InlineFields } from '@/components/inline-fields'
 import { DocumentsPanel } from '@/components/finance/documents-panel'
 import { ClientTab } from '@/components/portal/team'
@@ -39,7 +39,7 @@ function AsTemplate({ project, onClose }: { project: Row; onClose: () => void })
 }
 const LEVEL = ['', 'Very low', 'Low', 'Medium', 'High', 'Very high']
 function Project({ id }: { id: string }) {
-  const q = useRow('projects', id), p = q.data; const router = useRouter(); const cans = useCan(); const can = cans('projects', true); const fin = useFinance(); const [tab, setTab] = useParam('tab', 'overview'); const save = useSave('projects'); const del = useRemove('projects'); const [ask, setAsk] = useState(false); const [tpl, setTpl] = useState(false); const crumbs = [{ label: 'Projects', href: '/projects' }]
+  const q = useRow('projects', id), p = q.data; const router = useRouter(); useFollow(id, p, (to) => router.replace(`/projects/${to}`)); const cans = useCan(); const can = cans('projects', true); const fin = useFinance(); const [tab, setTab] = useParam('tab', 'overview'); const save = useSave('projects'); const del = useRemove('projects'); const [ask, setAsk] = useState(false); const [tpl, setTpl] = useState(false); const crumbs = [{ label: 'Projects', href: '/projects' }]
   if (q.error) return <PageFrame title="Project" crumbs={crumbs}><ErrorState error={q.error} retry={() => q.refetch()} /></PageFrame>; if (!p) return <PageFrame title=" " crumbs={crumbs}><Rows n={8} /></PageFrame>
   const mine = { field: 'project_id', op: 'eq' as const, value: id }
   return <PageFrame title={<span className="flex min-w-0 items-center gap-2.5"><span className="truncate">{p.name}</span><StatusPill status={p.status} />{p.status === 'active' && <StatusPill status={p.health} />}</span>} icon={Briefcase} crumbs={crumbs} actions={<><BoardLink project={p} canEdit={can} />{can && <Menu align="end" trigger={<Button data-action="projects.project-page.more-actions" variant="ghost" size="icon" aria-label="More actions"><MoreHorizontal /></Button>} items={[...(p.status === 'completed' ? [{ act: 'projects.project-page.reopen-project', label: 'Reopen project', onSelect: () => save.mutate({ id, status: 'active' }) }] : [{ act: 'projects.project-page.mark-as-completed', label: 'Mark as completed', onSelect: () => save.mutate({ id, status: 'completed' }) }]), { act: 'projects.project-page.save-as-template-2', label: 'Save as template', onSelect: () => setTpl(true) }, 'separator', { act: 'projects.project-page.delete-project', label: 'Delete project', danger: true, onSelect: () => setAsk(true) }]} />}</>}>

@@ -1,6 +1,7 @@
 'use client'
 /** Schema-driven list and form for any registry resource. Bespoke screens reuse the parts they need. */
 import { CustomInputs } from '@/components/custom-fields'
+import { Similar, useSimilar } from '@/components/duplicates/similar'
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react'
 import { useDeferredValue, useEffect, useState, type ReactNode } from 'react'
 import { ApiError, qs, api, type Filter, type Page, type Row } from '@/lib/api'
@@ -61,13 +62,14 @@ export function RecordDialog({ resource, open, onOpenChange, row, defaults, fiel
   const res = useResource(resource); const save = useSave(resource, true); const [v, setV] = useState<Record<string, unknown>>({})
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { if (open) { setV(row ? { ...row } : { ...defaults }); save.reset() } }, [open, row?.id])
+  const found = useSimilar(resource, v, open && !row), near = !row && !!found?.matches.some((m) => m.level !== 'possible')
   if (!res) return null
   const shown = (fields ? fields.map((n) => res.fields.find((f) => f.name === n)).filter((f): f is Field => !!f) : res.fields.filter((f) => f.type !== 'json' && f.type !== 'uuid' && f.name !== 'position' || (f.name === 'position' && f.type === 'text'))).filter((f) => !f.readonly)
   const err = save.error instanceof ApiError ? save.error : null; const inline = err?.field && (err.field.startsWith('custom.') || shown.some((f) => f.name === err.field))
   const submit = () => { const body: Record<string, unknown> = {}; for (const [k, x] of Object.entries(v)) if (!row || x !== row[k]) body[k] = x === '' ? null : x; save.mutate(row ? { id: row.id, ...body } : body, { onSuccess: (r) => { onOpenChange(false); onSaved?.(r) } }) }
-  return <Dialog data-action="records.open-name" open={open} onOpenChange={onOpenChange} title={title ?? `${row ? 'Edit' : 'New'} ${human(res.singular).toLowerCase()}`} footer={<><Button data-action="records.cancel" onClick={() => onOpenChange(false)}>Cancel</Button><Button data-action="records.save-changes" variant="primary" loading={save.isPending} onClick={submit}>{row ? 'Save changes' : `Create ${human(res.singular).toLowerCase()}`}</Button></>}>
+  return <Dialog data-action="records.open-name" open={open} onOpenChange={onOpenChange} title={title ?? `${row ? 'Edit' : 'New'} ${human(res.singular).toLowerCase()}`} footer={<><Button data-action="records.cancel" onClick={() => onOpenChange(false)}>Cancel</Button><Button data-action="records.save-changes" variant="primary" loading={save.isPending} onClick={submit}>{row ? 'Save changes' : near && !found!.blocked ? 'Create anyway' : `Create ${human(res.singular).toLowerCase()}`}</Button></>}>
     <form onSubmit={(e) => { e.preventDefault(); submit() }} className="grid gap-3 sm:grid-cols-2">{save.error && !inline && <p role="alert" className="rounded-md bg-danger-soft px-3 py-2 text-sm text-danger sm:col-span-2">{save.error.message}</p>}
-      {shown.map((f, i) => <FormField key={f.name} label={human(f.name)} required={f.required} error={err?.field === f.name ? err.message : undefined} className={f.type === 'long' || f.type === 'tags' || (i === 0 && f.type === 'text') ? 'sm:col-span-2' : ''}>{(p) => <FieldInput {...p} field={f} value={v[f.name]} label={v[f.name] === row?.[f.name] ? row?._labels?.[f.name] : undefined} onChange={(x) => setV((s) => ({ ...s, [f.name]: x }))} />}</FormField>)}<CustomInputs resource={resource} value={v.custom as Record<string, unknown> | undefined} onChange={(custom) => setV((s) => ({ ...s, custom }))} error={err} /><button data-action="records.submit" type="submit" className="hidden" /></form>
+      {shown.map((f, i) => <FormField key={f.name} label={human(f.name)} required={f.required} error={err?.field === f.name ? err.message : undefined} className={f.type === 'long' || f.type === 'tags' || (i === 0 && f.type === 'text') ? 'sm:col-span-2' : ''}>{(p) => <FieldInput {...p} field={f} value={v[f.name]} label={v[f.name] === row?.[f.name] ? row?._labels?.[f.name] : undefined} onChange={(x) => setV((s) => ({ ...s, [f.name]: x }))} />}</FormField>)}<CustomInputs resource={resource} value={v.custom as Record<string, unknown> | undefined} onChange={(custom) => setV((s) => ({ ...s, custom }))} error={err} />{near && <Similar found={found} noun={human(res.singular).toLowerCase()} onLeave={() => onOpenChange(false)} />}<button data-action="records.submit" type="submit" className="hidden" /></form>
   </Dialog>
 }
 export type Col = { key: string; label?: string; align?: 'right'; render?: (r: Row) => ReactNode; width?: number; sortable?: boolean }

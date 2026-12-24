@@ -30,7 +30,7 @@ export function changeWords(c: Change) {
   const name = (c.after?.name ?? c.before?.name ?? c.field_key ?? '') as string, type = (c.type_name ?? c.type_key).replace(/_/g, ' '), had = c.before?.name as string | undefined, renamed = had && c.after?.name && had !== c.after.name
   switch (c.action) {
     case 'type_added': return `New table ${name}`; case 'type_removed': return `Table ${name} removed`; case 'type_changed': return `Table ${name} changed`; case 'link_added': return `New link “${name}”`; case 'link_changed': return `Link “${name}” changed`; case 'link_removed': return `Link “${name}” removed`
-    default: { const v = c.action.endsWith('added') ? 'added' : c.action.endsWith('removed') ? 'removed' : renamed ? `renamed from ${had}` : 'changed'; return `${type}: ${name} ${v}` }
+    default: { const v = c.action.endsWith('added') ? 'added' : c.action.endsWith('removed') ? 'removed' : renamed ? `renamed from ${had}` : 'changed'; return `${type.charAt(0).toUpperCase()}${type.slice(1)}: ${name} ${v}` }
   }
 }
 

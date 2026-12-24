@@ -64,7 +64,11 @@ async fn index_h(ctx: Ctx) -> Result<Json<Value>> {
 #[derive(Default, Clone, Deserialize)] #[serde(default)]
 pub struct Q { from: Option<NaiveDate>, to: Option<NaiveDate>, group_by: Option<String>, project_id: Option<Uuid>, company_id: Option<Uuid>, user_id: Option<Uuid>, format: Option<String> }
 
-impl Q { pub fn of(span: Option<(NaiveDate, NaiveDate)>, group_by: Option<&str>, project_id: Option<Uuid>, user_id: Option<Uuid>) -> Q { Q { from: span.map(|s| s.0), to: span.map(|s| s.1), group_by: group_by.map(Into::into), project_id, user_id, ..Default::default() } } }
+/// One person, project or client to look at.
+#[derive(Default, Clone)] pub struct Only { pub user: Option<Uuid>, pub project: Option<Uuid>, pub company: Option<Uuid> }
+impl Q { pub fn of(span: Option<(NaiveDate, NaiveDate)>, group_by: Option<&str>, only: &Only) -> Q { Q { from: span.map(|s| s.0), to: span.map(|s| s.1), group_by: group_by.map(Into::into), project_id: only.project, company_id: only.company, user_id: only.user, format: None } } }
+/// The reports the reader may open: (name, title, groupings).
+pub fn readable(tx: &Tx) -> Vec<(&'static str, &'static str, &'static [&'static str])> { DEFS.iter().filter(|d| may(tx, d.need)).map(|d| (d.name, d.title, d.groups)).collect() }
 async fn report_h(ctx: Ctx, Path(name): Path<String>, Query(q): Query<Q>) -> Result<Response> {
     let mut tx = ctx.tx().await?;
     let csv = match q.format.as_deref() { None | Some("json") => false, Some("csv") => true, _ => return field("format", "Use json or csv") };

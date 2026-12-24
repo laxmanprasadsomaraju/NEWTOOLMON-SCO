@@ -30,35 +30,35 @@ use Sum::*;
 const H: &str = " / 60.0";
 fn made(report: &str, group: &str, col: &str) -> Option<Sum> {
     let time = match col {
-        "hours" | "actual_hours" => Some(Add("x.minutes", H)), "billable_hours" => Some(Add("x.billable", H)), "non_billable_hours" => Some(Add("(x.minutes - x.billable)", H)), "capacity_hours" => Some(Add("x.capacity", "")), "entries" => Some(Add("x.n", "")),
-        "utilization_pct" => Some(Ratio("x.minutes", "x.capacity", " / 0.6", 2, ["Hours", "Capacity"], H)), "people" => Some(Distinct("x.user_id")),
+        "hours" | "actual_hours" => Some(Add("fact.minutes", H)), "billable_hours" => Some(Add("fact.billable", H)), "non_billable_hours" => Some(Add("(fact.minutes - fact.billable)", H)), "capacity_hours" => Some(Add("fact.capacity", "")), "entries" => Some(Add("fact.n", "")),
+        "utilization_pct" => Some(Ratio("fact.minutes", "fact.capacity", " / 0.6", 2, ["Hours", "Capacity"], H)), "people" => Some(Distinct("fact.user_id")),
         _ => None,
     };
     if time.is_some() { return time; }
     let plain = |c: &'static str| Some(Add(c, ""));
     match (report, col) {
-        ("utilization", "billable_pct") => Some(Ratio("x.billable", "x.capacity", " / 0.6", 2, ["Billable hours", "Capacity"], H)),
-        ("billable", "billable_pct") => Some(Ratio("x.billable", "x.minutes", " * 100.0", 2, ["Billable minutes", "Minutes"], "")),
-        ("billable", "invoiced") => plain("x.invoiced"), ("billable", "uninvoiced") => plain("(x.value - x.invoiced)"),
-        ("time" | "billable" | "team-performance", "value") => plain("x.value"), ("time" | "team-performance", "cost") => plain("x.labor"),
-        ("team-performance", "margin") => plain("(x.value - x.labor)"), ("team-performance", "margin_pct") => Some(Ratio("(x.value - x.labor)", "x.value", " * 100.0", 2, ["Margin", "Value"], "")),
-        ("profitability", "margin_pct") => Some(Ratio("(x.revenue - x.labor - x.expenses - x.bills)", "x.revenue", " * 100.0", 2, ["Margin", "Revenue"], "")),
-        ("profitability", "margin") => plain("(x.revenue - x.labor - x.expenses - x.bills)"), ("profitability" | "quoted-vs-actual", "cost") => plain("(x.labor + x.expenses + x.bills)"),
-        ("profitability", "labor_cost") => plain("x.labor"), ("profitability", "expenses") => plain("x.expenses"), ("profitability", "bills") => plain("x.bills"),
-        ("profitability", "revenue") | ("wip", "earned") | ("revenue-recognition", "recognised") => plain("x.revenue"), ("profitability" | "wip" | "quoted-vs-actual" | "revenue-recognition", "invoiced") => plain("x.invoiced"),
-        ("wip", "wip") => plain("(case when x.side > 0 then x.revenue - x.invoiced else 0 end)"), ("wip", "deferred") => plain("(case when x.side < 0 then x.invoiced - x.revenue else 0 end)"), ("wip", "net") => plain("(x.revenue - x.invoiced)"), ("wip", "progress_pct") if group == "project" => Some(Max("x.progress")),
-        ("quoted-vs-actual", "quoted") => plain("x.quoted"), ("quoted-vs-actual", "quoted_hours") => plain("x.quoted_hours"), ("quoted-vs-actual", "hours_difference") => plain("(x.quoted_hours - x.minutes / 60.0)"), ("quoted-vs-actual", "actual_value") => plain("x.value"), ("quoted-vs-actual", "hours_used_pct") => Some(Ratio("x.minutes", "x.quoted_hours", " / 0.6", 2, ["Actual hours", "Quoted hours"], H)),
-        ("revenue-recognition", "difference") => plain("(x.revenue - x.invoiced)"), ("revenue-recognition", "balance") if group == "month" => Some(Running("(x.revenue - x.invoiced)")), ("revenue-recognition", "balance") => plain("(x.revenue - x.invoiced)"),
-        ("revenue-forecast", "total") => plain("x.value"), ("revenue-forecast", "invoiced") => plain("(case when x.part = 'invoiced' then x.value else 0 end)"), ("revenue-forecast", "drafts") => plain("(case when x.part = 'drafts' then x.value else 0 end)"), ("revenue-forecast", "retainers") => plain("(case when x.part = 'retainers' then x.value else 0 end)"), ("revenue-forecast", "backlog") => plain("(case when x.part = 'backlog' then x.value else 0 end)"), ("revenue-forecast", "pipeline") => plain("(case when x.part = 'pipeline' then x.value else 0 end)"),
-        ("receivables-aging", "total") => plain("x.value"), ("receivables-aging", "current") => plain("(case when x.part = '0' then x.value else 0 end)"), ("receivables-aging", "d30") => plain("(case when x.part = '1' then x.value else 0 end)"), ("receivables-aging", "d60") => plain("(case when x.part = '2' then x.value else 0 end)"), ("receivables-aging", "d90") => plain("(case when x.part = '3' then x.value else 0 end)"), ("receivables-aging", "older") => plain("(case when x.part = '4' then x.value else 0 end)"),
-        ("cash-flow", "received") => plain("(case when x.part = 'received' then x.value else 0 end)"), ("cash-flow", "paid") => plain("(case when x.part = 'paid' then x.value else 0 end)"), ("cash-flow", "expected_in") => plain("(case when x.part = 'expected_in' then x.value else 0 end)"), ("cash-flow", "expected_out") => plain("(case when x.part = 'expected_out' then x.value else 0 end)"),
-        ("cash-flow", "net") => plain("(case when x.part in ('received', 'expected_in') then x.value else -x.value end)"), ("cash-flow", "cumulative") => Some(Running("(case when x.part in ('received', 'expected_in') then x.value else -x.value end)")),
-        ("supplier-costs", "ordered") => plain("x.quoted"), ("supplier-costs", "billed") => plain("x.bills"), ("supplier-costs", "expenses") => plain("x.expenses"), ("supplier-costs", "cost") => plain("(x.bills + x.expenses)"), ("supplier-costs", "outstanding") => plain("x.value"),
-        ("detailed-financial", "income") => plain("x.revenue"), ("detailed-financial", "cost") => plain("x.bills"), ("detailed-financial", "profit") => plain("(x.revenue - x.bills)"),
-        ("targets", "actual") => plain("x.value"), ("targets", "target") => plain("x.quoted"), ("targets", "difference") => plain("(x.value - x.quoted)"), ("targets", "attainment_pct") => Some(Ratio("x.value", "x.quoted", " * 100.0", 2, ["Actual", "Target"], "")),
-        ("sales-pipeline", "deals") => plain("x.n"), ("sales-pipeline", "value") => plain("x.value"), ("sales-pipeline", "weighted") => plain("x.revenue"), ("sales-pipeline", "average") => Some(Ratio("x.value", "x.n", "", 2, ["Value", "Deals"], "")),
-        ("sales-performance", "won") => plain("(case when x.part = 'won' then 1 else 0 end)"), ("sales-performance", "lost") => plain("(case when x.part = 'lost' then 1 else 0 end)"), ("sales-performance", "won_value") => plain("(case when x.part = 'won' then x.value else 0 end)"), ("sales-performance", "lost_value") => plain("(case when x.part = 'lost' then x.value else 0 end)"),
-        ("sales-performance", "win_rate") => Some(Ratio("(case when x.part = 'won' then 1 else 0 end)", "x.n", " * 100.0", 2, ["Won", "Closed"], "")), ("sales-performance", "average") => Some(Ratio("(case when x.part = 'won' then x.value else 0 end)", "(case when x.part = 'won' then 1 else 0 end)", "", 2, ["Won value", "Won"], "")), ("sales-performance", "days_to_win") => Some(Ratio("(case when x.part = 'won' then x.days else 0 end)", "(case when x.part = 'won' then 1 else 0 end)", "", 1, ["Days", "Won"], "")),
+        ("utilization", "billable_pct") => Some(Ratio("fact.billable", "fact.capacity", " / 0.6", 2, ["Billable hours", "Capacity"], H)),
+        ("billable", "billable_pct") => Some(Ratio("fact.billable", "fact.minutes", " * 100.0", 2, ["Billable minutes", "Minutes"], "")),
+        ("billable", "invoiced") => plain("fact.invoiced"), ("billable", "uninvoiced") => plain("(fact.value - fact.invoiced)"),
+        ("time" | "billable" | "team-performance", "value") => plain("fact.value"), ("time" | "team-performance", "cost") => plain("fact.labor"),
+        ("team-performance", "margin") => plain("(fact.value - fact.labor)"), ("team-performance", "margin_pct") => Some(Ratio("(fact.value - fact.labor)", "fact.value", " * 100.0", 2, ["Margin", "Value"], "")),
+        ("profitability", "margin_pct") => Some(Ratio("(fact.revenue - fact.labor - fact.expenses - fact.bills)", "fact.revenue", " * 100.0", 2, ["Margin", "Revenue"], "")),
+        ("profitability", "margin") => plain("(fact.revenue - fact.labor - fact.expenses - fact.bills)"), ("profitability" | "quoted-vs-actual", "cost") => plain("(fact.labor + fact.expenses + fact.bills)"),
+        ("profitability", "labor_cost") => plain("fact.labor"), ("profitability", "expenses") => plain("fact.expenses"), ("profitability", "bills") => plain("fact.bills"),
+        ("profitability", "revenue") | ("wip", "earned") | ("revenue-recognition", "recognised") => plain("fact.revenue"), ("profitability" | "wip" | "quoted-vs-actual" | "revenue-recognition", "invoiced") => plain("fact.invoiced"),
+        ("wip", "wip") => plain("(case when fact.side > 0 then fact.revenue - fact.invoiced else 0 end)"), ("wip", "deferred") => plain("(case when fact.side < 0 then fact.invoiced - fact.revenue else 0 end)"), ("wip", "net") => plain("(fact.revenue - fact.invoiced)"), ("wip", "progress_pct") if group == "project" => Some(Max("fact.progress")),
+        ("quoted-vs-actual", "quoted") => plain("fact.quoted"), ("quoted-vs-actual", "quoted_hours") => plain("fact.quoted_hours"), ("quoted-vs-actual", "hours_difference") => plain("(fact.quoted_hours - fact.minutes / 60.0)"), ("quoted-vs-actual", "actual_value") => plain("fact.value"), ("quoted-vs-actual", "hours_used_pct") => Some(Ratio("fact.minutes", "fact.quoted_hours", " / 0.6", 2, ["Actual hours", "Quoted hours"], H)),
+        ("revenue-recognition", "difference") => plain("(fact.revenue - fact.invoiced)"), ("revenue-recognition", "balance") if group == "month" => Some(Running("(fact.revenue - fact.invoiced)")), ("revenue-recognition", "balance") => plain("(fact.revenue - fact.invoiced)"),
+        ("revenue-forecast", "total") => plain("fact.value"), ("revenue-forecast", "invoiced") => plain("(case when fact.part = 'invoiced' then fact.value else 0 end)"), ("revenue-forecast", "drafts") => plain("(case when fact.part = 'drafts' then fact.value else 0 end)"), ("revenue-forecast", "retainers") => plain("(case when fact.part = 'retainers' then fact.value else 0 end)"), ("revenue-forecast", "backlog") => plain("(case when fact.part = 'backlog' then fact.value else 0 end)"), ("revenue-forecast", "pipeline") => plain("(case when fact.part = 'pipeline' then fact.value else 0 end)"),
+        ("receivables-aging", "total") => plain("fact.value"), ("receivables-aging", "current") => plain("(case when fact.part = '0' then fact.value else 0 end)"), ("receivables-aging", "d30") => plain("(case when fact.part = '1' then fact.value else 0 end)"), ("receivables-aging", "d60") => plain("(case when fact.part = '2' then fact.value else 0 end)"), ("receivables-aging", "d90") => plain("(case when fact.part = '3' then fact.value else 0 end)"), ("receivables-aging", "older") => plain("(case when fact.part = '4' then fact.value else 0 end)"),
+        ("cash-flow", "received") => plain("(case when fact.part = 'received' then fact.value else 0 end)"), ("cash-flow", "paid") => plain("(case when fact.part = 'paid' then fact.value else 0 end)"), ("cash-flow", "expected_in") => plain("(case when fact.part = 'expected_in' then fact.value else 0 end)"), ("cash-flow", "expected_out") => plain("(case when fact.part = 'expected_out' then fact.value else 0 end)"),
+        ("cash-flow", "net") => plain("(case when fact.part in ('received', 'expected_in') then fact.value else -fact.value end)"), ("cash-flow", "cumulative") => Some(Running("(case when fact.part in ('received', 'expected_in') then fact.value else -fact.value end)")),
+        ("supplier-costs", "ordered") => plain("fact.quoted"), ("supplier-costs", "billed") => plain("fact.bills"), ("supplier-costs", "expenses") => plain("fact.expenses"), ("supplier-costs", "cost") => plain("(fact.bills + fact.expenses)"), ("supplier-costs", "outstanding") => plain("fact.value"),
+        ("detailed-financial", "income") => plain("fact.revenue"), ("detailed-financial", "cost") => plain("fact.bills"), ("detailed-financial", "profit") => plain("(fact.revenue - fact.bills)"),
+        ("targets", "actual") => plain("fact.value"), ("targets", "target") => plain("fact.quoted"), ("targets", "difference") => plain("(fact.value - fact.quoted)"), ("targets", "attainment_pct") => Some(Ratio("fact.value", "fact.quoted", " * 100.0", 2, ["Actual", "Target"], "")),
+        ("sales-pipeline", "deals") => plain("fact.n"), ("sales-pipeline", "value") => plain("fact.value"), ("sales-pipeline", "weighted") => plain("fact.revenue"), ("sales-pipeline", "average") => Some(Ratio("fact.value", "fact.n", "", 2, ["Value", "Deals"], "")),
+        ("sales-performance", "won") => plain("(case when fact.part = 'won' then 1 else 0 end)"), ("sales-performance", "lost") => plain("(case when fact.part = 'lost' then 1 else 0 end)"), ("sales-performance", "won_value") => plain("(case when fact.part = 'won' then fact.value else 0 end)"), ("sales-performance", "lost_value") => plain("(case when fact.part = 'lost' then fact.value else 0 end)"),
+        ("sales-performance", "win_rate") => Some(Ratio("(case when fact.part = 'won' then 1 else 0 end)", "fact.n", " * 100.0", 2, ["Won", "Closed"], "")), ("sales-performance", "average") => Some(Ratio("(case when fact.part = 'won' then fact.value else 0 end)", "(case when fact.part = 'won' then 1 else 0 end)", "", 2, ["Won value", "Won"], "")), ("sales-performance", "days_to_win") => Some(Ratio("(case when fact.part = 'won' then fact.days else 0 end)", "(case when fact.part = 'won' then 1 else 0 end)", "", 1, ["Days", "Won"], "")),
         _ => None,
     }
 }
@@ -133,7 +133,7 @@ fn facts(report: &str, p: &Params, running: bool) -> Facts {
     let (rows, groups): (Vec<String>, &'static [&'static str]) = match report {
         "utilization" | "team-performance" => (worked(p, true), &["user", "team", "role", "month", "week", "date", "project", "company", "work_type", "kind"]), "time" | "billable" => (worked(p, false), TIME),
         "profitability" => (earned(p, &span(p.from, p.to), &["work", "lines", "fixed", "docs"], "false"), MONEY),
-        "wip" => { let r = earned(p, &span(None, p.to), &["work", "lines", "fixed", "docs"], "false"); return Facts { from: format!("(select r.*, sum(r.revenue - r.invoiced) over (partition by r.project_id) as side from ({}) r) x", r.join(" union all ")), groups: MONEY }; }
+        "wip" => { let r = earned(p, &span(None, p.to), &["work", "lines", "fixed", "docs"], "false"); return Facts { from: format!("(select r.*, sum(r.revenue - r.invoiced) over (partition by r.project_id) as side from ({}) r) fact", r.join(" union all ")), groups: MONEY }; }
         "quoted-vs-actual" if p.group == "phase" => {
             let of = format!("project_phases h join projects pr on pr.id = h.project_id and pr.deleted_at is null{}{}{}", only("pr.id", p.project), only("pr.company_id", p.company), only("pr.manager_id", p.user));
             (vec![
@@ -150,12 +150,12 @@ fn facts(report: &str, p: &Params, running: bool) -> Facts {
             let docs = |part: &'static str, date: &'static str, more: &str| { let mut s = common.to_vec(); s.extend([("part", part), ("date", date)]); sel("documents", "d.id", &s, &doc(more)) };
             let mut r = vec![docs("'invoiced'", "d.issue_date", &format!("d.kind in ('invoice','prepayment_invoice','credit_note') and d.status not in {SENT}")), docs("'drafts'", "greatest(d.issue_date, org_today())", "d.kind in ('invoice','prepayment_invoice') and d.status in ('draft','pending_approval','approved')"),
                 sel("retainers", "r.id", &[("name", "r.name"), ("part", "'retainers'"), ("date", "greatest(s.d, org_today())"), ("project_id", "r.project_id"), ("company_id", "r.company_id"), ("value", "round(r.amount * coalesce(fx_rate(r.currency, org_today()), 1), 2)")], &format!("retainers r cross join lateral (select (r.start_date + n * case r.period when 'week' then interval '7 days' when 'month' then interval '1 month' when 'quarter' then interval '3 months' else interval '1 year' end)::date d from generate_series(0, 1000) n) s where r.deleted_at is null and r.active and s.d <= {z} and s.d <= coalesce(r.end_date, {z}) and s.d >= date_trunc('month', org_today()::timestamp)::date and not exists (select 1 from retainer_periods x where x.retainer_id = r.id and x.start_date = s.d and x.invoice_id is not null){}{}", only("r.project_id", p.project), only("r.company_id", p.company), z = date_lit(p.to))),
-                sel("projects", "x.id", &[("name", "x.name"), ("number", "x.number"), ("status", "x.status"), ("part", "'backlog'"), ("date", "greatest(case when x.billing = 'fixed' then x.due_date end, org_today())"), ("due", "x.due_date"), ("project_id", "x.id"), ("company_id", "x.company_id"), ("owner_id", "x.manager_id"), ("value", "greatest(f.uninvoiced - coalesce((select sum(d.subtotal_base) from documents d where d.project_id = x.id and d.deleted_at is null and d.kind in ('invoice','prepayment_invoice') and d.status in ('draft','pending_approval','approved')), 0), 0)")], &format!("project_financials({}, {}, null, null) f join projects x on x.id = f.project_id where x.status in ('planned','active','on_hold','completed')", id_lit(p.project), id_lit(p.company)))];
+                sel("projects", "bx.id", &[("name", "bx.name"), ("number", "bx.number"), ("status", "bx.status"), ("part", "'backlog'"), ("date", "greatest(case when bx.billing = 'fixed' then bx.due_date end, org_today())"), ("due", "bx.due_date"), ("project_id", "bx.id"), ("company_id", "bx.company_id"), ("owner_id", "bx.manager_id"), ("value", "greatest(f.uninvoiced - coalesce((select sum(d.subtotal_base) from documents d where d.project_id = bx.id and d.deleted_at is null and d.kind in ('invoice','prepayment_invoice') and d.status in ('draft','pending_approval','approved')), 0), 0)")], &format!("project_financials({}, {}, null, null) f join projects bx on bx.id = f.project_id where bx.status in ('planned','active','on_hold','completed')", id_lit(p.project), id_lit(p.company)))];
             if p.project.is_none() {
                 r.push(docs("'backlog'", "org_today()", "d.kind in ('quote','order','contract') and d.status = 'accepted' and d.project_id is null and not exists (select 1 from documents c where c.source_id = d.id and c.deleted_at is null and c.status <> 'void' and c.kind <> 'purchase_order')"));
                 r.push(sel("deals", "d.id", &[("name", "d.name"), ("status", "s.name"), ("part", "'pipeline'"), ("date", "greatest(d.expected_close, org_today())"), ("company_id", "d.company_id"), ("owner_id", "d.owner_id"), ("stage_id", "d.stage_id"), ("source", "d.source"), ("value", "round(d.value_base * coalesce(d.probability, s.probability, 0) / 100, 2)")], &format!("deals d left join deal_stages s on s.id = d.stage_id where d.deleted_at is null and coalesce(s.kind, 'open') = 'open'{}", only("d.company_id", p.company))));
             }
-            return Facts { from: format!("(select * from ({}) r where true{}) x", r.join(" union all "), between("r.date", p.from, p.to)), groups: &["company", "project", "owner", "month", "kind"] };
+            return Facts { from: format!("(select * from ({}) r where true{}) fact", r.join(" union all "), between("r.date", p.from, p.to)), groups: &["company", "project", "owner", "month", "kind"] };
         }
         "receivables-aging" => {
             let (z, late) = (date_lit(p.to), format!("(coalesce({}, org_today()) - coalesce(d.due_date, d.issue_date))", date_lit(p.to)));
@@ -170,7 +170,7 @@ fn facts(report: &str, p: &Params, running: bool) -> Facts {
             let r = [sel("payments", "y.id", &paid, &format!("payments y join documents d on d.id = y.document_id where y.deleted_at is null and y.credit_note_id is null and d.deleted_at is null and d.kind in ('invoice','prepayment_invoice','bill','credit_note'){}{}", only("d.project_id", p.project), only("d.company_id", p.company))),
                 sel("expenses", "e.id", &[("name", "e.name"), ("status", "e.status"), ("part", "'paid'"), ("date", "e.date"), ("project_id", "e.project_id"), ("user_id", "e.user_id"), ("company_id", "(select company_id from projects q where q.id = e.project_id)"), ("supplier_id", "e.supplier_id"), ("value", "round((e.amount + e.tax_amount) * e.fx_rate, 2)")], &format!("expenses e where e.deleted_at is null and e.status in ('approved','reimbursed'){}{}", only("e.project_id", p.project), p.company.map_or(String::new(), |c| format!(" and e.project_id in (select id from projects where company_id = '{c}'::uuid)")))),
                 sel("documents", "d.id", &open, &doc(&format!("d.balance <> 0 and ((d.kind in ('invoice','prepayment_invoice','credit_note') and d.status not in {SENT}) or (d.kind = 'bill' and d.status in ('received','partially_paid','overdue','approved')))")))];
-            return Facts { from: format!("(select * from ({}) r where true{}) x", r.join(" union all "), between("r.date", p.from, p.to)), groups: &["company", "project", "month", "week", "kind"] };
+            return Facts { from: format!("(select * from ({}) r where true{}) fact", r.join(" union all "), between("r.date", p.from, p.to)), groups: &["company", "project", "month", "week", "kind"] };
         }
         "supplier-costs" => (vec![
             sel("documents", "d.id", &[("name", DOC), ("number", "d.number"), ("status", "d.status"), ("type", "d.kind"), ("date", "d.issue_date"), ("due", "d.due_date"), ("project_id", "d.project_id"), ("supplier_id", "d.company_id"), ("quoted", "case when d.kind = 'purchase_order' then d.subtotal_base else 0 end"), ("bills", "case when d.kind = 'bill' then d.subtotal_base else 0 end"), ("value", "case when d.kind = 'bill' then d.balance_base else 0 end")],
@@ -205,22 +205,22 @@ fn facts(report: &str, p: &Params, running: bool) -> Facts {
                 &format!("deals d left join deal_stages s on s.id = d.stage_id where d.deleted_at is null{}{}{more}", only("d.company_id", p.company), only("d.owner_id", p.user)))], &["stage", "owner", "company", "source", "month"])
         }
     };
-    Facts { from: format!("({}) x", rows.join(" union all ")), groups }
+    Facts { from: format!("({}) fact", rows.join(" union all ")), groups }
 }
 
 /// (key, label) SQL of a grouping over facts `x`: the report's own keys, so what is clicked is what is found.
 fn dim(report: &str, p: &Params, g: &str) -> Option<(String, String)> {
     let named = |id: &str, table: &str, none: &str| Some((format!("{id}::text"), format!("coalesce((select name from {table} where id = {id}), '{none}')")));
-    let time = |g: &'static str| Some(work::dim_of(g, "x", p.week_start));
+    let time = |g: &'static str| Some(work::dim_of(g, "fact", p.week_start));
     match g {
         "user" => time("user"), "team" => time("team"), "role" => time("role"), "work_type" => time("work_type"), "item" => time("item"), "date" => time("date"), "week" => time("week"),
-        "month" if report.starts_with("sales") => Some(("coalesce(to_char(x.date, 'YYYY-MM'), 'No date')".into(), "coalesce(to_char(x.date, 'YYYY-MM'), 'No date')".into())), "month" => time("month"),
-        "project" => named("x.project_id", "projects", "No project"), "company" => named("x.company_id", "companies", if report == "detailed-financial" { "No company" } else { "No client" }), "supplier" => named("x.supplier_id", "companies", "No supplier"), "owner" => named("x.owner_id", "users", "No owner"), "stage" => named("x.stage_id", "deal_stages", "No stage"),
-        "phase" => Some(("x.phase_id::text".into(), "coalesce((select h.name from project_phases h where h.id = x.phase_id), 'No phase')".into())),
-        "manager" => named("(select q.manager_id from projects q where q.id = x.project_id)", "users", "No manager"), "billing" => Some(("(select q.billing from projects q where q.id = x.project_id)".into(), "(select initcap(replace(q.billing, '_', ' ')) from projects q where q.id = x.project_id)".into())),
-        "source" => Some(("x.source".into(), "coalesce(x.source, 'Unknown')".into())), "account" => Some(("x.account".into(), "x.account".into())), "type" => Some(("x.type".into(), "x.type".into())), "document" => Some(("x.document_id::text".into(), "x.number".into())),
-        "target" => Some(("x.target_id::text".into(), "(select initcap(replace(b.metric, '_', ' ')) || ' ' || b.period_start || ' to ' || b.period_end from budget_targets b where b.id = x.target_id)".into())),
-        "none" => Some(("x.ref::text".into(), "x.name".into())), "kind" => Some(("x.kind".into(), kind_label("x.kind"))),
+        "month" if report.starts_with("sales") => Some(("coalesce(to_char(fact.date, 'YYYY-MM'), 'No date')".into(), "coalesce(to_char(fact.date, 'YYYY-MM'), 'No date')".into())), "month" => time("month"),
+        "project" => named("fact.project_id", "projects", "No project"), "company" => named("fact.company_id", "companies", if report == "detailed-financial" { "No company" } else { "No client" }), "supplier" => named("fact.supplier_id", "companies", "No supplier"), "owner" => named("fact.owner_id", "users", "No owner"), "stage" => named("fact.stage_id", "deal_stages", "No stage"),
+        "phase" => Some(("fact.phase_id::text".into(), "coalesce((select h.name from project_phases h where h.id = fact.phase_id), 'No phase')".into())),
+        "manager" => named("(select q.manager_id from projects q where q.id = fact.project_id)", "users", "No manager"), "billing" => Some(("(select q.billing from projects q where q.id = fact.project_id)".into(), "(select initcap(replace(q.billing, '_', ' ')) from projects q where q.id = fact.project_id)".into())),
+        "source" => Some(("fact.source".into(), "coalesce(fact.source, 'Unknown')".into())), "account" => Some(("fact.account".into(), "fact.account".into())), "type" => Some(("fact.type".into(), "fact.type".into())), "document" => Some(("fact.document_id::text".into(), "fact.number".into())),
+        "target" => Some(("fact.target_id::text".into(), "(select initcap(replace(b.metric, '_', ' ')) || ' ' || b.period_start || ' to ' || b.period_end from budget_targets b where b.id = fact.target_id)".into())),
+        "none" => Some(("fact.ref::text".into(), "fact.name".into())), "kind" => Some(("fact.kind".into(), kind_label("fact.kind"))),
         _ => None,
     }
 }
@@ -232,12 +232,12 @@ async fn fields(tx: &mut Tx, f: &Facts, own: &[&str], open: &str) -> Result<Vec<
     let plain = |label: &str, expr: String, ty, l, format| Field { name: label.into(), target: Target { expr, ty }, label: l, format };
     let row = |t: &str| Label::Row(t.into()); let shown = |e: &str| format!("(case when {open} then {e} else 'Not shown' end)");
     let mut out: Vec<(String, Field)> = vec![
-        ("name".into(), plain("Name", shown("x.name"), Ty::Text, Label::None, None)), ("kind".into(), plain("What it is", "x.kind".into(), Ty::Text, Label::Options(json!(KINDS.iter().map(|k| json!({"id": k.0, "label": k.1})).collect::<Vec<_>>())), None)),
-        ("date".into(), plain("Date", "x.date".into(), Ty::Date, Label::None, Some("date"))),
+        ("name".into(), plain("Name", shown("fact.name"), Ty::Text, Label::None, None)), ("kind".into(), plain("What it is", "fact.kind".into(), Ty::Text, Label::Options(json!(KINDS.iter().map(|k| json!({"id": k.0, "label": k.1})).collect::<Vec<_>>())), None)),
+        ("date".into(), plain("Date", "fact.date".into(), Ty::Date, Label::None, Some("date"))),
     ];
-    for (k, l, label) in [("user_id", "Person", Label::People), ("project_id", "Project", row("projects")), ("company_id", "Client", row("companies")), ("supplier_id", "Supplier", row("companies")), ("phase_id", "Phase", row("project_phases")), ("work_type_id", "Work type", row("work_types")), ("item_id", "Item", row("items")), ("owner_id", "Owner", Label::People), ("stage_id", "Stage", row("deal_stages"))] { if !filled(&f.from, k, "uuid") { continue; } out.push((k.into(), plain(l, format!("x.{k}"), Ty::Uuid, label, None))); }
-    for (k, l) in [("number", "Number"), ("status", "Status"), ("account", "Account"), ("source", "Source"), ("type", "Type")] { if filled(&f.from, k, "text") { out.push((k.into(), plain(l, if k == "number" { shown("x.number") } else { format!("x.{k}") }, Ty::Text, if k == "status" { Label::Words } else { Label::None }, None))); } }
-    if filled(&f.from, "due", "date") { out.push(("due".into(), plain("Due", "x.due".into(), Ty::Date, Label::None, Some("date")))); }
+    for (k, l, label) in [("user_id", "Person", Label::People), ("project_id", "Project", row("projects")), ("company_id", "Client", row("companies")), ("supplier_id", "Supplier", row("companies")), ("phase_id", "Phase", row("project_phases")), ("work_type_id", "Work type", row("work_types")), ("item_id", "Item", row("items")), ("owner_id", "Owner", Label::People), ("stage_id", "Stage", row("deal_stages"))] { if !filled(&f.from, k, "uuid") { continue; } out.push((k.into(), plain(l, format!("fact.{k}"), Ty::Uuid, label, None))); }
+    for (k, l) in [("number", "Number"), ("status", "Status"), ("account", "Account"), ("source", "Source"), ("type", "Type")] { if filled(&f.from, k, "text") { out.push((k.into(), plain(l, if k == "number" { shown("fact.number") } else { format!("fact.{k}") }, Ty::Text, if k == "status" { Label::Words } else { Label::None }, None))); } }
+    if filled(&f.from, "due", "date") { out.push(("due".into(), plain("Due", "fact.due".into(), Ty::Date, Label::None, Some("date")))); }
     // The records' own fields, looked up only when they are asked for. Two kinds with the same field share one column.
     let mut more: Vec<(String, Field, Vec<(String, String)>)> = vec![];
     for kind in own {
@@ -245,11 +245,11 @@ async fn fields(tx: &mut Tx, f: &Facts, own: &[&str], open: &str) -> Result<Vec<
         for n in src.names(tx).await? {
             if n == "id" || out.iter().any(|o| o.0 == n) { continue; }
             let Some(fd) = src.field(tx, &n) else { continue };
-            let sql = format!("(select {} from {kind} t where t.id = x.id)", fd.target.expr);
+            let sql = format!("(select {} from {kind} t where t.id = fact.id)", fd.target.expr);
             match more.iter_mut().find(|m| m.0 == n) { Some(m) if m.1.target.ty == fd.target.ty => m.2.push((kind.to_string(), sql)), Some(_) => {} None => more.push((n, fd, vec![(kind.to_string(), sql)])) }
         }
     }
-    out.extend(more.into_iter().map(|(n, mut fd, l)| { fd.target.expr = format!("(case x.kind {} end)", l.iter().map(|(k, s)| format!("when '{k}' then {s}")).collect::<Vec<_>>().join(" ")); (n, fd) }));
+    out.extend(more.into_iter().map(|(n, mut fd, l)| { fd.target.expr = format!("(case fact.kind {} end)", l.iter().map(|(k, s)| format!("when '{k}' then {s}")).collect::<Vec<_>>().join(" ")); (n, fd) }));
     Ok(out)
 }
 /// Whether any of the facts fill this column in.
@@ -264,7 +264,7 @@ pub async fn open(tx: &mut Tx, name: &str, q: Q, column: Option<&str>, ask: &Ask
     if name == "targets" && !ask.path.iter().any(|s| s.field == "target") { return field("path", "Choose a target first: {\"field\": \"target\", \"value\": its id}"); }
     let own: Vec<&str> = KINDS.iter().map(|k| k.0).filter(|k| f.from.contains(&format!("select '{k}'::text as kind"))).collect();
     let readable: Vec<&str> = own.iter().copied().filter(|k| *k == "capacity" || registry::get(k).is_some_and(|r| crud::may_read(&tx.who, r).is_ok())).collect();
-    let open = format!("x.kind in ('capacity'{})", readable.iter().map(|k| format!(", '{k}'")).collect::<String>());
+    let open = format!("fact.kind in ('capacity'{})", readable.iter().map(|k| format!(", '{k}'")).collect::<String>());
     let fields = fields(tx, &f, &own.iter().copied().filter(|k| *k != "capacity").collect::<Vec<_>>(), &open).await?;
 
     // Which facts the figure is made of.
@@ -276,7 +276,7 @@ pub async fn open(tx: &mut Tx, name: &str, q: Q, column: Option<&str>, ask: &Ask
         let mut b = QueryBuilder::new(format!("select min({label}) from {} where ", f.from)); same(&mut b);
         let l: Option<String> = b.build_query_scalar().fetch_one(&mut *tx.c).await?;
         said.push(json!({"field": group, "label": heading_of(group), "value": s.value, "value_label": l.or(v.clone()).unwrap_or_else(|| "Empty".into())}));
-        parts.push((if running && i == 0 && group == "month" { format!("(x.early or ({key})::text <= ") } else { format!("(({key})::text is not distinct from ") }, v));
+        parts.push((if running && i == 0 && group == "month" { format!("(fact.early or ({key})::text <= ") } else { format!("(({key})::text is not distinct from ") }, v));
     }
     // A report leaves out groups with nothing to say, so its totals do too.
     let listed: Option<(String, Vec<String>, bool)> = (matches!(name, "wip" | "profitability" | "quoted-vs-actual") && !ask.path.iter().any(|s| s.field == p.group)).then(|| { let ids: Vec<&Value> = report.rows.iter().map(|r| &r["id"]).collect(); (dim(name, &p, p.group).unwrap().0, ids.iter().filter_map(|v| v.as_str().map(String::from)).collect(), ids.iter().any(|v| v.is_null())) });
@@ -289,7 +289,7 @@ pub async fn open(tx: &mut Tx, name: &str, q: Q, column: Option<&str>, ask: &Ask
     let figure = match &sum { Add(e, w) => format!("round(coalesce(sum({e}), 0){w}, 2)"), Running(e) => format!("round(coalesce(sum({e}), 0), 2)"), Ratio(a, b, w, n, ..) => format!("round((sum({a}){w} / nullif(sum({b}), 0))::numeric, {n})"), Max(e) => format!("max({e})"), Distinct(e) => format!("count(distinct {e})") };
     let filter = Filter::parse(&narrowed(&fields, ask)?).map_err(Error::Bad)?;
     let base = |b: &mut QueryBuilder<'_, Postgres>, _: &Tx| -> Result<()> {
-        b.push(format!(" from {} where {counts}{}", f.from, if running { "" } else { " and not x.early" }));
+        b.push(format!(" from {} where {counts}{}", f.from, if running { "" } else { " and not fact.early" }));
         for (sql, v) in &parts { b.push(" and ").push(sql).push_bind(v.clone()).push("::text)"); }
         if let Some((key, ids, none)) = &listed { b.push(format!(" and (({key})::text = any(")).push_bind(ids.clone()).push(format!("){})", if *none { format!(" or {key} is null") } else { String::new() })); }
         b.push(" and "); sqlfilter::push(b, &filter, &|n| fields.iter().find(|f| f.0 == n).map(|f| f.1.target.clone()))
@@ -303,7 +303,7 @@ pub async fn open(tx: &mut Tx, name: &str, q: Q, column: Option<&str>, ask: &Ask
         let g = match g { Group::Name(n) => n, Group::Full { field, .. } => field }; let g = g.strip_suffix("_id").unwrap_or(g);
         let (key, label) = dim(name, &p, g).filter(|_| f.groups.contains(&g)).ok_or_else(|| Error::Field { field: "group_by".into(), message: format!("Group by {}", f.groups.join(", ")) })?;
         let sort = match ask.sort.as_deref() { Some("amount" | "value") => "v asc nulls last", Some(s) if s.trim_start_matches('-') == g => if s.starts_with('-') { "l desc" } else { "l" }, Some("-amount" | "-value") => "v desc nulls last", _ if matches!(g, "month" | "week" | "date") => "k nulls last", _ => "v desc nulls last" };
-        let mut b = QueryBuilder::new(format!("select jsonb_build_array(k, l, v, n) from (select k, l, {figure} as v, count(*) as n from (select x.*, ({key})::text as k, ({label})::text as l")); base(&mut b, tx)?; b.push(format!(") x group by k, l) g order by {sort}, l limit ")); b.push_bind(ask.limit.unwrap_or(500).clamp(1, 1000));
+        let mut b = QueryBuilder::new(format!("select jsonb_build_array(k, l, v, n) from (select k, l, {figure} as v, count(*) as n from (select fact.*, ({key})::text as k, ({label})::text as l")); base(&mut b, tx)?; b.push(format!(") fact group by k, l) g order by {sort}, l limit ")); b.push_bind(ask.limit.unwrap_or(500).clamp(1, 1000));
         let found: Vec<Value> = b.build_query_scalar().fetch_all(&mut *tx.c).await?;
         out["count"] = json!(found.len());
         out["rows"] = found.into_iter().map(|mut r| Value::Object(Map::from_iter([(g.to_string(), r[0].take()), (format!("{g}_label"), r[1].take()), ("value".into(), r[2].take()), ("records".into(), r[3].take())]))).collect();
@@ -311,7 +311,7 @@ pub async fn open(tx: &mut Tx, name: &str, q: Q, column: Option<&str>, ask: &Ask
         return Ok(out);
     }
     let preset = ["name", "kind", "date", "user_id", "project_id", "company_id", "supplier_id", "number", "status", "account"].iter().filter(|k| fields.iter().any(|f| f.0 == **k)).filter(|k| **k != "kind" || own.len() > 1).take(6).map(|k| k.to_string()).collect();
-    let t = Table { fields: fields.clone(), preset, amounts: amount, record: (format!("(case when {open} then x.kind end)"), format!("(case when {open} then x.id end)")), sort: if matches!(sum, Distinct(_)) { "name" } else { "-date" } };
+    let t = Table { fields: fields.clone(), preset, amounts: amount, record: (format!("(case when {open} then fact.kind end)"), format!("(case when {open} then fact.id end)")), sort: if matches!(sum, Distinct(_)) { "name" } else { "-date" } };
     let (rows, count, columns) = page(tx, &t, ask, &base).await?;
     out["rows"] = json!(rows); out["count"] = json!(count); out["columns"] = json!(columns);
     Ok(out)

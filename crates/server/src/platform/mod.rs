@@ -89,6 +89,7 @@ pub async fn can_comment(tx: &mut Tx, object_type: &str, id: Uuid) -> Result<()>
 pub async fn can_edit(tx: &mut Tx, object_type: &str, id: Uuid) -> Result<()> {
     need_visible(tx, object_type, id).await?;
     if let Some(b) = board_of(tx, object_type, id).await? { return need_board_editor(tx, b).await; }
+    if matches!(object_type, "dashboard" | "dashboards") { crate::insight::dashboards::need(tx, id, "edit").await?; }
     match resource_for(object_type) { Some(r) => tx.who.need(r.module, Access::Write), None => tx.who.admin() }
 }
 pub async fn need_board_editor(tx: &mut Tx, board: Uuid) -> Result<()> {

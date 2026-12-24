@@ -99,7 +99,7 @@ async fn people_only_open_what_they_may_see() {
     ann.fails(Method::POST, "/reports/time/drill", json!({"column": "value"}), 422).await; ann.fails(Method::POST, "/reports/time/drill", json!({"report": {"user_id": t.user}}), 403).await;
     ann.fails(Method::POST, "/reports/time/drill", json!({"filter": {"field": "bill_rate", "op": "gt", "value": 1}}), 400).await;
     // Finance without sales sees what the pipeline adds, not whose deals they are.
-    let fin = t.member("fin", "member", &["finance:write", "crm:none"]).await; let d = fin.post("/reports/revenue-forecast/drill", json!({"column": "pipeline"})).await;
+    let fin = t.member("fin", "custom", &["finance:write", "projects:read"]).await; let d = fin.post("/reports/revenue-forecast/drill", json!({"column": "pipeline"})).await;
     assert!(n(&d["value"]) > 0.0); assert!(d["rows"].as_array().unwrap().iter().all(|r| r["name"] == "Not shown" && r["_record"].is_null()), "{d}");
 }
 
@@ -120,5 +120,5 @@ async fn any_question_opens_to_its_records() {
     let d = t.post("/query/drill", json!({"query": q, "path": [{"field": "who", "value": t.user}], "group_by": "state"})).await; assert_eq!(d["rows"].as_array().unwrap().len(), 2, "{d}");
     let d = t.post("/query/drill", json!({"query": q, "q": "tw"})).await; assert_eq!(d["count"], 1); assert_eq!(d["rows"][0]["name"], "Two");
     // Someone who can't read deals can't open them either.
-    t.member("out", "member", &["crm:none"]).await.fails(Method::POST, "/query/drill", json!({"query": {"source": "deals", "measure": {"agg": "count"}}}), 403).await;
+    t.member("out", "custom", &["work:read"]).await.fails(Method::POST, "/query/drill", json!({"query": {"source": "deals", "measure": {"agg": "count"}}}), 403).await;
 }

@@ -184,7 +184,7 @@ async fn measure(tx: &mut Tx, m: &Value) -> Result<Vec<Reading>> {
         "utilisation" | "report" => {
             let (name, col) = if m["type"] == "report" { (m["name"].as_str().unwrap_or("").to_string(), m["column"].as_str().unwrap_or("").to_string()) } else { ("utilization".to_string(), "utilization_pct".to_string()) };
             let group = m["group_by"].as_str().or((m["type"] == "utilisation").then_some("user"));
-            let v = reports::build(tx, &name, reports::Q::of(None, group, None, None)).await?;
+            let v = reports::build(tx, &name, reports::Q::of(None, group, &reports::Only::default())).await?;
             if m["each"] == true { for (i, r) in v["rows"].as_array().into_iter().flatten().enumerate() { if let Some(x) = dec(&r[&col]) { out.push(Reading { key: r["id"].as_str().map_or_else(|| i.to_string(), str::to_string), name: r["name"].as_str().unwrap_or("Row").into(), value: x, object: None }); } } }
             else if let Some(x) = dec(&v["totals"][&col]) { let c = v["columns"].as_array().into_iter().flatten().find(|c| c["key"] == col.as_str()).and_then(|c| c["label"].as_str()).unwrap_or("Value"); return Ok(one(&format!("{}: {c}", v["title"].as_str().unwrap_or("Report")), x)); }
         }

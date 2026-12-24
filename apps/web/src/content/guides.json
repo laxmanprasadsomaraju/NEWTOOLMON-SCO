@@ -288,7 +288,7 @@
   "steps": [
    {
     "text": "Write a quote.",
-    "at": "finance.new-document.new-2"
+    "at": "records.new"
    },
    {
     "text": "Filter by status to see what still waits for an answer.",
@@ -309,7 +309,7 @@
    },
    {
     "text": "Write one by hand.",
-    "at": "finance.new-document.new-2"
+    "at": "records.new"
    },
    {
     "text": "See only the late ones.",
@@ -350,7 +350,7 @@
   "steps": [
    {
     "text": "Enter an order or a bill.",
-    "at": "finance.new-document.new-2"
+    "at": "records.new"
    }
   ],
   "cases": [
@@ -363,7 +363,7 @@
   "steps": [
    {
     "text": "Claim an expense with its receipt.",
-    "at": "finance.expenses-page.new-expense"
+    "at": "records.new"
    },
    {
     "text": "Show only yours.",
@@ -721,7 +721,7 @@
   "steps": [
    {
     "text": "Open a project to see how it is going and write to the team.",
-    "at": "portal.pages.home.open-portal"
+    "at": "portal.pages.of-tasks-done-next-sent-a"
    }
   ],
   "cases": []
@@ -755,7 +755,7 @@
    },
    {
     "text": "Hand over a file.",
-    "at": "portal.project-view.choose-files"
+    "at": "portal.project-view.attach-files"
    }
   ],
   "cases": []

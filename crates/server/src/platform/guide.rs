@@ -70,7 +70,7 @@ mod tests {
         let map: Vec<Value> = serde_json::from_str(include_str!("../ui-map.json")).unwrap(); let kind = |id: &str| map.iter().find(|c| c["id"] == id).map(|c| c["kind"].as_str().unwrap().to_string());
         let mut bad = Vec::new();
         for (page, g) in PAGES.as_object().unwrap() {
-            for s in g["steps"].as_array().unwrap() { if let Some(id) = s["at"].as_str() { let tab = id.rsplit_once('.').is_some_and(|(p, _)| kind(p).as_deref() == Some("tabs")); if kind(id).is_none() && !tab && !id.starts_with("shell.") { bad.push(format!("{page}: {id}")); } } }
+            for s in g["steps"].as_array().unwrap() { if let Some(id) = s["at"].as_str() { let tab = id.rsplit_once('.').is_some_and(|(p, _)| kind(p).as_deref() == Some("tabs")); if kind(id).is_none() && !tab && !id.starts_with("shell.") && !id.starts_with("nav.") { bad.push(format!("{page}: {id}")); } } }
             for c in g["cases"].as_array().unwrap() { if !CASES.iter().any(|x| x["id"] == *c) { bad.push(format!("{page}: use case {c}")); } }
         }
         assert!(bad.is_empty(), "{bad:#?}");

@@ -1,1 +1,854 @@
-[]
+[
+ {
+  "id": "first-day",
+  "group": "Getting started",
+  "title": "Set up your organisation on day one",
+  "who": "owners and admins",
+  "result": "The basics are right, your team is invited and everyone sees what they should.",
+  "minutes": 15,
+  "steps": [
+   {
+    "text": "Open Set up. It lists what is worth doing first, and ticks steps off once the thing exists.",
+    "href": "/setup",
+    "shot": "first-day-1.webp"
+   },
+   {
+    "text": "Check the currency, time zone, working days and hours. Budgets, the planner and every report count with them.",
+    "href": "/settings/organisation",
+    "shot": "first-day-2.webp"
+   },
+   {
+    "text": "Invite people by email. Choose a role, and access bundles if they should see only part of the work.",
+    "href": "/settings/members",
+    "shot": "first-day-3.webp"
+   },
+   {
+    "text": "They get a link to choose their own password. Until then you see the invitation here and can copy the link or withdraw it.",
+    "href": "/settings/members",
+    "shot": "first-day-4.webp"
+   }
+  ]
+ },
+ {
+  "id": "daily-work",
+  "group": "Getting started",
+  "title": "Get through your day",
+  "who": "everyone",
+  "result": "You see what is due, answer what waits for you, and finish work without looking for it.",
+  "minutes": 3,
+  "steps": [
+   {
+    "text": "Start on Home. Today, approvals, signatures and unread messages are all on one page. Customise hides what you don’t need.",
+    "href": "/home",
+    "shot": "daily-work-1.webp"
+   },
+   {
+    "text": "Open the Inbox for mentions, assignments and answers. Archive what is done, snooze what has to wait.",
+    "href": "/inbox",
+    "shot": "daily-work-2.webp"
+   },
+   {
+    "text": "My work shows everything assigned to you on every board, by date. Change a status here and the board changes too.",
+    "href": "/my-work",
+    "shot": "daily-work-3.webp"
+   },
+   {
+    "text": "Click an item to read its history, answer in the conversation, add files or log time.",
+    "shot": "daily-work-4.webp"
+   }
+  ]
+ },
+ {
+  "id": "access",
+  "group": "Getting started",
+  "title": "Give people exactly the access their job needs",
+  "who": "owners and admins",
+  "result": "A bundle for each job, so a consultant sees their own projects and a bookkeeper sees the money.",
+  "minutes": 5,
+  "steps": [
+   {
+    "text": "Open Access bundles. Each bundle is a job: what people may open, and whose records they see.",
+    "href": "/settings/bundles",
+    "shot": "access-1.webp"
+   },
+   {
+    "text": "Make one. Choose the areas, and whether they see everything, their team’s work or only their own.",
+    "shot": "access-2.webp"
+   },
+   {
+    "text": "Save it, and choose who has it. People can hold several bundles; they get everything those allow together.",
+    "shot": "access-3.webp"
+   },
+   {
+    "text": "Check it. “What they can see” shows a member’s access with real examples, before they sign in.",
+    "href": "/settings/members",
+    "shot": "access-4.webp"
+   }
+  ]
+ },
+ {
+  "id": "connect-agents",
+  "group": "Getting started",
+  "title": "Let an AI assistant or a script work with your data",
+  "who": "everyone",
+  "result": "Your assistant, the command line and your own scripts work as you, with your access and no more.",
+  "minutes": 3,
+  "steps": [
+   {
+    "text": "Open API, CLI and AI tools. The page shows how to connect each kind of tool.",
+    "href": "/settings/api",
+    "shot": "connect-agents-1.webp"
+   },
+   {
+    "text": "Make a token. Give it only reading rights if it only has to look, and an end date.",
+    "shot": "connect-agents-2.webp"
+   },
+   {
+    "text": "Create it and copy it once. Revoke it here at any time; everything it did is in the audit log under your name.",
+    "shot": "connect-agents-3.webp"
+   }
+  ]
+ },
+ {
+  "id": "win-client",
+  "group": "Winning work",
+  "title": "Take a lead from first contact to won",
+  "who": "sales and account managers",
+  "needs": "crm",
+  "result": "Every opportunity has a next step, and you know what is likely to come in.",
+  "minutes": 5,
+  "steps": [
+   {
+    "text": "Add the company.",
+    "href": "/companies",
+    "shot": "win-client-1.webp"
+   },
+   {
+    "text": "Add the deal with its value and expected close date.",
+    "href": "/deals",
+    "shot": "win-client-2.webp"
+   },
+   {
+    "text": "Create it and it is on the board. Drag cards between stages as things move; each stage has its own probability.",
+    "shot": "win-client-3.webp"
+   },
+   {
+    "text": "Open a deal to note calls and meetings, plan the next step and write the quote from there.",
+    "shot": "win-client-4.webp"
+   },
+   {
+    "text": "Forecast adds up what you expect per month, weighted by probability.",
+    "shot": "win-client-5.webp"
+   }
+  ]
+ },
+ {
+  "id": "quote-to-project",
+  "group": "Winning work",
+  "title": "Turn a quote into a project",
+  "who": "account and project managers",
+  "needs": "finance",
+  "result": "The client accepts online, and phases, tasks and budget come from what you quoted.",
+  "minutes": 8,
+  "steps": [
+   {
+    "text": "Quotes show what is a draft, what waits for an answer and what was accepted.",
+    "href": "/quotes",
+    "shot": "quote-to-project-1.webp"
+   },
+   {
+    "text": "Open one. Lines can be grouped in sections, be optional, and carry your cost, so you see the margin before you send it.",
+    "shot": "quote-to-project-2.webp"
+   },
+   {
+    "text": "Send it. Your client reads it on a page of their own and accepts there. If they said yes by phone, mark it as accepted yourself.",
+    "shot": "quote-to-project-3.webp"
+   },
+   {
+    "text": "Once it is accepted, create the project from it. Sections become phases, lines become tasks, and the hours become the budget.",
+    "shot": "quote-to-project-4.webp"
+   },
+   {
+    "text": "The project is ready to plan.",
+    "shot": "quote-to-project-5.webp"
+   }
+  ]
+ },
+ {
+  "id": "sign-contract",
+  "group": "Winning work",
+  "title": "Send a contract and have it signed",
+  "who": "anyone who sends contracts",
+  "needs": "agreements",
+  "result": "Both sides sign online, and you keep a sealed copy with the record of who did what and when.",
+  "minutes": 6,
+  "steps": [
+   {
+    "text": "Start from a template, an empty page or a PDF you already have.",
+    "href": "/agreements",
+    "shot": "sign-contract-1.webp"
+   },
+   {
+    "text": "The draft already knows your client. Change the text, insert approved clauses, and place fields for each person.",
+    "shot": "sign-contract-2.webp"
+   },
+   {
+    "text": "Follow every agreement in one list: who still has to act, what is signed, and what ends soon.",
+    "href": "/agreements",
+    "shot": "sign-contract-3.webp"
+   }
+  ]
+ },
+ {
+  "id": "client-room",
+  "group": "Winning work",
+  "title": "Give a client one page for the whole deal",
+  "who": "account managers",
+  "needs": "agreements",
+  "result": "Proposal, files, papers to sign and next steps are on one link instead of in ten emails.",
+  "minutes": 4,
+  "steps": [
+   {
+    "text": "Open Rooms and make one for the client.",
+    "href": "/rooms",
+    "shot": "client-room-1.webp"
+   },
+   {
+    "text": "Add documents, files, links and steps with dates. You see what the client opened, and answer them right there.",
+    "shot": "client-room-2.webp"
+   }
+  ]
+ },
+ {
+  "id": "plan-project",
+  "group": "Delivering",
+  "title": "Plan a project with phases, dates and dependencies",
+  "who": "project managers",
+  "needs": "projects",
+  "result": "Everyone sees what comes when, and late work shows what else it moves.",
+  "minutes": 8,
+  "steps": [
+   {
+    "text": "Open the project. The overview shows health, progress, budget and what comes next.",
+    "href": "/projects",
+    "shot": "plan-project-1.webp"
+   },
+   {
+    "text": "Under Plan, add phases and milestones. Milestones can carry an amount to invoice when they are reached.",
+    "shot": "plan-project-2.webp"
+   },
+   {
+    "text": "Make a board for the detailed work. The project plan template has phases, dates and dependencies.",
+    "href": "/boards",
+    "shot": "plan-project-3.webp"
+   },
+   {
+    "text": "The table is good for filling in. Add an item, then its person, status and dates.",
+    "shot": "plan-project-4.webp"
+   },
+   {
+    "text": "Add a Gantt view to see it over time. Link items that wait for each other, and save a baseline to compare with later.",
+    "shot": "plan-project-5.webp"
+   }
+  ]
+ },
+ {
+  "id": "staffing",
+  "group": "Delivering",
+  "title": "Put the right people on the work",
+  "who": "project and resource managers",
+  "needs": "resourcing",
+  "result": "Nobody is booked twice, and you promise dates your team can keep.",
+  "minutes": 4,
+  "steps": [
+   {
+    "text": "The planner shows each person’s bookings against the hours they have. Time off is taken out.",
+    "href": "/planner",
+    "shot": "staffing-1.webp"
+   },
+   {
+    "text": "Ask who is free for the dates and hours you need. Add a role or skill to narrow it down.",
+    "shot": "staffing-2.webp"
+   },
+   {
+    "text": "Book them. A tentative booking keeps the place while the client decides.",
+    "shot": "staffing-3.webp"
+   },
+   {
+    "text": "The booking is on the planner. Drag it to move it, or pull its edge to make it longer.",
+    "shot": "staffing-4.webp"
+   }
+  ]
+ },
+ {
+  "id": "log-time",
+  "group": "Delivering",
+  "title": "Track time without thinking about it",
+  "who": "everyone who logs hours",
+  "needs": "time",
+  "result": "Hours are on the right project the same day, ready to approve and invoice.",
+  "minutes": 2,
+  "steps": [
+   {
+    "text": "Start the timer when you begin. It runs on every page, and stopping it writes the entry.",
+    "href": "/home",
+    "shot": "log-time-1.webp"
+   },
+   {
+    "text": "Or fill in the week. Add a row for each project and type hours like 1:30 or 1.5.",
+    "href": "/time",
+    "shot": "log-time-2.webp"
+   },
+   {
+    "text": "Send the week for approval. Your manager approves it, or sends it back with a note.",
+    "shot": "log-time-3.webp"
+   }
+  ]
+ },
+ {
+  "id": "watch-margin",
+  "group": "Delivering",
+  "title": "See a budget problem while you can still fix it",
+  "who": "project managers and owners",
+  "needs": "projects",
+  "result": "You know which projects lose money, and why, before the invoice goes out.",
+  "minutes": 4,
+  "steps": [
+   {
+    "text": "Projects shows health, budget used and margin for all of them.",
+    "href": "/projects",
+    "shot": "watch-margin-1.webp"
+   },
+   {
+    "text": "Open one and choose Budget: planned hours and cost against what was really spent, per phase.",
+    "shot": "watch-margin-2.webp"
+   },
+   {
+    "text": "The profitability report compares clients, projects or people over any period.",
+    "href": "/reports/profitability",
+    "shot": "watch-margin-3.webp"
+   }
+  ]
+ },
+ {
+  "id": "client-portal",
+  "group": "Delivering",
+  "title": "Let clients follow their own project",
+  "who": "account and project managers",
+  "needs": "projects",
+  "result": "Clients see their projects, documents and messages, and nothing else.",
+  "minutes": 4,
+  "steps": [
+   {
+    "text": "On the project, open Client and choose what to share: tasks, messages, hours.",
+    "href": "/projects",
+    "shot": "client-portal-1.webp"
+   },
+   {
+    "text": "See it through their eyes before you invite anyone.",
+    "shot": "client-portal-2.webp"
+   }
+  ]
+ },
+ {
+  "id": "client-view",
+  "group": "Delivering",
+  "title": "What your client sees",
+  "who": "clients",
+  "result": "A calm page with their projects, what waits for them, and a way to ask.",
+  "minutes": 2,
+  "steps": [
+   {
+    "text": "After signing in, clients see everything shared with them: projects, documents and papers to sign.",
+    "shot": "client-view-1.webp"
+   },
+   {
+    "text": "In a project they follow the tasks, download files and write to your team.",
+    "shot": "client-view-2.webp"
+   }
+  ]
+ },
+ {
+  "id": "sprint",
+  "group": "Delivering",
+  "title": "Run a product team in sprints",
+  "who": "product and software teams",
+  "needs": "work",
+  "result": "A ranked backlog, a sprint everyone believes in, and a burndown that draws itself.",
+  "minutes": 6,
+  "steps": [
+   {
+    "text": "Make a board from the sprint template. It has a backlog, story points and statuses.",
+    "href": "/boards",
+    "shot": "sprint-1.webp"
+   },
+   {
+    "text": "Write stories into the backlog and give them points.",
+    "shot": "sprint-2.webp"
+   },
+   {
+    "text": "Work from the kanban view. Limits per column show where work piles up.",
+    "shot": "sprint-3.webp"
+   }
+  ]
+ },
+ {
+  "id": "request-intake",
+  "group": "Delivering",
+  "title": "Collect requests with a form",
+  "who": "any team that gets requests",
+  "needs": "work",
+  "result": "Requests arrive complete, land on one board, and nobody has to retype an email.",
+  "minutes": 5,
+  "steps": [
+   {
+    "text": "Make a board for the requests. Support tickets is a good start.",
+    "href": "/boards",
+    "shot": "request-intake-1.webp"
+   },
+   {
+    "text": "Add a form view. Each question fills a column.",
+    "shot": "request-intake-2.webp"
+   },
+   {
+    "text": "Share the link or put the form on your website. Answers become items, and an automation can assign them in turn.",
+    "shot": "request-intake-3.webp"
+   }
+  ]
+ },
+ {
+  "id": "retainer",
+  "group": "Delivering",
+  "title": "Run a monthly retainer",
+  "who": "account managers",
+  "needs": "finance",
+  "result": "Hours used, left and carried over are always clear, and the invoice drafts itself.",
+  "minutes": 3,
+  "steps": [
+   {
+    "text": "Retainers lists each agreement with what is used this period.",
+    "href": "/retainers",
+    "shot": "retainer-1.webp"
+   },
+   {
+    "text": "Open one for its periods and terms: fee, hours, what carries over and the rate for extra hours.",
+    "shot": "retainer-2.webp"
+   }
+  ]
+ },
+ {
+  "id": "bill-work",
+  "group": "Money",
+  "title": "Invoice the work you tracked",
+  "who": "project managers and finance",
+  "needs": "finance",
+  "result": "No hour or expense is forgotten or billed twice.",
+  "minutes": 3,
+  "steps": [
+   {
+    "text": "Choose “Invoice from work” and pick the project and dates. You see what is still unbilled.",
+    "href": "/invoices",
+    "shot": "bill-work-1.webp"
+   },
+   {
+    "text": "Check the draft. The hours in it are reserved, so nobody else can bill them.",
+    "shot": "bill-work-2.webp"
+   }
+  ]
+ },
+ {
+  "id": "get-paid",
+  "group": "Money",
+  "title": "Keep track of who still owes you",
+  "who": "owners and finance",
+  "needs": "finance",
+  "result": "Late invoices are chased, and part payments are booked properly.",
+  "minutes": 3,
+  "steps": [
+   {
+    "text": "Invoices shows what is open, late and paid. Filter to see only what needs you.",
+    "href": "/invoices",
+    "shot": "get-paid-1.webp"
+   },
+   {
+    "text": "Open an invoice to see payments and what is left. Record a payment, or send a reminder.",
+    "shot": "get-paid-2.webp"
+   },
+   {
+    "text": "The overdue report shows who to call, and can arrive by email every Monday.",
+    "href": "/reports",
+    "shot": "get-paid-3.webp"
+   }
+  ]
+ },
+ {
+  "id": "expense-approval",
+  "group": "Money",
+  "title": "Claim an expense and get it approved",
+  "who": "everyone",
+  "needs": "finance",
+  "result": "Receipts are attached, managers decide once, and billable costs reach the client’s invoice.",
+  "minutes": 2,
+  "steps": [
+   {
+    "text": "Add the expense with its receipt, and the project if the client pays for it.",
+    "href": "/expenses",
+    "shot": "expense-approval-1.webp"
+   },
+   {
+    "text": "Managers see what waits for them on Home and under Expenses. Approved costs marked billable are offered on the next invoice.",
+    "href": "/expenses",
+    "shot": "expense-approval-2.webp"
+   }
+  ]
+ },
+ {
+  "id": "supplier-costs",
+  "group": "Money",
+  "title": "Order from suppliers and keep the margin right",
+  "who": "project managers and finance",
+  "needs": "finance",
+  "result": "Outside costs count against the project from the day you order.",
+  "minutes": 3,
+  "steps": [
+   {
+    "text": "Under Purchasing, make a purchase order for the supplier and link it to the project.",
+    "href": "/purchasing",
+    "shot": "supplier-costs-1.webp"
+   },
+   {
+    "text": "Add the lines and send it. When the bill arrives, turn the order into a bill; both stay linked.",
+    "shot": "supplier-costs-2.webp"
+   }
+  ]
+ },
+ {
+  "id": "management-overview",
+  "group": "Knowing how it goes",
+  "title": "Build the page you look at every Monday",
+  "who": "owners and managers",
+  "needs": "work",
+  "result": "Sales, delivery and money on one page, always up to date.",
+  "minutes": 4,
+  "steps": [
+   {
+    "text": "Start a dashboard. The delivery, sales and finance ones come with their charts.",
+    "href": "/dashboards",
+    "shot": "management-overview-1.webp"
+   },
+   {
+    "text": "Arrange it by dragging. Click any figure to see the records behind it.",
+    "shot": "management-overview-2.webp"
+   },
+   {
+    "text": "Ready-made reports answer the usual questions. Open one, change it if you like, and add it to the dashboard or have it emailed.",
+    "href": "/reports",
+    "shot": "management-overview-3.webp"
+   }
+  ]
+ },
+ {
+  "id": "goals",
+  "group": "Knowing how it goes",
+  "title": "Set goals that measure themselves",
+  "who": "owners and teams",
+  "needs": "work",
+  "result": "Progress comes from your real figures, so a check-in takes a minute.",
+  "minutes": 4,
+  "steps": [
+   {
+    "text": "Add a goal with an owner and an end date.",
+    "href": "/goals",
+    "shot": "goals-1.webp"
+   },
+   {
+    "text": "Open it and add key results. Each can be updated by hand or follow a metric, such as invoiced income or finished items.",
+    "shot": "goals-2.webp"
+   }
+  ]
+ },
+ {
+  "id": "knowledge-base",
+  "group": "Knowing how it goes",
+  "title": "Write down how you work",
+  "who": "everyone",
+  "needs": "work",
+  "result": "Answers are in one place, next to the work they are about.",
+  "minutes": 3,
+  "steps": [
+   {
+    "text": "Docs is a tree of pages. Start one, or put a page inside another.",
+    "href": "/docs",
+    "shot": "knowledge-base-1.webp"
+   },
+   {
+    "text": "Write. Type / for headings, tables, files and videos, @ for people. Several people can comment, and older versions are kept.",
+    "shot": "knowledge-base-2.webp"
+   }
+  ]
+ },
+ {
+  "id": "bring-data",
+  "group": "Making it yours",
+  "title": "Move in from a spreadsheet or another tool",
+  "who": "admins",
+  "needs": "work",
+  "result": "Your data is here with the right types, and one click takes it back if it isn’t.",
+  "minutes": 10,
+  "steps": [
+   {
+    "text": "Choose where the data comes from, or drop a file.",
+    "href": "/import",
+    "shot": "bring-data-1.webp"
+   },
+   {
+    "text": "Say what the rows are, and check what each column becomes. Nothing is saved yet.",
+    "shot": "bring-data-2.webp"
+   },
+   {
+    "text": "Import. You see what was created, and anything that needs a look. If it isn’t right, undo the whole import and try again.",
+    "shot": "bring-data-3.webp"
+   }
+  ]
+ },
+ {
+  "id": "automate",
+  "group": "Making it yours",
+  "title": "Let routine steps happen by themselves",
+  "who": "anyone who runs a board",
+  "needs": "work",
+  "result": "Reminders and hand-overs happen on time without anybody thinking of them.",
+  "minutes": 4,
+  "steps": [
+   {
+    "text": "Browse the recipes. They cover status changes, dates, forms, approvals and money.",
+    "href": "/automations",
+    "shot": "automate-1.webp"
+   },
+   {
+    "text": "Or build your own: choose what starts it, add conditions, then the steps.",
+    "href": "/automations",
+    "shot": "automate-2.webp"
+   }
+  ]
+ },
+ {
+  "id": "own-fields",
+  "group": "Making it yours",
+  "title": "Add your own fields to companies, deals or projects",
+  "who": "admins",
+  "result": "The records hold what your business needs, in forms, lists, reports and the API at once.",
+  "minutes": 2,
+  "steps": [
+   {
+    "text": "Choose the record type and add a field.",
+    "href": "/settings/fields",
+    "shot": "own-fields-1.webp"
+   },
+   {
+    "text": "It is there straight away for everyone who may see the record.",
+    "shot": "own-fields-2.webp"
+   }
+  ]
+ },
+ {
+  "id": "own-record-types",
+  "group": "Making it yours",
+  "title": "Add a record type of your own",
+  "who": "admins",
+  "needs": "ontology",
+  "result": "Vehicles, venues, policies: your things get their own lists, links and reports.",
+  "minutes": 6,
+  "steps": [
+   {
+    "text": "The ontology shows every record type and how they connect.",
+    "href": "/ontology",
+    "shot": "own-record-types-1.webp"
+   },
+   {
+    "text": "Name the new type and give it properties. Boards can hold it, and links connect it to companies, projects or items.",
+    "shot": "own-record-types-2.webp"
+   }
+  ]
+ },
+ {
+  "id": "recruiting",
+  "group": "For other teams",
+  "title": "Hire someone",
+  "who": "hiring managers and HR",
+  "needs": "work",
+  "result": "Every candidate has a stage, an owner and a next step.",
+  "minutes": 4,
+  "steps": [
+   {
+    "text": "Create a board and choose the Recruiting template. Columns, statuses and views are ready.",
+    "href": "/boards",
+    "shot": "recruiting-1.webp"
+   },
+   {
+    "text": "Add candidates by hand or through an application form. Attach the CV and keep the interview notes on the item.",
+    "shot": "recruiting-2.webp"
+   }
+  ]
+ },
+ {
+  "id": "employee-onboarding",
+  "group": "For other teams",
+  "title": "Welcome a new colleague",
+  "who": "managers and HR",
+  "needs": "work",
+  "result": "Accounts, equipment and introductions are ready on day one.",
+  "minutes": 4,
+  "steps": [
+   {
+    "text": "Create a board and choose the Employee onboarding template. Columns, statuses and views are ready.",
+    "href": "/boards",
+    "shot": "employee-onboarding-1.webp"
+   },
+   {
+    "text": "Go through the list, give each step an owner, and copy the board for the next person.",
+    "shot": "employee-onboarding-2.webp"
+   }
+  ]
+ },
+ {
+  "id": "content-calendar",
+  "group": "For other teams",
+  "title": "Plan content",
+  "who": "marketing teams",
+  "needs": "work",
+  "result": "Ideas, drafts and publishing dates in one calendar.",
+  "minutes": 4,
+  "steps": [
+   {
+    "text": "Create a board and choose the Content calendar template. Columns, statuses and views are ready.",
+    "href": "/boards",
+    "shot": "content-calendar-1.webp"
+   },
+   {
+    "text": "Add ideas as they come. Status shows who writes and who approves; the calendar view shows what goes out when.",
+    "shot": "content-calendar-2.webp"
+   }
+  ]
+ },
+ {
+  "id": "campaign",
+  "group": "For other teams",
+  "title": "Run a marketing campaign",
+  "who": "marketing teams",
+  "needs": "work",
+  "result": "Channels, budget and tasks in one view.",
+  "minutes": 4,
+  "steps": [
+   {
+    "text": "Create a board and choose the Marketing campaign template. Columns, statuses and views are ready.",
+    "href": "/boards",
+    "shot": "campaign-1.webp"
+   },
+   {
+    "text": "Add the pieces of the campaign with their channel, budget and date.",
+    "shot": "campaign-2.webp"
+   }
+  ]
+ },
+ {
+  "id": "event",
+  "group": "For other teams",
+  "title": "Organise an event",
+  "who": "event teams",
+  "needs": "work",
+  "result": "Venue, suppliers and guests are on time and within budget.",
+  "minutes": 4,
+  "steps": [
+   {
+    "text": "Create a board and choose the Event plan template. Columns, statuses and views are ready.",
+    "href": "/boards",
+    "shot": "event-1.webp"
+   },
+   {
+    "text": "Add tasks and suppliers. Dates can depend on each other, so a late venue moves what follows.",
+    "shot": "event-2.webp"
+   }
+  ]
+ },
+ {
+  "id": "bug-tracker",
+  "group": "For other teams",
+  "title": "Track bugs",
+  "who": "software teams",
+  "needs": "work",
+  "result": "Reports are sorted by how much they hurt, and nobody loses one.",
+  "minutes": 4,
+  "steps": [
+   {
+    "text": "Create a board and choose the Bug tracker template. Columns, statuses and views are ready.",
+    "href": "/boards",
+    "shot": "bug-tracker-1.webp"
+   },
+   {
+    "text": "Add reports or collect them with a form. Sort by severity, assign, and link the fix.",
+    "shot": "bug-tracker-2.webp"
+   }
+  ]
+ },
+ {
+  "id": "inventory",
+  "group": "For other teams",
+  "title": "Keep stock",
+  "who": "studios, shops and workshops",
+  "needs": "work",
+  "result": "You reorder before something runs out.",
+  "minutes": 4,
+  "steps": [
+   {
+    "text": "Create a board and choose the Inventory template. Columns, statuses and views are ready.",
+    "href": "/boards",
+    "shot": "inventory-1.webp"
+   },
+   {
+    "text": "Keep amounts and reorder levels up to date. An automation can warn someone when a number drops too low.",
+    "shot": "inventory-2.webp"
+   }
+  ]
+ },
+ {
+  "id": "roadmap",
+  "group": "For other teams",
+  "title": "Decide what to build next",
+  "who": "product teams",
+  "needs": "work",
+  "result": "Ideas are scored the same way, so the discussion is about the work.",
+  "minutes": 4,
+  "steps": [
+   {
+    "text": "Create a board and choose the Product roadmap template. Columns, statuses and views are ready.",
+    "href": "/boards",
+    "shot": "roadmap-1.webp"
+   },
+   {
+    "text": "Collect ideas and score them. Sort by score to see what is worth doing first.",
+    "shot": "roadmap-2.webp"
+   }
+  ]
+ },
+ {
+  "id": "meetings",
+  "group": "For other teams",
+  "title": "Make meetings count",
+  "who": "everyone",
+  "needs": "work",
+  "result": "Agendas are known before, and actions have an owner after.",
+  "minutes": 4,
+  "steps": [
+   {
+    "text": "Create a board and choose the Meetings & actions template. Columns, statuses and views are ready.",
+    "href": "/boards",
+    "shot": "meetings-1.webp"
+   },
+   {
+    "text": "Write actions as items while you talk. They show up in each person’s My work.",
+    "shot": "meetings-2.webp"
+   }
+  ]
+ }
+]

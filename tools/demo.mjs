@@ -56,6 +56,8 @@ for (const { who, id } of [kai, priya]) for (const n of [-9, -8, -7, -2, -1]) aw
 await owner.add('expenses', { name: 'Stock photos', project_id: project.id, amount: 180, currency: 'EUR', date: day(-5), billable: true })
 const invoice = await owner.post('/invoices/from-work', { project_id: project.id, from: day(-30), to: day(-3), group_by: 'person', include_expenses: true })
 await owner.post(`/documents/${invoice.id}/send`, { silent: true }); await owner.post(`/documents/${invoice.id}/payments`, { amount: 1000, date: day(-1), method: 'bank', reference: 'Part payment' })
+const late = await owner.add('documents', { kind: 'invoice', title: 'Workshop photography', company_id: fennel.id, contact_id: contacts[1].id, currency: 'EUR', issue_date: day(-44), due_date: day(-14) })
+await owner.put(`/documents/${late.id}/lines`, [{ name: 'Photography, two days', quantity: 2, unit: 'day', unit_price: 640 }]); await owner.post(`/documents/${late.id}/send`, { silent: true })
 await owner.add('bookings', { user_id: kai.id, project_id: project.id, start_date: day(0), end_date: day(11), hours_per_day: 5 }); await owner.add('bookings', { user_id: priya.id, project_id: project.id, start_date: day(0), end_date: day(6), hours_per_day: 6 })
 await owner.add('retainers', { name: 'Fennel care plan', company_id: fennel.id, amount: 1500, hours: 12, currency: 'EUR', period: 'month', start_date: day(-60) })
 await owner.add('products', { name: 'Hosting', price: 49, unit: 'month' })

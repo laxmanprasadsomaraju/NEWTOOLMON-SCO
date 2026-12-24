@@ -74,7 +74,7 @@ tools/dev.sh
 tools/test.sh
 ```
 
-[Architecture](docs/ARCHITECTURE.md) · [API](docs/API.md) · [Frontend](docs/FRONTEND.md) · [Agreements](docs/AGREEMENTS.md) · [Feature graph](knowledge/graph.md) · [Reporting a vulnerability](SECURITY.md)
+[Use cases with pictures](docs/use-cases/README.md) · [Architecture](docs/ARCHITECTURE.md) · [API](docs/API.md) · [Frontend](docs/FRONTEND.md) · [Agreements](docs/AGREEMENTS.md) · [Feature graph](knowledge/graph.md) · [Reporting a vulnerability](SECURITY.md)
 
 `crates/server` (Rust, axum) owns the operational data. `apps/web` (Next.js) is the interface, with [Payload](https://payloadcms.com) for media, help, templates and branding.
 

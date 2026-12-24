@@ -26,7 +26,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
 /** Icon-only button; `label` is both tooltip and accessible name. */
 export const IconButton = forwardRef<HTMLButtonElement, ButtonProps & { label: string }>(function IconButton({ label, ...p }, ref) { return <Tip label={label}><Button ref={ref} size="icon" variant="ghost" aria-label={label} {...p} /></Tip> })
 export function Tip({ label, children, side }: { label: ReactNode; children: ReactNode; side?: 'top' | 'right' | 'bottom' | 'left' }) {
-  return <Tooltip.Root><Tooltip.Trigger asChild>{children}</Tooltip.Trigger><Tooltip.Portal><Tooltip.Content side={side} sideOffset={5} className="z-[70] max-w-72 rounded-md bg-ink px-2 py-1 text-xs text-surface shadow-2 animate-in">{label}</Tooltip.Content></Tooltip.Portal></Tooltip.Root>
+  return <Tooltip.Root><Tooltip.Trigger asChild onFocus={(e) => { if (!e.currentTarget.matches(':focus-visible')) e.preventDefault() /* opening a panel focuses its first button; that is no reason for a hint */ }}>{children}</Tooltip.Trigger><Tooltip.Portal><Tooltip.Content side={side} sideOffset={5} className="z-[70] max-w-72 rounded-md bg-ink px-2 py-1 text-xs text-surface shadow-2 animate-in">{label}</Tooltip.Content></Tooltip.Portal></Tooltip.Root>
 }
 export const Input = forwardRef<HTMLInputElement, ComponentProps<'input'>>(function Input({ className, ...p }, ref) { return <input ref={ref} className={cn('field', className)} {...p} /> })
 export const Textarea = forwardRef<HTMLTextAreaElement, ComponentProps<'textarea'>>(function Textarea({ className, ...p }, ref) { return <textarea ref={ref} rows={3} className={cn('field h-auto py-2', className)} {...p} /> })

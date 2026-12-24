@@ -53,7 +53,7 @@ fn here() -> Option<Origin> { ORIGIN.try_with(|o| o.get().cloned()).ok().flatten
 /// An organisation's rules as `org_gate()` returns them.
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct Policy {
-    ip_ranges: Vec<String>, session_hours: Option<i64>, idle_minutes: Option<i64>, pub token_max_days: Option<i64>,
+    ip_ranges: Vec<String>, pub session_hours: Option<i64>, idle_minutes: Option<i64>, pub token_max_days: Option<i64>,
     tokens: String, links: String, guests: String, exports: String,
     /// Single sign-on is on; this person may not sign in any other way.
     pub sso: bool, pub must_sso: bool,

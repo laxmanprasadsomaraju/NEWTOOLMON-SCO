@@ -3089,7 +3089,6 @@ dependencies = [
  "rand 0.8.8",
  "regex",
  "reqwest",
- "rsa 0.10.0",
  "rust_decimal",
  "rust_xlsxwriter",
  "serde",

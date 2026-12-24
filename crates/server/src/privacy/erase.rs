@@ -48,6 +48,9 @@ pub async fn erase(tx: &mut Tx, p: &Person) -> Result<Report> {
     history(tx, &pass, &p.contacts, &mut out).await?;
     references(tx, &pass, &mut out).await?;
     super::mirror::erase(tx, p, &mut out).await?;
+    let n = crate::security::log::erase(tx, &p.users, &p.contacts, &p.emails).await?;
+    if n > 0 { out.goes.push(Goes { what: "Security log", how: "emptied; the entries themselves stay", count: n }); }
+    sqlx::query("update sso_connections set test = null where exists (select 1 from unnest($1::text[]) e where strpos(lower(test::text), e) > 0)").bind(&p.emails).execute(&mut *tx.c).await?;
     accounts(tx, p, &mut out).await?;
     sqlx::query("select set_config('app.privacy', '', true), set_config('app.erase', '', true)").execute(&mut *tx.c).await?;
     Ok(out)
@@ -172,7 +175,7 @@ async fn accounts(tx: &mut Tx, p: &Person, out: &mut Report) -> Result<()> {
     sqlx::query("select set_config('app.system', 'on', true)").execute(&mut *tx.c).await?;
     for u in &p.users {
         let mut used = false;
-        for t in MAP.iter().filter(|t| !matches!(t.name, "users" | "sessions" | "api_tokens" | "password_resets")) {
+        for t in MAP.iter().filter(|t| !matches!(t.name, "users" | "sessions" | "api_tokens" | "password_resets" | "passkeys" | "auth_ceremonies")) {
             let cols: Vec<String> = cat.cols(t).iter().filter(|c| matches!(c.1, K::Who | K::User)).map(|c| format!("t.{} = $1", c.0)).collect();
             if !cols.is_empty() { used |= sqlx::query_scalar::<_, bool>(&format!("select exists(select 1 from {} t where {})", t.name, cols.join(" or "))).bind(u).fetch_one(&mut *tx.c).await?; }
         }

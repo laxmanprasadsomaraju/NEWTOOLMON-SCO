@@ -18,6 +18,7 @@ services:
       PROXY_SECRET: ${PROXY_SECRET:?set PROXY_SECRET in .env}
       OPEN_SIGNUP: ${OPEN_SIGNUP:-false}
       SECRET_KEY: ${SECRET_KEY:-}
+      SSO_PRIVATE_HOSTS: ${SSO_PRIVATE_HOSTS:-}
       SMTP_URL: ${SMTP_URL:-}
       MAIL_FROM: ${MAIL_FROM:-keystead@localhost}
     volumes: [files:/data]
@@ -34,4 +35,41 @@ services:
       OPEN_SIGNUP: ${OPEN_SIGNUP:-false}
     ports: ["${PORT:-3000}:3000"]
     volumes: [media:/data]
+
+  # Optional: a sign-in server of your own, started with `docker compose --profile sso up -d`. See docs/SELF-HOSTING.md.
+  # Nothing above depends on it. It is one OpenID Connect provider like any other, and speaks SAML and LDAP for you.
+  keycloak-db:
+    profiles: [sso]
+    image: postgres:16-alpine
+    restart: "no"
+    depends_on: { db: { condition: service_healthy } }
+    environment: { PGPASSWORD: "${POSTGRES_PASSWORD}", KEYCLOAK_DB_PASSWORD: "${KEYCLOAK_DB_PASSWORD:-}" }
+    volumes: [./deploy/keycloak-db.sh:/keycloak-db.sh:ro]
+    entrypoint: ["sh", "/keycloak-db.sh"]
+  keycloak:
+    profiles: [sso]
+    image: quay.io/keycloak/keycloak:26.8.4
+    restart: unless-stopped
+    depends_on: { keycloak-db: { condition: service_completed_successfully } }
+    entrypoint: ["/bin/bash", "/opt/keystead/keycloak-start.sh"]
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://db/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-}
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-}
+      # The one address both people's browsers and the engine use
+      KC_HOSTNAME: ${KEYCLOAK_URL:-}
+      KC_HTTP_ENABLED: "true"
+      KC_HTTP_PORT: ${KEYCLOAK_PORT:-8180}
+      KC_PROXY_HEADERS: xforwarded
+      KC_HEALTH_ENABLED: "true"
+      KEYSTEAD_CLIENT_SECRET: ${KEYCLOAK_CLIENT_SECRET:-}
+      KEYSTEAD_URL: ${PUBLIC_URL:-http://localhost:3000}
+    volumes: [./deploy/keycloak-realm.json:/opt/keycloak/data/import/keystead-realm.json:ro, ./deploy/keycloak-start.sh:/opt/keystead/keycloak-start.sh:ro]
+    networks: { default: { aliases: [sso.localhost] } }
+    # Only this machine reaches the port; put your TLS proxy in front for everyone else.
+    ports: ["127.0.0.1:${KEYCLOAK_PORT:-8180}:${KEYCLOAK_PORT:-8180}"]
+    healthcheck: { test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q 200 <&3"], interval: 10s, timeout: 5s, retries: 30, start_period: 60s }
 volumes: { db: {}, files: {}, media: {} }

@@ -86,7 +86,7 @@ pub enum Via { Token, Password, Passkey, /** The organisation's own provider. Go
 
 /// The authenticated caller. Extracting it is what makes a route private.
 #[derive(Clone)]
-pub struct Ctx { pub app: App, pub who: Who, pub user: Uuid, pub session: Option<String>, pub via: Via, pub client: Client, pub policy: Arc<Policy> }
+pub struct Ctx { pub app: App, pub who: Who, pub user: Uuid, pub session: Option<String>, pub via: Via, pub client: Client, pub policy: Arc<Policy>, pub require_2fa: bool }
 impl Ctx {
     pub async fn tx(&self) -> Result<Tx> { Tx::begin(&self.app.pool, self.who.clone()).await }
     /// Does the organisation's policy let this person make `tokens`, `links`, `guests` or `exports`?
@@ -124,6 +124,7 @@ impl<S> FromRequestParts<S> for Ctx where App: FromRef<S>, S: Send + Sync {
                   and m.org_id = t.org_id and m.user_id = t.user_id and m.active returning {SEAT}, t.scope as kind, t.name, extract(epoch from now() - t.created_at)::float8 as age, 0::float8 as idle"))
                 .bind(hash_token(&t)).fetch_optional(&app.pool).await?;
             let s = seat.ok_or(Error::Unauthorized)?;
+            s.gate.may("tokens", &s.role)?;
             // A limit on how long tokens live counts for those made before it was set, too.
             if s.gate.token_max_days.is_some_and(|d| s.age > d as f64 * 86400.0) { return Err(Error::Unauthorized); }
             // MCP is always POSTed; its tools re-enter the router with the real method, which is checked there.
@@ -163,6 +164,6 @@ impl<S> FromRequestParts<S> for Ctx where App: FromRef<S>, S: Send + Sync {
         if needs_2fa && !crate::platform::account::allowed_without_2fa(path) { return Err(Error::Forbidden("Your organisation requires two-factor authentication. Set it up to continue.".into())); }
         crate::security::remember(&client, (via == Via::Token).then_some(seat.name.as_str()));
         let source = if via == Via::Token { "api" } else { "user" };
-        Ok(Ctx { app, user: seat.user_id, session, via, client, policy: Arc::new(seat.gate.0), who: Who { org: seat.org_id, user: Some(seat.user_id), role: seat.role, grants: seat.grants, source, depth: 0, system: false, reach: Reach { kind: seat.reach, companies: seat.reach_companies, projects: seat.reach_projects } } })
+        Ok(Ctx { app, user: seat.user_id, session, via, client, policy: Arc::new(seat.gate.0), require_2fa: seat.require_2fa, who: Who { org: seat.org_id, user: Some(seat.user_id), role: seat.role, grants: seat.grants, source, depth: 0, system: false, reach: Reach { kind: seat.reach, companies: seat.reach_companies, projects: seat.reach_projects } } })
     }
 }

@@ -59,7 +59,7 @@ struct Out(App);
 impl lib::Http for Out {
     async fn send(&self, r: lib::HttpRequest) -> lib::Result<lib::HttpResponse> {
         let method = reqwest::Method::from_bytes(r.method.as_bytes()).map_err(|e| lib::Error::Network(e.to_string()))?;
-        let q = egress::Req { method, url: local(&self.0, r.url), headers: r.headers, body: Some(r.body).filter(|b| !b.is_empty()), timeout: std::time::Duration::from_secs(20), max_bytes: r.max_response };
+        let q = egress::Req { method, url: local(&self.0, r.url), headers: r.headers, body: Some(r.body).filter(|b| !b.is_empty()), timeout: std::time::Duration::from_secs(20), max_bytes: r.max_response, sign_in: false };
         egress::send(&self.0, q).await.map(|r| lib::HttpResponse { status: r.status, body: r.body }).map_err(|e| lib::Error::Network(e.to_string()))
     }
 }

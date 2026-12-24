@@ -5,6 +5,8 @@ select set_config('app.system', 'on', true);
 alter table users
   -- Somebody read mail sent to this address. Registration alone proves nothing, so an unproven account is never handed to a provider's word.
   add column email_verified_at timestamptz,
+  -- A reset link was opened. With a second step on, that alone isn't proof: see `auth::login`.
+  add column email_read_at timestamptz,
   add column has_passkey boolean not null default false,
   add column mfa boolean generated always as (totp_enabled or has_passkey) stored;
 -- A session that came from an organisation's provider is good for that organisation only: its admins decide who the provider says you are.
@@ -93,13 +95,20 @@ begin
 create trigger log_guard before update or delete on security_log for each row execute function log_guard();
 create trigger log_keep before truncate on security_log for each statement execute function log_guard();
 
--- Everything about an organisation's rules that has to be known before a request may go on. Runs for callers who have no organisation yet.
-create function org_gate(o uuid, u uuid) returns jsonb language sql stable set "app.system" = 'on' as $$
+-- Everything about an organisation's rules that has to be known before a request may go on. Runs for callers who have no organisation yet, so it looks
+-- across all of them for a moment and answers for one.
+create function org_gate(o uuid, u uuid) returns jsonb language plpgsql as $$
+declare was text := current_setting('app.system', true); r jsonb; begin
+  perform set_config('app.system', 'on', true);
   select jsonb_build_object('ip_ranges', coalesce(s.ip_ranges, '{}'), 'session_hours', s.session_hours, 'idle_minutes', s.idle_minutes, 'token_max_days', s.token_max_days,
     'tokens', coalesce(s.tokens, 'anyone'), 'links', coalesce(s.links, 'anyone'), 'guests', coalesce(s.guests, 'anyone'), 'exports', coalesce(s.exports, 'anyone'),
     'sso', c.enabled is true, 'must_sso', c.enabled is true and m.role <> 'guest' and (c.required = 'everyone' or (c.required = 'domains' and exists (
       select 1 from org_domains d join users p on p.id = u where d.org_id = o and d.verified_at is not null and d.domain = lower(split_part(p.email, '@', 2))))))
-  from (select 1) one left join org_security s on s.org_id = o left join sso_connections c on c.org_id = o left join memberships m on m.org_id = o and m.user_id = u $$;
+  into r from (select 1) one left join org_security s on s.org_id = o left join sso_connections c on c.org_id = o left join memberships m on m.org_id = o and m.user_id = u;
+  perform set_config('app.system', coalesce(was, ''), true); return r; end $$;
 -- Passwords are shared by all of a person's organisations, so the strictest rule counts.
-create function password_floor(u uuid) returns int language sql stable set "app.system" = 'on' as $$
-  select coalesce(max(s.password_min), 10) from memberships m join org_security s on s.org_id = m.org_id where m.user_id = u and m.active $$;
+create function password_floor(u uuid) returns int language plpgsql as $$
+declare was text := current_setting('app.system', true); r int; begin
+  perform set_config('app.system', 'on', true);
+  select coalesce(max(s.password_min), 10) into r from memberships m join org_security s on s.org_id = m.org_id where m.user_id = u and m.active;
+  perform set_config('app.system', coalesce(was, ''), true); return r; end $$;

@@ -6,6 +6,13 @@ async fn main() -> anyhow::Result<()> {
     let cfg = Config::from_env()?;
     let bind = cfg.bind.clone();
     let app = connect(cfg).await?;
+    // `keystead-server unlock <organisation>`: a way back in for owners who locked themselves out.
+    let mut args = std::env::args().skip(1);
+    match (args.next().as_deref(), args.next()) {
+        (Some("unlock"), Some(org)) => { println!("{}", keystead_server::security::unlock(&app, &org).await?); return Ok(()); }
+        (None, _) => {}
+        _ => anyhow::bail!("Usage: keystead-server [unlock <short name of the organisation>]"),
+    }
     spawn_workers(&app);
     let l = tokio::net::TcpListener::bind(&bind).await?;
     tracing::info!("listening on http://{bind}");

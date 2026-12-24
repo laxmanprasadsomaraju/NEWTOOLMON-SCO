@@ -51,5 +51,4 @@ lettre = { version = "0.11", default-features = false, features = ["builder", "p
 
 [dev-dependencies]
 p256 = { version = "0.14", features = ["ecdsa"] }
-rsa = "0.10"
 serde_cbor_2 = "0.13"

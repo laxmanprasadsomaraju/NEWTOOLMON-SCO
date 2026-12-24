@@ -9,7 +9,6 @@ import { useFields } from '@/lib/fields'
 import { useRows } from '@/lib/rows'
 import { choose, chosenFor, isSet, PERIODS, USUAL, type Control, type DashFilters } from '@/lib/widgets'
 import { MultiSelect } from '@/components/filter-builder'
-import { TagInput } from '@/components/records'
 import { Avatar, Button, Checkbox, Dialog, FormField, IconButton, Input, OptionList, Popover, Select } from '@/components/ui'
 
 /** Several records of one kind, found by typing. */
@@ -24,7 +23,12 @@ function Choice({ c, value, onChange }: { c: Control; value: string[]; onChange:
   if (c.kind === 'person') return <MultiSelect data-action="dashboards.filters.people" label={c.label} placeholder={c.key === 'people' ? 'Anyone' : `Any ${c.label.toLowerCase()}`} className="h-7.5! w-36" value={value} onChange={onChange} options={[{ value: 'me', label: 'Me' }, ...members.map((m) => ({ value: m.user_id, label: m.name, icon: <Avatar name={m.name} src={m.avatar_url} color={m.color} size={20} /> }))]} />
   if (c.key === 'project' && c.kind === 'record') return <RefMulti data-action="dashboards.filters.project" of={c.of!} label={c.label} value={value} onChange={onChange} />
   if (c.kind === 'record') return <RefMulti data-action="dashboards.filters.record" data-item={c.key} of={c.of!} label={c.label} value={value} onChange={onChange} />
-  return f?.options ? <MultiSelect data-action="dashboards.filters.choice" label={c.label} placeholder={`Any ${c.label.toLowerCase()}`} className="h-7.5! w-36" value={value} onChange={onChange} options={f.options} /> : <div className="w-44" aria-label={c.label}><TagInput value={value} onChange={onChange} /></div>
+  return f?.options ? <MultiSelect data-action="dashboards.filters.choice" label={c.label} placeholder={`Any ${c.label.toLowerCase()}`} className="h-7.5! w-36" value={value} onChange={onChange} options={f.options} /> : <Values c={c} value={value} onChange={onChange} />
+}
+/** The values a field really has, most used first. */
+function Values({ c, value, onChange }: { c: Control; value: string[]; onChange: (v: string[]) => void }) {
+  const q = useQuery({ queryKey: ['query', 'values', c.source, c.field], staleTime: 300_000, enabled: !!c.source && !!c.field, queryFn: () => api.post<{ rows: Record<string, unknown>[] }>('/query', { source: c.source, measure: { agg: 'count' }, group_by: [{ field: c.field }], limit: 200 }) }), options = (q.data?.rows ?? []).flatMap((r) => { const v = r[c.field!]; return v === null || v === undefined || v === '' ? [] : [{ value: String(v), label: String(r[`${c.field}_label`] ?? v) }] })
+  return <MultiSelect data-action="dashboards.filters.value" label={c.label} placeholder={`Any ${c.label.toLowerCase()}`} className="h-7.5! w-36" value={value} onChange={onChange} options={[...options, ...value.filter((v) => !options.some((o) => o.value === v)).map((v) => ({ value: v, label: v }))]} />
 }
 /** The filters of a page of figures. Everything chosen is visible, also what was clicked in a chart. */
 export function FilterBar({ value: f, onChange, controls = USUAL, end }: { value: DashFilters; onChange: (f: DashFilters) => void; controls?: Control[]; end?: React.ReactNode }) {

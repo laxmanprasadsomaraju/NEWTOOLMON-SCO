@@ -118,3 +118,12 @@ async fn ready_made_dashboards_leave_no_holes() {
         assert!(free.values().all(|f| *f == 0), "{}: {free:?}", g["key"]); assert_eq!(free.keys().copied().collect::<Vec<_>>(), (0..free.len() as i64).collect::<Vec<_>>());
     }
 }
+
+#[tokio::test]
+async fn a_funnel_follows_the_stages_and_notes_need_no_title() {
+    let t = boot().await; let stages = t.get("/r/deal_stages?sort=position&limit=50").await["data"].as_array().unwrap().clone(); let (a, b) = (stages[0]["id"].clone(), stages[1]["id"].clone());
+    for (n, s) in [("one", &b), ("two", &b), ("three", &a)] { t.post("/r/deals", json!({"name": n, "stage_id": s})).await; }
+    let v = t.post("/dashboards/preview", json!({"type": "funnel", "settings": {"query": {"source": "deals", "measure": "count", "group_by": ["stage_id"]}}})).await; assert_eq!(v["data"]["rows"].as_array().unwrap().iter().map(|r| r["stage_id"].clone()).collect::<Vec<_>>(), [a, b]);
+    let d = t.post("/dashboards/build", json!({"name": "Notes", "widgets": [{"type": "text", "settings": {"text": "# Sales"}}]})).await; assert_eq!(t.get(&format!("/dashboards/{}/definition", biz::id(&d))).await["widgets"][0]["title"].as_str().unwrap_or_default(), "");
+    let c = t.req(Method::POST, "/query/drill", json!({"query": {"source": "deals", "measure": {"agg": "count"}}, "columns": ["name", "tags"], "format": "csv"})).await; assert_eq!(c.0, 200); assert!(!c.1.to_string().contains("[]"), "{}", c.1);
+}

@@ -1195,6 +1195,7 @@
 {"id":"dashboards.filters.record","kind":"choice","label":"","pages":["/dashboards/[id]","/dashboards/gallery","/dashboards/gallery/[key]","/reports/new","/reports/ready/[id]","/reports/saved/[id]"]},
 {"id":"dashboards.filters.remove-selection","kind":"button","label":"Stop filtering by","pages":["/dashboards/[id]","/dashboards/gallery","/dashboards/gallery/[key]","/reports/new","/reports/ready/[id]","/reports/saved/[id]"]},
 {"id":"dashboards.filters.to","kind":"field","label":"To","pages":["/dashboards/[id]","/dashboards/gallery","/dashboards/gallery/[key]","/reports/new","/reports/ready/[id]","/reports/saved/[id]"]},
+{"id":"dashboards.filters.value","kind":"choice","label":"Any","pages":["/dashboards/[id]","/dashboards/gallery","/dashboards/gallery/[key]","/reports/new","/reports/ready/[id]","/reports/saved/[id]"]},
 {"id":"dashboards.gallery.area","kind":"button","label":"All","pages":["/dashboards/gallery","/dashboards/gallery/[key]"]},
 {"id":"dashboards.gallery.persona","kind":"choice","label":"For whom","pages":["/dashboards/gallery","/dashboards/gallery/[key]"]},
 {"id":"dashboards.gallery.search","kind":"field","label":"Find a dashboard","pages":["/dashboards/gallery","/dashboards/gallery/[key]"]},

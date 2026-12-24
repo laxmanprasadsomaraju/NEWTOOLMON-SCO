@@ -101,7 +101,7 @@ pub fn answer(v: Value, ask: &Ask, name: &str) -> Result<Response> {
     match ask.format.as_deref() {
         None | Some("json") => Ok(Json(v).into_response()),
         Some("csv") => {
-            let label = |r: &Value, k: &str| { let l = &r[format!("{k}_label")]; if l.is_null() { r[k].clone() } else { l.clone() } };
+            let label = |r: &Value, k: &str| { let l = &r[format!("{k}_label")]; if l.is_null() { if r[k].as_array().is_some_and(Vec::is_empty) { Value::Null } else { r[k].clone() } } else { l.clone() } };
             let rows: Vec<Value> = v["rows"].as_array().into_iter().flatten().map(|r| Value::Object(v["columns"].as_array().into_iter().flatten().filter_map(|c| c["key"].as_str()).map(|k| (k.to_string(), label(r, k))).collect())).collect();
             Ok(crate::business::reports::csv_response(name, &json!({"columns": v["columns"], "rows": rows})))
         }

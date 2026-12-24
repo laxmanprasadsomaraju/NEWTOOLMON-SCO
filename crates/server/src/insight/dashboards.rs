@@ -158,7 +158,7 @@ async fn check(tx: &mut Tx, spec: &Value) -> Result<Checked> {
             if let Err(e) = answer(tx, kd, &s, &json!({}), spec.get("filters").filter(|f| f.is_array()).unwrap_or(&usual()), true, &Value::Null).await { if e.parts().0.is_server_error() { return Err(e); } sqlx::query("rollback to savepoint trying").execute(&mut *tx.c).await?; r.say(format!("{at}.settings"), e.parts().2); }
         }
         let size = |k: &str, d: i64, hi: i64| w[k].as_i64().unwrap_or(d).clamp(1, hi);
-        widgets.push(json!({"type": t, "title": w["title"].as_str().unwrap_or(kd.label), "settings": s, "x": w["x"], "y": w["y"], "w": size("w", kd.w, 12), "h": size("h", kd.h, 40)}));
+        widgets.push(json!({"type": t, "title": w["title"].as_str().unwrap_or(if kd.shape == Text { "" } else { kd.label }), "settings": s, "x": w["x"], "y": w["y"], "w": size("w", kd.w, 12), "h": size("h", kd.h, 40)}));
     }
     place(&mut widgets); Ok(Checked { head, widgets, problems: r.found })
 }
@@ -297,6 +297,10 @@ async fn answer(tx: &mut Tx, k: &Kind, s: &Map<String, Value>, f: &Value, contro
     }
     let mut data = saved::table(tx, &settings, with.clone(), span, &who).await?;
     if let Some(c) = s.get("report").and_then(|r| r["column"].as_str()) { let all: Vec<&str> = data["columns"].as_array().into_iter().flatten().filter_map(|c| c["key"].as_str()).collect(); if !all.contains(&c) { return bad(format!("This report has no column `{c}`. Choose from {}", all.join(", "))); } }
+    // A funnel goes in the order of the stages, not from the fullest one down.
+    if k.key == "funnel" && settings["query"]["group_by"][0]["field"] == "stage_id" && let Some(rows) = data["rows"].as_array_mut() {
+        let order: Vec<String> = sqlx::query_scalar("select id::text from deal_stages order by pipeline_id, position").fetch_all(&mut *tx.c).await?; rows.sort_by_key(|r| r["stage_id"].as_str().and_then(|s| order.iter().position(|o| o == s)).unwrap_or(usize::MAX));
+    }
     for x in ["second", "third"] { if let Some(m) = s.get(x) { let mut t = settings.clone(); t["query"]["measure"] = m["measure"].clone(); if m["filter"].is_object() { t["query"]["filter"] = super::drill::both(&t["query"]["filter"], &m["filter"]); } data[x] = saved::table(tx, &t, with.clone(), span, &who).await?["rows"].take(); } }
     let mut out = json!({"filters": used, "left_out": left}); let yes = |k: &str| !trying && s.get(k) == Some(&json!(true));
     // The same number of days just before, for "compared with".

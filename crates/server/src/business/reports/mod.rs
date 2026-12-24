@@ -1,8 +1,8 @@
 //! Reports: each is one SQL query plus a description of its columns. All money is in the organisation's currency.
-mod money; mod sales; pub mod targets; mod work;
+mod drill; mod money; mod sales; pub mod targets; mod work;
 use super::util::*;
 use crate::{ctx::{App, Ctx, Tx}, error::{Error, Result, bad, field, not_found}};
-use axum::{Json, Router, extract::{Path, Query}, http::header, response::{IntoResponse, Response}, routing::get};
+use axum::{Json, Router, extract::{Path, Query}, http::header, response::{IntoResponse, Response}, routing::{get, post}};
 use chrono::{Datelike, Days, Months, NaiveDate};
 use keystead_core::{caps::{Access, Module}, money as calc};
 use rust_decimal::Decimal;
@@ -10,7 +10,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
-pub fn routes() -> Router<App> { Router::new().route("/reports", get(index_h)).route("/reports/{name}", get(report_h)) }
+pub fn routes() -> Router<App> { Router::new().route("/reports", get(index_h)).route("/reports/{name}", get(report_h)).route("/reports/{name}/drill", post(drill::drill_h)) }
 
 #[derive(Clone, Copy, PartialEq)] enum Need { /** Finance readers and managers. */ Money, /** Anyone in sales. */ Sales, /** Everyone, but only managers see others. */ Own }
 #[derive(Clone, Copy)] enum Span { Month, Year, Around, Ahead, Any }
@@ -39,13 +39,14 @@ const DEFS: &[Def] = &[
 pub struct Params { from: Option<NaiveDate>, to: Option<NaiveDate>, week_start: i32, group: &'static str, project: Option<Uuid>, company: Option<Uuid>, user: Option<Uuid>, /** The caller may see rates and margins. */ money: bool }
 
 type Col = (&'static str, &'static str, &'static str);
+#[derive(Default)]
 pub struct Report {
     cols: Vec<Col>, rows: Vec<Value>,
     /// Columns that add up.
     sum: &'static [&'static str],
     /// Percentages of totals: (column, part, whole).
     ratio: &'static [(&'static str, &'static str, &'static str)],
-    chart: Value,
+    chart: Value, totals: Value,
 }
 fn chart(kind: &str, x: &str, series: &[(&str, &str)]) -> Value { json!({"type": kind, "x": x, "series": series.iter().map(|(k, l)| json!({"key": k, "label": l})).collect::<Vec<_>>()}) }
 /// Heading of the grouping column.
@@ -60,7 +61,7 @@ async fn index_h(ctx: Ctx) -> Result<Json<Value>> {
     Ok(Json(json!(DEFS.iter().filter(|d| may(&tx, d.need)).map(|d| json!({"name": d.name, "title": d.title, "group_bys": d.groups})).collect::<Vec<_>>())))
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Default, Clone, Deserialize)] #[serde(default)]
 pub struct Q { from: Option<NaiveDate>, to: Option<NaiveDate>, group_by: Option<String>, project_id: Option<Uuid>, company_id: Option<Uuid>, user_id: Option<Uuid>, format: Option<String> }
 
 impl Q { pub fn of(span: Option<(NaiveDate, NaiveDate)>, group_by: Option<&str>, project_id: Option<Uuid>, user_id: Option<Uuid>) -> Q { Q { from: span.map(|s| s.0), to: span.map(|s| s.1), group_by: group_by.map(Into::into), project_id, user_id, ..Default::default() } } }
@@ -69,10 +70,13 @@ async fn report_h(ctx: Ctx, Path(name): Path<String>, Query(q): Query<Q>) -> Res
     let csv = match q.format.as_deref() { None | Some("json") => false, Some("csv") => true, _ => return field("format", "Use json or csv") };
     let v = build(&mut tx, &name, q).await?;
     if !csv { return Ok(Json(v).into_response()); }
-    Ok(([(header::CONTENT_TYPE, "text/csv; charset=utf-8".to_string()), (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{name}.csv\""))], to_csv(&v)).into_response())
+    Ok(csv_response(&name, &v))
 }
+/// Rows and columns as a spreadsheet that is safe to open.
+pub(crate) fn csv_response(name: &str, v: &Value) -> Response { ([(header::CONTENT_TYPE, "text/csv; charset=utf-8".to_string()), (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{name}.csv\""))], to_csv(v)).into_response() }
 
-pub async fn build(tx: &mut Tx, name: &str, q: Q) -> Result<Value> {
+/// The report that was asked for with its defaults filled in, refused when the reader may not see it.
+async fn params(tx: &mut Tx, name: &str, q: Q) -> Result<(&'static Def, Params, Org)> {
     let d = DEFS.iter().find(|d| d.name == name).ok_or_else(|| not_found(&format!("Report `{name}`")))?;
     if !may(tx, d.need) { return Err(Error::Forbidden("You don't have access to this report".into())); }
     let group = match q.group_by.as_deref().filter(|g| !g.is_empty()) { None => d.groups[0], Some(g) => match d.groups.iter().find(|x| **x == g) { Some(g) => g, None => return field("group_by", format!("Group by {}", d.groups.join(", "))) } };
@@ -91,21 +95,33 @@ pub async fn build(tx: &mut Tx, name: &str, q: Q) -> Result<Value> {
     if let (Some(f), Some(t)) = (from, to) { if t < f { return field("to", "The end can't be before the start"); }
         if (t - f).num_days() > 3700 { return bad("Choose a period of up to ten years"); } }
     let p = Params { from, to, week_start: o.week_start, group, project: q.project_id, company: q.company_id, user, money };
-    let r = match name {
-        "utilization" => work::utilization(tx, &p).await, "team-performance" => work::team(tx, &p).await, "time" => work::time(tx, &p).await, "billable" => work::billable(tx, &p).await,
-        "profitability" => money::profitability(tx, &p).await, "wip" => money::wip(tx, &p).await, "quoted-vs-actual" => money::quoted(tx, &p).await, "revenue-recognition" => money::recognition(tx, &p).await,
-        "revenue-forecast" => money::forecast(tx, &p).await, "receivables-aging" => money::aging(tx, &p).await, "cash-flow" => money::cash(tx, &p).await, "supplier-costs" => money::suppliers(tx, &p).await, "detailed-financial" => money::detailed(tx, &p).await,
-        "targets" => targets::report(tx, &p).await, "sales-pipeline" => sales::pipeline(tx, &p).await, _ => sales::performance(tx, &p).await,
+    Ok((d, p, o))
+}
+async fn compute(tx: &mut Tx, name: &str, p: &Params) -> Result<Report> {
+    let mut r = match name {
+        "utilization" => work::utilization(tx, p).await, "team-performance" => work::team(tx, p).await, "time" => work::time(tx, p).await, "billable" => work::billable(tx, p).await,
+        "profitability" => money::profitability(tx, p).await, "wip" => money::wip(tx, p).await, "quoted-vs-actual" => money::quoted(tx, p).await, "revenue-recognition" => money::recognition(tx, p).await,
+        "revenue-forecast" => money::forecast(tx, p).await, "receivables-aging" => money::aging(tx, p).await, "cash-flow" => money::cash(tx, p).await, "supplier-costs" => money::suppliers(tx, p).await, "detailed-financial" => money::detailed(tx, p).await,
+        "targets" => targets::report(tx, p).await, "sales-pipeline" => sales::pipeline(tx, p).await, _ => sales::performance(tx, p).await,
     }?;
+    r.totals = totals(&r);
+    // Exact figures behind rounded ones, only there so that totals don't add up the roundings.
+    for row in &mut r.rows { if let Some(m) = row.as_object_mut() { m.retain(|k, _| !k.starts_with('_')); } }
+    Ok(r)
+}
+
+pub async fn build(tx: &mut Tx, name: &str, q: Q) -> Result<Value> {
+    let (d, p, o) = params(tx, name, q).await?; let r = compute(tx, name, &p).await?;
     let unknown: Vec<String> = sqlx::query_scalar("select distinct currency from (select currency from deals where deleted_at is null union select currency from projects where deleted_at is null union select currency from retainers where deleted_at is null) c where currency is not null and fx_rate(currency, org_today()) is null order by 1").fetch_all(&mut *tx.c).await?;
     let warnings: Vec<String> = if d.need == Need::Own { vec![] } else { unknown.iter().map(|c| format!("There is no exchange rate for {c}, so those amounts are counted one to one")).collect() };
-    Ok(json!({"name": d.name, "title": d.title, "from": from, "to": to, "group_by": group, "group_bys": d.groups, "currency": o.base, "columns": r.cols.iter().map(|(k, l, f)| json!({"key": k, "label": l, "format": f})).collect::<Vec<_>>(), "totals": totals(&r), "rows": r.rows, "chart": r.chart, "warnings": warnings}))
+    Ok(json!({"name": d.name, "title": d.title, "from": p.from, "to": p.to, "group_by": p.group, "group_bys": d.groups, "currency": o.base, "columns": r.cols.iter().map(|(k, l, f)| json!({"key": k, "label": l, "format": f, "drill": drill::opens(name, p.group, k)})).collect::<Vec<_>>(), "totals": r.totals, "rows": r.rows, "chart": r.chart, "warnings": warnings}))
 }
 
 fn totals(r: &Report) -> Value {
-    let of = |k: &str| r.rows.iter().filter_map(|row| dec(&row[k])).sum::<Decimal>();
+    let of = |k: &str| r.rows.iter().filter_map(|row| dec(&row[format!("_{k}")]).or_else(|| dec(&row[k]))).sum::<Decimal>();
+    let exact = |k: &str| r.rows.iter().any(|row| row.get(format!("_{k}")).is_some());
     let mut t = Map::new();
-    for k in r.sum { t.insert(k.to_string(), calc::json(of(k))); }
+    for k in r.sum { t.insert(k.to_string(), calc::json(if exact(k) { calc::round2(of(k)) } else { of(k) })); }
     for (k, part, whole) in r.ratio { let w = of(whole); t.insert(k.to_string(), if w.is_zero() { Value::Null } else { calc::json(calc::round2(of(part) / w * Decimal::ONE_HUNDRED)) }); }
     Value::Object(t)
 }

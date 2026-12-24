@@ -14,8 +14,10 @@ pub fn routes() -> Router<App> { Router::new().route("/query", post(query_h)) }
 #[derive(Debug, Clone, Deserialize)] pub struct Measure { pub agg: Agg, #[serde(default)] pub field: Option<String> }
 #[derive(Debug, Clone, Deserialize)] #[serde(untagged)] pub enum Group { Full { field: String, #[serde(default)] bucket: Option<String> }, Name(String) }
 #[derive(Debug, Clone, Deserialize)] #[serde(untagged)] pub enum Sort { Full { field: String, #[serde(default)] desc: bool }, Name(String) }
+/// One opened group: rows where the field, or its period, has exactly this value.
+#[derive(Debug, Clone, Deserialize)] pub struct Step { #[serde(alias = "by")] pub field: String, #[serde(default)] pub bucket: Option<String>, #[serde(default)] pub value: Value }
 #[derive(Debug, Clone, Deserialize)]
-pub struct Query { pub source: String, pub measure: Measure, #[serde(default)] pub group_by: Vec<Group>, #[serde(default)] pub filter: Value, #[serde(default)] pub limit: Option<i64>, #[serde(default)] pub sort: Option<Vec<Sort>>, #[serde(default)] pub include_subitems: bool }
+pub struct Query { pub source: String, pub measure: Measure, #[serde(default)] pub group_by: Vec<Group>, #[serde(default)] pub filter: Value, #[serde(default)] pub limit: Option<i64>, #[serde(default)] pub sort: Option<Vec<Sort>>, #[serde(default)] pub include_subitems: bool, /** Groups already opened, see `drill.rs`. */ #[serde(default)] pub path: Vec<Step> }
 
 async fn query_h(ctx: Ctx, Json(q): Json<Query>) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; Ok(Json(run(&mut tx, &q).await?)) }
 
@@ -55,7 +57,7 @@ pub async fn run(tx: &mut Tx, q: &Query) -> Result<Value> {
     let picks: Vec<String> = groups.iter().enumerate().map(|(i, g)| format!("{} as g{i}", g.2)).chain([format!("{} as m", field.as_ref().map_or("1", |f| &f.target.expr))]).collect();
     let mut b = QueryBuilder::new(format!("with s as (select {}", picks.join(", ")));
     src.push_from(&mut b, tx, &joins, q.include_subitems);
-    b.push(" and "); sqlfilter::push(&mut b, &filter, &|n| src.field(tx, n).map(|f| f.target))?;
+    b.push(" and "); sqlfilter::push(&mut b, &filter, &|n| src.field(tx, n).map(|f| f.target))?; push_path(&mut b, &src, tx, &q.path, week_start)?;
     let keys: Vec<String> = (0..groups.len()).map(|i| format!("g{i}")).collect();
     b.push(format!("), a as (select {}{agg} as v from s{}) select jsonb_build_array(v{}", keys.iter().map(|k| format!("{k}, ")).collect::<String>(), if keys.is_empty() { String::new() } else { format!(" group by {}", keys.join(", ")) }, keys.iter().map(|k| format!(", {k}")).collect::<String>()));
     for (i, g) in groups.iter().enumerate() { b.push(", ").push(label_sql(tx, &g.1.label, &format!("g{i}")).unwrap_or_else(|| "null::text".into())); }
@@ -83,6 +85,21 @@ pub async fn run(tx: &mut Tx, q: &Query) -> Result<Value> {
     let (label, format) = match (&field, q.measure.agg) { (None, _) => ("Count".to_string(), "number"), (Some(f), Agg::CountDistinct) => (format!("Distinct {}", f.name.to_lowercase()), "number"), (Some(f), a) => (format!("{} {}", match a { Agg::Sum => "Total", Agg::Avg => "Average", Agg::Min => "Lowest", Agg::Max => "Highest", _ => "Median" }, f.name.to_lowercase()), f.format.unwrap_or("number")) };
     columns.push(json!({"key": "value", "label": label, "format": format}));
     Ok(json!({"columns": columns, "rows": rows}))
+}
+
+/// Narrows to the groups that were opened, compared the same way they were formed.
+pub fn push_path(b: &mut QueryBuilder<'_, sqlx::Postgres>, src: &Source, tx: &Tx, path: &[Step], week_start: i32) -> Result<()> {
+    for s in path {
+        let f = src.field(tx, &s.field).ok_or_else(|| Error::Bad(format!("Unknown field `{}`", s.field)))?.target;
+        let v = match &s.value { Value::Null => None, Value::String(v) => Some(v.clone()), Value::Object(_) | Value::Array(_) => return bad("Open one group at a time"), v => Some(v.to_string()) };
+        match (f.ty, v) {
+            (Ty::List, None) => { b.push(format!(" and coalesce({}, '[]') = '[]'", f.expr)); }
+            (Ty::List, Some(v)) => { b.push(format!(" and coalesce({}, '[]') ? ", f.expr)).push_bind(v); }
+            (Ty::Num, v) => { b.push(format!(" and {} is not distinct from ", f.expr)).push_bind(v).push("::numeric"); }
+            (ty, v) => { b.push(format!(" and ({})::text is not distinct from ", bucketed(&f.expr, ty, s.bucket.as_deref(), week_start)?)).push_bind(v).push("::text"); }
+        }
+    }
+    Ok(())
 }
 
 /// (output key, field, SQL). List fields are unfolded, so a row with two people counts once for each of them.

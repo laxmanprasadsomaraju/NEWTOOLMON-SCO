@@ -1,12 +1,12 @@
 //! Questions across the whole data model: ad-hoc queries, certified metrics, the ontology and its graph.
-pub mod fields; pub mod graph; pub mod home; pub mod links; pub mod metrics; pub mod ontology; pub mod query; pub mod saved;
+pub mod drill; pub mod fields; pub mod graph; pub mod home; pub mod links; pub mod metrics; pub mod ontology; pub mod query; pub mod saved;
 use crate::{business::util::Body, ctx::{App, Tx}, error::Result};
 use axum::Router;
 use keystead_core::registry::Resource;
 use serde_json::Value;
 use uuid::Uuid;
 
-pub fn routes() -> Router<App> { Router::new().merge(query::routes()).merge(metrics::routes()).merge(ontology::routes()).merge(graph::routes()).merge(home::routes()).merge(saved::routes()) }
+pub fn routes() -> Router<App> { Router::new().merge(query::routes()).merge(drill::routes()).merge(metrics::routes()).merge(ontology::routes()).merge(graph::routes()).merge(home::routes()).merge(saved::routes()) }
 
 pub async fn before_write(tx: &mut Tx, r: &Resource, b: &mut Body, old: Option<&Value>) -> Result<()> {
     match r.key {

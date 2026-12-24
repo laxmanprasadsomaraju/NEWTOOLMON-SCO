@@ -39,6 +39,20 @@ impl Source {
             }),
         }
     }
+    /// Every field that can be asked about, titles first and bookkeeping last.
+    pub async fn names(&self, tx: &mut Tx) -> Result<Vec<String>> {
+        const LAST: [&str; 3] = ["created_at", "updated_at", "created_by"];
+        let own = |l: &[&str]| l.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        let mut out = match self {
+            Source::Tasks(_) => own(&["name", "status", "assignee", "due", "project_id", "board_id", "done", "overdue"]),
+            Source::Resource(r, custom) => { let mut c: Vec<_> = custom.keys().cloned().collect(); c.sort(); own(&[r.title]).into_iter().chain(r.fields.iter().filter(|f| f.name != r.title && !matches!(f.kind, Kind::Json)).map(|f| f.name.to_string())).chain(c).collect() }
+            Source::Board(b, all) => {
+                let order: Vec<String> = sqlx::query_scalar("select key from columns where board_id = $1 and scope = 'item' and deleted_at is null order by position, created_at").bind(b).fetch_all(&mut *tx.c).await?;
+                own(&["name", "group_id"]).into_iter().chain(order.into_iter().flat_map(|k| { let end = format!("{k}.end"); let end = all.contains_key(&end).then_some(end); [Some(k), end] }).flatten().filter(|k| all.contains_key(k))).collect()
+            }
+        };
+        out.extend(own(&LAST)); let mut seen = std::collections::HashSet::new(); out.retain(|n| seen.insert(n.clone()) && self.field(tx, n).is_some()); Ok(out)
+    }
     /// ` from … where …` limited to rows the caller may see.
     pub fn push_from(&self, q: &mut QueryBuilder<'_, Postgres>, tx: &Tx, joins: &str, subitems: bool) {
         match self {

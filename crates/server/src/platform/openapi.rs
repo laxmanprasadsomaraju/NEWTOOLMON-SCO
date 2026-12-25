@@ -208,7 +208,7 @@ mod tests {
             for c in route.captures_iter(s) { let rest = &s[c.get(0).unwrap().end()..]; let mut d = 1; let end = rest.find(|x| { match x { '(' => d += 1, ')' => d -= 1, _ => {} } d == 0 }).unwrap(); for v in verb.captures_iter(&rest[..end]) { all.push((v[1].to_uppercase(), c[1].to_string())); } }
         }
         assert!(all.len() > 450, "{}", all.len());
-        let missing: Vec<String> = all.iter().filter(|(m, p)| if p.contains("{resource}") { !said.contains(&(m.clone(), plain(&p.replace("{resource}", "companies")))) } else { !said.contains(&(m.clone(), plain(p))) }).map(|(m, p)| format!("{m} {p}")).collect(); assert!(missing.is_empty(), "docs/API.md doesn't mention {missing:#?}");
+        let missing: Vec<String> = all.iter().filter(|(m, p)| if p.starts_with("/r/{resource}") { !said.contains(&(m.clone(), plain(&p.replace("{resource}", "companies")))) } else { !said.contains(&(m.clone(), plain(p))) }).map(|(m, p)| format!("{m} {p}")).collect(); assert!(missing.is_empty(), "docs/API.md doesn't mention {missing:#?}");
     }
     #[test]
     fn operation_ids_are_unique() { let mut ids = std::collections::HashSet::new(); for (p, o) in DOC["paths"].as_object().unwrap() { for (m, op) in o.as_object().unwrap() { assert!(ids.insert(op["operationId"].as_str().unwrap().to_string()), "{m} {p}"); } } }

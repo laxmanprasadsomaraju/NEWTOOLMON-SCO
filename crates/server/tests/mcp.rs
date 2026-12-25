@@ -52,7 +52,7 @@ async fn tools_have_exactly_the_tokens_rights() {
     for (n, a) in [("create_record", json!({"resource": "companies", "data": {"name": "X"}})), ("delete_record", json!({"resource": "companies", "id": id})), ("import_bundle", json!({"source": "x", "records": []}))] { let v = call(&t, &r, n, a).await; assert_eq!((&v["isError"], v["content"][0]["text"].as_str().unwrap().contains("read-only")), (&json!(true), true), "{n} {v}"); }
     assert_eq!(t.get("/r/companies").await["total"], 1);
     // Mistakes come back as text the model can act on.
-    let v = call(&t, &w, "create_record", json!({"resource": "companies", "data": {"nme": "X"}})).await; assert_eq!((&v["isError"], v["content"][0]["text"].as_str().unwrap()), (&json!(true), "Unknown field `nme` (field: nme)"));
+    let v = call(&t, &w, "create_record", json!({"resource": "companies", "data": {"nme": "X"}})).await; assert_eq!((&v["isError"], v["content"][0]["text"].as_str().unwrap().starts_with("Unknown field `nme`. Companies have name, kind")), (&json!(true), true));
     let v = call(&t, &w, "get_record", json!({"resource": "companies"})).await; assert!(v["content"][0]["text"].as_str().unwrap().contains("Missing argument `id`"));
     let (_, v) = send(&t, &w, &[], json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "rm"}})).await; assert_eq!(v["error"]["code"], -32602);
     // Another organisation sees nothing.

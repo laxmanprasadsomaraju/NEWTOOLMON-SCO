@@ -17,7 +17,9 @@ const route = (p) => { const q = p.split('?')[0].split('/'); return routes.find(
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-/, KEYED = new Set(['_labels', 'labels', 'custom', 'cells', 'computed', 'values', 'data', 'settings', 'detail', 'days']), WHOLE = /^(total|count|limit|offset|version|seq|rows|bytes|size|created|updated|unchanged|rejected|failed|deleted|index|row|status|.*_count)$/
 const keyed = (k, o) => KEYED.has(k) || Object.keys(o).length > 40 || Object.keys(o).some((x) => UUID.test(x) || /^\d{4}-\d\d/.test(x) || /[^\w-]/.test(x))
 // A sample is folded into what is known: {t: types seen, p: properties, i: items, map: keys are data}.
+const FREE = new Set(['filter', 'value', 'default', 'before', 'after', 'content'])
 function learn(k, v, s = { t: new Set() }, depth = 0) {
+  if (FREE.has(k)) return s
   if (v === null || v === undefined) return s.t.add('null'), s
   if (depth > 5) return s
   if (Array.isArray(v)) { s.t.add('array'); for (const x of v.slice(0, 20)) s.i = learn('', x, s.i, depth + 1); return s }
@@ -27,6 +29,7 @@ function learn(k, v, s = { t: new Set() }, depth = 0) {
 }
 function schema(k, s) {
   if (!s) return {}
+  if (FREE.has(k)) return {}
   const t = [...s.t].filter((x) => x !== 'null'); if (t.length !== 1) return {}
   const type = t[0], kind = type === 'number' && !s.part && WHOLE.test(k) ? 'integer' : type, out = { type: [kind, 'null'] }
   if (type === 'string' && !s.words && k.endsWith('_at')) out.format = 'date-time'
@@ -36,10 +39,11 @@ function schema(k, s) {
 }
 // Examples stay small and hold nothing that looks like a key.
 const ids = new Map(), fake = (u) => { if (!ids.has(u)) ids.set(u, `0194f3c0-0000-7000-8000-${String(ids.size + 1).padStart(12, '0')}`); return ids.get(u) }
+const HIDDEN = /secret|token|password|recovery|otpauth|hash|signature|credential|challenge/
 function sample(v, depth = 0) {
   if (typeof v === 'string') { const s = v.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, fake).replace(/(ks_[a-z]+_)[\w-]+/g, '$1…').replace(/\b[A-Za-z0-9_-]{40,}\b/g, '…').replace(/^\d{4}-\d\d-\d\dT[\d:.]+(Z|\+00:00)$/, '2026-01-31T09:00:00Z'); return s.length > 80 ? s.slice(0, 77) + '…' : s }
   if (Array.isArray(v)) return depth > 3 ? [] : v.slice(0, 1).map((x) => sample(x, depth + 1))
-  if (v && typeof v === 'object') return depth > 3 ? {} : Object.fromEntries(Object.entries(v).slice(0, 24).map(([k, x]) => [k, UUID.test(k) ? null : sample(x, depth + 1)]).filter(([k]) => !UUID.test(k)))
+  if (v && typeof v === 'object') return depth > 3 ? {} : Object.fromEntries(Object.entries(v).slice(0, 24).map(([k, x]) => [k, UUID.test(k) ? null : HIDDEN.test(k) && x !== null && typeof x !== 'boolean' && typeof x !== 'number' ? (Array.isArray(x) ? [] : typeof x === 'object' ? {} : '…') : sample(x, depth + 1)]).filter(([k]) => !UUID.test(k)))
   return v
 }
 const weight = (v) => { const n = JSON.stringify(v ?? null).length; return n < 4 ? 0 : n > 1500 ? 1 / n : n }

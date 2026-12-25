@@ -204,6 +204,9 @@ pub static MAP: LazyLock<Vec<Table>> = LazyLock::new(|| { use Rows::*; vec![
     t("webhooks", "Webhooks", Scrub, "url:text secret:secret events"),
     t("webhook_deliveries", "Webhook deliveries", DropMentions, "payload:json error:text url:text method"),
     t("import_jobs", "Imports", Scrub, "source name:text status mapping:json stats errors:json kind tables:json people:json"),
+    t("idempotency_keys", "Requests answered in the last day", Delete, "user_id:who key request:secret status answer:secret"),
+    t("bulk_jobs", "Large files loaded", Scrub, "target name:text format operation options:json status message:text"),
+    t("bulk_rejects", "Rows a large file could not load", DropMentions, "field message:text data:json"),
     t("import_rows", "Rows waiting to be imported", DropMentions, "data:json"),
     t("external_ids", "Ids in the tool data came from", DropMentions, "source external_type external_id:text object_type"),
     // Reasons say which fields are alike, not what is in them.

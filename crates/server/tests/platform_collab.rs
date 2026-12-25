@@ -98,7 +98,7 @@ async fn custom_fields_are_checked() {
     assert!(f("s", "select", json!({"settings": {"options": [{"id": "a", "label": "A"}]}})).await.0.is_success()); assert!(f("m", "multi_select", json!({"settings": {"options": [{"id": "a", "label": "A"}, {"id": "b", "label": "B"}]}})).await.0.is_success()); assert_eq!(f("bad key!", "text", json!({})).await.0, 422); assert_eq!(f("q", "teleport", json!({})).await.0, 422);
     let mk = async |c: Value| t.req(Method::POST, "/r/companies", json!({"name": "X", "custom": c})).await.0;
     assert_eq!(mk(json!({"n": 5, "d": "2026-01-31", "c": true, "u": "https://x.test", "e": "a@b.co", "w": t.user, "x": "hi", "s": "a", "m": ["a", "b"]})).await, 201);
-    for bad in [json!({"n": "five"}), json!({"d": "2026-02-31"}), json!({"c": "yes"}), json!({"u": "javascript:x"}), json!({"e": "nope"}), json!({"w": uuid::Uuid::new_v4()}), json!({"s": "z"}), json!({"m": ["a", "z"]}), json!({"ghost": 1})] { assert_eq!(mk(bad.clone()).await, 422, "{bad}"); }
+    for bad in [json!({"n": "five"}), json!({"d": "2026-02-31"}), json!({"c": "perhaps"}), json!({"u": "javascript:x"}), json!({"e": "nope"}), json!({"w": uuid::Uuid::new_v4()}), json!({"s": "z"}), json!({"m": ["a", "z"]}), json!({"ghost": 1})] { assert_eq!(mk(bad.clone()).await, 422, "{bad}"); }
     assert!(f("req", "text", json!({"required": true})).await.0.is_success()); assert_eq!(mk(json!({})).await, 422); assert_eq!(mk(json!({"req": "ok"})).await, 201);
 }
 

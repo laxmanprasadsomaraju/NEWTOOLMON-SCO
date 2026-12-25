@@ -273,12 +273,16 @@ async fn words_h(ctx: Ctx) -> Result<Json<Value>> { ctx.tx().await?.who.need(Mod
 
 // ───────────── the mail around it ─────────────
 
+/// Stands for a number that isn't known yet.
+pub const NUMBER: &str = "[number]";
 pub struct Letter { pub subject: String, pub message: String, pub missing: Vec<String> }
 /// The design's mail with everything filled in, if it has one. A name without a value leaves nothing behind.
 pub async fn letter(tx: &mut Tx, d: &Doc, reminder: bool) -> Result<Option<Letter>> {
     let x = find(tx, d, None, false).await?; let (s, m) = if reminder { (&x.reminder_subject, &x.reminder_message) } else { (&x.email_subject, &x.email_message) };
     let (Some(s), Some(m)) = (s.as_ref().filter(|s| !s.trim().is_empty()), m.as_ref().filter(|s| !s.trim().is_empty())) else { return Ok(None) };
-    let vals = values(tx, d, &Style::new(&x.settings)).await?; let mut missing = BTreeSet::new();
+    let mut vals = values(tx, d, &Style::new(&x.settings)).await?; let mut missing = BTreeSet::new();
+    // An invoice gets its number when it goes out; until then the text says where it will stand.
+    if d.number.is_none() { missing.insert("document.number".to_string()); vals.insert("document.number".into(), Some(NUMBER.into())); }
     let (mut subject, mut message) = (content::fill(s, &vals, &mut missing), content::fill(m, &vals, &mut missing));
     for k in &missing { for t in [&mut subject, &mut message] { *t = t.replace(&format!(" {{{{{k}}}}}"), "").replace(&format!("{{{{{k}}}}}"), ""); } }
     Ok(Some(Letter { subject, message, missing: missing.into_iter().collect() }))

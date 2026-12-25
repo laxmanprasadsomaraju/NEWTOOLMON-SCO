@@ -314,8 +314,12 @@
   "what": "What you billed, what was paid and what is late.",
   "steps": [
    {
-    "text": "Turn tracked time and expenses into an invoice.",
+    "text": "Turn the hours and costs of a project into an invoice.",
     "at": "finance.invoices-page.invoice-from-work"
+   },
+   {
+    "text": "Choose how invoices look, and what the email says, under Designs.",
+    "at": "finance.invoices-page.tabs"
    },
    {
     "text": "Write one by hand.",
@@ -336,8 +340,12 @@
   "what": "Draft it, send it, and follow what happens to it. Costs and margin are only for your team.",
   "steps": [
    {
-    "text": "Print it or save it as a PDF.",
-    "at": "finance.document-page.print-or-save-as-pdf"
+    "text": "See exactly what the client gets, and pick another design.",
+    "at": "finance.document-page.preview"
+   },
+   {
+    "text": "Download it as a PDF, a Word file or a web page.",
+    "at": "finance.document-page.download"
    },
    {
     "text": "Send a link your client can open without an account.",
@@ -352,6 +360,27 @@
    "quote-to-project",
    "bill-work",
    "get-paid"
+  ]
+ },
+ "/designs/[id]": {
+  "title": "Design",
+  "what": "How an invoice, a quote or another document looks, and the email that goes with it. The page beside it is the real file and follows every change.",
+  "steps": [
+   {
+    "text": "Pick a layout and a colour.",
+    "at": "finance.design-editor.layout"
+   },
+   {
+    "text": "Move between looks, contents, your own texts and the email.",
+    "at": "finance.design-editor.tabs"
+   },
+   {
+    "text": "See it with one of your own documents.",
+    "at": "finance.design-editor.shown-with"
+   }
+  ],
+  "cases": [
+   "bill-work"
   ]
  },
  "/purchasing": {

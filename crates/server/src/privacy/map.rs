@@ -177,7 +177,7 @@ pub static MAP: LazyLock<Vec<Table>> = LazyLock::new(|| { use Rows::*; vec![
     // ── machinery ──
     t("orgs", "Organisation settings", Scrub, "name slug base_currency timezone settings:json default_reach"),
     t("events", "Activity log", Scrub, "actor_id:user source verb object_type title:text data:json"),
-    t("email_outbox", "Sent and waiting email", Delete, "to_email:email cc:texts bcc:texts file_ids subject:text body_text:text body_html:text status error:text related_type purpose unsubscribe:secret"),
+    t("email_outbox", "Sent and waiting email", Delete, "to_email:email cc:texts bcc:texts file_ids:computed subject:text body_text:text body_html:text status error:text related_type purpose unsubscribe:secret"),
     t("automations", "Automations", Scrub, "name:text description:text trigger:json conditions:json actions:json last_error:text run_as:user state:json hook_hash:secret kind folder:text flow:json triggers:json draft:json settings:json"),
     t("automation_versions", "Workflow versions", Scrub, "triggers:json conditions:json flow:json settings:json note:text published_by:user"),
     t("automation_runs", "Automation runs", Scrub, "dedupe_key status detail:json object_type title:text state:json wait_for:json error:text"),

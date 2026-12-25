@@ -81,7 +81,7 @@ async fn letter(tx: &mut Tx, app: Option<&App>, d: &Doc, s: &Send, to: &str, rem
     let clean = |v: &[String]| v.iter().map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect::<Vec<_>>(); let (cc, bcc) = (clean(&s.cc), clean(&s.bcc));
     for (k, v) in [("cc", &cc), ("bcc", &bcc)] { if v.len() > 20 { return field(k, "Up to 20 addresses fit here"); } if let Some(x) = v.iter().find(|x| !crate::auth::valid_email(x)) { return field(k, format!("{x} isn't a valid email address")); } }
     let from = org(tx).await?.name; let (what, name) = (noun(&d.kind), d.name());
-    let given = |s: &Option<String>| s.clone().filter(|m| !m.trim().is_empty()); let ready = super::designs::letter(tx, d, reminder).await?;
+    let given = |s: &Option<String>| s.as_ref().filter(|m| !m.trim().is_empty()).map(|m| m.replace(super::designs::NUMBER, &name)); let ready = super::designs::letter(tx, d, reminder).await?;
     let subject = given(&s.subject).or_else(|| ready.as_ref().map(|r| r.subject.clone())).unwrap_or_else(|| format!("{}{}{} {name} from {from}", if reminder { "Reminder: " } else { "" }, what[..1].to_uppercase(), &what[1..]));
     let own = given(&s.message); let exact = s.exact || (own.is_none() && ready.is_some());
     let mut body = own.or_else(|| ready.map(|r| r.message)).unwrap_or_else(|| if reminder { format!("This is a reminder that {what} {name} has not been settled yet.") } else { format!("Please find {what} {name} from {from}.") });

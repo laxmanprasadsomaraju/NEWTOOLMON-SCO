@@ -9,6 +9,7 @@ import { useAction, useList, useMe, useMembers } from '@/lib/data'
 import { KINDS, kindInfo, type ActionKey, type Kind } from '@/lib/documents'
 import { cn, date, iso, money, shortDate } from '@/lib/format'
 import { listOf } from '@/lib/links'
+import { PaperPreview } from './paper-preview'
 import { Avatar, Button, Checkbox, Dialog, ErrorState, FormField, IconButton, Input, Select, Skeleton, Textarea } from '@/components/ui'
 import { docName } from './document-table'
 import { useDocAction, type Full } from './use-document'
@@ -19,19 +20,37 @@ function Frame({ title, description, action, danger, disabled, busy, error, onCl
   return <Dialog data-action="finance.doc-dialogs.dialog" open onOpenChange={(v) => !v && onClose()} title={title} description={description} footer={<><Button data-action="finance.doc-dialogs.cancel" onClick={onClose}>Cancel</Button><Button data-action="finance.doc-dialogs.submit" variant={danger ? 'danger' : 'primary'} disabled={disabled} loading={busy} onClick={onSubmit}>{action}</Button></>}><form className="grid gap-3" onSubmit={(e) => { e.preventDefault(); if (!disabled && !busy) onSubmit() }}><Err e={error} />{children}<button data-action="finance.doc-dialogs.frame.submit" type="submit" className="hidden" /></form></Dialog>
 }
 /** Sending and chasing share a form: who gets it, what it says, and a link to view it. */
-export function SendDialog({ full, onClose, remind }: P & { remind?: boolean }) {
-  const d = full.document, info = kindInfo(d.kind); const act = useDocAction(d.id, true); const [to, setTo] = useState<string>(full.contact?.email || full.company?.email || ''); const [message, setMessage] = useState(''); const [link, setLink] = useState(!info.purchase); const [quiet, setQuiet] = useState(false); const [busy, setBusy] = useState(false); const [linkError, setLinkError] = useState<unknown>(null)
+export function SendDialog(p: P & { remind?: boolean }) {
+  const q = useQuery({ queryKey: ['documents', 'letter', p.full.document.id, !!p.remind], staleTime: 0, gcTime: 0, queryFn: () => api.get<Letter>(`/documents/${p.full.document.id}/letter${p.remind ? '?reminder=true' : ''}`) })
+  // The form starts from what the design says, so it waits for it.
+  return q.isPending ? <Dialog data-action="finance.doc-dialogs.loading" open onOpenChange={(v) => !v && p.onClose()} title={p.remind ? 'Send a reminder' : `Send ${kindInfo(p.full.document.kind).one}`}><Skeleton className="h-64" /></Dialog> : <SendForm {...p} letter={q.data} />
+}
+type Letter = { to: string | null; subject: string | null; message: string | null; missing: string[] }
+const people = (s: string) => s.split(/[,;\s]+/).map((x) => x.trim()).filter(Boolean)
+const FILES = [{ key: 'pdf', label: 'PDF' }, { key: 'docx', label: 'Word file' }, { key: 'html', label: 'Web page' }]
+function SendForm({ full, onClose, remind, letter }: P & { remind?: boolean; letter?: Letter }) {
+  const d = full.document, info = kindInfo(d.kind), act = useDocAction(d.id, true), start = (letter?.message ?? '').trim()
+  const [to, setTo] = useState<string>(letter?.to ?? ''), [cc, setCc] = useState(''), [bcc, setBcc] = useState(''), [more, setMore] = useState(false), [subject, setSubject] = useState(letter?.subject ?? ''), [message, setMessage] = useState(start), [link, setLink] = useState(!info.purchase), [files, setFiles] = useState<string[]>(['pdf']), [quiet, setQuiet] = useState(false), [busy, setBusy] = useState(false), [linkError, setLinkError] = useState<unknown>(null), [look, setLook] = useState(false)
+  const err = linkError instanceof ApiError ? linkError : null, unnumbered = letter?.missing.includes('document.number')
   const go = async () => {
     setBusy(true); setLinkError(null)
     try {
       let share_url: string | undefined
       if (!quiet && link) { const s = await api.post<{ url: string }>('/share-links', { object_type: 'document', object_id: d.id, access: ['quote', 'order', 'contract'].includes(d.kind) ? 'approve' : 'view' }); share_url = new URL(s.url, location.origin).href }
-      const r = await act.mutateAsync({ path: remind ? 'remind' : 'send', body: quiet ? { silent: true } : { to: to.trim() || undefined, message: message.trim() || undefined, share_url } })
+      // Text nobody touched is left to the server, which by then knows the final number.
+      const own = message.trim() !== start, title = subject.trim() !== (letter?.subject ?? '').trim()
+      const r = await act.mutateAsync({ path: remind ? 'remind' : 'send', body: quiet ? { silent: true } : { to: to.trim() || undefined, cc: people(cc), bcc: people(bcc), subject: title ? subject.trim() || undefined : undefined, message: own ? message.trim() || undefined : undefined, exact: own && !!start, attach: files, share_url } })
       toast.success(r.emailed_to ? `${remind ? 'Reminder' : 'Email'} sent to ${r.emailed_to}` : 'Marked as sent'); onClose()
     } catch (e) { setLinkError(e) } finally { setBusy(false) }
   }
-  return <Frame title={remind ? 'Send a reminder' : `Send ${info.one}`} description={remind ? `${money(d.balance, d.currency)} is outstanding${d.last_reminded_at ? `. Last reminder ${shortDate(d.last_reminded_at)}.` : '.'}` : d.kind.includes('invoice') || d.kind === 'credit_note' ? 'It gets its final number and can no longer be edited.' : undefined} action={quiet ? 'Mark as sent' : remind ? 'Send reminder' : `Send ${info.one}`} busy={busy} error={linkError} disabled={!quiet && !to.trim()} onClose={onClose} onSubmit={go}>
-    {!quiet && <><FormField label="To" required>{(p) => <Input data-action="finance.doc-dialogs.to" {...p} type="email" autoFocus value={to} onChange={(e) => setTo(e.target.value)} placeholder="name@company.com" />}</FormField><FormField label="Message" hint="Totals and the due date are added below it.">{(p) => <Textarea data-action="finance.doc-dialogs.message" {...p} rows={4} value={message} onChange={(e) => setMessage(e.target.value)} placeholder={remind ? 'Just a friendly reminder about this invoice.' : `Here is the ${info.one} we discussed.`} />}</FormField><label className="flex items-center gap-2 text-sm"><Checkbox data-action="finance.doc-dialogs.include-a-link" checked={link} onChange={setLink} label="Include a link" />Include a link to view it online{['quote', 'order', 'contract'].includes(d.kind) && ' and accept it'}</label></>}
+  return <Frame title={remind ? 'Send a reminder' : `Send ${info.one}`} description={remind ? `${money(d.balance, d.currency)} is outstanding${d.last_reminded_at ? `. Last reminder ${shortDate(d.last_reminded_at)}.` : '.'}` : d.kind.includes('invoice') || d.kind === 'credit_note' ? 'It gets its final number and can no longer be edited.' : undefined} action={quiet ? 'Mark as sent' : remind ? 'Send reminder' : `Send ${info.one}`} busy={busy} error={['cc', 'bcc', 'to'].includes(err?.field ?? '') ? null : linkError} disabled={!quiet && !to.trim()} onClose={onClose} onSubmit={go}>
+    {!quiet && <><FormField label="To" required error={err?.field === 'to' ? err.message : undefined}>{(p) => <Input data-action="finance.doc-dialogs.to" {...p} type="email" autoFocus value={to} onChange={(e) => setTo(e.target.value)} placeholder="name@company.com" />}</FormField>
+      {more ? <div className="grid gap-3 sm:grid-cols-2"><FormField label="Copy to" hint="Several with a comma" error={err?.field === 'cc' ? err.message : undefined}>{(p) => <Input data-action="finance.doc-dialogs.cc" {...p} value={cc} onChange={(e) => setCc(e.target.value)} />}</FormField><FormField label="Hidden copy to" error={err?.field === 'bcc' ? err.message : undefined}>{(p) => <Input data-action="finance.doc-dialogs.bcc" {...p} value={bcc} onChange={(e) => setBcc(e.target.value)} />}</FormField></div> : <Button data-action="finance.doc-dialogs.add-copy" type="button" size="sm" variant="ghost" className="-mt-1 w-fit" onClick={() => setMore(true)}>Add copies</Button>}
+      <FormField label="Subject" hint={unnumbered ? '[number] becomes the final number when it is sent.' : undefined}>{(p) => <Input data-action="finance.doc-dialogs.subject" {...p} value={subject} onChange={(e) => setSubject(e.target.value)} placeholder={`${info.one[0]!.toUpperCase()}${info.one.slice(1)} from ${full.org.name}`} />}</FormField>
+      <FormField label="Message" hint={start ? undefined : 'Totals and the due date are added below it.'}>{(p) => <Textarea data-action="finance.doc-dialogs.message" {...p} rows={start ? 8 : 4} value={message} onChange={(e) => setMessage(e.target.value)} placeholder={remind ? 'Just a friendly reminder about this invoice.' : `Here is the ${info.one} we discussed.`} />}</FormField>
+      <fieldset><legend className="mb-1.5 text-sm font-medium">Attach</legend><div className="flex flex-wrap items-center gap-x-4 gap-y-2">{FILES.map((f) => <label key={f.key} data-item={f.key} className="flex items-center gap-2 text-sm"><Checkbox data-action="finance.doc-dialogs.attach" checked={files.includes(f.key)} onChange={(v) => setFiles((x) => (v ? [...x, f.key] : x.filter((y) => y !== f.key)))} label={`Attach ${f.label}`} />{f.label}</label>)}<Button data-action="finance.doc-dialogs.see-it" type="button" size="sm" variant="ghost" aria-expanded={look} onClick={() => setLook(!look)}>{look ? 'Hide it' : 'See it'}</Button></div></fieldset>
+      {look && <div className="max-h-[60vh] overflow-y-auto rounded-md bg-sunken p-3"><PaperPreview label="What the client gets" path={`/documents/${d.id}/file`} /></div>}
+      <label className="flex items-center gap-2 text-sm"><Checkbox data-action="finance.doc-dialogs.include-a-link" checked={link} onChange={setLink} label="Include a link" />Include a link to view it online{['quote', 'order', 'contract'].includes(d.kind) && ' and accept it'}</label></>}
     {!remind && <label className="flex items-center gap-2 text-sm"><Checkbox data-action="finance.doc-dialogs.mark-as-sent-without-emailing" checked={quiet} onChange={setQuiet} label="Mark as sent without emailing" />I sent it another way, just mark it as sent</label>}</Frame>
 }
 function ApprovalDialog({ full, onClose }: P) {

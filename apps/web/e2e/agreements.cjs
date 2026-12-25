@@ -16,7 +16,7 @@ const run = async () => {
     if (people[who]) return people[who]
     const phone = who.startsWith('signer'), c = await b.newContext({ viewport: phone ? { width: 390, height: 844 } : { width: 1360, height: 860 }, hasTouch: phone, acceptDownloads: true, locale: 'en-GB' }); c.setDefaultTimeout(12000); const p = await c.newPage(); p.bad = []
     p.on('pageerror', (e) => p.bad.push(e.message)); p.on('response', (r) => r.status() >= 500 && p.bad.push(`${r.status()} ${r.url()}`)); p.on('console', (m) => /Content Security Policy/i.test(m.text()) && p.bad.push(m.text())); p.on('request', (r) => { if (/^https?:/.test(r.url()) && new URL(r.url()).host !== new URL(d.url).host) p.bad.push(`third party: ${r.url()}`) })
-    if (!phone) { await p.goto(`${d.url}/login`); await p.getByLabel(/email/i).fill(d[who]); await p.getByLabel(/password/i).first().fill(d.password); await p.keyboard.press('Enter'); await p.waitForURL(/home/) }
+    if (!phone) { await p.goto(`${d.url}/login`); await p.locator('[data-action="auth.parts.submit"]:enabled').waitFor(); await p.getByLabel(/email/i).fill(d[who]); await p.getByLabel(/password/i).first().fill(d.password); await p.keyboard.press('Enter'); await p.waitForURL(/home/) }
     return (people[who] = p)
   }
   for (const s of steps) {

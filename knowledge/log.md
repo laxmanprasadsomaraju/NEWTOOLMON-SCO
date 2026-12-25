@@ -191,3 +191,6 @@ A guest's seat has a scope. `assigned` works out the visible items once per tran
 
 ## [2026-12-24] tabs | Side pages are the real pages
 A page beside another is the same component with its own address, not a frame or a special preview. `usePlace()` gives a page its own address and keys; reading `location` or listening on `window` without it breaks as soon as two pages are open. Breakpoints follow the width of the pane. Every new page is listed in `components/shell/routes.tsx`, and a test compares that list with the files.
+
+## [2026-12-25] designs | What was sent stays as it was sent
+A design is data: settings, two rich texts and the words of the mail. One description of the page (`Bill`) feeds the PDF, the Word file and the web page, so they can't drift apart. Issuing a document copies its design onto it; editing or deleting the design later never changes what a client received. The editor's preview is the real PDF from the server, not an imitation in HTML.

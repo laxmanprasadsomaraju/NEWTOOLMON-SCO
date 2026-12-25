@@ -63,7 +63,10 @@ fn one(at: &str, v: &Value, t: Takes, out: &mut Vec<Wrong>) {
             for (i, r) in l.iter().enumerate() { let at = format!("{at}[{i}]"); let op = r["op"].as_str().unwrap_or_default();
                 if !OPS.contains(&op) { out.push(Wrong { at: format!("{at}.op"), message: String::new(), from: OPS.to_vec(), got: Some(op.into()) }); }
                 let mut say = |at: String, m: &str| out.push(Wrong { at, message: m.into(), from: vec![], got: None });
-                if !r["value"].is_number() { say(format!("{at}.value"), "Send a number"); } if op == "between" && !r["to"].is_number() { say(format!("{at}.to"), "Say where it ends"); } if !hex(&r["color"]) { say(format!("{at}.color"), "Send a colour as #rrggbb"); } if !(r["label"].is_null() || r["label"].as_str().is_some_and(|s| s.chars().count() <= 60)) { say(format!("{at}.label"), "Send text of up to 60 characters"); } } }
+                if !r["value"].is_number() { say(format!("{at}.value"), "Send a number"); }
+                if op == "between" && !r["to"].is_number() { say(format!("{at}.to"), "Say where it ends"); }
+                if !hex(&r["color"]) { say(format!("{at}.color"), "Send a colour as #rrggbb"); }
+                if !(r["label"].is_null() || r["label"].as_str().is_some_and(|s| s.chars().count() <= 60)) { say(format!("{at}.label"), "Send text of up to 60 characters"); } } }
         Columns => { let Some(l) = v.as_array().filter(|l| l.len() <= 100) else { return say(at.into(), "Send a list of up to 100 columns: [{key, label}]".into()) }; let mut seen: Vec<&str> = vec![];
             for (i, c) in l.iter().enumerate() { let at = format!("{at}[{i}]"); let k = c["key"].as_str().unwrap_or_default(); if k.is_empty() || seen.contains(&k) { out.push(Wrong { at: format!("{at}.key"), message: if k.is_empty() { "Name the column by its key".into() } else { format!("`{k}` is in the list twice") }, from: vec![], got: None }); } seen.push(k);
                 let mut rest = c.clone(); if let Some(m) = rest.as_object_mut() { m.remove("key"); } out.extend(check(&at, &rest, COLUMN)); } }
@@ -131,7 +134,9 @@ async fn rest_of(tx: &mut Tx, s: &Value, with: &[Value], span: Option<(NaiveDate
 /// Names, order and absence of columns. The field itself keeps its name everywhere else.
 fn columns(l: &Value, out: &mut Value) {
     let Some(want) = l["columns"].as_array().filter(|w| !w.is_empty()) else { return }; let Some(all) = out["columns"].as_array().cloned() else { return }; out["all_columns"] = json!(all);
-    let mut cols: Vec<Value> = vec![]; for w in want { if let Some(c) = all.iter().find(|c| c["key"] == w["key"]) { let mut c = c.clone(); if let Some(n) = w["label"].as_str().map(str::trim).filter(|n| !n.is_empty()) { c["label"] = json!(n); } if w["format"].is_string() { c["format"] = w["format"].clone(); } if w["hide"] != true { cols.push(c); } } }
+    let mut cols: Vec<Value> = vec![]; for w in want { if let Some(c) = all.iter().find(|c| c["key"] == w["key"]) { let mut c = c.clone(); if let Some(n) = w["label"].as_str().map(str::trim).filter(|n| !n.is_empty()) { c["label"] = json!(n); }
+    if w["format"].is_string() { c["format"] = w["format"].clone(); }
+    if w["hide"] != true { cols.push(c); } } }
     cols.extend(all.iter().filter(|c| !want.iter().any(|w| w["key"] == c["key"])).cloned()); if !cols.is_empty() { out["columns"] = json!(cols); }
 }
 /// Which values get which colour, whatever the filters leave over: the largest of the unfiltered question, in an order that doesn't follow their size.

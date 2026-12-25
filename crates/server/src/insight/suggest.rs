@@ -43,7 +43,7 @@ fn judge(s: &Shape) -> Vec<(&'static str, f64, String)> {
         put("bar", if every <= 14 { 84.0 } else if every <= 40 { 62.0 } else { 20.0 }, if gaps * 3 > every { format!("{gaps} of {every} {bucket}s are empty, and bars show that openly.") } else { format!("Bars make single {bucket}s easy to compare.") });
         if s.adds && !s.negative && every >= 3 { put("area", 58.0, "Every period is an amount of its own, so the filled area reads as volume.".into()); } else if s.negative { put("area", -1.0, "Some figures are below zero, and a filled area hides which side they are on.".into()); }
         if bucket == "day" && s.held >= 20 { put("calendar_heat", 60.0, "With this many days, weekdays and quiet weeks show up in a calendar.".into()); }
-        if s.adds && every <= 13 && every >= 3 { put("waterfall", if s.negative { 66.0 } else { 34.0 }, format!("Shows how the {bucket}s add up to the total.")); }
+        if s.adds && (3..=13).contains(&every) { put("waterfall", if s.negative { 66.0 } else { 34.0 }, format!("Shows how the {bucket}s add up to the total.")); }
         put("table", 30.0, "The exact figures, one row per period.".into()); put("donut", -1.0, "Time has an order, and slices of a circle don't show one.".into()); return out;
     }
     if s.groups == 1 {
@@ -53,7 +53,7 @@ fn judge(s: &Shape) -> Vec<(&'static str, f64, String)> {
         if s.adds && !s.negative { if n <= 6 { put("donut", if n <= 4 { 60.0 } else { 48.0 }, format!("{n} parts make up one whole, and the largest is {:.0}% of it.", s.largest * 100.0)); } else { put("donut", -1.0, format!("{n} slices are too many to tell apart. Up to 6 work.")); }
             if n > 8 { put("treemap", if n > 15 { 70.0 } else { 52.0 }, format!("{n} parts of one whole fit into one picture when their size is an area.")); }
             if n > 5 && s.largest < 0.9 { put("bar_top", 57.0, "The largest ones on their own, and the rest as one bar.".into()); } }
-        else if s.negative { put("donut", -1.0, "Some figures are below zero, and a slice can't be.".into()); put("treemap", -1.0, "Some figures are below zero, and an area can't be.".into()); if s.adds && n <= 15 { put("waterfall", 82.0, "Some figures add and some take away, and this shows how they reach the total.".into()); } }
+        else if s.negative { put("donut", -1.0, "Some figures are below zero, and a slice can't be.".into()); put("treemap", -1.0, "Some figures are below zero, and an area can't be.".into()); if s.adds && n <= 15 { put("waterfall", 93.0, "Some figures add and some take away, and this shows how they reach the total.".into()); } }
         else { put("donut", -1.0, format!("{m} can't be added up, so there is no whole to divide.")); put("treemap", -1.0, format!("{m} can't be added up, so there is no whole to divide.")); }
         if s.steps { put("funnel", 88.0, "These are steps that follow each other, and a funnel shows how much is left at each.".into()); }
         put("table", if n > 30 { 68.0 } else { 34.0 }, if n > 30 { format!("{n} rows are quicker to look up in a table.") } else { "The exact figures.".into() }); put("line", -1.0, format!("The values of {by} have no order in time, so a line between them would mean nothing.")); return out;
@@ -106,8 +106,13 @@ pub async fn suggest(tx: &mut Tx, b: Ask) -> Result<Value> {
         // Only a source: ask what an analyst would ask first, and offer the best chart of each question.
         let numbers: Vec<&(String, Field)> = { let mut l: Vec<_> = fields.iter().filter(|f| kind_of(&f.1) == "number" && !matches!(f.0.as_str(), "position" | "version" | "number" | "probability") ).collect(); l.sort_by_key(|f| if rate(&f.0, Some(&f.1)) { 3 } else { match f.1.format { Some("money") => 0, Some("minutes" | "hours") => 1, _ => 2 } }); l }; let main = numbers.first().map_or(json!({"agg": "count"}), |f| json!({"agg": if rate(&f.0, Some(&f.1)) { "avg" } else { "sum" }, "field": f.0}));
         let date = dashboards::date_of(&fields).map(String::from); let cats = categories(tx, &source, &within, &fields, 3).await?; let ask = |m: &Value, g: Value| json!({"source": source, "measure": m, "group_by": g, "filter": b.query["filter"]}); let mut list = vec![];
-        if let Some(d) = &date { list.push(ask(&main, json!([{"field": d, "bucket": "month"}]))); } for c in &cats { list.push(ask(&main, json!([{"field": c.0}]))); } if let (Some(d), Some(c)) = (&date, cats.first()) { list.push(ask(&main, json!([{"field": d, "bucket": "month"}, {"field": c.0}]))); } if let [a, c, ..] = &cats[..] { list.push(ask(&main, json!([{"field": a.0}, {"field": c.0}]))); } if main["agg"] != "count" { list.push(ask(&json!({"agg": "count"}), cats.first().map_or(json!([]), |c| json!([{"field": c.0}])))); } if list.is_empty() { list.push(ask(&main, json!([]))); }
-        for (i, q) in list.iter().enumerate() { let (s, mut o, _) = for_question(tx, q, &within, &fields, &label).await?; if i == 0 { says = facts(&s); if let Some(x) = o.iter().position(|x| x.kind == "histogram") { let mut h = o.remove(x); h.score = 60.0; offers.push(h); } } if s.first < 2 && s.groups > 0 { continue; } if !o.is_empty() { let mut best = o.remove(0); best.score -= i as f64 * 2.0; offers.push(best); } }
+        if let Some(d) = &date { list.push(ask(&main, json!([{"field": d, "bucket": "month"}]))); } for c in &cats { list.push(ask(&main, json!([{"field": c.0}]))); } if let (Some(d), Some(c)) = (&date, cats.first()) { list.push(ask(&main, json!([{"field": d, "bucket": "month"}, {"field": c.0}]))); }
+        if let [a, c, ..] = &cats[..] { list.push(ask(&main, json!([{"field": a.0}, {"field": c.0}]))); }
+        if main["agg"] != "count" { list.push(ask(&json!({"agg": "count"}), cats.first().map_or(json!([]), |c| json!([{"field": c.0}])))); }
+        if list.is_empty() { list.push(ask(&main, json!([]))); }
+        for (i, q) in list.iter().enumerate() { let (s, mut o, _) = for_question(tx, q, &within, &fields, &label).await?; if i == 0 { says = facts(&s); if let Some(x) = o.iter().position(|x| x.kind == "histogram") { let mut h = o.remove(x); h.score = 60.0; offers.push(h); } }
+        if s.first < 2 && s.groups > 0 { continue; }
+        if !o.is_empty() { let mut best = o.remove(0); best.score -= i as f64 * 2.0; offers.push(best); } }
         offers.sort_by(|a, b| b.score.total_cmp(&a.score));
     } else { let (s, o, p) = for_question(tx, &q, &within, &fields, &label).await?; says = facts(&s); offers = o; poor = p; }
     let mut seen: Vec<String> = vec![]; offers.retain(|o| { let k = format!("{}{}", o.kind, o.settings); let new = !seen.contains(&k); seen.push(k); new }); offers.truncate(most);

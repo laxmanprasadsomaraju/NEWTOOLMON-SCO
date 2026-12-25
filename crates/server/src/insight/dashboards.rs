@@ -141,7 +141,8 @@ async fn check(tx: &mut Tx, spec: &Value) -> Result<Checked> {
         for (k, x) in v.as_object().into_iter().flatten() { if !known.contains(&k.as_str()) { r.pick(format!("start_with.{k}"), k, "filter", &known); } else if matches!(k.as_str(), "period" | "from" | "to" | "users" | "project_id" | "more") { start.insert(k.clone(), x.clone()); } else { match k.as_str() { "people" => start.insert("users".into(), x.clone()), "project" => start.insert("project_id".into(), x[0].clone()), _ => more.insert(k.clone(), x.clone()) }; } }
         if !more.is_empty() { start.insert("more".into(), more.into()); } settings.insert("filters".into(), start.into());
     }
-    if let Some(l) = spec.get("look") { r.look("look", l, super::look::PAGE); } if spec.get("refresh").is_some_and(|v| !v.is_null() && !v.as_i64().is_some_and(|n| EVERY.contains(&n))) { r.say("refresh", "Refresh every 0, 1, 5, 15, 30 or 60 minutes; 0 is only by hand"); }
+    if let Some(l) = spec.get("look") { r.look("look", l, super::look::PAGE); }
+    if spec.get("refresh").is_some_and(|v| !v.is_null() && !v.as_i64().is_some_and(|n| EVERY.contains(&n))) { r.say("refresh", "Refresh every 0, 1, 5, 15, 30 or 60 minutes; 0 is only by hand"); }
     for k in ["icon", "refresh", "look"] { if let Some(v) = spec.get(k).filter(|v| !v.is_null()) { settings.insert(k.into(), v.clone()); } }
     head.insert("settings".into(), settings.into());
 

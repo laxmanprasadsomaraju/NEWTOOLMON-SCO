@@ -28,7 +28,7 @@ export function useSize<T extends HTMLElement = HTMLDivElement>() { const ref = 
 export const wide = (s: string, size = 11) => s.length * size * 0.56
 const short = (s: string, room: number, size = 11) => (wide(s, size) <= room ? s : `${s.slice(0, Math.max(1, Math.floor(room / (size * 0.56)) - 1))}…`)
 /** A name over two lines when it doesn't fit on one, or nothing when two lines don't help either. */
-export function halves(t: string, room: number, size = 11): string[] | undefined { const wide = (x: string, n: number) => x.length * n * 0.5; if (wide(t, size) <= room) return [t]; const w = t.split(' '); let best: string[] | undefined, least = Infinity; for (let i = 1; i < w.length; i++) { const p = [w.slice(0, i).join(' '), w.slice(i).join(' ')], long = Math.max(...p.map((x) => wide(x, size))); if (long <= room && long < least) { best = p; least = long } } return best }
+export function halves(t: string, room: number, size = 11): string[] | undefined { const wide = (x: string, n: number) => x.length * n * 0.5; if (wide(t, size) <= room - 10) return [t]; const w = t.split(' '); let best: string[] | undefined, least = Infinity; for (let i = 1; i < w.length; i++) { const p = [w.slice(0, i).join(' '), w.slice(i).join(' ')], long = Math.max(...p.map((x) => wide(x, size))); if (long <= room && long < least) { best = p; least = long } } return best ?? (wide(t, size) <= room ? [t] : undefined) }
 const SIZE = { small: 10, normal: 11, large: 13 } as const, WIDE = { thin: 14, normal: 28, wide: 56 } as const
 
 /** Title, subtitle and note around a chart, for those who want them inside the picture too. */

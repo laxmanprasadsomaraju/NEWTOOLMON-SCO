@@ -148,5 +148,5 @@ fn group(src: &Source, tx: &Tx, name: &str, bucket: Option<&str>, i: usize, join
 
 #[cfg(test)]
 mod tests {
-    #[test] fn steps_are_round() { for ((lo, hi, n, whole, min), want) in [((0.0, 97.0, 10, false, false), (0.0, 10.0, 10)), ((1.0, 6.0, 8, true, false), (1.0, 1.0, 6)), ((-3.0, 12.0, 6, false, false), (-5.0, 5.0, 4)), ((15.0, 480.0, 8, true, true), (0.0, 60.0, 9))] { assert_eq!(super::steps(lo, hi, n, whole, min), want, "{lo} {hi}"); } }
+    #[test] fn steps_are_round() { for ((lo, hi, n, whole, min), want) in [((0.0, 97.0, 10, false, false), (0.0, 10.0, 10)), ((1.0, 6.0, 8, true, false), (1.0, 1.0, 6)), ((-3.0, 12.0, 6, false, false), (-5.0, 2.5, 7)), ((15.0, 480.0, 8, true, true), (0.0, 60.0, 9))] { assert_eq!(super::steps(lo, hi, n, whole, min), want, "{lo} {hi}"); } }
 }

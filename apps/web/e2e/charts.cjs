@@ -63,8 +63,10 @@ step('every kind of chart draws on a dashboard', 'owner', async (p) => {
 })
 step('the same chart as a table, and the records behind a bar', 'owner', async (p) => {
   await tile(p, 'C bar', 'dashboards.tile.as-table'); await chart(p, 'C bar').getByRole('table').first().waitFor(); await tile(p, 'C bar', 'dashboards.tile.as-table'); await chart(p, 'C bar').locator('figure svg').first().waitFor()
-  await chart(p, 'C bar').locator('.recharts-bar-rectangle path').first().click(); await p.getByRole('menuitem').first().waitFor(); await p.keyboard.press('Escape'); await p.mouse.move(700, 100)
-  await chart(p, 'C bar').locator('.recharts-surface').first().focus(); await p.waitForTimeout(200); await p.keyboard.press('ArrowRight'); await p.waitForTimeout(200); await p.keyboard.press('ArrowRight'); await chart(p, 'C bar').locator('.recharts-tooltip-wrapper').getByText(/\d/).first().waitFor(); await p.keyboard.press('Enter'); await p.getByRole('menuitem').first().waitFor(); await p.keyboard.press('Escape')
+  await chart(p, 'C bar').locator('.recharts-bar-rectangle path').first().click(); await p.getByRole('menuitem').first().waitFor(); await p.keyboard.press('Escape'); await p.getByRole('menuitem').first().waitFor({ state: 'hidden' }); await p.mouse.move(700, 100)
+  await chart(p, 'C bar').locator('.recharts-surface').first().focus(); await p.waitForTimeout(200); await p.keyboard.press('ArrowRight'); await p.waitForTimeout(200); await p.keyboard.press('ArrowRight'); await chart(p, 'C bar').locator('.recharts-tooltip-wrapper').getByText(/\d/).first().waitFor(); await p.keyboard.press('Enter'); await p.getByRole('menuitem').first().waitFor(); await p.keyboard.press('Escape'); await p.getByRole('menuitem').first().waitFor({ state: 'hidden' })
+  // At the last bar the keys still show it again after its box was hidden.
+  for (const k of ['ArrowRight', 'ArrowRight', 'ArrowLeft', 'ArrowLeft']) { await p.mouse.move(700, 100); await p.mouse.move(5, 5); await chart(p, 'C bar').locator('.recharts-surface').first().focus(); await p.keyboard.press(k); await chart(p, 'C bar').locator('.recharts-tooltip-wrapper').getByText(/\d/).first().waitFor() }
 })
 step('a legend entry hides its part and the others keep their colour', 'owner', async (p) => {
   const c = chart(p, 'C grouped_bar'), keys = c.locator('[data-action="charts.legend.toggle"]'); await keys.first().waitFor(); if (await keys.count() < 2) return

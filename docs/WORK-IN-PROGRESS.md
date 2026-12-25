@@ -8,10 +8,10 @@ What is being built, on which branch, and what still has to be retried. `main` o
 | `wip/guide` | Invoice designs, preview, PDF, Word and web page, email to the client; merges | Done, tested | On `main` |
 | `wip/context` | Context catalogue and graph of connections, for people and for agents with evidence | Done, tested | On `main` |
 | `wip/reports` | Premium charts: colours, labels, renamed columns, settings, chart library, suggestions that fit the data | Done, tested | On `main` |
-| `wip/reports` (next) | My week, ready to invoice, to send and to chase, leave balance, expected cost and margin of a project (migration 0031) | Being built | Review, then merge |
-| `wip/api` | REST for any language, fast bulk import and export | Being built | Review, then merge |
+| `wip/reports` (next) | My week, ready to invoice, to send and to chase, leave balance, expected cost and margin of a project (migration 0031) | Done, tested | On `main` |
+| `wip/api` | REST for any language, fast bulk import and export | Done, tested | On `main` |
 | `wip/export` | Whole dashboards and reports as PDF, Excel and pictures; schedules; own addresses and embedding; history with restore; zoom, radar, brand palettes; full control by chat; a log of every view and export (migration 0032) | Being built | Review, then merge |
-| `wip/agents` | Agents with their own access, templates per role | Paused | Resume after the API |
+| `wip/agents` | Agents with their own access, templates per role | Being built | Review, then merge |
 
 ## Not started, in this order
 
@@ -32,3 +32,4 @@ What is being built, on which branch, and what still has to be retried. `main` o
 | Engine tests on 1c5fb93, `automation_engine` | One long test needed slightly more than 2 MB of stack | Server threads and tests now get 8 MB |
 | Engine tests on b8c7a80, `time_calendar` | The test database had 64 MB of shared memory, and tests left their databases behind | More memory; each test now removes its own database |
 | Install walk on d983fa0, `agreements.cjs` | It ran after the security walk, which gives the owner a passkey, so a password alone was rightly refused | The security walk now runs last on its account |
+| Install walk on 24f2d93, `charts.cjs`, keys on a bar chart | At the last bar the arrow keys did not bring a hidden box back, a fault in the chart itself; a closing menu could also take the focus | Fixed in the chart, and the walk now tests both ends |

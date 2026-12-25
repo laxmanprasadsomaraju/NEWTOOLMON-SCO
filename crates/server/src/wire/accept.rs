@@ -201,7 +201,7 @@ pub async fn item(tx: &mut Tx, b: &Board, body: &mut Map<String, Value>) -> Resu
     }
     if let Some(p) = body.get("parent_id").and_then(Value::as_str).filter(|g| Uuid::parse_str(g).is_err()).map(str::to_string) {
         if p.trim().is_empty() { body.remove("parent_id"); } else {
-            let hits = on(tx, find(tx, "items", &p, None).await?, &[b.id]).await?;
+            let hits = find(tx, "items", &p, None).await?; let hits = on(tx, hits, &[b.id]).await?;
             match &hits[..] { [(i, _)] => { body.insert("parent_id".into(), json!(i)); } [] => return field("parent_id", format!("This board has no item “{}”", short(&p))), _ => return field("parent_id", format!("Several items are called “{}”. Send the id or the key", short(&p))) }
         }
     }

@@ -205,3 +205,6 @@ A guest's seat has a scope. `assigned` works out the visible items once per tran
 
 ## [2026-12-24] tabs | Side pages are the real pages
 A page beside another is the same component with its own address, not a frame or a special preview. `usePlace()` gives a page its own address and keys; reading `location` or listening on `window` without it breaks as soon as two pages are open. Breakpoints follow the width of the pane. Every new page is listed in `components/shell/routes.tsx`, and a test compares that list with the files.
+
+## [2026-12-25] boards | A database is a folder of tables
+Tables that belong together were already folders of boards with an object type, so the tabs under a table and the Schema canvas read that. There is no second store, no second set of rights, and moving a table in the sidebar moves it between databases. How a column is totalled stays with the board: two tables of one type may want different answers.

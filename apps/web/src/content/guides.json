@@ -114,6 +114,18 @@
     "at": "boards.toolbar.columns"
    },
    {
+    "text": "Tables that belong together are tabs along the bottom. The plus adds a table or brings one in.",
+    "at": "boards.table-tabs.add"
+   },
+   {
+    "text": "See every table of the database at once, with its fields and links, and change them right there.",
+    "at": "boards.board-page.schema"
+   },
+   {
+    "text": "Choose what a column adds up to, in the line under the items.",
+    "at": "boards.group-row.total"
+   },
+   {
     "text": "Let routine steps happen by themselves.",
     "at": "boards.board-page.automate"
    },

@@ -7,7 +7,7 @@ import type { ObjType, Ontology, Prop } from './ontology'
 export type Effect = { converted?: number; cleared?: number; blank?: number; outside?: number; boards?: number }
 export type Change = { type_key: string; type_name: string | null; field_key: string | null; action: string; before: Record<string, unknown> | null; after: Record<string, unknown> | null; effect: Effect; by?: string | null; source?: string; created_at?: string; batch?: string; id?: string }
 export type Outcome = { changes: Change[]; boards: { id?: string; name: string; type: string }[]; waiting: { type: string; field: string; name: string }[] }
-export type ModelAsk = { document?: unknown; template?: string; changes?: unknown[]; boards?: boolean; workspace_id?: string; remove?: boolean }
+export type ModelAsk = { document?: unknown; template?: string; changes?: unknown[]; boards?: boolean; workspace_id?: string; folder?: string; beside?: string; remove?: boolean }
 export type ModelInfo = { key: string; name: string; description: string; category: string; icon: string; types: { key: string; name: string; fields: number }[] }
 
 export const useOntology = () => useQuery({ queryKey: ['ontology'], queryFn: () => api.get<Ontology>('/ontology'), staleTime: 60_000 })
@@ -15,7 +15,7 @@ export const previewModel = (a: ModelAsk) => api.post<Outcome>('/model/preview',
 /** Writes to the model and refreshes whatever shows it. */
 export function useModelWrite() {
   const qc = useQueryClient()
-  return useMutation({ meta: { quiet: true }, mutationFn: (a: ModelAsk) => api.post<Outcome>('/model', a), onSuccess: () => Promise.all(['ontology', 'object_types', 'link_types', 'custom_fields', 'board', 'boards', 'model-history'].map((k) => qc.invalidateQueries({ queryKey: [k] }))) })
+  return useMutation({ meta: { quiet: true }, mutationFn: (a: ModelAsk) => api.post<Outcome>('/model', a), onSuccess: () => Promise.all(['ontology', 'object_types', 'link_types', 'custom_fields', 'board', 'boards', 'folders', 'model-history'].map((k) => qc.invalidateQueries({ queryKey: [k] }))) })
 }
 
 const n = (x: number, one: string, more: string) => `${x} ${x === 1 ? one : more}`

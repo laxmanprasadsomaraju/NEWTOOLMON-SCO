@@ -11,6 +11,7 @@ What is being built, on which branch, and what still has to be retried. `main` o
 | `wip/reports` (next) | My week, ready to invoice, to send and to chase, leave balance, expected cost and margin of a project (migration 0031) | Done, tested | On `main` |
 | `wip/api` | REST for any language, fast bulk import and export | Done, tested | On `main` |
 | `wip/export` | Dashboards and reports as PDF, Excel, CSV and pictures, emails on a schedule, own addresses, history, log of openings (migration 0032) | Done, tested | On `main` |
+| `wip/assistant` | Assistant with your own key: answers with evidence, dashboards from a sentence (migration 0034) | Being built | Review, then merge |
 | `wip/money` | Capped contracts, milestone billing, client orders, approval rules, role grid on quotes (migration 0033) | Being built | Review, then merge |
 | `wip/agents` | Agents with their own access, templates per role | Done, tested | On `main` |
 

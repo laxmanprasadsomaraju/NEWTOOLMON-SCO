@@ -41,6 +41,7 @@ pub async fn update_h(ctx: Ctx, Path(id): Path<Uuid>, Json(body): Json<Value>) -
 async fn only_group(tx: &mut Tx, b: &Board, id: Uuid) -> Result<()> { let n: i64 = sqlx::query_scalar("select count(*) from groups where board_id = $1 and deleted_at is null and archived_at is null and id <> $2").bind(b.id).bind(id).fetch_one(&mut *tx.c).await?; if n == 0 { Err(Error::Conflict("A board needs at least one group".into())) } else { Ok(()) } }
 pub async fn delete_h(ctx: Ctx, Path(id): Path<Uuid>) -> Result<StatusCode> {
     let mut tx = ctx.tx().await?; let b = home(&mut tx, id, false).await?; b.need_items()?; only_group(&mut tx, &b, id).await?;
+    let all: Vec<Uuid> = sqlx::query_scalar("select id from items where group_id = $1 and deleted_at is null").bind(id).fetch_all(&mut *tx.c).await?; super::links::leaving(&mut tx, &all).await?;
     let (name, n): (String, i64) = sqlx::query_as("with g as (update groups set deleted_at = now() where id = $1 returning name), i as (update items set deleted_at = now() where group_id = $1 and deleted_at is null returning 1) select (select name from g), (select count(*) from i)").bind(id).fetch_one(&mut *tx.c).await?;
     say(&mut tx, &b, "deleted", id, &name, json!({"items": n})).await?; tx.commit().await?; Ok(StatusCode::NO_CONTENT)
 }

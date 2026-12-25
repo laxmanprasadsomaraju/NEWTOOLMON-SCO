@@ -65,3 +65,40 @@ async fn invitations_add_up_and_can_be_taken_back() {
     let i = t.post(&format!("/boards/{}/guests", a.id), json!({"email": "no@outside.example"})).await; let id = i["id"].as_str().unwrap(); t.del(&format!("/boards/{}/guests/{id}", a.id)).await; assert_eq!(t.get(&format!("/boards/{}/guests", a.id)).await["data"], json!([]));
     let me = join(&t, "mo@example.com", "member").await; assert!(code(&t, "PUT", &format!("/boards/{}/members", a.id), json!([{"user_id": me.user, "scope": "assigned"}])).await.is_client_error());
 }
+
+/// Links and lookups cross boards, so they must stop where a guest's sight stops: on both sides, over several links, in sums, filters, questions and exports.
+#[tokio::test]
+async fn nothing_travels_along_links_to_a_guest() {
+    let t = boot().await; let b = board(&t, "private").await; let helpers = people(&t, &b).await; let secret_co = t.post("/r/companies", json!({"name": "Hidden Client Ltd", "phone": "555-HIDDEN"})).await;
+    let types = json!([{"key": "car", "name": "Car", "fields": [{"key": "plate", "name": "Plate", "type": "text"}, {"key": "client", "name": "Client", "type": "record", "of": "companies"}, {"key": "phone", "name": "Phone", "type": "lookup", "through": "client", "field": "phone"},
+            {"key": "cost", "name": "Cost", "type": "lookup", "through": "service.car", "field": "price", "agg": "sum"}, {"key": "jobs", "name": "Jobs", "type": "lookup", "through": "service.car", "field": "name", "agg": "list"}, {"key": "many", "name": "Many", "type": "lookup", "through": "service.car", "field": "name", "agg": "count"}, {"key": "twice", "name": "Twice", "type": "formula", "expression": "{Cost} * 2"}]},
+        {"key": "service", "name": "Service", "fields": [{"key": "car", "name": "Car", "type": "object", "of": "car"}, {"key": "price", "name": "Price", "type": "num"}, {"key": "who", "name": "Who", "type": "people"}, {"key": "plate", "name": "Plate", "type": "lookup", "through": "car", "field": "plate"}, {"key": "carjobs", "name": "Car jobs", "type": "lookup", "through": "car", "field": "jobs"}, {"key": "tel", "name": "Tel", "type": "lookup", "through": "car", "field": "phone"}]}]);
+    t.post("/model", json!({"document": {"types": types}})).await;
+    let boards = t.get("/boards").await; let boards = boards["data"].as_array().or(boards.as_array()).unwrap().clone(); let of = |n: &str| boards.iter().find(|x| x["name"].as_str().is_some_and(|y| y.starts_with(n))).unwrap_or_else(|| panic!("{n} in {boards:?}"))["id"].as_str().unwrap().to_string(); let (cars, serv) = (of("Car"), of("Service"));
+    for x in [&cars, &serv] { t.patch(&format!("/boards/{x}"), json!({"visibility": "private"})).await; }
+    let add = async |b: &str, name: &str, cells: Value| t.post(&format!("/boards/{b}/items"), json!({"name": name, "cells": cells})).await["id"].as_str().unwrap().to_string();
+    let open = add(&cars, "Open van", json!({"plate": "OPEN 1", "client": [secret_co["id"]]})).await; let dark = add(&cars, "Dark van", json!({"plate": "DARK 9"})).await;
+    let mine = add(&serv, "Shown job", json!({"car": [open], "price": 10})).await; let other = add(&serv, "Buried job", json!({"car": [open], "price": 7013579})).await; let across = add(&serv, "Across job", json!({"car": [dark], "price": 5})).await;
+    // One guest, on both boards, for what they are on: one car by being shown it, two services.
+    let i = t.post(&format!("/boards/{}/guests", b.id), json!({"email": "gil@outside.example"})).await; let gil = accept(&t, i["url"].as_str().unwrap(), "gil@outside.example").await; let _ = helpers;
+    t.post(&format!("/boards/{cars}/guests"), json!({"email": "gil@outside.example", "item_ids": [open]})).await; t.post(&format!("/boards/{serv}/guests"), json!({"email": "gil@outside.example"})).await;
+    for x in [&mine, &across] { t.patch(&format!("/items/{x}"), json!({"cells": {"who": [{"id": gil.user}]}})).await; }
+    let list = async |t: &T, b: &str, f: Value| t.post(&format!("/boards/{b}/items/query"), json!({"filter": f, "limit": 100})).await;
+    let own = list(&t, &cars, Value::Null).await; let own = own["data"].as_array().unwrap().iter().find(|x| x["name"] == "Open van").unwrap().clone(); assert_eq!(own["computed"]["cost"].to_string().trim_matches('"').parse::<f64>().unwrap(), 7013589.0);
+    let v = list(&gil, &cars, Value::Null).await; let c = &v["data"][0]["computed"]; assert_eq!(v["data"].as_array().unwrap().len(), 1, "{v}");
+    let num = |v: &Value| v.to_string().trim_matches('"').parse::<f64>().unwrap(); assert_eq!((num(&c["cost"]), num(&c["many"]), num(&c["twice"]), c["jobs"].as_array().unwrap().len()), (10.0, 1.0, 20.0, 1), "{c}");
+    let words = ["Buried", "Dark van", "DARK 9", "7013579", "7013589", "Hidden Client", "555-HIDDEN"]; let clean = |at: &str, v: &str| for w in words { assert!(!v.contains(w), "{at} shows {w}: {v}"); };
+    clean("cars", &v.to_string()); clean("services", &list(&gil, &serv, Value::Null).await.to_string());
+    for x in [&open, &mine, &across] { clean("item", &gil.get(&format!("/items/{x}")).await.to_string()); }
+    for x in [&dark, &other] { assert_eq!(code(&gil, "GET", &format!("/items/{x}"), Value::Null).await, StatusCode::NOT_FOUND); }
+    // Nor may a filter be used to feel for it.
+    for f in [json!({"field": "cost", "op": "gt", "value": 100}), json!({"field": "many", "op": "gt", "value": 1}), json!({"field": "twice", "op": "gt", "value": 100})] { assert_eq!(list(&t, &cars, f.clone()).await["data"].as_array().unwrap().len(), 1, "{f}"); assert!(list(&gil, &cars, f.clone()).await["data"].as_array().unwrap().is_empty(), "{f}"); }
+    assert!(list(&gil, &serv, json!({"field": "plate", "op": "contains", "value": "DARK"})).await["data"].as_array().unwrap().is_empty());
+    for p in ["/r/links".into(), "/ontology".into(), "/model".into(), "/boards".into(), format!("/boards/{cars}"), format!("/boards/{cars}/summary"), format!("/boards/{serv}/summary"), format!("/boards/{cars}/export?format=csv"), format!("/boards/{serv}/export?format=csv"), format!("/graph/item/{open}"), format!("/graph/item/{mine}")] {
+        let r = axum::http::Request::builder().uri(format!("/api/v1{p}")).header("cookie", &gil.cookie).body(axum::body::Body::empty()).unwrap(); let r = tower::ServiceExt::oneshot(gil.router.clone(), r).await.unwrap(); let s = r.status();
+        let v = String::from_utf8_lossy(&axum::body::to_bytes(r.into_body(), 1 << 24).await.unwrap()).into_owned(); assert!(s.is_success() || s == 403 || s == 404, "{p} {s} {v}"); clean(&p, &v);
+    }
+    for (q, open) in [(json!({"source": format!("board:{cars}"), "measure": {"agg": "sum", "field": "cost"}}), 10.0), (json!({"source": format!("board:{serv}"), "measure": {"agg": "sum", "field": "price"}, "group_by": [{"field": "plate"}]}), 15.0)] {
+        let (s, v) = gil.req("POST".parse().unwrap(), "/query", q).await; if s.is_success() { clean("query", &v.to_string()); assert_eq!(v["rows"].as_array().unwrap().iter().map(|r| num(&r["value"])).sum::<f64>(), open, "{v}"); } else { assert_eq!(s, 403, "{v}"); }
+    }
+}

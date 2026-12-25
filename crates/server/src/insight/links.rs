@@ -1,5 +1,5 @@
 //! User-defined object types, link types and links: what may be declared and what may be connected.
-use super::{graph::{Kind, resolve, visible}, metrics::slug, ontology::table};
+use super::{graph::{Kind, resolve, visible}, metrics::slug, ontology::table, props, sync};
 use crate::{business::util::*, ctx::Tx, error::{Error, Result, field}};
 use serde_json::Value;
 use uuid::Uuid;
@@ -14,7 +14,11 @@ pub async fn object_type(tx: &mut Tx, b: &mut Body, old: Option<&Value>) -> Resu
         if table(&k).is_some() { return field("key", format!("`{k}` is a built-in type")); }
         if let Some(o) = old { type_unused(tx, o).await?; }
     }
-    if changes(b, old, "properties") && !b["properties"].as_array().is_some_and(|p| p.iter().all(|x| x["key"].as_str().is_some_and(|k| !k.is_empty()) && x["name"].is_string() && x["type"].is_string())) { return field("properties", "Each property needs key, name and type"); }
+    if b.get("properties").is_some_and(|p| !p.is_null()) {
+        let Some(given) = b["properties"].as_array().filter(|p| p.len() <= 400) else { return field("properties", "Send a list of at most 400 properties") }; let was = old.map(|o| sync::list(&o["properties"])).unwrap_or_default(); let mut out: Vec<Value> = vec![];
+        for p in given { let had = was.iter().find(|o| o["key"] == p["key"]).and_then(|o| props::normalize(o, None).ok()); let p = props::normalize(p, had.as_ref()).map_err(|m| Error::Field { field: "properties".into(), message: m })?; if out.iter().any(|o| o["key"] == p["key"]) { return field("properties", format!("Two properties have the key `{}`", props::s(&p, "key"))); } out.push(p); }
+        b.insert("properties".into(), out.into());
+    }
     if changes(b, old, "parent_key") && let Some(p) = text(b, "parent_key").filter(|p| !p.is_empty()).map(str::to_string) {
         let own = after(b, old, "key").as_str().unwrap_or_default().to_string();
         if table(&p).is_none() { let up = ancestry(tx, &p).await?; if up.is_empty() { return field("parent_key", "Choose an existing type"); }

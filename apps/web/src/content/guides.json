@@ -114,6 +114,18 @@
     "at": "boards.toolbar.columns"
    },
    {
+    "text": "Tables that belong together are tabs along the bottom. The plus adds a table or brings one in.",
+    "at": "boards.table-tabs.add"
+   },
+   {
+    "text": "See every table of the database at once, with its fields and links, and change them right there.",
+    "at": "boards.board-page.schema"
+   },
+   {
+    "text": "Choose what a column adds up to, in the line under the items.",
+    "at": "boards.group-row.total"
+   },
+   {
     "text": "Let routine steps happen by themselves.",
     "at": "boards.board-page.automate"
    },
@@ -710,11 +722,27 @@
  },
  "/ontology": {
   "title": "Ontology",
-  "what": "The map of your record types and how they connect. Add your own types and links.",
+  "what": "The map of your record types and how they connect. Design your own tables, link them to clients and projects, and look values up across the links.",
   "steps": [
    {
-    "text": "Add a record type.",
+    "text": "Add a table or record type.",
     "at": "ontology.new-object-type"
+   },
+   {
+    "text": "In the designer, click a field to change what it holds. You see what that does to the values already there.",
+    "at": "ontology.designer.field"
+   },
+   {
+    "text": "Drag the link handle of one table onto another to connect them.",
+    "at": "ontology.designer.link"
+   },
+   {
+    "text": "Add a field, or a lookup that shows or adds up values from linked records.",
+    "at": "ontology.designer.add-field"
+   },
+   {
+    "text": "Start from a ready-made model, import a file, or see what was changed and by whom.",
+    "at": "ontology.model"
    }
   ],
   "cases": [

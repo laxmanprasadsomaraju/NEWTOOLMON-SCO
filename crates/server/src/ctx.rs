@@ -61,12 +61,14 @@ pub struct Tx {
     pub c: Transaction<'static, Postgres>, pub who: Who,
     /// Entries for the security log, chained on at the very end: that takes a lock everyone in the organisation waits for.
     pub log: Vec<crate::security::log::Line>,
+    /// A whole data model is being written: checks between its parts wait until all of it is there.
+    pub deferred: bool,
 }
 impl Tx {
     pub async fn begin(pool: &PgPool, who: Who) -> Result<Tx> {
         let mut c = pool.begin().await?;
         who.enter(&mut c).await?;
-        Ok(Tx { c, who, log: vec![] })
+        Ok(Tx { c, who, log: vec![], deferred: false })
     }
     /// Cross-tenant transaction for queue workers only. Never use it to serve a request.
     pub async fn all_orgs(pool: &PgPool) -> Result<Transaction<'static, Postgres>> {
@@ -130,7 +132,7 @@ impl<S> FromRequestParts<S> for Ctx where App: FromRef<S>, S: Send + Sync {
             if s.gate.token_max_days.is_some_and(|d| s.age > d as f64 * 86400.0) { return Err(Error::Unauthorized); }
             // MCP is always POSTed; its tools re-enter the router with the real method, which is checked there.
             // The queries and the check for duplicates are reads that need a body.
-            let reads = safe || (parts.method == Method::POST && ["/mcp", "/query", "/items/query", "/duplicates/check"].iter().any(|p| path.ends_with(p)));
+            let reads = safe || (parts.method == Method::POST && (["/mcp", "/query", "/items/query", "/duplicates/check", "/model/preview"].iter().any(|p| path.ends_with(p)) || path.starts_with("/columns/") && path.ends_with("/preview")));
             // Everything at once leaves only through a token made for that, and such a token opens nothing else.
             let backup = safe && path == "/org/export";
             if s.kind == "backup" && !backup { return Err(Error::Forbidden("This token can only download the full export".into())); }

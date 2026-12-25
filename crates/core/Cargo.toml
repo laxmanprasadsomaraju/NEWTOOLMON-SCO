@@ -13,3 +13,4 @@ rust_decimal.workspace = true
 thiserror.workspace = true
 chrono-tz = { version = "0.10", default-features = false, features = ["std"] }
 unicode-normalization = "0.1"
+regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }

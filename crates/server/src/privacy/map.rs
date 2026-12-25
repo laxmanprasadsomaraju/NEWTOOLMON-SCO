@@ -171,6 +171,7 @@ pub static MAP: LazyLock<Vec<Table>> = LazyLock::new(|| { use Rows::*; vec![
     t("saved_reports", "Saved reports", Scrub, "name:text description:text type settings:json visibility every recipients:users"),
     // ── model ──
     t("object_types", "Object types", Scrub, "key name plural description:text icon color parent_key synonyms properties:json owner_id:user"),
+    t("schema_changes", "Changes to the data model", Scrub, "type_key field_key action source before:json after:json effect:json"),
     t("links", "Links", Scrub, "type_key from_type to_type data:json"),
     t("metrics", "Metrics", Scrub, "key name:text description:text source measure:json dimensions filter:json format synonyms"),
     t("custom_fields", "Custom fields", Scrub, "resource key name:text type settings:json"),

@@ -3,7 +3,7 @@
 use super::fields::{Field, Label, Source, decorate, label_sql};
 use crate::{business::util::org, ctx::{App, Ctx, Tx}, error::{Error, Result, bad}, sqlfilter::{self, Ty}};
 use axum::{Json, Router, routing::post};
-use keystead_core::filter::Filter;
+use keystead_core::{filter::Filter, matching};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use sqlx::QueryBuilder;
@@ -30,7 +30,9 @@ fn bucketed(e: &str, ty: Ty, bucket: Option<&str>, week_start: i32) -> Result<St
 }
 
 pub async fn run(tx: &mut Tx, q: &Query) -> Result<Value> {
-    let src = Source::open(tx, &q.source).await?;
+    let filter = Filter::parse(&q.filter).map_err(Error::Bad)?;
+    let asked: Vec<String> = q.group_by.iter().map(|g| match g { Group::Full { field, .. } => field.as_str(), Group::Name(n) => n.split(':').next().unwrap_or(n) }).chain(q.measure.field.as_deref()).chain(matching::fields(&filter)).map(Into::into).collect();
+    let src = Source::open(tx, &q.source, &asked, if q.measure.agg == Agg::CountDistinct { None } else { q.measure.field.as_deref() }).await?;
     let week_start = org(tx).await?.week_start;
     let known = |tx: &Tx, n: &str| src.field(tx, n).ok_or_else(|| Error::Bad(format!("Unknown field `{n}`")));
     if q.group_by.len() > 3 { return bad("Group by at most three fields"); }
@@ -50,8 +52,6 @@ pub async fn run(tx: &mut Tx, q: &Query) -> Result<Value> {
         (Agg::Min, Some(Ty::Num | Ty::Date | Ty::Datetime)) => "min(m)", (Agg::Max, Some(Ty::Num | Ty::Date | Ty::Datetime)) => "max(m)",
         _ => return bad("That measure doesn't work on this field"),
     };
-    let filter = Filter::parse(&q.filter).map_err(Error::Bad)?;
-
     let picks: Vec<String> = groups.iter().enumerate().map(|(i, g)| format!("{} as g{i}", g.2)).chain([format!("{} as m", field.as_ref().map_or("1", |f| &f.target.expr))]).collect();
     let mut b = QueryBuilder::new(format!("with s as (select {}", picks.join(", ")));
     src.push_from(&mut b, tx, &joins, q.include_subitems);

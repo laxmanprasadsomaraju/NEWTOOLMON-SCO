@@ -3,6 +3,7 @@ import { useDraggable, useDroppable } from '@dnd-kit/core'
 import { ArrowDown, ArrowUp, ChevronDown, ChevronsDownUp, ChevronsUpDown, Copy, GripVertical, MoreHorizontal, Palette, Pencil, Plus, SquareCheck, Trash2 } from 'lucide-react'
 import { memo, useRef, useState } from 'react'
 import { place } from '@/lib/boards/order'
+import { footerOf, summarize, totalsOf } from '@/lib/boards/aggregate'
 import { seedFor, type Section } from '@/lib/boards/rows'
 import type { Column, Item } from '@/lib/boards/types'
 import { cn, HUES } from '@/lib/format'
@@ -30,8 +31,14 @@ export const GroupHeader = memo(function GroupHeader({ s, top, total, open, onTo
     {dialog === 'color' && g && <Dialog data-action="boards.group-row.colour-of" open onOpenChange={() => setDialog(null)} title={`Colour of ${g.name}`} size="sm"><Swatches value={g.color} onPick={(color) => void a.updateGroup(g.id, { color })} /></Dialog>}
     <Confirm data-action="boards.group-row.header.delete" open={dialog === 'delete'} onOpenChange={() => setDialog(null)} title={`Delete ${s.label}?`} body={s.items.length ? `Its ${s.items.length} items go to the trash with it. You can undo this.` : 'The group is empty.'} action="Delete group" onConfirm={() => { setDialog(null); void a.deleteGroup(g!) }} /></div>
 })
+/** What a column adds up to. Those who may change the table choose how, right here. */
+function Total({ col, items }: { col: Column; items: Item[] }) {
+  const { can, shared } = useBoard(), a = useSchemaActions(), ways = totalsOf(col), none = !summarize(col, items)
+  if (!can.structure || shared || !ways.length) return <SummaryCell col={col} items={items} />
+  return <Menu align="end" trigger={<button type="button" data-action="boards.group-row.total" data-value={col.id} aria-label={`Total of ${col.name}`} className={cn('flex h-7 w-full items-center justify-center rounded px-1 hover:bg-hover data-[state=open]:bg-hover', none && 'text-xs text-ink-3 opacity-0 group-hover/t:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 max-md:opacity-100')}>{none ? 'Add calculation' : <SummaryCell col={col} items={items} />}</button>} items={ways.map(([k, label]) => ({ act: 'boards.group-row.total-kind', label, checked: footerOf(col) === k, onSelect: () => void a.updateColumn(col.id, { settings: { ...col.settings, footer: k } }) }))} />
+}
 export const FooterRow = memo(function FooterRow({ s, top, total, nameW, cols, widths, pinned }: Common & { cols: Column[]; widths: number[]; pinned: number }) {
-  return <div role="row" aria-label={`${s.label} totals`} style={{ top, width: total, height: 34 }} className="absolute left-0 flex"><div role="gridcell" style={{ width: nameW }} className="sticky left-0 z-10 shrink-0 bg-bg" />{cols.map((c, i) => <div role="gridcell" key={c.id} style={{ width: widths[i], left: i < pinned ? nameW + widths.slice(0, i).reduce((a, w) => a + w, 0) : undefined }} className={cn('flex shrink-0 items-center justify-center overflow-hidden px-1.5', i < pinned && 'sticky z-10 bg-bg')}>{widths[i]! > FOLDED && <SummaryCell col={c} items={s.items} />}</div>)}</div>
+  return <div role="row" aria-label={`${s.label} totals`} style={{ top, width: total, height: 34 }} className="group/t absolute left-0 flex"><div role="gridcell" style={{ width: nameW }} className="sticky left-0 z-10 shrink-0 bg-bg" />{cols.map((c, i) => <div role="gridcell" key={c.id} style={{ width: widths[i], left: i < pinned ? nameW + widths.slice(0, i).reduce((a, w) => a + w, 0) : undefined }} className={cn('flex shrink-0 items-center justify-center overflow-hidden px-1.5', i < pinned && 'sticky z-10 bg-bg')}>{widths[i]! > FOLDED && <Total col={c} items={s.items} />}</div>)}</div>
 })
 /** Type a name and press Enter; paste several lines to add several items. */
 export function AddRow({ s, top, total, nameW, by, parent, h, onLeave }: Common & { by?: Column; parent?: Item; h: number; onLeave: () => void }) {

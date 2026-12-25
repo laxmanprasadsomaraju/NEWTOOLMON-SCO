@@ -1,4 +1,5 @@
 //! What can be asked about a resource or a board: each field's SQL, type and how its values are labelled.
+use super::late;
 use crate::{boards, business::util::text, ctx::Tx, crud, error::{Error, Result, not_found}, sqlfilter::{Target, Ty}};
 use keystead_core::{caps::Access, registry::{Kind, Resource}};
 use serde_json::{Map, Value};
@@ -14,18 +15,24 @@ pub enum Source { Resource(&'static Resource, HashMap<String, Field>), Board(Uui
 pub fn humanise(s: &str) -> String { let s = s.trim_end_matches("_id").replace('_', " "); let mut c = s.chars(); c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default() }
 
 impl Source {
-    pub async fn open(tx: &mut Tx, source: &str) -> Result<Source> {
+    /// `asked` are the names the question uses: computed columns among them are worked out first, others cost nothing.
+    /// `numeric` is the one it adds up.
+    pub async fn open(tx: &mut Tx, source: &str, asked: &[String], numeric: Option<&str>) -> Result<Source> {
         if let Some(b) = source.strip_prefix("board:") {
             let board: Uuid = b.parse().map_err(|_| Error::Bad("`board:` needs a board id".into()))?;
             if !crud::check_ref(tx, "boards", board).await? || sqlx::query_scalar("select deleted_at is not null from boards where id = $1").bind(board).fetch_one(&mut *tx.c).await? { return Err(not_found("board")); }
-            return Ok(Source::Board(board, board_fields(tx, board).await?));
+            return Ok(Source::Board(board, board_fields(tx, board, asked, numeric).await?));
         }
         if source == "tasks" { return Ok(Source::Tasks(boards::roles(tx).await?.to_string().replace('\'', "''"))); }
         let r = keystead_core::registry::get(source).ok_or_else(|| Error::Bad(format!("Unknown source `{source}`")))?;
         tx.who.need(r.module, Access::Read)?;
         // Custom fields are typed by their definition; the generic resolver only knows them as text.
         let custom: Vec<(String, String, String, Value)> = sqlx::query_as("select key, name, type, settings from custom_fields where resource = $1 and deleted_at is null").bind(r.key).fetch_all(&mut *tx.c).await?;
-        Ok(Source::Resource(r, custom.into_iter().filter(|c| safe(&c.0)).map(|(k, n, t, s)| (format!("custom.{k}"), column("t.custom", &k, &n, &t, &s))).collect()))
+        let wanted: Vec<&str> = asked.iter().filter_map(|n| n.strip_prefix("custom.")).collect(); let found = late::record_fields(tx, r.key, &wanted).await?;
+        let known: HashMap<String, String> = custom.iter().map(|c| (format!("custom.{}", c.0), c.1.clone())).collect();
+        let mut custom: HashMap<String, Field> = custom.into_iter().filter(|c| safe(&c.0) && c.2 != "lookup").map(|(k, n, t, s)| (format!("custom.{k}"), column("t.custom", &k, &n, &t, &s))).collect();
+        for (k, t) in found { let f = late::record_field(known.get(&k).map_or(&k, |n| n), t); custom.insert(k, f); }
+        Ok(Source::Resource(r, custom))
     }
     pub fn field(&self, tx: &Tx, name: &str) -> Option<Field> {
         match self {
@@ -67,13 +74,16 @@ fn safe(k: &str) -> bool { !k.is_empty() && k.chars().all(|c| c.is_ascii_alphanu
 /// Columns the caller may see on a board. Restricted ones are simply absent, except for the board's owners.
 pub const VISIBLE: &str = "(c.view_restricted_to is null or cur_user() = any(c.view_restricted_to) or board_access(c.board_id) = 'owner')";
 
-async fn board_fields(tx: &mut Tx, board: Uuid) -> Result<HashMap<String, Field>> {
+async fn board_fields(tx: &mut Tx, board: Uuid, asked: &[String], numeric: Option<&str>) -> Result<HashMap<String, Field>> {
     let f = |name: &str, expr: &str, ty, label, format| Field { name: name.into(), target: Target { expr: expr.into(), ty }, label, format };
     let mut m: HashMap<String, Field> = [
         ("name", f("Name", "t.name", Ty::Text, Label::None, None)), ("group_id", f("Group", "t.group_id", Ty::Uuid, Label::Group, None)), ("parent_id", f("Parent", "t.parent_id", Ty::Uuid, Label::Row("items".into()), None)), ("id", f("Id", "t.id", Ty::Uuid, Label::None, None)),
         ("created_by", f("Created by", "t.created_by", Ty::Uuid, Label::People, None)), ("created_at", f("Created", "t.created_at", Ty::Datetime, Label::None, Some("date"))), ("updated_at", f("Updated", "t.updated_at", Ty::Datetime, Label::None, Some("date"))),
     ].into_iter().map(|(k, v)| (k.to_string(), v)).collect();
     let cols: Vec<(String, String, String, Value)> = sqlx::query_as(&format!("select key, name, type, settings from columns c where board_id = $1 and scope = 'item' and deleted_at is null and {VISIBLE}")).bind(board).fetch_all(&mut *tx.c).await?;
+    let bare = |n: &str| n.strip_prefix("cells.").unwrap_or(n).to_string(); let asked: Vec<String> = asked.iter().map(|n| bare(n)).collect(); let numeric = numeric.map(bare);
+    let late: Vec<(String, String, Value)> = cols.iter().filter(|c| matches!(c.2.as_str(), "formula" | "mirror" | "rollup") && asked.contains(&c.0)).map(|c| (c.0.clone(), c.1.clone(), c.3.clone())).collect();
+    if !late.is_empty() { for (k, f) in late::board_fields(tx, board, &late, numeric.as_deref()).await? { m.entry(k.clone()).or_insert_with(|| f.clone()); m.insert(format!("cells.{k}"), f); } }
     for (key, name, ty, settings) in cols {
         if !safe(&key) || matches!(ty.as_str(), "formula" | "mirror" | "rollup" | "button" | "file") { continue; }
         for (suffix, part) in if matches!(ty.as_str(), "timeline" | "week") { vec![("", "start"), (".start", "start"), (".end", "end")] } else { vec![("", "")] } {

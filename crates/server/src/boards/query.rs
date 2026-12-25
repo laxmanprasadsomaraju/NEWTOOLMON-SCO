@@ -101,7 +101,7 @@ pub async fn find(tx: &mut Tx, b: &Board, q: &Q, clock: &Clock) -> Result<(Vec<I
     let total;
     if slow {
         if fields.iter().any(|f| f == "sprint_id") { counts(tx, &mut items, b).await?; }
-        compute(tx, b, &mut items, Some(fields), clock, 3).await?;
+        compute(tx, b, &mut items, Some(fields), clock, super::lookup::DEPTH).await?;
         let mut kept = Vec::with_capacity(items.len());
         for it in items { if matching::matches(&filter, &|f| value(b, &it, f), clock.today()).map_err(Error::Bad)? { kept.push(it); } }
         total = kept.len() as i64;
@@ -119,7 +119,7 @@ pub async fn find(tx: &mut Tx, b: &Board, q: &Q, clock: &Clock) -> Result<(Vec<I
         let ids: Vec<Uuid> = items.iter().map(|i| i.row.id).collect();
         items.extend(descendants(tx, &ids).await?.into_iter().map(Item::from));
     }
-    compute(tx, b, &mut items, None, clock, 3).await?;
+    compute(tx, b, &mut items, None, clock, super::lookup::DEPTH).await?;
     Ok((items, total))
 }
 /// Every live subitem below `ids`, at any depth.

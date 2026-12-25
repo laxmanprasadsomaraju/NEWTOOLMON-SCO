@@ -9,13 +9,13 @@ import { useRows } from '@/lib/rows'
 import { endOf, LEVELS, levelOf, SAYS, sayOf, setAct, setArea, type Agent, type Level, type Rules, type Say, type Sees, type Template, type Words } from '@/lib/agents'
 import { MultiSelect } from '@/components/filter-builder'
 import { Button, Dialog, Empty, ErrorState, FormField, Input, SearchInput, Select, Skeleton, Textarea } from '@/components/ui'
-import { Face, InWords, Lacks, SeesList, useGallery } from './parts'
+import { InWords, Lacks, SeesList, useGallery } from './parts'
 
 /** Pick a ready-made job, then change what doesn't fit. */
 export function GalleryDialog({ onPick, onClose }: { onPick: (t: Template) => void; onClose: () => void }) {
   const [find, setFind] = useState(''), q = useGallery(find)
   return <Dialog data-action="agents.gallery" open onOpenChange={onClose} size="xl" title="What should it help with?" description="Each one says what it may do. You can change everything in the next step."><div className="grid gap-4"><SearchInput data-action="agents.gallery.search" value={find} onChange={setFind} placeholder="Search by job or task" />
-    {q.error ? <ErrorState error={q.error} retry={() => q.refetch()} /> : !q.data ? <Skeleton className="h-96" /> : !q.data.data.length ? <Empty title="Nothing by that name" body="Try another word, or start from Look only and set the limits yourself." /> : <ul className="grid gap-3 md:grid-cols-2">{q.data.data.map((t) => <li key={t.key} data-item={t.key}><button type="button" data-action="agents.gallery.use" data-value={t.key} aria-label={`Use ${t.name}`} onClick={() => onPick(t)} className="card h-full w-full p-3.5 text-left align-top transition-colors hover:border-ink-3"><span className="block font-medium">{t.name}</span><span className="mt-0.5 mb-2.5 block text-sm text-ink-2">{t.about}{t.expires_in_days ? ` Ends after ${t.expires_in_days} days.` : ''}</span><InWords w={t.words} most={3} className="text-xs" /></button></li>)}</ul>}</div></Dialog>
+    {q.error ? <ErrorState error={q.error} retry={() => q.refetch()} /> : !q.data ? <Skeleton className="h-96" /> : !q.data.data.length ? <Empty title="Nothing by that name" body="Try another word, or start from Look only and set the limits yourself." /> : <ul className="grid gap-3 md:grid-cols-2">{q.data.data.map((t) => <li key={t.key} data-item={t.key}><button type="button" data-action="agents.gallery.use" data-value={t.key} aria-label={`Use ${t.name}`} onClick={() => onPick(t)} className="card flex h-full w-full flex-col p-3.5 text-left transition-colors hover:border-ink-3"><span className="block font-medium">{t.name}</span><span className="mt-0.5 mb-2.5 block text-sm text-ink-2">{t.about}{t.expires_in_days ? ` Ends after ${t.expires_in_days} days.` : ''}</span><InWords w={t.words} most={3} className="text-xs" /></button></li>)}</ul>}</div></Dialog>
 }
 
 type Draft = { name: string; description: string; rules: Rules; until: string; approver: string; template: string | null }
@@ -50,4 +50,3 @@ export function EditorDialog({ template, agent, onBack, onClose, onDone }: { tem
     <section className="border-t border-line pt-4"><Button data-action="agents.editor.preview" icon={Eye} loading={look.isPending} onClick={() => look.mutate(undefined)}>See through its eyes</Button>{look.error && <p role="alert" className="mt-2 text-sm text-danger">{look.error.message}</p>}{look.data && <div className="mt-3 grid gap-3" role="status"><p className="text-sm text-ink-2">With these limits it could use {look.data.tools.length} tools and would find:</p><SeesList sees={look.data.sees} /><InWords w={look.data.words} /><Lacks l={look.data.lacks} /></div>}</section>
   </div></Dialog>
 }
-export const Heading = ({ a }: { a: Agent }) => <span className="flex items-center gap-2"><Face color={a.color} size={22} />{a.name}</span>

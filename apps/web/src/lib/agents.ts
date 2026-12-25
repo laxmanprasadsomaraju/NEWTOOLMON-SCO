@@ -24,7 +24,7 @@ export const sayOf = (r: Rules, act: string): Say => r.acts[act] ?? 'no'
 export const setArea = (r: Rules, area: string, l: Level): Rules => ({ ...r, areas: { ...r.areas, [area]: l } })
 export const setAct = (r: Rules, act: string, s: Say): Rules => ({ ...r, acts: { ...r.acts, [act]: s } })
 
-const list = (l: string[], most = 4) => (l.length > most ? `${l.slice(0, most).join(', ')} and ${l.length - most} more` : l.join(', '))
+const list = (l: string[], most = 99) => (l.length > most ? `${l.slice(0, most).join(', ')} and ${l.length - most} more` : l.join(', '))
 /** The four lines that say what somebody would be letting it do. Each area stands once, under the most it may do there. */
 export function inWords(w: Words, most?: number): { key: 'delete' | 'change' | 'create' | 'view' | 'asks' | 'alone' | 'hidden'; label: string; text: string }[] {
   const del = w.delete, change = w.change.filter((a) => !del.includes(a)), create = w.create.filter((a) => !w.change.includes(a)), view = w.view.filter((a) => !w.create.includes(a))

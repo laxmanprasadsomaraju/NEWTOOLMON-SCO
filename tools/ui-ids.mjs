@@ -98,10 +98,10 @@ const pages = new Map(); for (const p of files.filter((f) => isPage(f))) { const
 const total = files.filter(isPage).length
 
 // What each control does, from the code behind it. `why` holds, in tools/ui-reasons.json, the few the code can't tell.
-const WHY = join(root, 'tools/ui-reasons.json'), reasons = JSON.parse(readFileSync(WHY, 'utf8')), R = reader(ts, web, src, files), ids = new Map(), at = new Map()
+const WHY = join(root, 'tools/ui-reasons.json'), reasons = JSON.parse(readFileSync(WHY, 'utf8')), R = reader(ts, web, src, files), ids = new Map(), at = new Map(), known = new Set(found.filter((f) => f.fixed).map((f) => f.id))
 for (const f of files) { const go = (n) => {
-  if (n.kind === K.JsxOpeningElement || n.kind === K.JsxSelfClosingElement) { const v = attr(n, 'data-action')?.initializer; if (v?.kind === K.StringLiteral) { ids.set(n, v.text); at.set(v.text, n) } }
-  if (n.kind === K.ObjectLiteralExpression) { const prop = (k) => n.properties.find((p) => p.name?.getText() === k), a = prop('act')?.initializer; if (a?.kind === K.StringLiteral && prop('label')) { ids.set(n, a.text); at.set(a.text, n) } }
+  if (n.kind === K.JsxOpeningElement || n.kind === K.JsxSelfClosingElement) { const v = attr(n, 'data-action')?.initializer; if (v?.kind === K.StringLiteral) { if (known.has(v.text)) ids.set(n, v.text), at.set(v.text, n) } }
+  if (n.kind === K.ObjectLiteralExpression) { const prop = (k) => n.properties.find((p) => p.name?.getText() === k), a = prop('act')?.initializer; if (a?.kind === K.StringLiteral && prop('label')) { if (known.has(a.text)) ids.set(n, a.text), at.set(a.text, n) } }
   ts.forEachChild(n, go) }; const sf = R.source(f); if (sf) go(sf) }
 const told = new Map([...at].map(([id, n]) => [id, R.about(n, ids)])), writes = (c) => !c.startsWith('GET '), CAP = 12
 // A field that only fills in goes with the button of its form, dialog or component that saves.

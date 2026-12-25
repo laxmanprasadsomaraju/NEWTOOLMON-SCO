@@ -84,6 +84,26 @@ end $$;
 create policy agent on docs as restrictive using (not (select agent_scoped()) or object_id = any((select ids('app.agent_projects'))::uuid[]) or object_id = any((select ids('app.agent_companies'))::uuid[]) or object_id = any((select ids('app.agent_boards'))::uuid[])
   or (object_type = 'item' and exists (select 1 from items i where i.id = object_id)));
 
+-- Definitions belong to nobody, but one made for a client, project or board outside the limits names it. Read with the person's rights,
+-- or what is out of sight couldn't be recognised.
+create function names_outside(t text) returns boolean language plpgsql stable as $$
+declare out boolean; ids_ uuid[] := array(select distinct m[1]::uuid from regexp_matches(t, '([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})', 'g') m);
+begin
+  if cardinality(ids_) = 0 then return false; end if;
+  perform set_config('app.agent_scope', '', true);
+  out := exists (select 1 from companies where id = any(ids_) and not id = any(ids('app.agent_companies'))) or exists (select 1 from projects where id = any(ids_) and not id = any(ids('app.agent_projects')))
+    or exists (select 1 from boards where id = any(ids_) and not id = any(ids('app.agent_boards'))) or exists (select 1 from deals where id = any(ids_) and (company_id is null or not company_id = any(ids('app.agent_clients'))))
+    or exists (select 1 from contacts where id = any(ids_) and (company_id is null or not company_id = any(ids('app.agent_companies'))));
+  perform set_config('app.agent_scope', 'on', true); return out;
+end $$;
+create policy agent on recurring_rules as restrictive using (not (select agent_scoped()) or not names_outside(template::text));
+create policy agent on saved_reports as restrictive using (not (select agent_scoped()) or not names_outside(settings::text));
+create policy agent on alerts as restrictive using (not (select agent_scoped()) or not names_outside(settings::text));
+create policy agent on automations as restrictive using (not (select agent_scoped()) or not names_outside(concat_ws(' ', trigger, conditions, actions)));
+create policy agent on metrics as restrictive using (not (select agent_scoped()) or not names_outside(filter::text));
+create policy agent on filter_sets as restrictive using (not (select agent_scoped()) or not names_outside(choices::text));
+create policy agent on widgets as restrictive using (not (select agent_scoped()) or not names_outside(settings::text));
+
 alter function board_access(uuid) rename to person_board_access;
 create function board_access(b uuid) returns text language sql stable as $$
   select case

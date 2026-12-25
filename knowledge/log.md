@@ -266,3 +266,7 @@ Each call reads the person's rights again and then the agent's limits, in one ga
 A request keeps what would happen, in words. It is worked out again when somebody says yes, and if it differs they are asked again. It runs once. A yes needs a signed-in person, never a key, and wider limits can only be given by the person the agent works for.
 ## [2026-12-25] identifiers | A control knows what it does
 `tools/ui-calls.mjs` follows each control through the code to the calls it makes, what it opens and where it leads, and the map says so with the tool that does the same. What can't be followed needs a line in `tools/ui-reasons.json`, or the check fails. Every call the screens make has to be in the contract.
+## [2026-12-25] agents | What names somebody else's client is out of sight too
+Recurring rules, saved reports, alerts, automations, metrics and widgets belong to no project, so an agent held to one client could read another's name in them. `names_outside` hides from such an agent whatever names a client, project, board, deal or contact outside its limits. It looks with the person's rights, or it couldn't tell. Words alone, such as a client's name typed into a title, can't be recognised.
+## [2026-12-25] access | Deleting and reports apart from editing
+`useCan(area, 'delete')` hides delete where the level is only edit, and reports open for `analytics` alone. The menu shows Reports to whoever may see the totals of any area.

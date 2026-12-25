@@ -8,7 +8,7 @@ use serde_json::{Map, Value, json};
 use std::io::{IsTerminal, Read, Write};
 
 #[derive(Parser)]
-#[command(name = "keystead", version, about = "Boards, CRM, projects, time and finance from the command line", after_help = "Exit codes: 0 ok, 1 the server refused, 2 wrong usage, 3 not signed in, 4 not found, 5 no connection.\nEnvironment: KEYSTEAD_URL, KEYSTEAD_TOKEN, KEYSTEAD_CONFIG_DIR.")]
+#[command(name = "keystead", version, about = "Boards, CRM, projects, time and finance from the command line", after_help = "Exit codes: 0 ok, 1 the server refused, 2 wrong usage, 3 not signed in, 4 not found, 5 no connection, 6 waiting for a person's yes.\nEnvironment: KEYSTEAD_URL, KEYSTEAD_TOKEN, KEYSTEAD_CONFIG_DIR.")]
 struct Cli { /// Print the API's answer as JSON
     #[arg(long, global = true)] json: bool, #[command(subcommand)] cmd: Cmd }
 

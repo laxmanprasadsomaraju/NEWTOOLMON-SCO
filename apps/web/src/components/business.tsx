@@ -26,7 +26,7 @@ export function useParam(key: string, fallback = ''): [string, (v: string | null
 export function useFollow(id: string | null | undefined, row: { id: string } | undefined, go: (id: string) => void) { useEffect(() => { if (id && row && row.id !== id) go(row.id) }, [id, row?.id]) } // eslint-disable-line react-hooks/exhaustive-deps
 export function useBase() { return useMe().data?.org.base_currency ?? 'USD' }
 /** Cost, margin and rates are for people with finance access only. */
-export function useFinance() { const can = useCan(); return { see: can('finance'), edit: can('finance', true) } }
+export function useFinance() { const can = useCan(); return { see: can('finance'), edit: can('finance', true), remove: can('finance', 'delete') } }
 export function useManages() { return ['owner', 'admin', 'manager'].includes(useMe().data?.role ?? '') }
 export const useOnFiles = (type: string, id: string) => useQuery({ queryKey: ['files', type, id], queryFn: () => api.get<Row[] | { data: Row[] }>(`/files${qs({ object_type: type, object_id: id })}`).then(listOf) })
 

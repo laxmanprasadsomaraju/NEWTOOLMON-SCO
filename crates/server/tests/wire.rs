@@ -194,6 +194,6 @@ async fn records_by_the_id_of_another_system() {
 async fn tokens_see_their_limit() {
     let t = boot().await; let tok = t.post("/auth/tokens", json!({"name": "x"})).await["token"].as_str().unwrap().to_string(); let bearer = format!("Bearer {tok}");
     let (_, h, _) = send(&t, Method::GET, "/r/companies", &[("authorization", &bearer)], "").await; assert_eq!((h["ratelimit-limit"].to_str().unwrap(), h["ratelimit-remaining"].to_str().unwrap()), ("1200", "1199")); assert!(h.contains_key("ratelimit-reset"));
-    let key = keystead_server::ctx::hash_token(tok.trim_start_matches("ks_pat_")); while t.app.limits.hit("api", &key, 1200, 60).0.is_some() {}
+    let key = keystead_server::ctx::hash_token(&tok); while t.app.limits.hit("api", &key, 1200, 60).0.is_some() {}
     let (s, h, b) = send(&t, Method::GET, "/r/companies", &[("authorization", &bearer)], "").await; assert_eq!((s, js(&b)["error"]["code"].as_str()), (StatusCode::TOO_MANY_REQUESTS, Some("rate_limited"))); assert!(h["retry-after"].to_str().unwrap().parse::<u64>().unwrap() <= 61);
 }

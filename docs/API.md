@@ -146,6 +146,7 @@ An act set to `ask` answers `202 {approval:{id,status,summary,…}, message}` an
 What an agent sets up to act later (automations, webhooks, alerts, schedules, links, booking pages, calendar addresses, large files) keeps its limits and stands still while it is paused, expired or ended. Once a person saves such a thing themselves, it is theirs.
 
 `GET /operations?q&limit` finds a call in this contract by what it does.
+- Command line: `keystead agents list|show|templates|new|change|pause|resume|end|sees|log|requests|withdraw|ask-more`. A command that waits for a person's yes ends with code 6, never as if it were done.
 
 ### Client portal
 A seat ties a guest to one company: `finance` (sees sent quotes and invoices), `decide` (may accept quotes), `project_ids` (null = every shared project). A project shows nothing until `PUT /projects/{id}/portal {shares: ["tasks","messages","budget","time"] | null}`. Clients never get people, custom columns, descriptions, health, prices or cost.

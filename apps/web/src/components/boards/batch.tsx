@@ -7,6 +7,7 @@ import { api } from '@/lib/api'
 import { isEditable, isEmpty, parseCell } from '@/lib/boards/cells'
 import type { BoardFull, Column, Item } from '@/lib/boards/types'
 import { Button, Dialog, FormField, IconButton, Input, Menu, Popover, Select, Skeleton } from '@/components/ui'
+import { useCan } from '@/lib/data'
 import { useBoards } from '@/components/shell'
 import { INLINE, PopEditor } from './cell'
 import { CellView } from './cell-view'
@@ -21,11 +22,11 @@ export function ValueField({ col, value, onChange }: { col: Column; value: unkno
   return <Popover open={open} onOpenChange={setOpen} trigger={<button data-action="boards.batch.choose" type="button" aria-label={col.name} className="field flex items-center text-left">{isEmpty(value) ? <span className="text-ink-3">Choose</span> : <CellView col={col} value={value} names />}</button>}><PopEditor col={col} item={{ id: '', name: '' } as Item} value={value ?? null} set={onChange} close={() => setOpen(false)} hoursPerDay={hoursPerDay} /></Popover>
 }
 export function BatchBar({ items, onClear }: { items: Item[]; onClear: () => void }) {
-  const { columns, subColumns, groups, act } = useBoard(), [set, setSet] = useState(false), [move, setMove] = useState(false), ids = items.map((i) => i.id), sub = items.every((i) => i.parent_id), top = items.every((i) => !i.parent_id)
+  const { columns, subColumns, groups, act } = useBoard(), may = useCan(), [set, setSet] = useState(false), [move, setMove] = useState(false), ids = items.map((i) => i.id), sub = items.every((i) => i.parent_id), top = items.every((i) => !i.parent_id)
   if (!items.length) return null
   return <><div role="region" aria-label={`${items.length} selected`} className="no-print fixed bottom-5 left-1/2 z-30 flex max-w-[96vw] -translate-x-1/2 items-center gap-0.5 overflow-x-auto rounded-xl border border-line bg-raised p-1.5 pl-3 shadow-2 animate-in"><span className="pr-2 text-sm font-semibold whitespace-nowrap">{items.length} selected</span>
     {(sub || top) && <Button data-action="boards.batch.set-value" variant="ghost" icon={PencilLine} onClick={() => setSet(true)}>Set value</Button>}{top && <Menu trigger={<Button data-action="boards.batch.move-to" variant="ghost" icon={FolderInput}>Move to</Button>} items={[{ heading: 'Group' }, ...groups.map((g) => ({ act: 'boards.batch.option', label: g.name, onSelect: () => void act.edit(items.filter((i) => i.group_id !== g.id).map((item) => ({ item, patch: { group_id: g.id } })), 'Move').then((ok) => ok && onClear()) })), 'separator', { act: 'boards.batch.another-board', label: 'Another board…', onSelect: () => setMove(true) }]} />}
-    <Button data-action="boards.batch.duplicate" variant="ghost" icon={Copy} onClick={() => void act.duplicate(ids).then(onClear)}>Duplicate</Button><Button data-action="boards.batch.archive" variant="ghost" icon={Archive} onClick={() => void act.archive(ids).then((ok) => ok && onClear())}>Archive</Button><Button data-action="boards.batch.delete" variant="ghost" icon={Trash2} className="text-danger" onClick={() => void act.remove(ids).then((ok) => ok && onClear())}>Delete</Button><IconButton data-action="boards.batch.clear-selection" label="Clear selection" icon={X} onClick={onClear} /></div>
+    <Button data-action="boards.batch.duplicate" variant="ghost" icon={Copy} onClick={() => void act.duplicate(ids).then(onClear)}>Duplicate</Button><Button data-action="boards.batch.archive" variant="ghost" icon={Archive} onClick={() => void act.archive(ids).then((ok) => ok && onClear())}>Archive</Button>{may('work', 'delete') && <Button data-action="boards.batch.delete" variant="ghost" icon={Trash2} className="text-danger" onClick={() => void act.remove(ids).then((ok) => ok && onClear())}>Delete</Button>}<IconButton data-action="boards.batch.clear-selection" label="Clear selection" icon={X} onClick={onClear} /></div>
     {set && <SetValue items={items} columns={sub ? subColumns : columns} onClose={() => setSet(false)} />}{move && <MoveDialog items={items} onClose={() => setMove(false)} onDone={onClear} />}</>
 }
 function SetValue({ items, columns, onClose }: { items: Item[]; columns: Column[]; onClose: () => void }) {

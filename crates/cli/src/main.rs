@@ -1,5 +1,5 @@
 //! `keystead`: the API from a terminal, a script or an agent.
-mod agreements; mod automate; mod client; mod dashboards; mod duplicates; mod import; mod mcp; mod show;
+mod agreements; mod automate; mod catalogue; mod client; mod dashboards; mod duplicates; mod graph; mod import; mod mcp; mod show;
 use clap::{Args, CommandFactory, Parser, Subcommand};
 use client::{Client, Fail, Res, Saved, usage};
 use keystead_core::tools::{self, Effect, TOOLS, encode};
@@ -50,6 +50,10 @@ enum Cmd {
     Duplicates { #[command(subcommand)] cmd: duplicates::Duplicates },
     /// Everything connected to a record: `keystead context company <id>`
     Context { r#type: String, id: String },
+    /// What the organisation's data is and means: tables, fields, metrics, words
+    Catalogue { #[command(subcommand)] cmd: catalogue::Catalogue },
+    /// Records and what connects them
+    Graph { #[command(subcommand)] cmd: graph::Graph },
     /// Track time
     Time { #[command(subcommand)] cmd: Time },
     /// Find anything by name or content
@@ -258,6 +262,8 @@ async fn run(cli: Cli) -> Res<()> {
                 print(&c.send(c.request(Method::PATCH, &path).json(&body)).await?, &[]);
             }
         },
+        Cmd::Catalogue { cmd } => catalogue::run(&c, cmd, cli.json).await?,
+        Cmd::Graph { cmd } => graph::run(&c, cmd, cli.json).await?,
         Cmd::Dashboards { cmd } => dashboards::run(&c, cmd, cli.json).await?,
         Cmd::Duplicates { cmd } => duplicates::run(&c, cmd, cli.json).await?,
         Cmd::Agreements { cmd } => agreements::run(&c, cmd, cli.json).await?,

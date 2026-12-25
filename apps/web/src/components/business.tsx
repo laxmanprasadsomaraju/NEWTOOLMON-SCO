@@ -11,6 +11,7 @@ import { api, qs, type Row } from '@/lib/api'
 import { useAction, useCan, useMe, useSchema, type Module } from '@/lib/data'
 import { ago, cn, human, iso, shortDate } from '@/lib/format'
 import { listOf, urlFor } from '@/lib/links'
+import { Explorer } from './graph/explorer'
 import { Button, Confirm, Empty, ErrorState, IconButton, Input, Menu, PageFrame, Skeleton } from '@/components/ui'
 import { Icon } from '@/components/icon'
 import { MediaViewer } from '@/components/media'
@@ -68,16 +69,8 @@ export function EventFeed({ type, id }: { type: string; id: string }) {
   if (q.isPending) return <Rows n={4} />; if (q.error) return <ErrorState error={q.error} retry={() => q.refetch()} />; if (!q.data.length) return <Empty title="No activity yet" />
   return <ol className="grid gap-2.5 text-sm">{q.data.map((e) => { const fields = Object.keys((e.data?.changes as object) ?? {}).filter((k) => k !== 'updated_at' && k !== '_labels'); return <li key={e.id} className="flex gap-2"><span className="min-w-0 flex-1"><b className="font-medium">{e.actor_name ?? 'Keystead'}</b> <span className="text-ink-2">{e.verb === 'updated' && fields.length ? `changed ${fields.slice(0, 3).map((f) => human(f).toLowerCase()).join(', ')}${fields.length > 3 ? ` and ${fields.length - 3} more` : ''}` : DID[String(e.verb)] ?? `${human(String(e.verb)).toLowerCase()} this`}</span></span><time className="shrink-0 text-xs text-ink-3" dateTime={e.created_at}>{ago(e.created_at)}</time></li> })}</ol>
 }
-type Graph = { nodes: { id: string; type: string; title: string }[]; edges: { from: string; to: string; key: string; name: string }[] }
-/** Everything connected to a record, by the relation that connects it. */
-export function Connections({ type, id }: { type: string; id: string }) {
-  const q = useQuery({ queryKey: ['links', 'graph', type, id], queryFn: () => api.get<Graph>(`/graph/${type}/${id}?depth=1`) }); const schema = useSchema()
-  if (q.isPending) return <Rows n={4} />; if (q.error) return <ErrorState error={q.error} retry={() => q.refetch()} />
-  const nodes = new Map(q.data.nodes.map((n) => [n.id, n])); const groups = new Map<string, Graph['nodes']>()
-  for (const e of q.data.edges) { const n = nodes.get(e.from === id ? e.to : e.from); if (!n || n.id === id) continue; const g = groups.get(e.name) ?? []; if (!g.includes(n)) g.push(n); groups.set(e.name, g) }
-  if (!groups.size) return <Empty title="No connections yet" body="Deals, projects, documents and people linked to this record appear here." />
-  return <div className="grid gap-4">{[...groups].map(([name, list]) => <div key={name}><h3 className="mb-1 text-sm text-ink-2">{human(name)} <span className="font-normal text-ink-3">{list.length}</span></h3><ul className="flex flex-wrap gap-1.5">{list.slice(0, 40).map((n) => { const u = urlFor(n.type, n.id); const inner = <><Icon name={schema.data?.resources.find((r) => r.singular === n.type)?.icon ?? 'square'} className="size-3.5 shrink-0 text-ink-3" /><span className="truncate">{n.title || human(n.type)}</span></>; const cls = 'flex h-7.5 max-w-64 items-center gap-1.5 rounded-md border border-line bg-surface px-2 text-sm'; return <li key={n.id} data-item={n.id}>{u ? <Link data-action="business.link" href={u} className={cn(cls, 'hover:bg-hover')}>{inner}</Link> : <span className={cls}>{inner}</span>}</li> })}{list.length > 40 && <li className="self-center text-sm text-ink-3">and {list.length - 40} more</li>}</ul></div>)}</div>
-}
+/** What a record is connected to, drawn and as text. */
+export const Connections = ({ type, id }: { type: string; id: string }) => <div className="grid gap-3"><Explorer start={{ type, id }} embedded /><p className="text-sm"><Link data-action="business.connections.full" href={`/graph?at=${type}:${id}`} className="link">Open on a page of its own</Link></p></div>
 export type Agg = { columns: { key: string }[]; rows: (Row | unknown[])[] }
 /** One grouped figure from the query engine, as [group, value] pairs. */
 export function useAgg(source: string, field: string, group: string, filter?: object, enabled = true) {

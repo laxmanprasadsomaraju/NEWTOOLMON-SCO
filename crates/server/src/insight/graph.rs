@@ -1,15 +1,10 @@
 //! Walking the ontology outward from one object. A node appears only if the caller may open it, and edges only between nodes that appear.
 use super::{fields::{VISIBLE, humanise}, ontology::{SPECIAL_REFS, readable, singular, table}};
-use crate::{ctx::{App, Ctx, Tx}, crud, error::{Result, not_found}};
-use axum::{Json, Router, extract::{Path, Query}, routing::get};
+use crate::{ctx::Tx, crud, error::Result};
 use keystead_core::registry::{self, REGISTRY};
-use serde::Deserialize;
-use serde_json::{Value, json};
 use sqlx::QueryBuilder;
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
-
-pub fn routes() -> Router<App> { Router::new().route("/graph/{type}/{id}", get(graph_h)) }
 
 /// What an object type key stands for: a table, or items on boards bound to a user-defined type.
 #[derive(Debug, Clone)] pub enum Kind { Table(&'static str), Custom(Uuid) }
@@ -34,7 +29,7 @@ pub async fn visible(tx: &mut Tx, kind: &Kind, ids: &[Uuid]) -> Result<Vec<Node>
             if let Kind::Custom(o) = kind { q.push("b.object_type_id in (with recursive down(id, key, n) as (select id, key, 0 from object_types where id = ").push_bind(*o).push(" union all select c.id, c.key, n + 1 from down join object_types c on c.parent_key = down.key and c.deleted_at is null where n < 50) select id from down) and "); }
             q.push("t.id = any(");
         }
-        "files" => { q.push("select t.id, 'file', t.name from files t where t.deleted_at is null and (t.created_by = cur_user() or exists (select 1 from items i where t.object_type = 'item' and i.id = t.object_id and board_access(i.board_id) <> 'none') or (t.object_type = 'board' and board_access(t.object_id) <> 'none')) and t.id = any("); }
+        "files" => return files(tx, ids).await,
         _ => {
             let Some(r) = registry::get(t).filter(|_| readable(tx, t)) else { return Ok(vec![]) };
             q.push(format!("select t.id, '{}', coalesce(nullif(t.{}::text, ''), '{}') from {t} t where t.deleted_at is null", r.singular, r.title, humanise(r.singular)));
@@ -46,6 +41,16 @@ pub async fn visible(tx: &mut Tx, kind: &Kind, ids: &[Uuid]) -> Result<Vec<Node>
     Ok(rows.into_iter().map(|(id, kind, title)| Node { id, kind, title }).collect())
 }
 
+/// A file is as visible as what it hangs on, and as the column it is in. Loose ones belong to whoever uploaded them.
+async fn files(tx: &mut Tx, ids: &[Uuid]) -> Result<Vec<Node>> {
+    type F = (Uuid, String, Option<String>, Option<Uuid>, Option<Uuid>);
+    let rows: Vec<F> = sqlx::query_as(&format!("select t.id, t.name, t.object_type, t.object_id, t.created_by from files t where t.deleted_at is null and t.id = any($1){}", super::explore::file_seen(tx))).bind(ids).fetch_all(&mut *tx.c).await?;
+    let mut on: HashMap<&'static str, HashSet<Uuid>> = HashMap::new(); for (_, _, t, o, _) in &rows { if let (Some(t), Some(o)) = (t.as_deref().and_then(table).filter(|t| *t != "files"), o) { on.entry(t).or_default().insert(*o); } }
+    let mut open: HashSet<Uuid> = HashSet::new(); for (t, o) in on { let o: Vec<Uuid> = o.into_iter().collect(); open.extend(Box::pin(visible(tx, &Kind::Table(t), &o)).await?.into_iter().map(|n| n.id)); }
+    let me = tx.who.user;
+    Ok(rows.into_iter().filter(|(_, _, t, o, by)| match (t, o) { (Some(_), Some(o)) => open.contains(o), _ => by.is_some() && *by == me }).map(|(id, name, ..)| Node { id, kind: "file".into(), title: name }).collect())
+}
+
 /// The reference columns of a table that the caller may see: (column, target).
 fn refs(tx: &Tx, t: &str) -> Vec<(&'static str, &'static str)> {
     if let Some(r) = registry::get(t) { return r.fields.iter().filter(|f| !crud::hides(&tx.who, r, f.name)).filter_map(|f| match f.kind { registry::Kind::Ref(to) => Some((f.name, to)), _ => None }).collect(); }
@@ -54,7 +59,6 @@ fn refs(tx: &Tx, t: &str) -> Vec<(&'static str, &'static str)> {
 
 pub struct Edge { pub from: (&'static str, Uuid), pub to: (&'static str, Uuid), pub key: String, pub name: String }
 const FAN: i64 = 60;
-const MAX: usize = 400;
 
 /// Everything one step from `ids` in table `t`, whether or not the caller may see the far end yet.
 pub async fn step(tx: &mut Tx, t: &'static str, ids: &[Uuid], root: bool) -> Result<Vec<Edge>> {
@@ -88,34 +92,4 @@ pub async fn step(tx: &mut Tx, t: &'static str, ids: &[Uuid], root: bool) -> Res
         out.push(Edge { from: (table(&ft).unwrap_or("items"), f), to: (table(&tt).unwrap_or("items"), to), name: name.unwrap_or_else(|| humanise(&key)), key });
     }
     Ok(out)
-}
-
-#[derive(Deserialize)] struct Q { depth: Option<u8> }
-async fn graph_h(ctx: Ctx, Path((ty, id)): Path<(String, Uuid)>, Query(q): Query<Q>) -> Result<Json<Value>> {
-    let mut tx = ctx.tx().await?;
-    let kind = resolve(&mut tx, &ty).await?.ok_or_else(|| not_found(&format!("Object type `{ty}`")))?;
-    let start = visible(&mut tx, &kind, &[id]).await?.pop().ok_or_else(|| not_found(&ty))?;
-    let mut nodes: HashMap<(&'static str, Uuid), Node> = HashMap::from([((kind.table(), id), start)]);
-    let mut order = vec![(kind.table(), id)];
-    let (mut edges, mut seen, mut truncated): (Vec<Value>, HashSet<(Uuid, Uuid, String)>, bool) = Default::default();
-    let mut frontier = order.clone();
-    for level in 0..q.depth.unwrap_or(1).clamp(1, 3) {
-        let mut found: Vec<Edge> = vec![];
-        let mut by_table: Vec<(&'static str, Vec<Uuid>)> = vec![];
-        for (t, i) in &frontier { match by_table.iter_mut().find(|b| b.0 == *t) { Some(b) => b.1.push(*i), None => by_table.push((t, vec![*i])) } }
-        for (t, ids) in &by_table { found.extend(step(&mut tx, t, ids, level == 0).await?); }
-        let mut wanted: Vec<(&'static str, Vec<Uuid>)> = vec![];
-        for n in found.iter().flat_map(|e| [e.from, e.to]).filter(|n| !nodes.contains_key(n)) { match wanted.iter_mut().find(|b| b.0 == n.0) { Some(b) => if !b.1.contains(&n.1) { b.1.push(n.1); }, None => wanted.push((n.0, vec![n.1])) } }
-        frontier.clear();
-        for (t, ids) in wanted {
-            for n in visible(&mut tx, &Kind::Table(t), &ids).await? {
-                if nodes.len() >= MAX { truncated = true; break; }
-                let k = (t, n.id); frontier.push(k); order.push(k); nodes.insert(k, n);
-            }
-        }
-        for e in found { if nodes.contains_key(&e.from) && nodes.contains_key(&e.to) && seen.insert((e.from.1, e.to.1, e.key.clone())) { edges.push(json!({"from": e.from.1, "to": e.to.1, "key": e.key, "name": e.name})); } }
-        if frontier.is_empty() || truncated { break; }
-    }
-    let nodes: Vec<Value> = order.iter().filter_map(|k| nodes.get(k)).map(|n| json!({"id": n.id, "type": n.kind, "title": n.title})).collect();
-    Ok(Json(json!({"nodes": nodes, "edges": edges, "truncated": truncated})))
 }

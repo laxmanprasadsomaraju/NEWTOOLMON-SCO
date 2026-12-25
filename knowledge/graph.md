@@ -51,6 +51,7 @@ graph LR
   data-model["Data model as a document, templates and history"]
   lookups["Lookups and roll-ups across links"]
   object-graph["Object graph"]
+  context-catalogue["Context catalogue"]
   duplicates["Finding, merging and unmerging duplicates"]
   ui-duplicates["Duplicates screen and the warning on create"]
   registry["Resource registry & generic CRUD"]
@@ -153,6 +154,8 @@ graph LR
   ui-automations["Automate: workflow builder, alerts, runs and webhooks"]
   ui-ontology["Ontology map, types, metrics and record connections"]
   ui-import["Import wizard"]
+  ui-graph["Connections page and view"]
+  ui-context["Context page"]
   ui-custom-fields["Custom field inputs and definitions"]
   ui-settings["Settings for people, organisation and system"]
   ui-browse["Record browser for every record type"]
@@ -280,6 +283,7 @@ graph LR
   lookups --> column_types
   lookups --> registry
   object-graph --> ontology
+  context-catalogue --> ontology
   duplicates --> registry
   duplicates --> tenancy
   duplicates --> events
@@ -551,6 +555,10 @@ graph LR
   ui-ontology --> metrics
   ui-import --> ui-kit-platform
   ui-import --> import
+  ui-graph --> ui-kit-platform
+  ui-graph --> object-graph
+  ui-context --> context-catalogue
+  ui-context --> ui-kit-platform
   ui-custom-fields --> custom-fields
   ui-custom-fields --> ui-kit-platform
   ui-settings --> ui-kit-platform
@@ -616,11 +624,12 @@ graph LR
 | **Records behind a figure** (`drill`) | query, reports | dashboards, ui-reports, ui-dashboards | `crates/server/src/insight/drill.rs`<br>`crates/server/src/business/reports/drill.rs` |
 | **Query engine** (`query`) | registry, filters | saved-reports, drill, metrics, ontology, dashboards, ui-dashboards, ui-goals | `crates/server/src/insight/query.rs`<br>`crates/server/src/insight/fields.rs`<br>`crates/server/src/insight/late.rs` |
 | **Certified metrics** (`metrics`) | query, documents, crm, time | dashboards, ui-dashboards, ui-goals, ui-ontology | `crates/server/src/insight/metrics.rs` |
-| **Ontology & links** (`ontology`) | registry, query | context, own-objects, object-graph, ui-ontology | `crates/server/src/insight/ontology.rs`<br>`crates/server/src/insight/links.rs` |
+| **Ontology & links** (`ontology`) | registry, query | context, own-objects, object-graph, context-catalogue, ui-ontology | `crates/server/src/insight/ontology.rs`<br>`crates/server/src/insight/links.rs` |
 | **A place for the records of user-defined types** (`own-objects`) | ontology, boards, column_types | data-model | `crates/server/src/insight/home.rs`<br>`crates/server/src/insight/props.rs`<br>`crates/server/src/insight/sync.rs` |
 | **Data model as a document, templates and history** (`data-model`) | own-objects, custom-fields, column_types | — | `crates/server/src/insight/model.rs`<br>`crates/server/src/insight/models.json`<br>`crates/server/migrations/0020_schema.sql` |
 | **Lookups and roll-ups across links** (`lookups`) | boards, column_types, registry | — | `crates/server/src/boards/lookup.rs` |
-| **Object graph** (`object-graph`) | ontology | ui-ontology | `crates/server/src/insight/graph.rs` |
+| **Object graph** (`object-graph`) | ontology | ui-ontology, ui-graph | `crates/server/src/insight/graph.rs`<br>`crates/server/src/insight/explore.rs`<br>`crates/cli/src/graph.rs` |
+| **Context catalogue** (`context-catalogue`) | ontology | ui-context | `crates/server/src/context`<br>`crates/cli/src/catalogue.rs` |
 | **Finding, merging and unmerging duplicates** (`duplicates`) | registry, tenancy, events, crm | ui-duplicates, import | `crates/core/src/dedupe.rs`<br>`crates/server/src/duplicates`<br>`crates/server/migrations/0016_duplicates.sql` |
 | **Duplicates screen and the warning on create** (`ui-duplicates`) | duplicates, ui-kit-platform | — | `apps/web/src/components/duplicates`<br>`apps/web/src/lib/duplicates.ts`<br>`apps/web/src/app/(app)/(main)/duplicates` |
 | **Resource registry & generic CRUD** (`registry`) | tenancy, events, filters | agreements, boards, agile, files, search, crm, projects, people, saved-reports, query, ontology, lookups, duplicates, dashboards, goals, personal, handover, visibility, docs, custom-fields, openapi, automations, workflows, recurring-items, import, agent-tools, cli, ui-board-core, ui-board-index, ui-business-kit, ui-kit-platform, ui-browse | `crates/core/src/registry.rs`<br>`crates/server/src/crud.rs`<br>`crates/server/src/hooks.rs` |
@@ -712,7 +721,7 @@ graph LR
 | **Client portal screens, both sides** (`ui-portal`) | ui-business-kit, client-portal, ui-documents, ui-media | — | `apps/web/src/components/portal`<br>`apps/web/src/app/(app)/portal` |
 | **Files and links shown in place** (`ui-media`) | ui-business-kit | ui-portal | `apps/web/src/components/media.tsx`<br>`apps/web/src/lib/embeds.ts` |
 | **Reports and targets** (`ui-reports`) | ui-business-kit, reports, saved-reports, ui-dashboards, drill | — | `apps/web/src/components/reports`<br>`apps/web/src/lib/drill.ts`<br>`apps/web/src/lib/report-library.ts`<br>`apps/web/src/lib/reports.ts`<br>`apps/web/src/app/(app)/(main)/reports` |
-| **Shared parts of the platform screens** (`ui-kit-platform`) | registry, filters | ui-duplicates, ui-home, ui-docs, ui-canvas, ui-dashboards, ui-goals, ui-automations, ui-ontology, ui-import, ui-custom-fields, ui-settings, ui-panes | `apps/web/src/components/side-panel.tsx`<br>`apps/web/src/components/source-picker.tsx`<br>`apps/web/src/components/icon-picker.tsx`<br>`apps/web/src/components/filter-builder.tsx`<br>`apps/web/src/lib/rows.ts`<br>`apps/web/src/lib/csv.ts`<br>`apps/web/src/lib/fields.ts`<br>`apps/web/src/lib/record-url.ts`<br>`apps/web/src/lib/regions.ts`<br>`apps/web/src/lib/user-settings.ts` |
+| **Shared parts of the platform screens** (`ui-kit-platform`) | registry, filters | ui-duplicates, ui-home, ui-docs, ui-canvas, ui-dashboards, ui-goals, ui-automations, ui-ontology, ui-import, ui-graph, ui-context, ui-custom-fields, ui-settings, ui-panes | `apps/web/src/components/side-panel.tsx`<br>`apps/web/src/components/source-picker.tsx`<br>`apps/web/src/components/icon-picker.tsx`<br>`apps/web/src/components/filter-builder.tsx`<br>`apps/web/src/lib/rows.ts`<br>`apps/web/src/lib/csv.ts`<br>`apps/web/src/lib/fields.ts`<br>`apps/web/src/lib/record-url.ts`<br>`apps/web/src/lib/regions.ts`<br>`apps/web/src/lib/user-settings.ts` |
 | **Content admin: help articles, announcements, branding, media** (`content-cms`) | auth, tenancy | ui-auth, ui-home, ui-canvas, ui-help | `apps/web/src/payload.config.ts`<br>`apps/web/src/payload`<br>`apps/web/src/lib/cms.ts`<br>`apps/web/src/app/(payload)` |
 | **Sign-in, sign-up, invitations and first-run setup** (`ui-auth`) | account, content-cms | — | `apps/web/src/components/auth`<br>`apps/web/src/app/(app)/(auth)` |
 | **Home and inbox** (`ui-home`) | ui-kit-platform, notifications, workflows, activity, content-cms | — | `apps/web/src/components/home`<br>`apps/web/src/components/inbox` |
@@ -723,6 +732,8 @@ graph LR
 | **Automate: workflow builder, alerts, runs and webhooks** (`ui-automations`) | ui-kit-platform, automations, webhooks, workflows, alerts | — | `apps/web/src/components/automations`<br>`apps/web/src/lib/automation.ts`<br>`apps/web/src/lib/workflow.ts`<br>`apps/web/src/lib/use-wide.ts` |
 | **Ontology map, types, metrics and record connections** (`ui-ontology`) | ui-kit-platform, ontology, object-graph, metrics | — | `apps/web/src/components/ontology`<br>`apps/web/src/lib/ontology.ts`<br>`apps/web/src/lib/graph.ts` |
 | **Import wizard** (`ui-import`) | ui-kit-platform, import | — | `apps/web/src/components/import`<br>`apps/web/src/lib/import-map.ts` |
+| **Connections page and view** (`ui-graph`) | ui-kit-platform, object-graph | — | `apps/web/src/components/graph`<br>`apps/web/src/lib/explore.ts` |
+| **Context page** (`ui-context`) | context-catalogue, ui-kit-platform | — | `apps/web/src/components/context`<br>`apps/web/src/lib/context.ts`<br>`apps/web/src/app/(app)/(main)/context` |
 | **Custom field inputs and definitions** (`ui-custom-fields`) | custom-fields, ui-kit-platform | ui-settings, ui-browse | `apps/web/src/components/custom-fields.tsx`<br>`apps/web/src/components/settings/custom-fields.tsx` |
 | **Settings for people, organisation and system** (`ui-settings`) | ui-kit-platform, ui-custom-fields, account, organisation, people, rates, recurring-items, email | — | `apps/web/src/components/settings`<br>`apps/web/src/lib/rrule.ts` |
 | **Record browser for every record type** (`ui-browse`) | registry, ui-custom-fields, ui-dashboards, activity, updates | — | `apps/web/src/components/browse`<br>`apps/web/src/lib/browse.ts` |

@@ -6,8 +6,9 @@ What is being built, on which branch, and what still has to be retried. `main` o
 |---|---|---|---|
 | `wip/schema`, `wip/reports`, `wip/time` | Data models, dashboards that open to their records, calendar with booking links and holidays | Done, tested | On `main` |
 | `wip/guide` | Invoice designs, preview, PDF, Word and web page, email to the client; merges | Done, tested | On `main` |
-| `wip/context` | Graph of how everything connects, for people and for agents with evidence | Being built | Review, then merge |
-| `wip/api` | REST for any language, fast bulk import and export | Being built again | Review, merge after context |
+| `wip/context` | Context catalogue and graph of connections, for people and for agents with evidence | Done, tested | On `main` |
+| `wip/reports` | Premium charts: colours, labels, renamed columns, settings, chart library, suggestions that fit the data (migration 0031) | Being built | Review, then merge |
+| `wip/api` | REST for any language, fast bulk import and export | Being built | Review, then merge |
 | `wip/agents` | Agents with their own access, templates per role | Paused | Resume after the API |
 
 ## Not started, in this order

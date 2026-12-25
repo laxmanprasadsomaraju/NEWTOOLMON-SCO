@@ -35,6 +35,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 futures = "0.3"
 tokio-stream = { version = "0.1", features = ["sync"] }
 csv = "1"
+serde_yaml_ng = "0.10"
 calamine = { version = "0.40", features = ["chrono"] }
 zip = { version = "9", default-features = false, features = ["deflate"] }
 encoding_rs = "0.8"

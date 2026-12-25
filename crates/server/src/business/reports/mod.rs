@@ -1,7 +1,7 @@
 //! Reports: each is one SQL query plus a description of its columns. All money is in the organisation's currency.
 mod drill; mod money; mod sales; pub mod targets; mod work;
 use super::util::*;
-use crate::{ctx::{App, Ctx, Tx}, error::{Error, Result, bad, field, not_found}};
+use crate::{context::evidence, ctx::{App, Ctx, Tx}, error::{Error, Result, bad, field, not_found}};
 use axum::{Json, Router, extract::{Path, Query}, http::header, response::{IntoResponse, Response}, routing::{get, post}};
 use chrono::{Datelike, Days, Months, NaiveDate};
 use keystead_core::{caps::{Access, Module}, money as calc};
@@ -62,18 +62,19 @@ async fn index_h(ctx: Ctx) -> Result<Json<Value>> {
 }
 
 #[derive(Default, Clone, Deserialize)] #[serde(default)]
-pub struct Q { from: Option<NaiveDate>, to: Option<NaiveDate>, group_by: Option<String>, project_id: Option<Uuid>, company_id: Option<Uuid>, user_id: Option<Uuid>, /** `available` (default) or `contracted` hours as the whole. */ basis: Option<keystead_core::timesheet::Basis>, format: Option<String> }
+pub struct Q { from: Option<NaiveDate>, to: Option<NaiveDate>, group_by: Option<String>, project_id: Option<Uuid>, company_id: Option<Uuid>, user_id: Option<Uuid>, /** `available` (default) or `contracted` hours as the whole. */ basis: Option<keystead_core::timesheet::Basis>, format: Option<String>, evidence: bool }
 
 /// One person, project or client to look at.
 #[derive(Default, Clone)] pub struct Only { pub user: Option<Uuid>, pub project: Option<Uuid>, pub company: Option<Uuid> }
-impl Q { pub fn of(span: Option<(NaiveDate, NaiveDate)>, group_by: Option<&str>, only: &Only) -> Q { Q { basis: None, from: span.map(|s| s.0), to: span.map(|s| s.1), group_by: group_by.map(Into::into), project_id: only.project, company_id: only.company, user_id: only.user, format: None } } }
+impl Q { pub fn of(span: Option<(NaiveDate, NaiveDate)>, group_by: Option<&str>, only: &Only) -> Q { Q { basis: None, from: span.map(|s| s.0), to: span.map(|s| s.1), group_by: group_by.map(Into::into), project_id: only.project, company_id: only.company, user_id: only.user, format: None, evidence: false } } }
 type Known = (&'static str, &'static str, &'static [&'static str], &'static str);
 /// The reports the reader may open: (name, title, groupings, how it is worked out).
 pub fn readable(tx: &Tx) -> Vec<Known> { DEFS.iter().filter(|d| may(tx, d.need)).map(|d| (d.name, d.title, d.groups, d.how)).collect() }
-async fn report_h(ctx: Ctx, Path(name): Path<String>, Query(q): Query<Q>) -> Result<Response> {
+async fn report_h(ctx: Ctx, Path(name): Path<String>, Query(q): Query<Q>, axum::extract::RawQuery(raw): axum::extract::RawQuery) -> Result<Response> {
     let mut tx = ctx.tx().await?;
     let csv = match q.format.as_deref() { None | Some("json") => false, Some("csv") => true, _ => return field("format", "Use json or csv") };
-    let v = build(&mut tx, &name, q).await?;
+    let wants = q.evidence; let mut v = build(&mut tx, &name, q).await?;
+    if wants && !csv { let title = DEFS.iter().find(|d| d.name == name).map_or("", |d| d.title); v["evidence"] = evidence::of_report(&mut tx, &name, title, &v, evidence::About { kind: "report", title: title.into(), metric: None, again: ("GET", format!("/reports/{name}?{}", raw.unwrap_or_default()), Value::Null) }).await?; }
     if !csv { return Ok(Json(v).into_response()); }
     Ok(csv_response(&name, &v))
 }

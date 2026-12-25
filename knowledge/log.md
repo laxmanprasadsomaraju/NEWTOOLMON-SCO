@@ -219,6 +219,11 @@ A guest's seat has a scope. `assigned` works out the visible items once per tran
 ## [2026-12-24] tabs | Side pages are the real pages
 A page beside another is the same component with its own address, not a frame or a special preview. `usePlace()` gives a page its own address and keys; reading `location` or listening on `window` without it breaks as soon as two pages are open. Breakpoints follow the width of the pane. Every new page is listed in `components/shell/routes.tsx`, and a test compares that list with the files.
 
+## [2026-12-25] graph | Edges are read, never stored
+The graph has no table of its own: every edge is worked out on request from the column, link, cell, attachment or text that holds the connection, and names it. So it can't go stale and can't say more than the record does. A far end is checked against the reader's rights before anything is counted, and long lists are counted inside the same query that hides rows, so "12 more" never includes a hidden one. A file in a restricted column is now as hidden in the graph as its cell. Paths avoid people first, because two records sharing a manager is seldom the answer.
+
+## [2026-12-25] context | The catalogue describes itself
+Tables, links, metrics, lineage and use are read from the data model on every request with the reader's rights, so there is nothing to keep up to date. People add only what can't be known: meanings, rules, words, example questions. Meanings of built-in tables and fields are in `crates/server/src/context/words.txt`, and a test fails when a new field has none. Text from a file or an agent is marked and unconfirmed until someone certifies it; a certificate belongs to the exact text. Imports show first, never overwrite silently and never carry certificates. A figure's evidence is worked out again from the same question, not stored.
 ## [2026-12-25] designs | What was sent stays as it was sent
 A design is data: settings, two rich texts and the words of the mail. One description of the page (`Bill`) feeds the PDF, the Word file and the web page, so they can't drift apart. Issuing a document copies its design onto it; editing or deleting the design later never changes what a client received. The editor's preview is the real PDF from the server, not an imitation in HTML.
 ## [2026-12-25] boards | A database is a folder of tables

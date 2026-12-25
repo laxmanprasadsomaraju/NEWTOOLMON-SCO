@@ -87,6 +87,38 @@ pub async fn run(tx: &mut Tx, q: &Query) -> Result<Value> {
     Ok(json!({"columns": columns, "rows": rows}))
 }
 
+const ROUND: [f64; 4] = [1.0, 2.0, 2.5, 5.0];
+/// Even steps from below the lowest to above the highest: (start, width, how many). Whole numbers get whole steps, minutes get steps of a clock.
+fn steps(lo: f64, hi: f64, want: i64, whole: bool, minutes: bool) -> (f64, f64, i64) {
+    let raw = ((hi - lo) / want as f64).max(1e-9); let mut w = if minutes { [5.0, 10.0, 15.0, 30.0, 60.0, 120.0, 240.0, 480.0, 960.0, 2400.0].into_iter().find(|s| *s >= raw).unwrap_or((raw / 2400.0).ceil() * 2400.0) } else { let p = 10f64.powf(raw.log10().floor()); ROUND.iter().map(|r| r * p).find(|s| *s >= raw * 0.999).unwrap_or(10.0 * p) };
+    if whole { w = w.ceil().max(1.0); } let start = (lo / w).floor() * w; (start, w, ((hi - start) / w).floor() as i64 + 1)
+}
+/// How single values are spread: how many fall into each step, or per group the lowest, the middle half and the highest.
+pub async fn spread(tx: &mut Tx, q: &Query, histogram: bool, bins: Option<i64>) -> Result<Value> {
+    let filter = Filter::parse(&q.filter).map_err(Error::Bad)?; let name = q.measure.field.as_deref().ok_or_else(|| Error::Bad("Choose the number whose values to spread out".into()))?; let by = if histogram { None } else { q.group_by.first().map(|g| match g { Group::Full { field, bucket } => (field.clone(), bucket.clone()), Group::Name(n) => match n.split_once(':') { Some((f, b)) => (f.into(), Some(b.into())), None => (n.clone(), None) } }) };
+    let asked: Vec<String> = [Some(name.to_string()), by.as_ref().map(|b| b.0.clone())].into_iter().flatten().chain(matching::fields(&filter).into_iter().map(String::from)).chain(q.path.iter().map(|s| s.field.clone())).collect();
+    let src = Source::open(tx, &q.source, &asked, Some(name)).await?; let filter = src.meant(filter); let week = org(tx).await?.week_start; let f = src.field(tx, name).ok_or_else(|| Error::Bad(format!("Unknown field `{name}`")))?; if f.target.ty != Ty::Num { return bad(format!("`{name}` isn't a number, so its values can't be spread out")); }
+    let mut joins = String::new(); let g = match &by { Some((n, b)) => Some(group(&src, tx, n, b.as_deref(), 0, &mut joins, week)?), None => None };
+    let base = |tx: &Tx| -> Result<QueryBuilder<'static, sqlx::Postgres>> { let mut s = QueryBuilder::new(format!("with s as (select ({})::text as g0, ({})::float8 as m", g.as_ref().map_or("null", |g| g.2.as_str()), f.target.expr)); src.push_from(&mut s, tx, &joins, q.include_subitems); s.push(" and "); sqlfilter::push(&mut s, &filter, &|n| src.compared(tx, n))?; push_path(&mut s, &src, tx, &q.path, week)?; s.push("), v as (select * from s where m is not null)"); Ok(s) };
+    let mut s = base(tx)?; s.push(", q as (select g0, percentile_cont(array[0.25, 0.5, 0.75]) within group (order by m) as p, count(*) as n, avg(m) as a, min(m) as lo, max(m) as hi, bool_and(m = trunc(m)) as whole from v group by g0) ");
+    let format = f.format.unwrap_or("number"); let t = super::look::tidy; let n = super::look::num;
+    if !histogram {
+        s.push("select jsonb_build_array(q.g0, ").push(g.as_ref().and_then(|g| label_sql(tx, &g.1.label, "q.g0")).unwrap_or_else(|| "null::text".into())).push(", p[1], p[2], p[3], n, a, min(m) filter (where m >= p[1] - 1.5 * (p[3] - p[1])), max(m) filter (where m <= p[3] + 1.5 * (p[3] - p[1])), count(*) filter (where m < p[1] - 1.5 * (p[3] - p[1]) or m > p[3] + 1.5 * (p[3] - p[1])), lo, hi) from q join v on v.g0 is not distinct from q.g0 group by q.g0, p, n, a, lo, hi order by ").push(if by.as_ref().is_some_and(|b| b.1.is_some()) { "q.g0" } else { "p[2] desc" }).push(" limit 200");
+        let found: Vec<Value> = s.build_query_scalar().fetch_all(&mut *tx.c).await?; let key = by.map(|b| b.0).unwrap_or_else(|| "all".into());
+        let rows: Vec<Value> = found.into_iter().map(|mut r| { let mut m = Map::new(); m.insert(key.clone(), r[0].take()); if let Some(g) = g.as_ref().filter(|g| !matches!(g.1.label, Label::None)) { m.insert(format!("{key}_label"), r[1].take()); decorate(&mut m, &key, &g.1.label); } for (i, k) in [(7, "low"), (2, "q1"), (3, "value"), (4, "q3"), (8, "high"), (6, "average"), (5, "count"), (9, "outside"), (10, "lowest"), (11, "highest")] { m.insert(k.into(), t(n(&r[i]))); } Value::Object(m) }).collect();
+        let mut columns = vec![json!({"key": key, "label": g.map_or("All".to_string(), |g| g.1.name)})]; columns.extend([("low", "Usual low"), ("q1", "Lower quarter"), ("value", "Middle"), ("q3", "Upper quarter"), ("high", "Usual high"), ("average", "Average")].map(|(k, l)| json!({"key": k, "label": l, "format": format}))); columns.extend([("count", "Values"), ("outside", "Far outside")].map(|(k, l)| json!({"key": k, "label": l, "format": "number"})));
+        return Ok(json!({"columns": columns, "rows": rows, "of": f.name}));
+    }
+    s.push("select to_jsonb(q) from q"); let q: Value = s.build_query_scalar().fetch_optional(&mut *tx.c).await?.unwrap_or_default();
+    let columns = json!([{"key": "from", "label": format!("{} from", f.name), "format": format}, {"key": "to", "label": "Up to", "format": format}, {"key": "value", "label": "Count", "format": "number"}]);
+    if q.is_null() { return Ok(json!({"columns": columns, "rows": [], "of": f.name})); }
+    let (lo, hi, count) = (n(&q["lo"]), n(&q["hi"]), n(&q["n"])); let want = bins.unwrap_or(((count.log2().ceil() as i64) + 1).clamp(6, 20)); let (start, w, many) = if lo == hi { (lo, 1.0, 1) } else { steps(lo, hi, want, q["whole"] == true, format == "minutes") };
+    let many = many.clamp(1, 200); let mut s = base(tx)?; s.push(" select least(greatest(floor((m - ").push_bind(start).push(") / ").push_bind(w).push(" + 1e-9), 0), ").push_bind(many - 1).push(")::bigint, count(*) from v group by 1"); let found: Vec<(i64, i64)> = s.build_query_as().fetch_all(&mut *tx.c).await?;
+    let mut each = vec![0i64; many as usize]; for (i, c) in found { each[i as usize] = c; }
+    let rows: Vec<Value> = each.iter().enumerate().map(|(i, c)| json!({"from": t(start + w * i as f64), "to": t(start + w * (i + 1) as f64), "value": c})).collect();
+    Ok(json!({"columns": columns, "rows": rows, "of": f.name, "field": name, "spread": {"count": count as i64, "lowest": t(lo), "highest": t(hi), "average": t(n(&q["a"])), "q1": t(n(&q["p"][0])), "middle": t(n(&q["p"][1])), "q3": t(n(&q["p"][2])), "format": format}}))
+}
+
 /// Narrows to the groups that were opened, compared the same way they were formed.
 pub fn push_path(b: &mut QueryBuilder<'_, sqlx::Postgres>, src: &Source, tx: &Tx, path: &[Step], week_start: i32) -> Result<()> {
     for s in path {
@@ -107,4 +139,9 @@ fn group(src: &Source, tx: &Tx, name: &str, bucket: Option<&str>, i: usize, join
     let f = src.field(tx, name).ok_or_else(|| Error::Bad(format!("Unknown field `{name}`")))?;
     let sql = if f.target.ty == Ty::List { joins.push_str(&format!(" left join lateral jsonb_array_elements_text(coalesce({}, '[]')) u{i}(x) on true", f.target.expr)); format!("u{i}.x") } else { bucketed(&f.target.expr, f.target.ty, bucket, week_start)? };
     Ok((name.to_string(), f, sql))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test] fn steps_are_round() { for ((lo, hi, n, whole, min), want) in [((0.0, 97.0, 10, false, false), (0.0, 10.0, 10)), ((1.0, 6.0, 8, true, false), (1.0, 1.0, 6)), ((-3.0, 12.0, 6, false, false), (-5.0, 5.0, 4)), ((15.0, 480.0, 8, true, true), (0.0, 60.0, 9))] { assert_eq!(super::steps(lo, hi, n, whole, min), want, "{lo} {hi}"); } }
 }

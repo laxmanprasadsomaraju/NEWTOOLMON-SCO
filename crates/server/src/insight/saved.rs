@@ -19,6 +19,7 @@ pub async fn before_write(tx: &mut Tx, b: &mut Body, old: Option<&Value>) -> Res
     let (s, every, people) = (now("settings"), now("every"), now("recipients"));
     if !s.is_object() { return field("settings", "Say what the report shows"); }
     if s.to_string().len() > 60_000 { return field("settings", "That report is too large"); }
+    super::look::must("settings.look", &s["look"], super::look::LOOK)?;
     if !s["query"].is_null() { serde_json::from_value::<Query>(s["query"].clone()).map_err(|e| Error::Bad(format!("The report's question isn't valid: {e}")))?; }
     let mut ids: Vec<Uuid> = people.as_array().into_iter().flatten().filter_map(|x| x.as_str()?.parse().ok()).collect(); ids.sort(); ids.dedup();
     if b.contains_key("recipients") {
@@ -51,7 +52,7 @@ async fn compute(tx: &mut Tx, r: &Value) -> Result<Value> {
     if let (Some(u), Some(k)) = (users, s["person_field"].as_str()) { with.push(json!({"field": k, "op": "in", "value": u})); }
     if let Some(p) = f["project_id"].as_str() { with.push(json!({"field": if source == "projects" { "id" } else { "project_id" }, "op": "eq", "value": p})); }
     let only = reports::Only { user: users.filter(|u| u.len() == 1).and_then(|u| id(&u[0])), project: id(&f["project_id"]), company: None };
-    table(tx, s, with, span, &only).await
+    super::look::table(tx, r["type"].as_str().unwrap_or_default(), s, with, span, &only).await
 }
 /// What a report or widget shows, narrowed by `with`. Built-in reports take a period and `only` instead.
 pub async fn table(tx: &mut Tx, s: &Value, with: Vec<Value>, span: Option<(NaiveDate, NaiveDate)>, only: &reports::Only) -> Result<Value> {
@@ -84,7 +85,7 @@ fn grouped(d: Decimal, places: usize) -> String {
     let a: String = a.chars().enumerate().flat_map(|(i, c)| (i > 0 && (n - i) % 3 == 0).then_some(',').into_iter().chain([c])).collect();
     format!("{}{a}{}{b}", if d.is_sign_negative() && !d.is_zero() { "-" } else { "" }, if b.is_empty() { "" } else { "." })
 }
-fn cell(v: &Value, format: &str, currency: &str) -> String {
+pub fn cell(v: &Value, format: &str, currency: &str) -> String {
     match (dec(v), format) {
         (Some(d), "money") => format!("{} {currency}", grouped(d, 2)), (Some(d), "percent") => format!("{}%", d.round_dp(1).normalize()),
         (Some(d), "minutes") => { let m = d.round_dp(0).normalize().to_string().parse::<i64>().unwrap_or(0); format!("{}:{:02}", m / 60, m % 60) }

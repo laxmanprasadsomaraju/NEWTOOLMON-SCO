@@ -37,7 +37,7 @@ step('a workflow is built by hand and published', 'owner', async (p) => {
   await side.locator('[data-action="automations.step-field.choose-people"]').first().click(); await p.getByRole('option', { name: 'Ada Moreno' }).click(); await p.keyboard.press('Escape')
   await add(p, 'approval-approved-0', 'post_update'); await p.getByRole('complementary', { name: 'Post a comment' }).getByRole('textbox').first().fill('Approved by {approval.by}.')
   await add(p, 'approval-declined-0', 'post_update'); await p.getByRole('complementary', { name: 'Post a comment' }).getByRole('textbox').first().fill('Not yet: {approval.note}')
-  await saved(p); await p.getByRole('button', { name: 'Publish' }).click(); f = p.getByRole('dialog'); await f.getByRole('heading', { name: 'Publish and switch on?' }).waitFor(); await f.getByRole('button', { name: 'Publish' }).click(); await p.getByText('Live, version 1').waitFor(); await fits(p)
+  await saved(p); await p.getByRole('button', { name: 'Publish' }).click(); f = p.getByRole('dialog'); await f.getByRole('heading', { name: 'Publish and switch on?' }).waitFor(); await f.getByRole('button', { name: 'Publish' }).click(); await p.locator('#main').getByText('Live, version 1').waitFor(); await p.getByRole('button', { name: /^Review before launch/ }).first().waitFor(); is(!(await p.getByRole('button', { name: /^Live, version/ }).count()), 'the tab is named after the status'); await fits(p)
 })
 step('a test shows the way and changes nothing', 'owner', async (p) => {
   const before = (await api(p, 'GET', '/workflow-approvals?status=pending')).total; await p.getByRole('button', { name: 'Test' }).click(); const f = p.getByRole('dialog'); await f.getByLabel('Item', { exact: true }).click(); await p.getByRole('option').first().click()

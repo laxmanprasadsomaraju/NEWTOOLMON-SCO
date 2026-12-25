@@ -32,8 +32,8 @@ async fn item_named(t: &T, b: &Board, name: &str) -> String { t.post(&format!("/
 /// Everything the organisation has, as one text.
 async fn dump(t: &T) -> String {
     let mut x = tx(t).await; let mut out = String::new();
-    let tables: Vec<String> = sqlx::query_scalar("select relname::text from pg_class where relnamespace = 'core'::regnamespace and relkind = 'r' and relname <> '_sqlx_migrations'").fetch_all(&mut *x.c).await.unwrap();
-    for name in tables { let rows: Option<Value> = sqlx::query_scalar(&format!("select jsonb_agg(t) from {name} t")).fetch_one(&mut *x.c).await.unwrap(); if let Some(r) = rows { out.push_str(&format!("\n{name}: {r}")); } }
+    let tables: Vec<String> = sqlx::query_scalar("select relname::text from pg_class where relnamespace = 'core'::regnamespace and relkind = 'r' and relname <> '_sqlx_migrations' order by relname").fetch_all(&mut *x.c).await.unwrap();
+    for name in tables { let rows: Option<Value> = sqlx::query_scalar(&format!("select jsonb_agg(t order by t::text) from {name} t")).fetch_one(&mut *x.c).await.unwrap(); if let Some(r) = rows { out.push_str(&format!("\n{name}: {r}")); } }
     out
 }
 fn lines_with(d: &str, needle: &str) -> Vec<String> { d.lines().filter(|l| l.to_lowercase().contains(&needle.to_lowercase())).map(|l| l.split(':').next().unwrap().to_string()).collect() }

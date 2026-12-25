@@ -26,11 +26,11 @@ export function useOpen() {
   }, [router])
 }
 
-/** The heading a page shows is its name in the tab. Read from the page, so no page has to say it twice. */
+/** The heading a page shows is its name in the tab. Read from the page, so no page has to say it twice. Where the name can be typed in the heading, it is what the field says. */
 function useHeading(el: HTMLElement | null, href: string, done: (t: string) => void) {
   const save = useRef(done); save.current = done
   useEffect(() => {
-    if (!el) return; const read = () => { const h = el.querySelector('h1'), w = h && document.createTreeWalker(h, NodeFilter.SHOW_TEXT); let n: Node | null; while (w && (n = w.nextNode())) { const t = n.textContent?.trim(); if (t) return save.current(t.slice(0, 80)) } }
+    if (!el) return; const read = () => { const h = el.querySelector('h1'), typed = h?.querySelector<HTMLInputElement | HTMLTextAreaElement>('input, textarea')?.value.trim(); if (typed) return save.current(typed.slice(0, 80)); const w = h && document.createTreeWalker(h, NodeFilter.SHOW_TEXT); let n: Node | null; while (w && (n = w.nextNode())) { const t = n.textContent?.trim(); if (t) return save.current(t.slice(0, 80)) } }
     const soon = [150, 500, 1200, 2500].map((ms) => setTimeout(read, ms)), later = setInterval(read, 4000); return () => { soon.forEach(clearTimeout); clearInterval(later) }
   }, [el, href])
 }

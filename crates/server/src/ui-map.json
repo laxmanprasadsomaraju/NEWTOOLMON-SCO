@@ -2495,7 +2495,7 @@
 {"id":"portal.pages.include","kind":"switch","label":"Include","pages":["/portal","/portal/documents/[id]","/portal/projects/[id]"],"calls":["GET /portal/documents/{id}"],"saved_by":["portal.pages.decline-this"]},
 {"id":"portal.pages.item","kind":"link","label":"item","pages":["/portal","/portal/documents/[id]","/portal/projects/[id]"],"goes":["/boards/{id}"]},
 {"id":"portal.pages.of-tasks-done-next-sent-a","kind":"link","label":"of tasks done . Next: , Sent a file","pages":["/portal","/portal/documents/[id]","/portal/projects/[id]"],"goes":["/portal/projects/{id}"]},
-{"id":"portal.pages.open-portal","kind":"link","label":"","pages":["/portal","/portal/documents/[id]","/portal/projects/[id]"],"goes":["/portal"]},
+{"id":"portal.pages.open-portal","kind":"link","label":"Overview","pages":["/portal","/portal/documents/[id]","/portal/projects/[id]"],"goes":["/portal"]},
 {"id":"portal.pages.option","kind":"option","label":"","pages":["/portal","/portal/documents/[id]","/portal/projects/[id]"],"calls":["POST /auth/switch-org"],"goes":["/home"]},
 {"id":"portal.pages.pay-invoice-sent","kind":"link","label":"Pay invoice Sent","pages":["/portal","/portal/documents/[id]","/portal/projects/[id]"],"goes":["/portal/documents/{id}"]},
 {"id":"portal.pages.print-or-save-as-pdf","kind":"button","label":"Print or save as PDF","pages":["/portal","/portal/documents/[id]","/portal/projects/[id]"],"screen_only":true},

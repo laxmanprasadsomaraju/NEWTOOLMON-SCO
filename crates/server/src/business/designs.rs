@@ -88,6 +88,11 @@ impl Style {
         Style { lang, numbers, dates: dates.into(), words }
     }
     fn w(&self, k: &str) -> String { self.words.get(k).cloned().unwrap_or_else(|| k.into()) }
+    /// Lines made from hours say when they were worked, as `2026-12-01 to 2026-12-24`; shown like every other date.
+    fn span(&self, t: &str) -> String {
+        let day = |x: &str| x.parse::<NaiveDate>().ok().map(|d| d.format(&self.dates).to_string());
+        match t.split_once(" to ") { Some((a, b)) => day(a).zip(day(b)).map(|(a, b)| format!("{a} – {b}")), None => day(t) }.unwrap_or_else(|| t.into())
+    }
     fn date(&self, v: &Value) -> Option<String> { v.as_str()?.parse::<NaiveDate>().ok().map(|d| d.format(&self.dates).to_string()) }
     fn number(&self, d: Decimal, places: Option<u32>) -> String {
         let d = match places { Some(p) => { let mut d = d.round_dp_with_strategy(p, rust_decimal::RoundingStrategy::MidpointAwayFromZero); d.rescale(p); d } None => d.normalize() };
@@ -146,7 +151,7 @@ pub async fn bill(tx: &mut Tx, app: &App, d: &Doc, x: &Design) -> Result<(lib::B
             "quantity" => [Some(st.number(input[i].quantity.round_dp(2), None)), text(&l["unit"])].into_iter().flatten().collect::<Vec<_>>().join("\u{a0}"),
             "unit_price" => st.plain(input[i].unit_price), "discount" => if input[i].discount_pct.is_zero() { String::new() } else { st.pct(input[i].discount_pct) }, "tax" => st.pct(input[i].tax_rate), _ => st.plain(sum.amount),
         })).collect();
-        lines.rows.push(lib::TableRow { cells, note: text(&l["description"]).filter(|_| on("descriptions")), muted: !sum.counts, section: false });
+        lines.rows.push(lib::TableRow { cells, note: text(&l["description"]).filter(|_| on("descriptions")).map(|t| st.span(&t)), muted: !sum.counts, section: false });
     }
 
     let cur = d.currency.as_str(); let sum = |label: String, value: String, strong: bool| lib::Sum { label, value, strong }; let mut sums = vec![];

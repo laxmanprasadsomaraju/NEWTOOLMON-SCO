@@ -267,7 +267,7 @@
     if b.intro != none { par(plain-lines(b.intro)) }
     blocks(b.before)
     block(width: 100%, above: 1.2em, below: 1em, bill-table(b.lines, look))
-    align(end, block(breakable: false, width: 48%, grid(columns: (1fr, auto), align: (start, end), column-gutter: 20pt, inset: (x: 6pt, y: 4pt),
+    align(end, block(breakable: false, width: 48%, grid(columns: (1fr, auto), align: (start, end), column-gutter: 0pt, inset: (x, _) => (left: if x == 0 { 6pt } else { 14pt }, right: 6pt, y: 4pt),
       stroke: (_, y) => if b.sums.at(y).strong { (top: 1pt + title-tone) },
       ..b.sums.map(s => if s.strong { (text(size: 1.15em, weight: "bold", s.label), text(size: 1.15em, weight: "bold", fill: title-tone, s.value)) } else { (text(fill: muted, s.label), s.value) }).flatten())))
     blocks(b.after)

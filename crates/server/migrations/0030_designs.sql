@@ -12,7 +12,7 @@ alter table email_outbox add column cc text[] not null default '{}', add column 
 create function starter_designs(o uuid) returns void language sql as $$
   insert into document_designs (org_id, name, description, is_default, settings, email_subject, email_message, reminder_subject, reminder_message)
   select o, x.name, x.description, x.is_default, x.settings::jsonb, '{{kind}} {{document.number}} from {{org.name}}',
-    E'Hello {{contact.first_name}},\n\nplease find attached {{kind}} {{document.number}} over {{document.total}}.\n\nKind regards\n{{me.name}}\n{{org.name}}',
+    E'Hello {{contact.first_name}},\n\n{{kind}} {{document.number}} for {{document.total}} is attached.\n\nKind regards\n{{me.name}}\n{{org.name}}',
     'Reminder: {{kind}} {{document.number}}',
     E'Hello {{contact.first_name}},\n\n{{kind}} {{document.number}} was due on {{document.due_date}} and {{document.balance}} is still open. Perhaps it slipped through, so here it is again.\n\nIf you have already paid, please ignore this message.\n\nKind regards\n{{me.name}}\n{{org.name}}'
   from (values

@@ -332,6 +332,7 @@
   ],
   "cases": [
    "bill-work",
+   "invoice-design",
    "get-paid"
   ]
  },
@@ -380,7 +381,7 @@
    }
   ],
   "cases": [
-   "bill-work"
+   "invoice-design"
   ]
  },
  "/purchasing": {

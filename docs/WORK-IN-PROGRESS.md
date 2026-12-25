@@ -29,3 +29,4 @@ What is being built, on which branch, and what still has to be retried. `main` o
 | `access.cjs`, "the team answers and previews what the client sees" | Failed once in about six runs, cause unknown | Watch it; keep the picture if it happens again |
 | `ids.cjs` on 77d0478 | Totals of several groups shared one address | Fixed in 1c5fb93 |
 | `guides.cjs` on 77d0478 | Six hints pointed at controls that are not on the page | Fixed in 1c5fb93 |
+| Engine tests on 1c5fb93, `automation_engine` | One long test needed slightly more than 2 MB of stack | Server threads and tests now get 8 MB |

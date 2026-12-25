@@ -53,7 +53,7 @@ step('columns stay in view, fold, and give new items a value', 'owner', async (p
   await act(p, 'boards.new-item').click(); await p.waitForURL(/item=/); const it = await api(p, 'GET', `/items/${new URL(p.url()).searchParams.get('item')}`); is(Object.values(it.cells).includes('working_on_it'), 'the new item has no starting value'); await p.keyboard.press('Escape')
 })
 step('a changed layout becomes a view of its own', 'owner', async (p) => {
-  await act(p, 'boards.toolbar.group').click(); await p.getByRole('menuitem', { name: 'Status' }).click(); await act(p, 'boards.toolbar.group').click(); await act(p, 'boards.toolbar.hide-empty-groups').click(); await act(p, 'boards.toolbar.save-as-new-view').click(); await p.getByRole('tab', { name: 'Main table copy' }).waitFor()
+  await act(p, 'boards.toolbar.group').click(); await p.getByRole('menuitem', { name: 'Status' }).click(); await p.getByRole('menu').waitFor({ state: 'detached' }); await act(p, 'boards.toolbar.group').click(); await act(p, 'boards.toolbar.hide-empty-groups').click(); await act(p, 'boards.toolbar.save-as-new-view').click(); await p.getByRole('tab', { name: 'Main table copy' }).waitFor()
 })
 step('a board is renamed, archived and brought back from the sidebar', 'owner', async (p) => {
   await treeMenu(p); await act(p, 'nav.board.rename').click(); await act(p, 'nav.name-dialog.name').fill('Garden and yard'); await act(p, 'nav.name-dialog.save').click(); await p.getByRole('heading', { name: 'Garden and yard' }).waitFor()

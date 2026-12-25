@@ -6,9 +6,9 @@ export type ColumnType =
   | 'week' | 'hour' | 'people' | 'country' | 'location' | 'color' | 'timezone' | 'vote' | 'time_tracking' | 'file' | 'relation' | 'dependency' | 'record'
   | 'button' | 'doc' | 'formula' | 'mirror' | 'rollup' | 'auto_number' | 'item_id' | 'created_log' | 'updated_log'
 export type ColumnSettings = {
-  options?: Option[]; multiple?: boolean; unit?: string; unit_position?: 'before' | 'after'; decimals?: number; footer?: Footer; with_time?: boolean; max?: number; icon?: string
+  options?: Option[]; multiple?: boolean; unit?: string; unit_position?: 'left' | 'right'; decimals?: number; footer?: Footer; with_time?: boolean; max?: number; icon?: string
   board_ids?: string[]; two_way_column_id?: string; resource?: string; label?: string; color?: string; expression?: string; format?: string
-  relation_column?: string; source_column?: string; agg?: string
+  relation_column?: string; source_column?: string; agg?: string; default?: unknown
 }
 export type Footer = 'sum' | 'avg' | 'min' | 'max' | 'median' | 'count' | 'none'
 export type Column = {
@@ -30,6 +30,8 @@ export type ViewSettings = {
   filter?: Filter; sort?: SortRule[]; group_by?: string | null; sub_group_by?: string | null; hidden_columns?: string[]; column_order?: string[]; color_rules?: ColorRule[]
   date_column?: string; end_column?: string; kanban_column?: string; card_columns?: string[]; cover_column?: string; wip_limits?: Record<string, number>; row_height?: 'compact' | 'normal' | 'tall'
   chart?: ChartSettings; scale?: string; effort_column?: string; person_column?: string; location_column?: string; form_id?: string; url?: string; content?: unknown; baseline_id?: string; name_width?: number; capacity?: number
+  /** Last column that stays in place while the others scroll, columns folded to a sliver, and how groups show. */
+  pinned_to?: string | null; collapsed_columns?: string[]; hide_empty_groups?: boolean; groups_reversed?: boolean
 }
 export type ViewType = 'table' | 'kanban' | 'calendar' | 'timeline' | 'gantt' | 'workload' | 'chart' | 'cards' | 'files' | 'form' | 'doc' | 'map' | 'list' | 'mindmap' | 'activity' | 'team' | 'embed'
 export type View = { id: string; board_id: string; name: string; type: ViewType; settings: ViewSettings; personal: boolean; locked: boolean; is_default: boolean; position: number; created_by?: string | null }
@@ -39,7 +41,7 @@ export type Board = {
   item_name: string; key_prefix: string; object_type_id: string | null; permissions: 'edit' | 'content' | 'assigned' | 'view'
   settings: { dependency_mode?: 'none' | 'flexible' | 'strict'; sprints_enabled?: boolean } & Record<string, unknown>; archived_at: string | null; created_by?: string | null
 }
-export type BoardFull = { board: Board; access: Access; groups: Group[]; columns: Column[]; views: View[]; members: { user_id: string; access: Access }[]; can?: { structure: boolean; items: boolean; manage: boolean } }
+export type BoardFull = { board: Board; access: Access; groups: Group[]; columns: Column[]; views: View[]; members: { user_id: string; access: Access; scope?: 'all' | 'assigned'; role?: string }[]; can?: { structure: boolean; items: boolean; manage: boolean } }
 export type PersonRef = { id: string; kind: 'user' | 'team' }
 export type DepType = 'FS' | 'SS' | 'FF' | 'SF'
 export type DepRef = { id: string; type: DepType; lag: number }

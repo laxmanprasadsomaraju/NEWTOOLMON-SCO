@@ -100,3 +100,13 @@ async fn bundles_only_people_have_nothing_else() {
     t.patch("/org", json!({"default_reach": "assigned"})).await; assert_eq!(names(&w.ann.get("/r/projects").await), ["Near project"]); assert_eq!(kim.get("/r/documents").await["total"], 2); assert_eq!(t.get("/r/projects").await["total"], 2);
     let _ = &w.near_project;
 }
+
+/// Accepting an invitation happens before anyone is signed in to the organisation. It once emptied everybody's bundles there, and with them their limits.
+#[tokio::test]
+async fn a_newcomer_leaves_everyone_elses_rights_alone() {
+    let w = world().await; let (t, ann) = (&w.t, &w.ann); let of = |v: Value| v["data"].as_array().unwrap().len();
+    let b = t.post("/org/bundles", json!({"name": "Own clients", "reach": "assigned", "grants": ["finance:read"]})).await; t.put(&format!("/org/bundles/{}/holders", id(&b)), json!({"user_ids": [ann.user]})).await;
+    assert_eq!(of(ann.get("/r/projects").await), 1); assert_eq!(status(ann, "GET", "/r/documents", Value::Null).await, StatusCode::OK);
+    let bob = join(t, "bob@example.com", "member").await; assert_eq!(of(bob.get("/r/projects").await), 2);
+    assert_eq!(of(ann.get("/r/projects").await), 1, "still limited to her own"); assert_eq!(status(ann, "GET", "/r/documents", Value::Null).await, StatusCode::OK, "still has what the bundle gives");
+}

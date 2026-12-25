@@ -92,8 +92,8 @@ if (mode === 'write') {
   }
   for (const [f, e] of edits) { let s = readFileSync(f, 'utf8'); for (const [at, t] of e.sort((a, b) => b[0] - a[0])) s = s.slice(0, at) + t + s.slice(at); writeFileSync(f, s) }
 }
-// Which pages a control can appear on, from what each page imports.
-const pages = new Map(); for (const p of files.filter((f) => isPage(f))) { const path = '/' + relative(join(src, 'app'), dirname(p)).split('/').filter((x) => x && !/^\(.*\)$/.test(x)).join('/'), seen = new Set(), go = (f) => { if (seen.has(f)) return; seen.add(f); (imports.get(f) ?? []).forEach(go) }; go(p); for (const f of seen) (pages.get(f) ?? pages.set(f, new Set()).get(f)).add(path) }
+// Which pages a control can appear on, from what each page imports. The list of pages behind the tabs opens every page, so it says nothing about one of them.
+const pages = new Map(); for (const p of files.filter((f) => isPage(f))) { const path = '/' + relative(join(src, 'app'), dirname(p)).split('/').filter((x) => x && !/^\(.*\)$/.test(x)).join('/'), seen = new Set(), go = (f) => { if (seen.has(f) || f.endsWith('components/shell/routes.tsx')) return; seen.add(f); (imports.get(f) ?? []).forEach(go) }; go(p); for (const f of seen) (pages.get(f) ?? pages.set(f, new Set()).get(f)).add(path) }
 const total = files.filter(isPage).length
 const map = found.filter((f) => f.fixed).map((f) => { const p = [...(pages.get(f.file) ?? [])].sort(); return { id: f.id, kind: f.kind, label: f.label, pages: !p.length || p.length > total / 4 ? ['*'] : p } }).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)), out = `[\n${map.map((m) => JSON.stringify(m)).join(',\n')}\n]\n`
 if (mode === 'write') { writeFileSync(MAP, out); console.log(`${missing.length} new ids, ${map.length} in the map`) } else {

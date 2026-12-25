@@ -9,6 +9,7 @@ import { memo, useEffect, useRef, useState, type ReactNode } from 'react'
 import { asLink, asList, cellText, COMPUTED, copyText, countries, flag, isEmpty, parseCell, valueOf } from '@/lib/boards/cells'
 import { addDays, addMonths, fmtDay, isoWeek, parseTime, startOfWeek, today, type DateRange } from '@/lib/boards/dates'
 import type { Column, Item } from '@/lib/boards/types'
+import { useCan } from '@/lib/data'
 import { cn, hm } from '@/lib/format'
 import { Button, Checkbox, Input, OptionList, Switch, Textarea } from '@/components/ui'
 import { CellView } from './cell-view'
@@ -49,7 +50,7 @@ export const Cell = memo(function Cell({ col, item, editing, initial, onEditing,
   </RPopover.Content></RPopover.Portal></RPopover.Root>
 })
 
-function TimerButton({ item, running }: { item: Item; running: boolean }) { const { act } = useBoard(), [busy, setBusy] = useState(false); return <button data-action="boards.cell.stop-timer" type="button" disabled={busy} aria-label={running ? 'Stop timer' : 'Start timer'} onClick={(e) => { e.stopPropagation(); setBusy(true); void act.timer(item, !running).finally(() => setBusy(false)) }} className={cn('ml-auto grid size-5.5 shrink-0 place-items-center rounded-full', running ? 'bg-accent text-on-accent' : 'text-ink-3 hover:bg-hover hover:text-accent')}>{running ? <Square className="size-2.5 fill-current" /> : <Play className="size-3 fill-current" />}</button> }
+function TimerButton({ item, running }: { item: Item; running: boolean }) { const { act } = useBoard(), logs = useCan()('time', true), [busy, setBusy] = useState(false); if (!logs) return null; return <button data-action="boards.cell.stop-timer" type="button" disabled={busy} aria-label={running ? 'Stop timer' : 'Start timer'} onClick={(e) => { e.stopPropagation(); setBusy(true); void act.timer(item, !running).finally(() => setBusy(false)) }} className={cn('ml-auto grid size-5.5 shrink-0 place-items-center rounded-full', running ? 'bg-accent text-on-accent' : 'text-ink-3 hover:bg-hover hover:text-accent')}>{running ? <Square className="size-2.5 fill-current" /> : <Play className="size-3 fill-current" />}</button> }
 
 /** `onDone(undefined)` means "leave the value alone". */
 function InlineEditor({ col, value, initial, onDone, grid }: { col: Column; value: unknown; initial?: string; onDone: (v: unknown | undefined, move?: 'down' | 'right' | 'left') => void; grid: boolean }) {

@@ -1,13 +1,13 @@
 'use client'
 /** Uploading, previewing, approving and marking up files attached to items. */
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check, ChevronLeft, ChevronRight, Download, File as FileIcon, MessageSquarePlus, Trash2, Upload, X } from 'lucide-react'
+import { Check, ChevronLeft, ChevronRight, Download, File as FileIcon, MessageSquarePlus, Trash2, Upload, X, LayoutGrid, List as ListIcon } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { api, qs } from '@/lib/api'
 import type { FileRow } from '@/lib/boards/types'
 import { useAction } from '@/lib/data'
 import { ago, cn } from '@/lib/format'
-import { Button, Confirm, Dialog, Empty, IconButton, Input, Pill, Skeleton, Spinner } from '@/components/ui'
+import { Button, Confirm, Dialog, Empty, IconButton, Input, Pill, Skeleton, Spinner, SearchInput } from '@/components/ui'
 import { uploadTo } from '@/components/updates'
 import { rows, useBoard } from './context'
 
@@ -24,10 +24,11 @@ export function FileThumb({ f, className }: { f: FileRow; className?: string }) 
 
 /** File list with a drop zone. `column` limits it to one column's files. */
 export function FileList({ itemId, column, compact }: { itemId: string; column?: string; compact?: boolean }) {
-  const { can } = useBoard(), q = useFiles({ object_id: itemId }), { upload, busy } = useUploader(itemId, column), [over, setOver] = useState(false), input = useRef<HTMLInputElement>(null), [open, setOpen] = useState<number | null>(null), list = (q.data ?? []).filter((f) => !column || f.column_key === column)
+  const { can } = useBoard(), q = useFiles({ object_id: itemId }), { upload, busy } = useUploader(itemId, column), [over, setOver] = useState(false), input = useRef<HTMLInputElement>(null), [open, setOpen] = useState<number | null>(null), [find, setFind] = useState(''), [grid, setGrid] = useState(false), all = (q.data ?? []).filter((f) => !column || f.column_key === column), list = all.filter((f) => f.name.toLowerCase().includes(find.trim().toLowerCase()))
   return <div onDragOver={(e) => { if (can.items) { e.preventDefault(); setOver(true) } }} onDragLeave={() => setOver(false)} onDrop={(e) => { if (!can.items) return; e.preventDefault(); setOver(false); void upload(e.dataTransfer.files) }} className={cn('rounded-lg', over && 'outline-2 outline-accent outline-dashed')}>
-    {q.isPending ? <Skeleton className="h-16" /> : <ul className="grid gap-1">{list.map((f, i) => <li key={f.id} data-item={f.id}><button data-action="boards.files.approved" onClick={() => setOpen(i)} className="flex w-full items-center gap-2.5 rounded-md p-1.5 text-left hover:bg-hover"><FileThumb f={f} className="size-9 shrink-0 rounded border border-line" /><span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{f.name}</span><span className="text-xs text-ink-3">{bytes(f.size)} · {ago(f.created_at)}</span></span>{f.approved !== null && <Pill color={f.approved ? '#1f9d57' : '#c4342d'}>{f.approved ? 'Approved' : 'Changes asked'}</Pill>}</button></li>)}</ul>}
-    {!q.isPending && !list.length && !compact && <Empty title="No files yet" body={can.items ? 'Drop files here or choose them from your computer.' : undefined} className="py-6" />}
+    {!compact && all.length > 1 && <div className="mb-2 flex items-center gap-1"><SearchInput data-action="boards.files.find" value={find} onChange={setFind} placeholder="Find a file" className="min-w-0 flex-1" /><IconButton data-action="boards.files.as-grid" label={grid ? 'Show as a list' : 'Show as pictures'} icon={grid ? ListIcon : LayoutGrid} onClick={() => setGrid(!grid)} /><IconButton data-action="boards.files.download-all" label="Download all" icon={Download} onClick={() => list.forEach((f, i) => setTimeout(() => { const a = document.createElement('a'); a.href = fileUrl(f.id, true); a.download = f.name; a.click() }, i * 350))} /></div>}
+    {q.isPending ? <Skeleton className="h-16" /> : grid && !compact ? <ul className="grid grid-cols-[repeat(auto-fill,minmax(110px,1fr))] gap-2">{list.map((f, i) => <li key={f.id} data-item={f.id}><button data-action="boards.files.open-picture" data-value={f.id} onClick={() => setOpen(i)} className="w-full overflow-hidden rounded-lg border border-line text-left hover:border-line-strong"><FileThumb f={f} className="h-20 w-full" /><span className="block truncate px-2 py-1.5 text-xs font-medium">{f.name}</span></button></li>)}</ul> : <ul className="grid gap-1">{list.map((f, i) => <li key={f.id} data-item={f.id}><button data-action="boards.files.approved" onClick={() => setOpen(i)} className="flex w-full items-center gap-2.5 rounded-md p-1.5 text-left hover:bg-hover"><FileThumb f={f} className="size-9 shrink-0 rounded border border-line" /><span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{f.name}</span><span className="text-xs text-ink-3">{bytes(f.size)} · {ago(f.created_at)}</span></span>{f.approved !== null && <Pill color={f.approved ? '#1f9d57' : '#c4342d'}>{f.approved ? 'Approved' : 'Changes asked'}</Pill>}</button></li>)}</ul>}
+    {!q.isPending && all.length > 0 && !list.length && <p className="py-3 text-sm text-ink-3">No file has that name</p>}{!q.isPending && !all.length && !compact && <Empty title="No files yet" body={can.items ? 'Drop files here or choose them from your computer.' : undefined} className="py-6" />}
     {can.items && <div className="mt-1.5"><Button data-action="boards.files.uploading" icon={Upload} loading={busy > 0} className={compact ? 'w-full' : ''} onClick={() => input.current?.click()}>{busy ? `Uploading ${busy}` : 'Choose files'}</Button><input data-action="boards.files.file" ref={input} type="file" multiple hidden onChange={(e) => { if (e.target.files) void upload(e.target.files); e.target.value = '' }} /></div>}
     {open !== null && list[open] && <FilePreview files={list} at={open} onAt={setOpen} onClose={() => setOpen(null)} />}
   </div>

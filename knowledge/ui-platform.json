@@ -1,304 +1,327 @@
 {
- "features": [
-  {
-   "id": "ui-kit-platform",
-   "name": "Shared parts of the platform screens",
-   "depends_on": [
-    "registry",
-    "filters"
-   ],
-   "code": [
-    "apps/web/src/components/side-panel.tsx",
-    "apps/web/src/components/source-picker.tsx",
-    "apps/web/src/components/icon-picker.tsx",
-    "apps/web/src/components/filter-builder.tsx",
-    "apps/web/src/lib/rows.ts",
-    "apps/web/src/lib/csv.ts",
-    "apps/web/src/lib/fields.ts",
-    "apps/web/src/lib/record-url.ts",
-    "apps/web/src/lib/regions.ts",
-    "apps/web/src/lib/user-settings.ts"
-   ],
-   "routes": [],
-   "tables": [],
-   "tests": [
-    "apps/web/src/lib/small.test.ts",
-    "apps/web/src/lib/filters.test.ts"
-   ]
-  },
-  {
-   "id": "content-cms",
-   "name": "Content admin: help articles, announcements, branding, media",
-   "depends_on": [
-    "auth",
-    "tenancy"
-   ],
-   "code": [
-    "apps/web/src/payload.config.ts",
-    "apps/web/src/payload",
-    "apps/web/src/lib/cms.ts",
-    "apps/web/src/app/(payload)"
-   ],
-   "routes": [],
-   "tables": [],
-   "tests": [
-    "apps/web/src/lib/same-origin.test.ts"
-   ]
-  },
-  {
-   "id": "ui-auth",
-   "name": "Sign-in, sign-up, invitations and first-run setup",
-   "depends_on": [
-    "account",
-    "content-cms"
-   ],
-   "code": [
-    "apps/web/src/components/auth",
-    "apps/web/src/app/(app)/(auth)"
-   ],
-   "routes": [],
-   "tables": [],
-   "tests": [
-    "apps/web/src/lib/next-url.test.ts"
-   ]
-  },
-  {
-   "id": "ui-home",
-   "name": "Home and inbox",
-   "depends_on": [
-    "ui-kit-platform",
-    "notifications",
-    "workflows",
-    "activity",
-    "content-cms"
-   ],
-   "code": [
-    "apps/web/src/components/home",
-    "apps/web/src/components/inbox"
-   ],
-   "routes": [],
-   "tables": [],
-   "tests": [
-    "apps/web/src/components/inbox/types.test.ts"
-   ]
-  },
-  {
-   "id": "ui-docs",
-   "name": "Docs editor, tree, versions, approvals",
-   "depends_on": [
-    "ui-kit-platform",
-    "docs",
-    "share",
-    "updates"
-   ],
-   "code": [
-    "apps/web/src/components/docs"
-   ],
-   "routes": [],
-   "tables": [],
-   "tests": [
-    "apps/web/src/lib/autosave.test.ts",
-    "apps/web/src/lib/doc-markdown.test.ts",
-    "apps/web/src/lib/tree.test.ts"
-   ]
-  },
-  {
-   "id": "ui-canvas",
-   "name": "Canvases",
-   "depends_on": [
-    "ui-kit-platform",
-    "docs",
-    "content-cms"
-   ],
-   "code": [
-    "apps/web/src/components/canvas"
-   ],
-   "routes": [],
-   "tables": [],
-   "tests": [
-    "apps/web/src/components/canvas/scene.test.ts"
-   ]
-  },
-  {
-   "id": "ui-dashboards",
-   "name": "Dashboards, widgets and shared dashboards",
-   "depends_on": [
-    "ui-kit-platform",
-    "query",
-    "metrics",
-    "reports",
-    "share"
-   ],
-   "code": [
-    "apps/web/src/components/dashboards",
-    "apps/web/src/lib/widgets.ts",
-    "apps/web/src/lib/grid.ts"
-   ],
-   "routes": [],
-   "tables": [],
-   "tests": [
-    "apps/web/src/lib/widgets.test.ts",
-    "apps/web/src/lib/grid.test.ts"
-   ]
-  },
-  {
-   "id": "ui-goals",
-   "name": "Goals, key results and check-ins",
-   "depends_on": [
-    "ui-kit-platform",
-    "updates",
-    "query",
-    "metrics"
-   ],
-   "code": [
-    "apps/web/src/components/goals",
-    "apps/web/src/lib/goals.ts",
-    "apps/web/src/lib/live-kr.ts"
-   ],
-   "routes": [],
-   "tables": [],
-   "tests": [
-    "apps/web/src/lib/goals.test.ts"
-   ]
-  },
-  {
-   "id": "ui-automations",
-   "name": "Automate: workflow builder, alerts, runs and webhooks",
-   "depends_on": [
-    "ui-kit-platform",
-    "automations",
-    "webhooks",
-    "workflows",
-    "alerts"
-   ],
-   "code": [
-    "apps/web/src/components/automations",
-    "apps/web/src/lib/automation.ts",
-    "apps/web/src/lib/workflow.ts",
-    "apps/web/src/lib/use-wide.ts"
-   ],
-   "routes": [],
-   "tables": [],
-   "tests": [
-    "apps/web/src/lib/automation.test.ts",
-    "apps/web/src/lib/workflow.test.ts"
-   ]
-  },
-  {
-   "id": "ui-ontology",
-   "name": "Ontology map, types, metrics and record connections",
-   "depends_on": [
-    "ui-kit-platform",
-    "ontology",
-    "object-graph",
-    "metrics"
-   ],
-   "code": [
-    "apps/web/src/components/ontology",
-    "apps/web/src/lib/ontology.ts",
-    "apps/web/src/lib/graph.ts"
-   ],
-   "routes": [],
-   "tables": [],
-   "tests": [
-    "apps/web/src/lib/ontology.test.ts",
-    "apps/web/src/lib/graph.test.ts"
-   ]
-  },
-  {
-   "id": "ui-import",
-   "name": "Import wizard",
-   "depends_on": [
-    "ui-kit-platform",
-    "import"
-   ],
-   "code": [
-    "apps/web/src/components/import",
-    "apps/web/src/lib/import-map.ts"
-   ],
-   "routes": [],
-   "tables": [],
-   "tests": [
-    "apps/web/src/lib/import-map.test.ts"
-   ]
-  },
-  {
-   "id": "ui-custom-fields",
-   "name": "Custom field inputs and definitions",
-   "depends_on": [
-    "custom-fields",
-    "ui-kit-platform"
-   ],
-   "code": [
-    "apps/web/src/components/custom-fields.tsx",
-    "apps/web/src/components/settings/custom-fields.tsx"
-   ],
-   "routes": [],
-   "tables": [],
-   "tests": [
-    "apps/web/src/lib/ontology.test.ts"
-   ]
-  },
-  {
-   "id": "ui-settings",
-   "name": "Settings for people, organisation and system",
-   "depends_on": [
-    "ui-kit-platform",
-    "ui-custom-fields",
-    "account",
-    "organisation",
-    "people",
-    "rates",
-    "recurring-items",
-    "email"
-   ],
-   "code": [
-    "apps/web/src/components/settings",
-    "apps/web/src/lib/rrule.ts"
-   ],
-   "routes": [],
-   "tables": [],
-   "tests": [
-    "apps/web/src/components/settings/settings.test.ts",
-    "apps/web/src/lib/rrule.test.ts"
-   ]
-  },
-  {
-   "id": "ui-browse",
-   "name": "Record browser for every record type",
-   "depends_on": [
-    "registry",
-    "ui-custom-fields",
-    "ui-dashboards",
-    "activity",
-    "updates"
-   ],
-   "code": [
-    "apps/web/src/components/browse",
-    "apps/web/src/lib/browse.ts"
-   ],
-   "routes": [],
-   "tables": [],
-   "tests": [
-    "apps/web/src/lib/browse.test.ts"
-   ]
-  },
-  {
-   "id": "ui-help",
-   "name": "Help centre, page guides, tours and set-up",
-   "depends_on": [
-    "content-cms",
-    "guides"
-   ],
-   "code": [
-    "apps/web/src/components/help",
-    "apps/web/src/components/setup"
-   ],
-   "routes": [],
-   "tables": [],
-   "tests": [
-    "apps/web/src/components/help/content.test.ts"
-   ]
-  }
- ]
+  "features": [
+    {
+      "id": "ui-kit-platform",
+      "name": "Shared parts of the platform screens",
+      "depends_on": [
+        "registry",
+        "filters"
+      ],
+      "code": [
+        "apps/web/src/components/side-panel.tsx",
+        "apps/web/src/components/source-picker.tsx",
+        "apps/web/src/components/icon-picker.tsx",
+        "apps/web/src/components/filter-builder.tsx",
+        "apps/web/src/lib/rows.ts",
+        "apps/web/src/lib/csv.ts",
+        "apps/web/src/lib/fields.ts",
+        "apps/web/src/lib/record-url.ts",
+        "apps/web/src/lib/regions.ts",
+        "apps/web/src/lib/user-settings.ts"
+      ],
+      "routes": [],
+      "tables": [],
+      "tests": [
+        "apps/web/src/lib/small.test.ts",
+        "apps/web/src/lib/filters.test.ts"
+      ]
+    },
+    {
+      "id": "content-cms",
+      "name": "Content admin: help articles, announcements, branding, media",
+      "depends_on": [
+        "auth",
+        "tenancy"
+      ],
+      "code": [
+        "apps/web/src/payload.config.ts",
+        "apps/web/src/payload",
+        "apps/web/src/lib/cms.ts",
+        "apps/web/src/app/(payload)"
+      ],
+      "routes": [],
+      "tables": [],
+      "tests": [
+        "apps/web/src/lib/same-origin.test.ts"
+      ]
+    },
+    {
+      "id": "ui-auth",
+      "name": "Sign-in, sign-up, invitations and first-run setup",
+      "depends_on": [
+        "account",
+        "content-cms"
+      ],
+      "code": [
+        "apps/web/src/components/auth",
+        "apps/web/src/app/(app)/(auth)"
+      ],
+      "routes": [],
+      "tables": [],
+      "tests": [
+        "apps/web/src/lib/next-url.test.ts"
+      ]
+    },
+    {
+      "id": "ui-home",
+      "name": "Home and inbox",
+      "depends_on": [
+        "ui-kit-platform",
+        "notifications",
+        "workflows",
+        "activity",
+        "content-cms"
+      ],
+      "code": [
+        "apps/web/src/components/home",
+        "apps/web/src/components/inbox"
+      ],
+      "routes": [],
+      "tables": [],
+      "tests": [
+        "apps/web/src/components/inbox/types.test.ts"
+      ]
+    },
+    {
+      "id": "ui-docs",
+      "name": "Docs editor, tree, versions, approvals",
+      "depends_on": [
+        "ui-kit-platform",
+        "docs",
+        "share",
+        "updates"
+      ],
+      "code": [
+        "apps/web/src/components/docs"
+      ],
+      "routes": [],
+      "tables": [],
+      "tests": [
+        "apps/web/src/lib/autosave.test.ts",
+        "apps/web/src/lib/doc-markdown.test.ts",
+        "apps/web/src/lib/tree.test.ts"
+      ]
+    },
+    {
+      "id": "ui-canvas",
+      "name": "Canvases",
+      "depends_on": [
+        "ui-kit-platform",
+        "docs",
+        "content-cms"
+      ],
+      "code": [
+        "apps/web/src/components/canvas"
+      ],
+      "routes": [],
+      "tables": [],
+      "tests": [
+        "apps/web/src/components/canvas/scene.test.ts"
+      ]
+    },
+    {
+      "id": "ui-dashboards",
+      "name": "Dashboards, widgets and shared dashboards",
+      "depends_on": [
+        "ui-kit-platform",
+        "query",
+        "metrics",
+        "reports",
+        "share"
+      ],
+      "code": [
+        "apps/web/src/components/dashboards",
+        "apps/web/src/lib/widgets.ts",
+        "apps/web/src/lib/grid.ts"
+      ],
+      "routes": [],
+      "tables": [],
+      "tests": [
+        "apps/web/src/lib/widgets.test.ts",
+        "apps/web/src/lib/grid.test.ts"
+      ]
+    },
+    {
+      "id": "ui-goals",
+      "name": "Goals, key results and check-ins",
+      "depends_on": [
+        "ui-kit-platform",
+        "updates",
+        "query",
+        "metrics"
+      ],
+      "code": [
+        "apps/web/src/components/goals",
+        "apps/web/src/lib/goals.ts",
+        "apps/web/src/lib/live-kr.ts"
+      ],
+      "routes": [],
+      "tables": [],
+      "tests": [
+        "apps/web/src/lib/goals.test.ts"
+      ]
+    },
+    {
+      "id": "ui-automations",
+      "name": "Automate: workflow builder, alerts, runs and webhooks",
+      "depends_on": [
+        "ui-kit-platform",
+        "automations",
+        "webhooks",
+        "workflows",
+        "alerts"
+      ],
+      "code": [
+        "apps/web/src/components/automations",
+        "apps/web/src/lib/automation.ts",
+        "apps/web/src/lib/workflow.ts",
+        "apps/web/src/lib/use-wide.ts"
+      ],
+      "routes": [],
+      "tables": [],
+      "tests": [
+        "apps/web/src/lib/automation.test.ts",
+        "apps/web/src/lib/workflow.test.ts"
+      ]
+    },
+    {
+      "id": "ui-ontology",
+      "name": "Ontology map, types, metrics and record connections",
+      "depends_on": [
+        "ui-kit-platform",
+        "ontology",
+        "object-graph",
+        "metrics"
+      ],
+      "code": [
+        "apps/web/src/components/ontology",
+        "apps/web/src/lib/ontology.ts",
+        "apps/web/src/lib/graph.ts"
+      ],
+      "routes": [],
+      "tables": [],
+      "tests": [
+        "apps/web/src/lib/ontology.test.ts",
+        "apps/web/src/lib/graph.test.ts"
+      ]
+    },
+    {
+      "id": "ui-import",
+      "name": "Import wizard",
+      "depends_on": [
+        "ui-kit-platform",
+        "import"
+      ],
+      "code": [
+        "apps/web/src/components/import",
+        "apps/web/src/lib/import-map.ts"
+      ],
+      "routes": [],
+      "tables": [],
+      "tests": [
+        "apps/web/src/lib/import-map.test.ts"
+      ]
+    },
+    {
+      "id": "ui-custom-fields",
+      "name": "Custom field inputs and definitions",
+      "depends_on": [
+        "custom-fields",
+        "ui-kit-platform"
+      ],
+      "code": [
+        "apps/web/src/components/custom-fields.tsx",
+        "apps/web/src/components/settings/custom-fields.tsx"
+      ],
+      "routes": [],
+      "tables": [],
+      "tests": [
+        "apps/web/src/lib/ontology.test.ts"
+      ]
+    },
+    {
+      "id": "ui-settings",
+      "name": "Settings for people, organisation and system",
+      "depends_on": [
+        "ui-kit-platform",
+        "ui-custom-fields",
+        "account",
+        "organisation",
+        "people",
+        "rates",
+        "recurring-items",
+        "email"
+      ],
+      "code": [
+        "apps/web/src/components/settings",
+        "apps/web/src/lib/rrule.ts"
+      ],
+      "routes": [],
+      "tables": [],
+      "tests": [
+        "apps/web/src/components/settings/settings.test.ts",
+        "apps/web/src/lib/rrule.test.ts"
+      ]
+    },
+    {
+      "id": "ui-browse",
+      "name": "Record browser for every record type",
+      "depends_on": [
+        "registry",
+        "ui-custom-fields",
+        "ui-dashboards",
+        "activity",
+        "updates"
+      ],
+      "code": [
+        "apps/web/src/components/browse",
+        "apps/web/src/lib/browse.ts"
+      ],
+      "routes": [],
+      "tables": [],
+      "tests": [
+        "apps/web/src/lib/browse.test.ts"
+      ]
+    },
+    {
+      "id": "ui-help",
+      "name": "Help centre, page guides, tours and set-up",
+      "depends_on": [
+        "content-cms",
+        "guides"
+      ],
+      "code": [
+        "apps/web/src/components/help",
+        "apps/web/src/components/setup"
+      ],
+      "routes": [],
+      "tables": [],
+      "tests": [
+        "apps/web/src/components/help/content.test.ts"
+      ]
+    },
+    {
+      "id": "ui-panes",
+      "name": "Tabs, pages side by side and the workspace tree",
+      "depends_on": [
+        "ui-kit-platform",
+        "ui-board-core"
+      ],
+      "code": [
+        "apps/web/src/lib/panes.ts",
+        "apps/web/src/components/shell/panes.tsx",
+        "apps/web/src/components/shell/routes.tsx",
+        "apps/web/src/components/shell/workspace-tree.tsx",
+        "apps/web/src/components/ui/lifted.tsx",
+        "apps/web/src/components/shell/full.tsx",
+        "apps/web/src/components/shell/go.ts"
+      ],
+      "routes": [],
+      "tables": [],
+      "tests": [
+        "apps/web/src/components/shell/panes.test.ts",
+        "apps/web/e2e/panes.cjs"
+      ]
+    }
+  ]
 }

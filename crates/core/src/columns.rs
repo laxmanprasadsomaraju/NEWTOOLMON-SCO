@@ -133,8 +133,9 @@ pub fn normalize_settings(ty: T, settings: &Value) -> R<Value> {
         }
         fill_options(&mut s);
     }
+    one_of(&s, "footer", &["sum", "avg", "min", "max", "median", "count", "filled", "empty", "unique", "percent_filled", "none"])?;
     match ty {
-        T::Number => { one_of(&s, "unit_position", &["left", "right"])?; one_of(&s, "footer", &["sum", "avg", "min", "max", "median", "count", "none"])?; if !s["decimals"].is_null() && !s["decimals"].as_u64().is_some_and(|d| d <= 10) { return Err("`decimals` must be 0 to 10".into()); } }
+        T::Number => { one_of(&s, "unit_position", &["left", "right"])?; if !s["decimals"].is_null() && !s["decimals"].as_u64().is_some_and(|d| d <= 10) { return Err("`decimals` must be 0 to 10".into()); } }
         T::Rating => if !s["max"].as_u64().is_some_and(|m| (1..=10).contains(&m)) { return Err("`max` must be 1 to 10".into()); },
         T::Formula => { let e = s["expression"].as_str().ok_or("`expression` must be text")?; if !e.trim().is_empty() { Formula::parse(e)?; } }
         T::Mirror | T::Rollup => { one_of(&s, "agg", AGGS)?; for k in ["relation_column", "source_column"] { if !s[k].is_null() && !s[k].is_string() { return Err(format!("`{k}` must be a column key")); } } if !s["filter"].is_null() { crate::filter::Filter::parse(&s["filter"])?; } }

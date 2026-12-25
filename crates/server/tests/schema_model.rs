@@ -111,3 +111,22 @@ async fn changes_say_what_they_cost() {
     let v = t.member("vic", "viewer", &[]).await; v.fails(Method::POST, "/model", json!({"template": "vehicles"}), 403).await; v.fails(Method::POST, "/model/preview", json!({"template": "vehicles"}), 403).await;
     for bad in [json!({}), json!({"template": "nope"}), json!({"document": []}), json!({"document": {"types": [{"key": "x"}]}}), json!({"changes": [{"op": "dance"}]}), json!({"document": {"types": [{"key": "a", "name": "A", "parent": "b"}, {"key": "b", "name": "B", "parent": "a"}]}}), json!({"document": {"types": [{"key": "a", "name": "A", "fields": [{"key": "l", "name": "L", "type": "object", "of": "ghost"}]}]}})] { let (s, e) = t.req(Method::POST, "/model", bad.clone()).await; assert!(s.is_client_error(), "{bad} {e}"); }
 }
+
+/// Tables that belong together sit in one folder, which is their database: a ready-made model brings its own, a table added beside another joins it.
+#[tokio::test(flavor = "multi_thread")]
+async fn tables_of_one_database_stay_together() {
+    let t = boot().await; let at = async |b: &str| t.get(&format!("/boards/{b}")).await["board"].clone();
+    let p = t.post("/model/preview", json!({"template": "vehicles"})).await; assert!(!p["boards"].as_array().unwrap().is_empty()); assert_eq!(t.get("/r/folders").await["total"], 0, "looking makes nothing");
+    let r = t.post("/model", json!({"template": "vehicles"})).await; let mut home = Value::Null;
+    for b in r["boards"].as_array().unwrap() { let v = at(b["id"].as_str().unwrap()).await; assert!(v["folder_id"].is_string()); if home.is_null() { home = v["folder_id"].clone(); } assert_eq!(v["folder_id"], home); }
+    let first = r["boards"][0]["id"].as_str().unwrap(); let more = t.post("/model", json!({"document": {"types": [{"key": "depot", "name": "Depot"}]}, "beside": first})).await; assert_eq!(at(more["boards"][0]["id"].as_str().unwrap()).await["folder_id"], home);
+    // One on its own becomes the first of a database.
+    let (_, solo) = make(&t, json!({"key": "tool", "name": "Tool", "plural": "Tools", "properties": [{"key": "note", "name": "Note", "type": "text"}]})).await; let more = t.post("/model", json!({"document": {"types": [{"key": "loan", "name": "Loan"}]}, "beside": id(&solo)})).await;
+    let f = at(id(&solo)).await["folder_id"].clone(); assert!(f.is_string() && f != home); assert_eq!(at(more["boards"][0]["id"].as_str().unwrap()).await["folder_id"], f); assert_eq!(t.get(&format!("/r/folders/{}", f.as_str().unwrap())).await["name"], "Tools");
+    // Same name, same database; a member who may not change the model makes nothing.
+    let again = t.post("/model", json!({"document": {"types": [{"key": "shelf", "name": "Shelf"}]}, "folder": "tools"})).await; assert_eq!(at(again["boards"][0]["id"].as_str().unwrap()).await["folder_id"], f);
+    t.member("mo", "viewer", &[]).await.fails(Method::POST, "/model", json!({"document": {"types": [{"key": "x", "name": "X"}]}, "beside": id(&solo)}), 403).await;
+    // How a column adds up is each table's own affair.
+    let c = col(&t, &solo, "note").await; t.patch(&format!("/columns/{}", id(&c)), json!({"settings": {"footer": "unique"}})).await; assert_eq!(col(&t, &solo, "note").await["settings"]["footer"], "unique");
+    let ty = t.get("/r/object_types?sort=key").await["data"].as_array().unwrap().iter().find(|x| x["key"] == "tool").unwrap().clone(); assert!(!ty["properties"].to_string().contains("unique")); t.fails(Method::PATCH, &format!("/columns/{}", id(&c)), json!({"settings": {"footer": "magic"}}), 422).await;
+}

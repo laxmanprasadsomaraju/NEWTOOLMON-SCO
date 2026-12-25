@@ -65,7 +65,7 @@ pub async fn export(tx: &mut Tx, only: Option<&str>) -> Result<Value> {
 // ───────────── in ─────────────
 #[derive(Deserialize)] #[serde(deny_unknown_fields)] struct Ask {
     document: Option<Value>, /** Key of a ready-made model. */ template: Option<String>, /** Single steps, in order. */ #[serde(default)] changes: Vec<Value>,
-    /** Also make a board for each type that has none. */ #[serde(default = "yes")] boards: bool, workspace_id: Option<Uuid>, /** Take away fields the document's types don't list. */ #[serde(default)] remove: bool,
+    /** Also make a board for each type that has none. */ #[serde(default = "yes")] boards: bool, workspace_id: Option<Uuid>, /** Name of the database, a folder, that new tables go into. A ready-made model uses its own name. */ folder: Option<String>, /** A table whose database the new tables join. */ beside: Option<Uuid>, /** Take away fields the document's types don't list. */ #[serde(default)] remove: bool,
 }
 fn yes() -> bool { true }
 async fn apply_h(ctx: Ctx, Json(a): Json<Ask>) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; let v = apply(&mut tx, a).await?; tx.commit().await?; Ok(Json(v)) }
@@ -73,7 +73,7 @@ async fn preview_h(ctx: Ctx, Json(a): Json<Ask>) -> Result<Json<Value>> { let mu
 
 async fn apply(tx: &mut Tx, a: Ask) -> Result<Value> {
     tx.who.need(Module::Ontology, Access::Write)?;
-    let mut run = Run { boards: a.boards, workspace: a.workspace_id, remove: a.remove, made: vec![], types: vec![] }; let before: HashSet<String> = HashSet::from_iter(verified(tx).await?);
+    let mut run = Run { boards: a.boards, workspace: a.workspace_id, shelf: shelf(tx, &a).await?, remove: a.remove, made: vec![], types: vec![] }; let before: HashSet<String> = HashSet::from_iter(verified(tx).await?);
     if a.document.is_none() && a.template.is_none() && a.changes.is_empty() { return bad("Send a `document`, a `template` or `changes`"); }
     tx.deferred = true;
     if let Some(k) = &a.template { let t = TEMPLATES.iter().find(|t| s(t, "key") == k).ok_or_else(|| not_found("model"))?; run.document(tx, &t["document"], false).await?; }
@@ -107,12 +107,31 @@ async fn waiting(tx: &mut Tx, types: &[String]) -> Result<Vec<Value>> {
     Ok(out)
 }
 
-struct Run { boards: bool, workspace: Option<Uuid>, remove: bool, made: Vec<Value>, /** types touched */ types: Vec<String> }
+/// Where new tables go: a folder there is, or the name of one that is made with the first table.
+enum Shelf { Loose, In(Uuid), Named(String) }
+async fn shelf(tx: &mut Tx, a: &Ask) -> Result<Shelf> {
+    let Some(b) = a.beside else { return Ok(match a.folder.as_deref().map(str::trim).filter(|f| !f.is_empty()).or_else(|| a.template.as_ref().and_then(|k| TEMPLATES.iter().find(|t| s(t, "key") == k)).map(|t| s(t, "name"))) { Some(n) => Shelf::Named(n.into()), None => Shelf::Loose }) };
+    boards::structure(tx, b).await?; let (name, w, f): (String, Uuid, Option<Uuid>) = sqlx::query_as("select b.name, b.workspace_id, (select f.id from folders f where f.id = b.folder_id and f.deleted_at is null) from boards b where b.id = $1").bind(b).fetch_one(&mut *tx.c).await?;
+    if let Some(f) = f { return Ok(Shelf::In(f)); }
+    // A table on its own becomes the first of a database named after it.
+    let f = crud::insert(tx, row("folders"), json!({"name": name, "workspace_id": w})).await?["id"].as_str().and_then(|i| i.parse().ok()).unwrap_or_default(); sqlx::query("update boards set folder_id = $2 where id = $1").bind(b).bind(f).execute(&mut *tx.c).await?; Ok(Shelf::In(f))
+}
+struct Run { boards: bool, workspace: Option<Uuid>, shelf: Shelf, remove: bool, made: Vec<Value>, /** types touched */ types: Vec<String> }
 fn row(k: &str) -> &'static registry::Resource { registry::get(k).expect("a registry table") }
 async fn find(tx: &mut Tx, key: &str) -> Result<Option<(Uuid, Vec<Value>)>> { Ok(sqlx::query_as::<_, (Uuid, Value)>("select id, properties from object_types where key = $1 and deleted_at is null").bind(key).fetch_optional(&mut *tx.c).await?.map(|(i, p)| (i, sync::list(&p)))) }
 fn at(place: &str, e: Error) -> Error { match e { Error::Field { message, .. } => Error::Field { field: place.into(), message: if message.starts_with(place) { message } else { format!("{place}: {message}") } }, e => e } }
 
 impl Run {
+    async fn place(&mut self, tx: &mut Tx) -> Result<Map<String, Value>> {
+        let mut h = Map::new();
+        if let Shelf::Named(n) = &self.shelf {
+            let w: Uuid = match self.workspace { Some(w) => w, None => sqlx::query_scalar("select id from workspaces where deleted_at is null and visibility = 'open' order by position, created_at limit 1").fetch_optional(&mut *tx.c).await?.ok_or_else(|| Error::Field { field: "workspace_id".into(), message: "Choose a workspace".into() })? };
+            let f: Option<Uuid> = sqlx::query_scalar("select id from folders where workspace_id = $1 and lower(name) = lower($2) and deleted_at is null order by created_at limit 1").bind(w).bind(n).fetch_optional(&mut *tx.c).await?;
+            let f = match f { Some(f) => f, None => crud::insert(tx, row("folders"), json!({"name": n, "workspace_id": w})).await?["id"].as_str().and_then(|i| i.parse().ok()).unwrap_or_default() }; self.shelf = Shelf::In(f);
+        }
+        if let Shelf::In(f) = self.shelf { h.insert("folder_id".into(), json!(f)); self.workspace = sqlx::query_scalar("select workspace_id from folders where id = $1").bind(f).fetch_optional(&mut *tx.c).await?; }
+        if let Some(w) = self.workspace { h.insert("workspace_id".into(), json!(w)); } Ok(h)
+    }
     /// `patch`: fields are changed key by key; otherwise a field in the document stands as written.
     async fn document(&mut self, tx: &mut Tx, d: &Value, patch: bool) -> Result<()> {
         if !d.is_object() || d["keystead_schema"].as_i64().is_some_and(|v| v != 1) { return field("document", "This isn't a model this version can read"); }
@@ -124,7 +143,7 @@ impl Run {
         for t in &types {
             let key = s(t, "key"); let (id, _) = find(tx, key).await?.expect("just written");
             let has: bool = sqlx::query_scalar("select exists(select 1 from boards where object_type_id = $1 and deleted_at is null)").bind(id).fetch_one(&mut *tx.c).await?;
-            if !has && self.boards && t["board"] != false { let mut h = Map::new(); if let Some(w) = self.workspace { h.insert("workspace_id".into(), json!(w)); } let b = home::place(tx, id, h).await?; self.made.push(json!({"id": b["id"], "name": b["name"], "type": key})); }
+            if !has && self.boards && t["board"] != false { let h = self.place(tx).await?; let b = home::place(tx, id, h).await?; self.made.push(json!({"id": b["id"], "name": b["name"], "type": key})); }
         }
         // What a step reads may be written by a later one, so those that fail get another turn for as long as others succeed.
         let mut todo: Vec<(bool, &Value)> = types.iter().map(|t| (true, t)).chain(fields.iter().filter(|f| f["type"] == "lookup").map(|f| (false, f))).collect();

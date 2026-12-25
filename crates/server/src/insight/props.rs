@@ -121,7 +121,7 @@ pub async fn from_column(tx: &mut Tx, c: &Column) -> Result<Value> {
         },
         T::Mirror => { take!(&[("relation_column", "through"), ("source_column", "field"), ("filter", "filter")]); p["agg"] = if s(set, "agg").is_empty() { json!("list") } else { set["agg"].clone() }; "lookup" }
         T::Formula => { p["expression"] = set["expression"].clone(); if set["format"] != "auto" { take!(&[("format", "format")]); } "formula" }
-        t => { let mut x = set.clone(); if let Some(m) = x.as_object_mut() { m.shift_remove("default"); } if x.as_object().is_some_and(|m| !m.is_empty()) { p["settings"] = x; } t.key() }
+        t => { let mut x = set.clone(); if let Some(m) = x.as_object_mut() { m.shift_remove("default"); m.shift_remove("footer"); } if x.as_object().is_some_and(|m| !m.is_empty()) { p["settings"] = x; } t.key() }
     };
     p["type"] = ty.into(); if c.required { p["required"] = true.into(); } if c.uniq { p["unique"] = true.into(); } if let Some(d) = c.description.as_deref().filter(|d| !d.is_empty()) { p["description"] = d.into(); }
     Ok(p)

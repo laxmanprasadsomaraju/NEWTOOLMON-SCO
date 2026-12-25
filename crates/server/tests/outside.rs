@@ -78,16 +78,16 @@ async fn nothing_travels_along_links_to_a_guest() {
     for x in [&cars, &serv] { t.patch(&format!("/boards/{x}"), json!({"visibility": "private"})).await; }
     let add = async |b: &str, name: &str, cells: Value| t.post(&format!("/boards/{b}/items"), json!({"name": name, "cells": cells})).await["id"].as_str().unwrap().to_string();
     let open = add(&cars, "Open van", json!({"plate": "OPEN 1", "client": [secret_co["id"]]})).await; let dark = add(&cars, "Dark van", json!({"plate": "DARK 9"})).await;
-    let mine = add(&serv, "Shown job", json!({"car": [open], "price": 10})).await; let other = add(&serv, "Buried job", json!({"car": [open], "price": 700})).await; let across = add(&serv, "Across job", json!({"car": [dark], "price": 5})).await;
+    let mine = add(&serv, "Shown job", json!({"car": [open], "price": 10})).await; let other = add(&serv, "Buried job", json!({"car": [open], "price": 7013579})).await; let across = add(&serv, "Across job", json!({"car": [dark], "price": 5})).await;
     // One guest, on both boards, for what they are on: one car by being shown it, two services.
     let i = t.post(&format!("/boards/{}/guests", b.id), json!({"email": "gil@outside.example"})).await; let gil = accept(&t, i["url"].as_str().unwrap(), "gil@outside.example").await; let _ = helpers;
     t.post(&format!("/boards/{cars}/guests"), json!({"email": "gil@outside.example", "item_ids": [open]})).await; t.post(&format!("/boards/{serv}/guests"), json!({"email": "gil@outside.example"})).await;
     for x in [&mine, &across] { t.patch(&format!("/items/{x}"), json!({"cells": {"who": [{"id": gil.user}]}})).await; }
     let list = async |t: &T, b: &str, f: Value| t.post(&format!("/boards/{b}/items/query"), json!({"filter": f, "limit": 100})).await;
-    let own = list(&t, &cars, Value::Null).await; let own = own["data"].as_array().unwrap().iter().find(|x| x["name"] == "Open van").unwrap().clone(); assert_eq!(own["computed"]["cost"].to_string().trim_matches('"').parse::<f64>().unwrap(), 710.0);
+    let own = list(&t, &cars, Value::Null).await; let own = own["data"].as_array().unwrap().iter().find(|x| x["name"] == "Open van").unwrap().clone(); assert_eq!(own["computed"]["cost"].to_string().trim_matches('"').parse::<f64>().unwrap(), 7013589.0);
     let v = list(&gil, &cars, Value::Null).await; let c = &v["data"][0]["computed"]; assert_eq!(v["data"].as_array().unwrap().len(), 1, "{v}");
     let num = |v: &Value| v.to_string().trim_matches('"').parse::<f64>().unwrap(); assert_eq!((num(&c["cost"]), num(&c["many"]), num(&c["twice"]), c["jobs"].as_array().unwrap().len()), (10.0, 1.0, 20.0, 1), "{c}");
-    let words = ["Buried", "Dark van", "DARK 9", "700", "710", "Hidden Client", "555-HIDDEN"]; let clean = |at: &str, v: &str| for w in words { assert!(!v.contains(w), "{at} shows {w}: {v}"); };
+    let words = ["Buried", "Dark van", "DARK 9", "7013579", "7013589", "Hidden Client", "555-HIDDEN"]; let clean = |at: &str, v: &str| for w in words { assert!(!v.contains(w), "{at} shows {w}: {v}"); };
     clean("cars", &v.to_string()); clean("services", &list(&gil, &serv, Value::Null).await.to_string());
     for x in [&open, &mine, &across] { clean("item", &gil.get(&format!("/items/{x}")).await.to_string()); }
     for x in [&dark, &other] { assert_eq!(code(&gil, "GET", &format!("/items/{x}"), Value::Null).await, StatusCode::NOT_FOUND); }

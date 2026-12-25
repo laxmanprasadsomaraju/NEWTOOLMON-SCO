@@ -2,12 +2,20 @@
 //! gaps, parts of a whole. Nothing is forbidden; what fits badly says why. Everything is worked out with the reader's rights.
 use super::{dashboards::{self, Preview}, drill::{both, fields_of, kind_of}, fields::{Field, Source, humanise}, look::{adds, num, tidy}, saved};
 use crate::{business::reports, ctx::{App, Ctx, Tx}, error::{Error, Result}};
-use axum::{Json, Router, routing::{get, post}};
+use axum::{Json, Router, routing::{get, post, put}};
 use chrono::NaiveDate;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-pub fn routes() -> Router<App> { Router::new().route("/charts/suggest", post(suggest_h)).route("/charts/look", get(|| async { Json(super::look::describe()) })) }
+pub fn routes() -> Router<App> { Router::new().route("/charts/suggest", post(suggest_h)).route("/charts/look", get(|| async { Json(super::look::describe()) })).route("/charts/palettes", put(palettes_h)) }
+
+#[derive(Deserialize)] struct Palettes { palettes: Value }
+/// The organisation's own chart colours, all at once.
+async fn palettes_h(ctx: Ctx, Json(b): Json<Palettes>) -> Result<Json<Value>> {
+    ctx.who.admin()?; super::look::check_brands(&b.palettes)?; let mut tx = ctx.tx().await?; let old = super::look::brands(&mut tx).await?; let l = if b.palettes.is_null() { json!([]) } else { b.palettes };
+    let (org, name): (uuid::Uuid, String) = sqlx::query_as("update orgs set settings = settings || jsonb_build_object('brand_palettes', $1::jsonb) where id = cur_org() returning id, name").bind(&l).fetch_one(&mut *tx.c).await?;
+    crate::platform::audit(&mut tx, "updated", "org", org, &name, json!({"changes": {"brand_palettes": [old, &l]}})).await?; tx.commit().await?; Ok(Json(json!({"palettes": l})))
+}
 
 #[derive(Deserialize)] #[serde(default)]
 pub struct Ask { /** The question to draw. */ pub query: Value, /** Or only where the data is: then questions are suggested too. */ pub source: Option<String>, pub filters: Value, pub controls: Value, pub limit: usize }

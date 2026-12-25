@@ -61,7 +61,7 @@ keystead report profitability --from 2026-01-01 --group-by project
 
 Agents connect to `<your address>/api/v1/mcp` with the same token, or run `keystead mcp` locally. A token can never do more than the person who made it, and can be read-only.
 
-Every page has its own guide behind the question mark, and [44 use cases with pictures](docs/use-cases/README.md) show whole jobs from start to finish.
+Every page has its own guide behind the question mark, and [51 use cases with pictures](docs/use-cases/README.md) show whole jobs from start to finish.
 
 Agents that work in a browser can rely on the page itself: every button, field and option carries a permanent `data-action` id. `GET /ui-map?q=save report` finds the right one ([how it works](docs/FRONTEND.md#identifiers)).
 

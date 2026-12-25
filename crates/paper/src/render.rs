@@ -49,6 +49,12 @@ impl Files {
         self.0.insert(key.as_str().into(), TypstValue::Bytes(Bytes::new(bytes.to_vec())));
         Ok((key, w, h))
     }
+    /// A picture we drew ourselves, as shapes and words.
+    pub(crate) fn drawing(&mut self, svg: &str) -> Result<String> {
+        let key = format!("i{}", self.0.len()); self.1 += svg.len();
+        if self.1 > 60_000_000 { return Err(Error::TooLarge("the images add up to more than 60 MB")); }
+        self.0.insert(key.as_str().into(), TypstValue::Bytes(Bytes::new(svg.as_bytes().to_vec()))); Ok(key)
+    }
     fn logo(&mut self, brand: &Brand) -> Result<Value> {
         let Some(l) = &brand.logo else { return Ok(Value::Null) };
         image_info(l)?;
@@ -277,7 +283,7 @@ fn field(a: &Value) -> Value { json!({"t": "field", "id": a["id"].as_str().unwra
 
 // --- Documents ----------------------------------------------------------------------------------------------------------
 fn paper(p: Paper) -> &'static str { match p { Paper::A4 => "a4", Paper::Letter => "us-letter" } }
-fn base(mode: &str, title: &str, language: &str, p: Paper, brand: &Brand, files: &mut Files) -> Result<Value> {
+pub(crate) fn base(mode: &str, title: &str, language: &str, p: Paper, brand: &Brand, files: &mut Files) -> Result<Value> {
     let (lang, region) = tag(language);
     let words: Map<String, Value> = ["item", "quantity", "unit_price", "discount", "tax", "amount", "subtotal", "total", "optional", "chosen", "not_chosen", "notes", "page", "certificate", "intro", "people", "events", "limits"]
         .into_iter().map(|k| (k.to_string(), label(language, k).into())).collect();
@@ -301,6 +307,11 @@ pub fn render(doc: &Doc, brand: &Brand) -> Result<Rendered> {
     compile(data, walk.files, true)
 }
 
+/// One rich text as simple blocks, without pictures.
+pub(crate) fn words(content: &Value) -> Result<Vec<Value>> {
+    if content.to_string().len() > MAX_CONTENT { return Err(Error::TooLarge("the text is longer than 2 MB")); }
+    let doc = Doc::default(); Walk { doc: &doc, files: Files::default(), quote_shown: true, images: Map::new() }.blocks(content, 0)
+}
 /// The texts above and below the lines as simple blocks, with their pictures.
 pub(crate) fn bill_blocks(b: &Bill) -> Result<(Vec<Value>, Vec<Value>, Files)> {
     if b.before.to_string().len() + b.after.to_string().len() > MAX_CONTENT { return Err(Error::TooLarge("the text is longer than 2 MB")); }

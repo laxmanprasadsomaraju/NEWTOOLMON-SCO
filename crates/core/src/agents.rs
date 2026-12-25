@@ -35,8 +35,8 @@ pub const AREAS: &[(&str, &str, &str)] = &[
 const RECORDS: &[&str] = &["work", "crm", "projects", "resourcing", "time", "finance", "agreements", "reports", "ontology"];
 /// (key, name, what it covers)
 pub const ACTS: &[(&str, &str, &str)] = &[
-    ("send", "Contact people outside", "Email quotes, invoices, reminders and agreements, or write to clients"), ("share", "Share outside", "Public links, client portal access, public forms and webhooks"),
-    ("export", "Export", "Download boards, reports or logs as files"), ("delete", "Delete", "Move things to the trash or remove them"),
+    ("send", "Contact people outside", "Email quotes, invoices, reminders and agreements, or write to clients"), ("share", "Share outside", "Public links, pages embedded in other websites, client portal access, public forms and webhooks"),
+    ("export", "Export", "Download boards, reports or logs as files"), ("delete", "Delete", "Move things to the trash, remove them, or put an old version in place of what is there"),
     ("money", "Move money", "Issue, accept or void documents and record payments"), ("approve", "Approve in your name", "Answer approvals, and approve timesheets, expenses and time off"),
     ("bulk", "Change many at once", "One call that touches more than a handful of records, and imports"), ("automation", "Switch on automations", "Let something run by itself from now on"),
     ("settings", "Change settings", "How the organisation is set up"), ("access", "Change access", "Who may see or do what"),
@@ -446,6 +446,7 @@ POST /query reports:view
 POST /query/drill reports:view
 GET /charts/* reports:view
 POST /charts/* reports:view
+PUT /charts/palettes settings:change !settings
 GET /dashboards/* reports:view
 GET /dashboards/gallery/* reports:view
 GET /dashboards/*/* reports:view
@@ -457,9 +458,24 @@ PUT /dashboards/*/access reports:change !access
 POST /dashboards/*/figures reports:view
 POST /dashboards/*/filter-sets reports:view
 POST /dashboards/*/opened reports:view
+PATCH /dashboards/*/parts reports:change
+POST /dashboards/*/duplicate reports:create
+DELETE /dashboard-schedules/* reports:change
+POST /dashboard-schedules/*/send reports:view !export
+POST /saved_reports/*/opens reports:view
+GET /report-opens access:view
+GET /history/*/* reports:view
+GET /history/*/*/* reports:view
+POST /history/*/*/*/restore reports:change !delete
+GET /addresses reports:view
+GET /addresses/* reports:view
+PUT /addresses reports:change
+POST /exports reports:view !export
+GET /exports/* reports:view !export
 DELETE /filter-sets/* reports:view
 GET /metrics/*/value reports:view
 GET /saved_reports/*/run reports:view
+GET /saved_reports/*/opens reports:view
 POST /saved_reports/*/send reports:view
 GET /ontology ontology:view
 GET /ontology/export ontology:view
@@ -541,6 +557,10 @@ static LINES: LazyLock<Vec<Line>> = LazyLock::new(|| CALLS.lines().filter(|l| !l
 }).collect());
 
 fn count(b: &Value, keys: &[&str]) -> usize { keys.iter().map(|k| b[k].as_array().map_or(0, Vec::len)).sum() }
+/// Does this report go out by itself from now on, or to other people than before?
+fn mails(b: &Value) -> bool { !matches!(b["every"].as_str(), None | Some("never")) || count(b, &["recipients"]) > 0 || !matches!(b["attach"].as_str(), None | Some("none")) }
+/// Does this let more people in?
+fn opened(b: &Value) -> bool { !matches!(b["visibility"].as_str(), None | Some("private")) || !matches!(b["everyone"].as_str(), None | Some("none")) }
 /// A record type as it is named in a path or body; `{resource}` stands for any.
 fn area(r: &str) -> Option<&'static str> { if r.starts_with('{') { Some("any") } else { area_of(r) } }
 
@@ -565,7 +585,8 @@ pub fn needs(method: &str, path: &str, query: &str, body: &Value) -> Option<Need
                 let all: Vec<&Value> = std::iter::once(body).chain(["create", "update", "upsert"].iter().flat_map(|k| body[*k].as_array().into_iter().flatten())).collect();
                 if *r == "payments" || *r == "documents" && all.iter().any(|b| !matches!(b["status"].as_str(), None | Some("draft"))) || *r == "recurring_rules" && all.iter().any(|b| b["template"]["issue"] == true) || *r == "retainers" && all.iter().any(|b| b["auto_invoice"] == true) { n.acts.push("money"); }
                 if *r == "expenses" && all.iter().any(|b| matches!(b["status"].as_str(), Some("approved" | "rejected" | "reimbursed"))) { n.acts.push("approve"); }
-                if *r == "recurring_rules" && method != "DELETE" { n.acts.push("automation"); }
+                if *r == "recurring_rules" && method != "DELETE" || *r == "saved_reports" && all.iter().any(|b| mails(b)) { n.acts.push("automation"); }
+                if *r == "dashboards" && !rest.is_empty() && all.iter().any(|b| opened(b)) { n.acts.push("access"); }
             }
             n
         }
@@ -586,6 +607,10 @@ pub fn needs(method: &str, path: &str, query: &str, body: &Value) -> Option<Need
         ("PATCH", ["automations", _]) => { let mut n = one("automation", Level::Change); let quiet = body.as_object().is_none_or(|m| m.iter().all(|(k, v)| matches!(k.as_str(), "draft" | "name" | "description" | "folder") || k == "enabled" && v == false)); if !quiet { n.acts.push("automation"); } n }
         ("POST" | "PATCH", ["alerts"] | ["alerts", _]) => { let mut n = one("automation", if method == "POST" { Level::Create } else { Level::Change }); if seg.last() == Some(&"preview") { return Some(one("automation", Level::View)); }
             if !matches!(body["chat_url"].as_str(), None | Some("")) { n.acts.push("share"); } n }
+        // Mail that goes out by itself, and to people outside when it names any.
+        ("POST", ["dashboards", _, "schedules"]) | ("PUT", ["dashboard-schedules", _]) => { let mut n = one("reports", if method == "POST" { Level::Create } else { Level::Change }); n.acts.push("export"); if body["enabled"] != false { n.acts.push("automation"); if count(body, &["outside"]) > 0 { n.acts.push("send"); } } n }
+        ("POST", ["saved_reports"]) | ("PATCH", ["saved_reports", _]) => { let mut n = one("reports", if method == "POST" { Level::Create } else { Level::Change }); if mails(body) { n.acts.push("automation"); } n }
+        ("PATCH", ["dashboards", _, "parts"]) if opened(body) => { let mut n = one("reports", Level::Change); n.acts.push("access"); n }
         ("PATCH", ["forms", _]) => { let mut n = one("work", Level::Change); if body["active"] == true { n.acts.push("share"); } n }
         _ => LINES.iter().find(|l| (l.methods == ["*"] || l.methods.contains(&method)) && l.path.len() == seg.len() && l.path.iter().zip(&seg).all(|(p, s)| *p == "*" || p == s))?.need.clone(),
     };
@@ -622,7 +647,7 @@ pub static TEMPLATES: &[Template] = templates! {
     "support" "Support" "Answers and files requests on boards, looks up the client, and drafts replies for you to send." "tickets helpdesk service client customer" "work:change crm:view projects:view agreements:view ontology:view" "send:ask bulk:ask" None, Some(300);
     "people" "People" "Follows planning, time off and absences, and keeps boards for hiring and onboarding." "hr hiring onboarding vacation holidays staff" "work:change resourcing:change time:view reports:view projects:view ontology:view" "approve:ask bulk:ask" None, Some(200);
     "resource-planner" "Resource planner" "Finds who is free or overbooked and books people on projects." "capacity planning booking utilisation" "resourcing:delete projects:view work:view time:view crm:view reports:view ontology:view" "delete:yes bulk:ask" None, Some(300);
-    "analyst" "Reporting analyst" "Builds reports and dashboards from everything you can see. Changes no records." "analytics dashboard metrics numbers insight kpi" "work:view crm:view projects:view resourcing:view time:view finance:view agreements:view ontology:view reports:change" "export:ask" None, Some(100);
+    "analyst" "Reporting analyst" "Builds reports and dashboards from everything you can see. Changes no records." "analytics dashboard metrics numbers insight kpi" "work:view crm:view projects:view resourcing:view time:view finance:view agreements:view ontology:view reports:change" "export:ask automation:ask" None, Some(100);
     "contracts" "Contracts" "Drafts agreements, checks them before sending and watches renewals. Asks before anything goes out for signature." "legal agreement nda signature renewal" "agreements:change crm:view finance:view projects:view work:create ontology:view" "send:ask share:ask bulk:ask" None, Some(200);
     "data-import" "Data import" "Brings records in from other systems and tidies up duplicates. Asks before large imports. Ends after two weeks." "migration csv migrate move clean dedupe" "work:change crm:delete projects:change resourcing:create time:create finance:create agreements:view ontology:change" "bulk:ask delete:ask" Some(14), Some(20000);
     "automation-builder" "Automation builder" "Designs and tests automations and workflows. You switch them on." "workflow rules no-code" "automation:change work:view crm:view projects:view finance:view time:view agreements:view ontology:view" "automation:ask share:ask" None, Some(100);

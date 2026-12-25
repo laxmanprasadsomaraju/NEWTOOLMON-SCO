@@ -97,5 +97,8 @@
    "POST /public/privacy/requests/{token}/code"
   ]
  },
- "finance.share-page.download": "Downloads the file behind a link a client was sent, which needs no sign-in"
+ "finance.share-page.download": "Downloads the file behind a link a client was sent, which needs no sign-in",
+ "charts.range.move": "Moves the stretch of the chart that is shown. The figures are the same; ask for a period with filters",
+ "charts.range.from": "Moves the first period that is shown. The figures are the same; ask for a period with filters",
+ "charts.range.to": "Moves the last period that is shown. The figures are the same; ask for a period with filters"
 }

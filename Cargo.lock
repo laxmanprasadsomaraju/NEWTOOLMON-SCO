@@ -3002,6 +3002,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "keystead-charts"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "keystead-cli"
 version = "0.1.0"
 dependencies = [
@@ -3049,6 +3059,7 @@ dependencies = [
  "image",
  "p12-keystore",
  "rcgen",
+ "resvg",
  "ring",
  "serde",
  "serde_json",
@@ -3084,6 +3095,7 @@ dependencies = [
  "hmac 0.12.1",
  "ipnet",
  "jsonwebtoken",
+ "keystead-charts",
  "keystead-core",
  "keystead-paper",
  "lettre",

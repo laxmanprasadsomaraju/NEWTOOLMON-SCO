@@ -34,7 +34,7 @@ step('a consultant sees their own clients only', 'consultant', async (p) => {
 })
 step('a client lands on their own page', 'client', async (p) => { await p.goto(`${d.url}/home`); await p.waitForURL(/portal/); await p.getByRole('link', { name: /./ }).filter({ hasText: /project|website|refresh|%|tasks/i }).first().waitFor(); is(!(await p.getByRole('link', { name: 'Companies' }).count()), 'team navigation shows') })
 step('a client reads their project and writes', 'client', async (p) => {
-  await p.goto(`${d.url}/portal/projects/${ids.project}`); await p.getByLabel('Your message').fill('Looks good to us.'); await p.getByRole('button', { name: 'Send' }).click(); await p.getByText('Looks good to us.').waitFor(); await fits(p)
+  await p.goto(`${d.url}/portal/projects/${ids.project}`); await p.getByLabel('Your message').fill('Looks good to us.'); const sent = p.waitForResponse((r) => r.request().method() === 'POST' && (r.request().postData() ?? '').includes('Looks good to us.')); await p.getByRole('button', { name: 'Send' }).click(); is((await sent).ok(), 'the message was not taken'); await p.waitForFunction(() => document.querySelector('[aria-label="Your message"]')?.value === ''); await p.getByText('Looks good to us.').waitFor(); await fits(p)
 })
 step('a client reads an invoice', 'client', async (p) => { await p.goto(`${d.url}/portal/documents/${ids.invoice}`); await p.getByRole('button', { name: /print/i }).waitFor() })
 step('a client can open nothing else', 'client', async (p) => {

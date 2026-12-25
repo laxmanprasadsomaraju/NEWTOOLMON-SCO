@@ -86,10 +86,23 @@ pub async fn describe(app: &App, tx: &mut Tx, method: &str, path: &str, body: &V
         if let Ok(f) = tokio::fs::File::open(crate::bulk::path(app, id)).await { use tokio::io::AsyncReadExt; let mut b = vec![]; f.take(1200).read_to_end(&mut b).await.map_err(anyhow::Error::from)?; let head = String::from_utf8_lossy(&b).lines().take(4).map(short).collect::<Vec<_>>().join("\n"); if !b.contains(&0) && !b.starts_with(b"PK") { rows.push(json!({"label": "Begins with", "value": head})); } }
         return Ok((format!("Load “{}” into {into}", name.unwrap_or_else(|| "a file".into())), rows.into()));
     }
+    if let ["history", kind, id, n, "restore"] = seg[..] && let (Ok(id), Ok(n)) = (id.parse::<Uuid>(), n.parse::<i32>()) {
+        let does = crate::insight::versions::would(tx, kind, id, n).await?; let on = name(tx, &platform::updates::canonical(kind), id).await?.unwrap_or_default();
+        for w in does { rows.push(json!({"label": "Does", "value": w})); } return Ok((format!("Go back to version {n} of “{on}”"), rows.into()));
+    }
+    if let ["dashboards", id, "schedules"] | ["dashboard-schedules", id] = seg[..] && matches!(method, "POST" | "PUT") && let Ok(id) = id.parse::<Uuid>() {
+        let dash = if method == "POST" { id } else { sqlx::query_scalar("select dashboard_id from dashboard_schedules where id = $1 and deleted_at is null").bind(id).fetch_optional(&mut *tx.c).await?.ok_or_else(|| Error::NotFound("Schedule".into()))? };
+        let on = name(tx, "dashboard", dash).await?.ok_or_else(|| Error::NotFound("Dashboard".into()))?; let out: Vec<&str> = body["outside"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+        // Every address, never a shortened list: this is who will read the figures.
+        if !out.is_empty() { rows.push(json!({"label": "To people outside", "value": out.join(", ")})); rows.push(json!({"label": "They see", "value": "What you may see of this dashboard, within the limits of the agent"})); }
+        let people: Vec<String> = sqlx::query_scalar("select name from users where id = any($1) order by name").bind(uuids(&body["recipients"])).fetch_all(&mut *tx.c).await?; if !people.is_empty() { rows.push(json!({"label": "To your team", "value": people.join(", ")})); }
+        rows.push(json!({"label": "Every", "value": body["every"]})); rows.push(json!({"label": "As", "value": if body["format"] == "xlsx" { "Excel file" } else { "PDF" }})); for (k, l) in [("hour", "Hour"), ("weekday", "Weekday, 0 is Sunday"), ("month_day", "Day of the month"), ("note", "Note"), ("filters", "Narrowed to"), ("enabled", "On")] { if !body[k].is_null() { rows.push(json!({"label": l, "value": plain(&body[k])})); } }
+        return Ok((format!("Email “{on}” every {}", body["every"].as_str().unwrap_or("time")), rows.into()));
+    }
     let tool = TOOLS.iter().find(|t| { let p: Vec<&str> = t.path.split('/').skip(1).collect(); t.method == method && p.len() == seg.len() && p.iter().zip(&seg).all(|(a, b)| a.starts_with('{') || a == b) });
     let on = seg.windows(2).find_map(|w| Some((kind(w[0])?, w[1].parse::<Uuid>().ok()?)));
     let does = match (method, &seg[..]) {
-        ("DELETE", [.., k, _]) => format!("Delete {}", words(k.trim_end_matches('s')).to_lowercase()), (_, ["boards", _, "forms"]) => "Publish a form".into(), (_, ["share-links"]) => "Make a public link".into(), ("GET", ["boards", _, "export"]) => "Download a board as a file".into(), ("GET", ["reports", n]) => format!("Download the report “{}”", words(n)),
+        ("DELETE", [.., k, _]) => format!("Delete {}", words(k.trim_end_matches('s')).to_lowercase()), (_, ["boards", _, "forms"]) => "Publish a form".into(), (_, ["share-links"]) => if body["embed"].as_array().is_some_and(|l| !l.is_empty()) { "Make a public link that other websites can show" } else { "Make a public link" }.into(), ("GET", ["boards", _, "export"]) => "Download a board as a file".into(), ("GET", ["reports", n]) => format!("Download the report “{}”", words(n)),
         (_, [k]) if tool.is_none() => format!("{} {}", match method { "POST" => "Add to", "PATCH" | "PUT" => "Change", _ => "Open" }, words(k).to_lowercase()),
         _ => match tool { Some(t) => t.title.to_string(), None => { let last = seg.iter().rev().find(|s| s.parse::<Uuid>().is_err()).copied().unwrap_or(""); if method == "PATCH" { format!("Change {}", words(last.trim_end_matches('s')).to_lowercase()) } else if method == "POST" && seg.len() == 2 { format!("Add to {}", words(last).to_lowercase()) } else { words(last) } } },
     };

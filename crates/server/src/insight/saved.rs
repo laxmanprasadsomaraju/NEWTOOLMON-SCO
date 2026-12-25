@@ -1,5 +1,5 @@
 //! Reports people keep: opened by anyone they are shared with, and mailed on a schedule. Always computed with the reader's rights.
-use super::query::{self, Query};
+use super::{export, query::{self, Query}};
 use crate::{business::{reports, util::{Body, dec, org, week_of}}, context::evidence, crud, ctx::{App, Ctx, Tx, Who}, error::{Error, Result, bad, field, not_found}, platform::{self, mail}};
 use axum::{Json, Router, extract::{Path, Query as Params}, routing::{get, post}};
 use chrono::{Datelike, Days, Duration, Months, NaiveDate};
@@ -112,16 +112,20 @@ async fn mail_to(tx: &mut Tx, id: Uuid, user: Uuid) -> Result<bool> {
     let me = platform::become_who(tx, them).await?; sqlx::query("savepoint reading").execute(&mut *tx.c).await?;
     // Their own rights also decide whether they may open it: a private report goes only to whoever made it.
     let got = match load(tx, id).await { Ok(r) => compute(tx, &r).await.map(|v| (r, v)), Err(e) => Err(e) };
-    if got.is_err() { sqlx::query("rollback to savepoint reading").execute(&mut *tx.c).await?; }
+    // The file is made with the same rights, and only for people who may export.
+    let attach = got.as_ref().ok().and_then(|g| g.0["attach"].as_str()).filter(|a| *a != "none").map(String::from); let may = crate::security::policy(&mut tx.c, tx.who.org, Some(user)).await?.may("exports", &tx.who.role).is_ok(); let ask = export::Ask { what: "report".into(), id: Some(id), format: attach.clone().unwrap_or_default(), ..Default::default() };
+    let sheet = if attach.is_some() && may { Some(export::gather(tx, &ask).await) } else { None };
+    if got.is_err() || sheet.as_ref().is_some_and(Result::is_err) { sqlx::query("rollback to savepoint reading").execute(&mut *tx.c).await?; }
     platform::become_who(tx, me).await?;
     let (r, v) = match got { Ok(v) => v, Err(e) if e.parts().0.is_server_error() => return Err(e), Err(_) => return Ok(false) };
+    let files = match sheet { Some(Ok(s)) => vec![export::keep(tx, &export::draw(s, export::options(&ask)?).await?, user).await?], Some(Err(e)) if e.parts().0.is_server_error() => return Err(e), _ => vec![] };
     let email: String = sqlx::query_scalar("select email from users where id = $1").bind(user).fetch_one(&mut *tx.c).await?;
     let cols: Vec<&Value> = v["columns"].as_array().into_iter().flatten().collect(); let rows = v["rows"].as_array().cloned().unwrap_or_default(); let currency = v["currency"].as_str().unwrap_or_default();
     let line = |x: &Value| cols.iter().map(|c| { let k = c["key"].as_str().unwrap_or_default(); let l = &x[format!("{k}_label")]; cell(if l.is_null() { &x[k] } else { l }, c["format"].as_str().unwrap_or("text"), currency) }).collect::<Vec<_>>();
     let head = cols.iter().map(|c| (c["label"].as_str().unwrap_or_default().to_string(), matches!(c["format"].as_str(), Some("money" | "number" | "percent" | "hours" | "minutes")))).collect(); let name = r["name"].as_str().unwrap_or("Report");
     let when = match (v["from"].as_str(), v["to"].as_str()) { (Some(a), Some(z)) => format!("{a} to {z}. "), _ => String::new() };
     let body = format!("{when}{}", match rows.len() { 0 => "There is nothing to report this time.".into(), n if n > 50 => format!("The first 50 of {n} lines."), _ => String::new() }); let url = mail::absolute(&platform::path_of("saved_report", id, None));
-    mail::queue(tx, mail::Mail { to: &email, subject: name, heading: name, body: body.trim(), button: Some(("Open report", &url)), table: (!rows.is_empty()).then(|| (head, rows.iter().take(50).map(line).collect())), sensitive: false, related: Some(("saved_report", id)), ..Default::default() }).await?;
+    mail::queue(tx, mail::Mail { to: &email, subject: name, heading: name, body: body.trim(), button: Some(("Open report", &url)), table: (!rows.is_empty()).then(|| (head, rows.iter().take(50).map(line).collect())), sensitive: false, related: Some(("saved_report", id)), files: &files, ..Default::default() }).await?;
     Ok(true)
 }
 /// Sends it to the caller now, so a schedule can be looked at before others get it.
@@ -139,7 +143,10 @@ pub async fn run_due(app: &App) -> Result<usize> {
             let row: Option<(String, Vec<Uuid>)> = sqlx::query_as("select every, recipients from saved_reports where id = $1 and deleted_at is null and next_send <= $2 for update skip locked").bind(id).bind(org.today).fetch_optional(&mut *tx.c).await?;
             let Some((every, people)) = row else { return Ok(0) }; let mut n = 0;
             sqlx::query("update saved_reports set next_send = $2 where id = $1").bind(id).bind(next(&every, org.today, org.week_start)).execute(&mut *tx.c).await?;
-            if crate::agents::later::stopped(&mut tx, "saved_reports", id).await? { tx.commit().await?; return Ok(0); }
+            if crate::agents::later::of(&mut tx, "saved_reports", id).await?.is_some() {
+                let by: Option<Uuid> = sqlx::query_scalar("select a.user_id from agent_marks m join agents a on a.id = m.agent_id where m.kind = 'saved_reports' and m.object_id = $1").bind(id).fetch_optional(&mut *tx.c).await?;
+                if crate::agents::later::still(&mut tx, by, "saved_reports", id, ("POST", "/saved_reports", &json!({"every": every}))).await?.is_err() { tx.commit().await?; return Ok(0); }
+            }
             for p in people { n += mail_to(&mut tx, id, p).await? as usize; }
             tx.commit().await?; Ok::<_, Error>(n)
         }.await;

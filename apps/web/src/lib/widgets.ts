@@ -1,3 +1,4 @@
+import type { TableView } from './arrange'
 import { addDays, endOfMonth, endOfQuarter, endOfWeek, endOfYear, format, parseISO, startOfMonth, startOfQuarter, startOfWeek, startOfYear, subDays, subMonths, subQuarters } from 'date-fns'
 import type { Filter, Row } from './api'
 import type { FieldDef } from './fields'
@@ -12,7 +13,7 @@ export type Result = { columns: Column[]; all_columns?: Column[]; rows: Record<s
 export type Settings = { query?: Query; metric?: string; metric_group?: string; report?: { name?: string; group_by?: string; view?: 'table' | 'chart' | 'number'; column?: string }; /** Which field each dashboard filter goes by; `false` leaves this widget out. */ reach?: Record<string, string | false>; second?: Second; third?: Second; trend?: boolean; lines?: Line[]; notes?: { at: string; text: string }[]; board_id?: string; goal_id?: string; source?: string; filter?: Filter; sort?: string; columns?: string[]; limit?: number; format?: string; target?: number; max?: number; label?: string; date?: string; date_field?: string; person_field?: string; url?: string; content?: Record<string, unknown>; compare?: boolean; unit?: string; look?: Look }
 export type Second = { measure: Query['measure']; filter?: Filter; label?: string }
 export type Widget = Row & { dashboard_id: string; type: WidgetType; title: string; settings: Settings; x: number; y: number; w: number; h: number }
-export type WidgetType = 'number' | 'bar' | 'line' | 'area' | 'pie' | 'donut' | 'stacked_bar' | 'battery' | 'table' | 'progress' | 'goal' | 'workload' | 'list' | 'text' | 'embed' | 'calendar' | 'gantt' | 'activity' | 'report' | 'funnel' | 'gauge' | 'countdown' | 'hbar' | 'combo' | 'multiples' | 'treemap' | 'waterfall' | 'sankey' | 'heatmap' | 'calendar_heat' | 'scatter' | 'bullet' | 'pivot' | 'grouped_bar' | 'share_bar' | 'histogram' | 'box' | 'change'
+export type WidgetType = 'number' | 'bar' | 'line' | 'area' | 'pie' | 'donut' | 'stacked_bar' | 'battery' | 'table' | 'progress' | 'goal' | 'workload' | 'list' | 'text' | 'embed' | 'calendar' | 'gantt' | 'activity' | 'report' | 'funnel' | 'gauge' | 'countdown' | 'hbar' | 'combo' | 'multiples' | 'treemap' | 'waterfall' | 'sankey' | 'heatmap' | 'calendar_heat' | 'scatter' | 'bullet' | 'pivot' | 'grouped_bar' | 'share_bar' | 'histogram' | 'box' | 'change' | 'radar'
 export type Shape = 'measure' | 'records' | 'report' | 'goal' | 'board' | 'board?' | 'planner' | 'text' | 'url' | 'date'
 /** What each widget needs to be told, and how big it starts. `groups` = how many groupings it needs [min, max]. */
 export const WIDGETS: Record<WidgetType, { label: string; hint: string; icon: string; kind: 'Numbers' | 'Charts' | 'Work' | 'Content'; shape: Shape; groups?: [number, number]; w: number; h: number; target?: boolean; second?: boolean }> = {
@@ -38,6 +39,7 @@ export const WIDGETS: Record<WidgetType, { label: string; hint: string; icon: st
   sankey: { label: 'Flow', hint: 'What goes from one group to another', icon: 'git-merge', kind: 'Charts', shape: 'measure', groups: [2, 2], w: 7, h: 5 },
   heatmap: { label: 'Heat map', hint: 'Two groups as a grid: the darker, the more', icon: 'grid-3x3', kind: 'Charts', shape: 'measure', groups: [2, 2], w: 7, h: 4 },
   calendar_heat: { label: 'Calendar heat', hint: 'One square per day', icon: 'calendar-days', kind: 'Charts', shape: 'measure', groups: [1, 1], w: 9, h: 3 },
+  radar: { label: 'Radar', hint: 'Compare the shape of groups around a circle', icon: 'radar', kind: 'Charts', shape: 'measure', groups: [1, 2], w: 6, h: 5 },
   scatter: { label: 'Scatter chart', hint: 'Two figures per group, and size as a third', icon: 'chart-scatter', kind: 'Charts', shape: 'measure', groups: [1, 1], w: 6, h: 4, second: true },
   histogram: { label: 'Histogram', hint: 'How often each size of a number occurs', icon: 'chart-column-increasing', kind: 'Charts', shape: 'measure', groups: [0, 0], w: 6, h: 4 },
   box: { label: 'Box plot', hint: 'Per group the usual range of a number and what lies far outside', icon: 'chart-candlestick', kind: 'Charts', shape: 'measure', groups: [1, 1], w: 6, h: 4 },
@@ -57,7 +59,7 @@ export const WIDGETS: Record<WidgetType, { label: string; hint: string; icon: st
 }
 
 // ── dashboard-wide filters ──
-export type DashFilters = { period?: string; from?: string; to?: string; users?: string[]; project_id?: string; /** Choices for the filters a dashboard has of its own, by key. */ more?: Record<string, string[]>; /** What was clicked in a chart to narrow the others. */ cross?: Cross[] }
+export type DashFilters = { period?: string; from?: string; to?: string; users?: string[]; project_id?: string; /** Choices for the filters a dashboard has of its own, by key. */ more?: Record<string, string[]>; /** What was clicked in a chart to narrow the others. */ cross?: Cross[]; /** What was done with tables: by widget, or `report`. */ tables?: Record<string, TableView> }
 export type Cross = { key: string; source: string; field: string; bucket?: string; value: unknown; label: string; /** Widget it was clicked in. */ from?: string }
 /** A filter of a dashboard. Without a list of its own it has the usual three. */
 export type Control = { key: string; kind: 'period' | 'person' | 'record' | 'choice'; label: string; of?: string; field?: string; source?: string }
@@ -101,7 +103,9 @@ export function toChart(r: Result, groups: string[], label: LabelOf, maxSeries =
 export function fillTime<T extends { _raw?: unknown }>(rows: T[], b: Bucket, zero: Record<string, number>): (T | Record<string, unknown>)[] {
   const keys = rows.map((r) => r._raw).filter((k): k is string => typeof k === 'string').sort(); if (keys.length < 2) return rows
   const day = (k: string) => { const q = /^(\d{4})-Q(\d)$/.exec(k); return q ? new Date(+q[1]!, (+q[2]! - 1) * 3, 1) : /^\d{4}$/.test(k) ? new Date(+k, 0, 1) : parseISO(k.length === 7 ? `${k}-01` : k) }, key = (d: Date) => (b === 'month' ? format(d, 'yyyy-MM') : b === 'quarter' ? `${format(d, 'yyyy')}-Q${format(d, 'Q')}` : b === 'year' ? format(d, 'yyyy') : format(d, 'yyyy-MM-dd'))
-  const by = new Map(rows.map((r) => [r._raw, r])), out: (T | Record<string, unknown>)[] = rows.filter((r) => typeof r._raw !== 'string'), end = day(keys.at(-1)!); for (let d = day(keys[0]!), n = 0; d <= end && n < 800; n++) { const k = key(d); out.push(by.get(k) ?? { label: bucketLabel(k, b), _raw: k, ...zero }); d = b === 'day' ? addDays(d, 1) : b === 'week' ? addDays(d, 7) : new Date(d.getFullYear(), d.getMonth() + { month: 1, quarter: 3, year: 12 }[b], 1) }
+  const by = new Map(rows.map((r) => [r._raw, r])), out: (T | Record<string, unknown>)[] = rows.filter((r) => typeof r._raw !== 'string'), end = day(keys.at(-1)!); for (let d = day(keys[0]!), n = 0; d <= end && n < 5000; n++) { const k = key(d); out.push(by.get(k) ?? { label: bucketLabel(k, b), _raw: k, ...zero }); d = b === 'day' ? addDays(d, 1) : b === 'week' ? addDays(d, 7) : new Date(d.getFullYear(), d.getMonth() + { month: 1, quarter: 3, year: 12 }[b], 1) }
+  // Beyond a year a day alone says too little.
+  if ((b === 'day' || b === 'week') && end.getTime() - day(keys[0]!).getTime() > 366 * 864e5) return out.map((r) => (typeof r._raw === 'string' ? { ...r, label: format(day(r._raw), 'd MMM yy') } : r))
   return out
 }
 export const bucketLabel = (v: unknown, b: Bucket) => { const s = /^(\d{4})-Q(\d)$/.exec(String(v)); if (s) return `Q${s[2]} ${s[1]!.slice(2)}`; const d = parseISO(String(v)); return isNaN(d.getTime()) ? String(v ?? '') : b === 'day' ? format(d, 'd MMM') : b === 'week' ? `${format(d, 'd MMM')}` : b === 'month' ? format(d, 'MMM yy') : b === 'quarter' ? `Q${Math.floor(d.getMonth() / 3) + 1} ${format(d, 'yy')}` : format(d, 'yyyy') }

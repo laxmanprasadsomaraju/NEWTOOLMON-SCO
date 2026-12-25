@@ -1,0 +1,18 @@
+'use client'
+/** One button for every kind of file. The engine makes them, with the filters and figures on the page. */
+import { Download, FileSpreadsheet, FileText, ImageDown, Printer, Settings2, Shapes, Table2 } from 'lucide-react'
+import { useState } from 'react'
+import { useAction, useMe } from '@/lib/data'
+import { exportFile, type ExportAsk, type ExportHow } from '@/lib/export'
+import { Button, Dialog, FormField, Menu, Select } from './ui'
+
+export function ExportButton({ ask, disabled }: { ask: ExportAsk; disabled?: boolean }) {
+  const me = useMe().data, [more, setMore] = useState(false), [how, setHow] = useState<ExportHow>({ format: 'pdf', orientation: 'auto', paper: 'a4', theme: 'light' }), go = useAction((h: ExportHow) => exportFile({ ...ask, ...h }))
+  if (me?.policy && !me.policy.exports) return null
+  const make = (format: ExportHow['format']) => () => go.mutate({ format }), page = how.format === 'pdf', picture = how.format === 'png' || how.format === 'svg'
+  return <><Menu align="end" trigger={<Button data-action="export.open" icon={Download} loading={go.isPending} disabled={disabled}><span className="max-sm:sr-only">Export</span></Button>} items={[{ act: 'export.pdf', label: 'PDF', icon: FileText, onSelect: make('pdf') }, { act: 'export.excel', label: 'Excel', icon: FileSpreadsheet, onSelect: make('xlsx') }, { act: 'export.csv', label: ask.what === 'dashboard' ? 'CSV files (ZIP)' : 'CSV', icon: Table2, onSelect: make('csv') }, { act: 'export.png', label: 'Picture (PNG)', icon: ImageDown, onSelect: make('png') }, { act: 'export.svg', label: 'Drawing (SVG)', icon: Shapes, onSelect: make('svg') }, 'separator', { act: 'export.options', label: 'Paper and colours…', icon: Settings2, onSelect: () => setMore(true) }, { act: 'export.print', label: 'Print this page', icon: Printer, onSelect: () => setTimeout(() => window.print(), 50) }]} />
+    <Dialog data-action="export.dialog" open={more} onOpenChange={setMore} title="Export" description="With the filters you see now. The file shows the date, the filters and your name." footer={<><Button data-action="export.cancel" onClick={() => setMore(false)}>Cancel</Button><Button data-action="export.make" variant="primary" icon={Download} loading={go.isPending} onClick={() => go.mutate(how, { onSuccess: () => setMore(false) })}>Export</Button></>}><div className="grid gap-4">
+      <FormField label="Kind of file">{(p) => <Select data-action="export.format" {...p} value={how.format} options={[{ value: 'pdf', label: 'PDF' }, { value: 'xlsx', label: 'Excel' }, { value: 'csv', label: 'CSV' }, { value: 'png', label: 'Picture (PNG)' }, { value: 'svg', label: 'Drawing (SVG)' }]} onChange={(v) => v && setHow({ ...how, format: v as ExportHow['format'] })} />}</FormField>
+      {page && <div className="grid gap-4 sm:grid-cols-2"><FormField label="Direction">{(p) => <Select data-action="export.orientation" {...p} value={how.orientation!} options={[{ value: 'auto', label: 'What suits it' }, { value: 'portrait', label: 'Portrait' }, { value: 'landscape', label: 'Landscape' }]} onChange={(v) => v && setHow({ ...how, orientation: v as ExportHow['orientation'] })} />}</FormField><FormField label="Paper">{(p) => <Select data-action="export.paper" {...p} value={how.paper!} options={[{ value: 'a4', label: 'A4' }, { value: 'letter', label: 'Letter' }]} onChange={(v) => v && setHow({ ...how, paper: v as ExportHow['paper'] })} />}</FormField></div>}
+      {picture && <FormField label="Background">{(p) => <Select data-action="export.theme" {...p} value={how.theme!} options={[{ value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }]} onChange={(v) => v && setHow({ ...how, theme: v as ExportHow['theme'] })} />}</FormField>}</div></Dialog></>
+}

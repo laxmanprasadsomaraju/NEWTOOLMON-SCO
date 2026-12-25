@@ -6,7 +6,7 @@ use chrono::NaiveDate;
 use serde_json::{Map, Value, json};
 
 /// What a setting takes.
-#[derive(Clone, Copy)] pub enum Takes { Text(usize), Yes, Number, Whole(i64, i64), One(&'static [&'static str]), Color, Colors(usize), ColorOf, Rules, Columns, List }
+#[derive(Clone, Copy)] pub enum Takes { Text(usize), Yes, Number, Whole(i64, i64), One(&'static [&'static str]), Color, Colors(usize), ColorOf, Rules, Columns, List, Palette, View }
 use Takes::*;
 type Row = (&'static str, Takes, &'static str);
 pub const PALETTES: &[(&str, &str, &str)] = &[("standard", "Standard", "Six colours, the ones charts have always had"), ("vivid", "Vivid", "Eight clear colours"), ("calm", "Calm", "Eight muted colours"), ("earth", "Earth", "Eight warm, natural colours"), ("strong", "Strong", "Eight colours far apart, for screens at a distance"), ("one", "One colour", "Shades of one colour, for steps that have an order"), ("own", "Your own", "The colours in `own`")];
@@ -14,7 +14,7 @@ const PALETTE_KEYS: &[&str] = &["standard", "vivid", "calm", "earth", "strong", 
 /// Every setting of a look: where it is, what it takes, what it does.
 pub const LOOK: &[Row] = &[
     ("title", Text(200), "Title above the chart, instead of the widget's own"), ("subtitle", Text(300), "A line under the title"), ("note", Text(600), "A note under the chart"), ("align", One(&["left", "center", "right"]), "Where title, subtitle and note stand"),
-    ("palette", One(PALETTE_KEYS), "The set of colours to take from"), ("own", Colors(12), "Your own colours, as #rrggbb, for the palette `own`"), ("color", Color, "One colour for a chart with one series"),
+    ("palette", Palette, "The set of colours to take from, or `brand:<key>` for one your organisation has defined"), ("own", Colors(12), "Your own colours, as #rrggbb, for the palette `own`"), ("color", Color, "One colour for a chart with one series"),
     ("color_by", One(&["auto", "one", "group", "status", "rules"]), "auto: colours only where they tell something; one: a single colour; group: one per bar; status: the colours of the status itself; rules: from `rules`"),
     ("series", ColorOf, "A colour per series: {value of the second grouping, or a column's key: \"#rrggbb\"}"), ("values", ColorOf, "A colour per bar or slice: {value of the first grouping: \"#rrggbb\"}"), ("rules", Rules, "Colours that depend on the figure: [{op, value, to, color, label}]. The first that fits counts"),
     ("labels.show", One(&["auto", "all", "ends", "largest", "off"]), "Which marks carry a label; ends: first and last; largest: only the top one"), ("labels.value", Yes, "Show the figure"), ("labels.share", Yes, "Show the share of the whole"), ("labels.name", Yes, "Show the name"), ("labels.place", One(&["auto", "end", "inside", "base", "center"]), "Where on the mark"), ("labels.size", One(&["small", "normal", "large"]), "Size of the label"),
@@ -25,11 +25,12 @@ pub const LOOK: &[Row] = &[
     ("sort", One(&["auto", "value", "-value", "name", "-name"]), "Order of the groups, `-` for largest or last first"), ("order", List, "An order of your own: values of the first grouping. The rest follow"), ("top", Whole(1, 100), "Only this many of the largest groups"), ("rest", One(&["other", "hide"]), "What becomes of the others: together as Other, or left out"), ("most_series", Whole(2, 12), "How many series before the rest become Other"),
     ("curve", One(&["straight", "smooth", "steps"]), "How a line runs between points"), ("points", Yes, "A dot on every point of a line"), ("gaps", One(&["zero", "gap", "join"]), "Periods without anything: as zero, as a gap, or joined"), ("totals", Yes, "The total above every stacked bar"), ("bars", One(&["thin", "normal", "wide"]), "How wide bars are"), ("corners", One(&["round", "square"]), "The end of a bar"), ("bins", Whole(3, 60), "Number of steps in a histogram"),
     ("columns", Columns, "Columns of a table, in this order: [{key, label, hide, width, align, format, decimals, total, bars, rules}]. A new label changes only this report"), ("density", One(&["compact", "normal", "roomy"]), "Space between rows"),
+    ("table", View, "What its table opens with: {q: words to find, filters: {column: {any: [values], from, to}}, sort: [column, or -column for largest first], group: column with subtotals, hide: [columns], pin: how many first columns stay in place}"),
 ];
 const COLUMN: &[Row] = &[("label", Text(120), "Its name in this report"), ("hide", Yes, "Leave it out"), ("width", Whole(40, 800), "Width in pixels"), ("align", One(&["left", "center", "right"]), "Alignment"), ("format", One(&["number", "money", "percent", "minutes", "hours", "text"]), "How figures are written"), ("decimals", Whole(0, 4), "Digits after the point"), ("total", One(&["auto", "sum", "avg", "min", "max", "none"]), "What stands under it"), ("bars", Yes, "A small bar behind each figure"), ("rules", Rules, "Colours that depend on the figure")];
 const OPS: &[&str] = &["gt", "gte", "lt", "lte", "eq", "between"];
 /// What a whole dashboard can set for its widgets. A widget's own look wins.
-pub const PAGE: &[Row] = &[("palette", One(PALETTE_KEYS), "The palette of every chart that has none of its own"), ("own", Colors(12), "Your own colours for the palette `own`"), ("values", ColorOf, "Fixed colours across the dashboard: {value: \"#rrggbb\"}"), ("density", One(&["compact", "normal", "roomy"]), "Space around widgets and between rows"), ("titles", One(&["left", "center"]), "Where widget titles stand"), ("frames", One(&["lines", "none", "shadow"]), "The edge around widgets")];
+pub const PAGE: &[Row] = &[("palette", Palette, "The palette of every chart that has none of its own"), ("own", Colors(12), "Your own colours for the palette `own`"), ("values", ColorOf, "Fixed colours across the dashboard: {value: \"#rrggbb\"}"), ("density", One(&["compact", "normal", "roomy"]), "Space around widgets and between rows"), ("titles", One(&["left", "center"]), "Where widget titles stand"), ("frames", One(&["lines", "none", "shadow"]), "The edge around widgets")];
 
 pub struct Wrong { pub at: String, pub message: String, pub from: Vec<&'static str>, pub got: Option<String> }
 fn hex(v: &Value) -> bool { v.as_str().is_some_and(|s| s.len() == 7 && s.starts_with('#') && s[1..].chars().all(|c| c.is_ascii_hexdigit())) }
@@ -58,6 +59,8 @@ fn one(at: &str, v: &Value, t: Takes, out: &mut Vec<Wrong>) {
         Color => if !hex(v) { say(at.into(), "Send a colour as #rrggbb".into()); },
         Colors(n) => match v.as_array() { Some(l) if l.len() <= n => for (i, c) in l.iter().enumerate() { if !hex(c) { say(format!("{at}[{i}]"), "Send a colour as #rrggbb".into()); } }, _ => say(at.into(), format!("Send a list of up to {n} colours")) },
         ColorOf => match v.as_object() { Some(m) if m.len() <= 200 => for (k, c) in m { if !hex(c) { say(format!("{at}.{k}"), "Send a colour as #rrggbb".into()); } }, _ => say(at.into(), "Send up to 200 colours as {value: \"#rrggbb\"}".into()) },
+        Palette => if v.as_str().is_none_or(|s| !PALETTE_KEYS.contains(&s) && !s.strip_prefix("brand:").is_some_and(brand_key)) { out.push(Wrong { at: at.into(), message: String::new(), from: PALETTE_KEYS.to_vec(), got: Some(v.as_str().map_or_else(|| v.to_string(), String::from)) }); },
+        View => view(at, v, out),
         List => if v.as_array().is_none_or(|l| l.len() > 500 || l.iter().any(|x| x.is_object() || x.is_array())) { say(at.into(), "Send a list of up to 500 values".into()); },
         Rules => { let Some(l) = v.as_array().filter(|l| l.len() <= 20) else { return say(at.into(), "Send a list of up to 20 rules: [{op, value, color, label}]".into()) };
             for (i, r) in l.iter().enumerate() { let at = format!("{at}[{i}]"); let op = r["op"].as_str().unwrap_or_default();
@@ -72,13 +75,46 @@ fn one(at: &str, v: &Value, t: Takes, out: &mut Vec<Wrong>) {
                 let mut rest = c.clone(); if let Some(m) = rest.as_object_mut() { m.remove("key"); } out.extend(check(&at, &rest, COLUMN)); } }
     }
 }
+const VIEW: &[&str] = &["q", "filters", "sort", "group", "hide", "pin"];
+/// What a table opens with.
+fn view(at: &str, v: &Value, out: &mut Vec<Wrong>) {
+    let mut say = |at: String, m: &str| out.push(Wrong { at, message: m.into(), from: vec![], got: None }); let Some(m) = v.as_object() else { return say(at.into(), "Send it as an object") }; let words = |v: &Value| v.as_array().is_some_and(|l| l.len() <= 100 && l.iter().all(Value::is_string)); let mut odd = vec![];
+    for (k, v) in m { let here = format!("{at}.{k}"); if v.is_null() { continue; } match k.as_str() {
+        "q" => if v.as_str().is_none_or(|s| s.chars().count() > 200) { say(here, "Send text of up to 200 characters"); }, "group" => if !v.is_string() { say(here, "Name one column by its key"); }, "pin" => if v.as_u64().is_none_or(|n| n > 5) { say(here, "Send a whole number from 0 to 5"); },
+        "sort" => if !words(v) { say(here, "Send a list of columns, with - in front for largest first"); }, "hide" => if !words(v) { say(here, "Send a list of columns"); },
+        "filters" => match v.as_object().filter(|m| m.len() <= 50) { None => say(here, "Send {column: {any: [values]}} or {column: {from, to}}"), Some(f) => for (c, f) in f { let plain = |v: &Value| v.is_null() || v.is_string() || v.is_number(); if !f.is_object() || !(f["any"].is_null() || f["any"].as_array().is_some_and(|l| l.len() <= 500 && l.iter().all(plain))) || !plain(&f["from"]) || !plain(&f["to"]) || f.as_object().is_some_and(|m| m.keys().any(|k| !matches!(k.as_str(), "any" | "from" | "to"))) { say(format!("{here}.{c}"), "Send {any: [values]}, or {from, to} for numbers and dates"); } } },
+        _ => odd.push(k.clone()) } }
+    for k in odd { out.push(Wrong { at: format!("{at}.{k}"), message: String::new(), from: VIEW.to_vec(), got: Some(k) }); }
+}
+/// Views of tables as the page sends them along: by widget, or `report`.
+pub fn views(at: &str, v: &Value) -> Vec<Wrong> { let mut out = vec![]; match v.as_object() { Some(m) if m.len() <= 200 => for (k, v) in m { view(&format!("{at}.{k}"), v, &mut out); }, _ if v.is_null() => {} _ => out.push(Wrong { at: at.into(), message: "Send {id of a widget: view}".into(), from: vec![], got: None }) } out }
+
+// ── colours of the organisation ──
+
+fn brand_key(k: &str) -> bool { !k.is_empty() && k.len() <= 40 && k.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') }
+/// What admins keep as `settings.brand_palettes`: [{key, name, colors}].
+pub fn check_brands(v: &Value) -> Result<()> {
+    let wrong = |m: String| Err(Error::Field { field: "brand_palettes".into(), message: m }); if v.is_null() { return Ok(()); } let Some(l) = v.as_array().filter(|l| l.len() <= 12) else { return wrong("Send a list of up to 12 palettes: [{key, name, colors}]".into()) }; let mut keys = std::collections::HashSet::new();
+    for (i, p) in l.iter().enumerate() { let n = i + 1; let name = p["name"].as_str().unwrap_or_default().trim(); if name.is_empty() || name.chars().count() > 60 { return wrong(format!("Give palette {n} a name of up to 60 characters")); }
+        if !p["key"].as_str().is_some_and(|k| brand_key(k) && keys.insert(k.to_string())) { return wrong(format!("Give “{name}” a key of its own, of small letters, digits and -")); }
+        if !p["colors"].as_array().is_some_and(|c| (1..=12).contains(&c.len()) && c.iter().all(hex)) { return wrong(format!("Give “{name}” 1 to 12 colours as #rrggbb")); }
+        if p.as_object().is_some_and(|m| m.keys().any(|k| !matches!(k.as_str(), "key" | "name" | "colors"))) { return wrong(format!("“{name}” takes only key, name and colors")); } }
+    Ok(())
+}
+pub async fn brands(tx: &mut Tx) -> Result<Value> { Ok(sqlx::query_scalar::<_, Option<Value>>("select settings->'brand_palettes' from orgs where id = cur_org()").fetch_optional(&mut *tx.c).await?.flatten().unwrap_or(Value::Null)) }
+/// Puts the colours in place of the name, for whoever can't look the name up: a file, a visitor.
+pub fn with_brand(look: &mut Value, brands: &Value) {
+    let Some(k) = look["palette"].as_str().and_then(|p| p.strip_prefix("brand:")).map(String::from) else { return }; let found = brands.as_array().into_iter().flatten().find(|b| b["key"] == k.as_str()).map(|b| b["colors"].clone()); let Some(m) = look.as_object_mut() else { return };
+    match found { Some(c) => { m.insert("palette".into(), json!("own")); m.insert("own".into(), c); } None => { m.remove("palette"); } }
+}
+
 /// Refuses a look that isn't right, naming the first thing that is wrong.
 pub fn must(at: &str, v: &Value, table: &'static [Row]) -> Result<()> {
     match check(at, v, table).into_iter().next() { None => Ok(()), Some(w) => Err(Error::Field { message: format!("{}: {}", w.at, if w.from.is_empty() { w.message } else if let Some(g) = w.got { format!("There is no `{g}`. Choose from {}", w.from.join(", ")) } else { w.message }), field: at.into() }) }
 }
 /// The same tables, for whoever writes a look.
 pub fn describe() -> Value {
-    fn takes(t: Takes) -> Value { match t { Text(n) => json!({"kind": "text", "most": n}), Yes => json!({"kind": "yes_no"}), Number => json!({"kind": "number"}), Whole(a, z) => json!({"kind": "whole_number", "from": a, "to": z}), One(l) => json!({"kind": "choice", "choices": l}), Color => json!({"kind": "color"}), Colors(n) => json!({"kind": "colors", "most": n}), ColorOf => json!({"kind": "color_per_value"}), Rules => json!({"kind": "rules", "ops": OPS}), Columns => json!({"kind": "columns", "of_each": rows(COLUMN)}), List => json!({"kind": "values"}) } }
+    fn takes(t: Takes) -> Value { match t { Text(n) => json!({"kind": "text", "most": n}), Yes => json!({"kind": "yes_no"}), Number => json!({"kind": "number"}), Whole(a, z) => json!({"kind": "whole_number", "from": a, "to": z}), One(l) => json!({"kind": "choice", "choices": l}), Color => json!({"kind": "color"}), Colors(n) => json!({"kind": "colors", "most": n}), ColorOf => json!({"kind": "color_per_value"}), Rules => json!({"kind": "rules", "ops": OPS}), Columns => json!({"kind": "columns", "of_each": rows(COLUMN)}), List => json!({"kind": "values"}), Palette => json!({"kind": "choice", "choices": PALETTE_KEYS, "or": "brand:<key>"}), View => json!({"kind": "table_view", "of": VIEW}) } }
     fn rows(t: &'static [Row]) -> Value { t.iter().map(|r| { let mut v = takes(r.1); v["key"] = json!(r.0); v["about"] = json!(r.2); v }).collect() }
     json!({"how": "Give a widget or report `look` inside its settings, for example {\"palette\": \"vivid\", \"values\": {\"<id>\": \"#2f7de1\"}, \"labels\": {\"show\": \"all\", \"share\": true}, \"top\": 8}. A dot in a key means one object inside another. Everything left out is chosen for you.", "settings": rows(LOOK), "dashboard": rows(PAGE), "palettes": PALETTES.iter().map(|p| json!({"key": p.0, "label": p.1, "about": p.2})).collect::<Vec<_>>()})
 }
@@ -157,6 +193,10 @@ mod tests {
     use super::*;
     #[test] fn a_look_is_checked_where_it_is_wrong() {
         for (v, at, says) in [(json!({"palete": "vivid"}), "look.palete", ""), (json!({"palette": "neon"}), "look.palette", ""), (json!({"labels": {"shw": "all"}}), "look.labels.shw", ""), (json!({"labels": "all"}), "look.labels", "object"), (json!({"values": {"a": "red"}}), "look.values.a", "#rrggbb"), (json!({"top": 0}), "look.top", "1 to 100"), (json!({"rules": [{"op": "gt", "value": "x", "color": "#ff0000"}]}), "look.rules[0].value", "number"), (json!({"columns": [{"key": "a"}, {"key": "a"}]}), "look.columns[1].key", "twice"), (json!({"columns": [{"key": "a", "width": 5}]}), "look.columns[0].width", "40 to 800")] { let w = check("look", &v, LOOK); assert_eq!(w.len(), 1, "{v}"); assert_eq!(w[0].at, at); assert!(w[0].message.contains(says), "{}", w[0].message); }
+        assert!(check("look", &json!({"palette": "brand:house-2", "table": {"q": "a", "sort": ["-value"], "filters": {"client": {"any": ["A", null]}, "value": {"from": 3}}, "group": "client", "pin": 1}}), LOOK).is_empty());
+        for (v, at) in [(json!({"table": {"sorted": []}}), "look.table.sorted"), (json!({"table": {"filters": {"a": ["x"]}}}), "look.table.filters.a"), (json!({"palette": "brand:"}), "look.palette")] { assert_eq!(check("look", &v, LOOK)[0].at, at); }
+        assert!(check_brands(&json!([{"key": "house", "name": "House", "colors": ["#112233"]}])).is_ok()); for v in [json!({}), json!([{"key": "House", "name": "x", "colors": ["#112233"]}]), json!([{"key": "a", "name": "x", "colors": []}]), json!([{"key": "a", "name": "x", "colors": ["#112233"]}, {"key": "a", "name": "y", "colors": ["#112233"]}])] { assert!(check_brands(&v).is_err(), "{v}"); }
+        let mut l = json!({"palette": "brand:house"}); with_brand(&mut l, &json!([{"key": "house", "name": "House", "colors": ["#112233"]}])); assert_eq!(l, json!({"palette": "own", "own": ["#112233"]})); let mut l = json!({"palette": "brand:gone"}); with_brand(&mut l, &Value::Null); assert_eq!(l, json!({}));
         assert!(check("look", &json!({"palette": "own", "own": ["#112233"], "labels": {"show": "all", "share": true}, "columns": [{"key": "a", "label": "A", "rules": [{"op": "between", "value": 1, "to": 2, "color": "#00ff00", "label": "Fine"}]}], "value_axis": {"min": -3.5, "scale": "log"}, "top": null}), LOOK).is_empty());
     }
 }

@@ -1,6 +1,6 @@
 //! What an agent leaves behind to act later: a webhook, a schedule, a link, a file being loaded. Each carries a mark with the
 //! agent that set it up, so the agent's limits hold when it runs, and it stands still while the agent is paused, ended or expired.
-use super::{Agent, Approved};
+use super::{Agent, Approved, core};
 use crate::{ctx::{App, Tx, Who}, error::Result, platform};
 use serde_json::Value;
 use std::sync::Arc;
@@ -29,6 +29,14 @@ pub async fn behind(tx: &mut Tx, user: Option<Uuid>, kind: &str, id: Uuid) -> Re
 /// As [`behind`], for things that simply don't happen while the agent is off.
 pub async fn behind_if_on(tx: &mut Tx, user: Option<Uuid>, kind: &str, id: Uuid) -> Result<Option<Who>> {
     match behind(tx, user, kind, id).await { Err(crate::error::Error::Agent { .. }) => Ok(None), r => r }
+}
+/// Mail and the like that goes out by itself needs the right it was set up with every time. Whoever it acts for, or in words why it stands still.
+pub async fn still(tx: &mut Tx, user: Option<Uuid>, kind: &str, id: Uuid, (method, path, body): (&str, &str, &Value)) -> Result<std::result::Result<Who, String>> {
+    let who = match behind(tx, user, kind, id).await { Ok(Some(w)) => w, Ok(None) => return Ok(Err("Whoever set this up is no longer here.".into())), Err(crate::error::Error::Agent { message, .. }) => return Ok(Err(message)), Err(e) => return Err(e) };
+    let Some(g) = &who.agent else { return Ok(Ok(who)) }; let Some(need) = core::needs(method, path, "", body) else { return Ok(Err("Agents can't do this.".into())) };
+    let no = match g.rules.judge(&need) { core::Verdict::No(w) => Some(w), core::Verdict::Ask(l) => l.iter().find(|a| g.act(a).is_err()).map(|a| format!("The agent that set this up has to ask before “{}” now.", core::act_label(a))), core::Verdict::Yes => None }
+        .or_else(|| super::beyond(&who, &need).map(|a| format!("{} no longer has access to {}.", g.person, a.to_lowercase())));
+    Ok(match no { Some(w) => Err(w), None => Ok(who) })
 }
 /// The same person and agent, asked for again: long work looks between its steps whether it may still go on.
 pub async fn again(app: &App, who: &Who) -> Result<Who> {

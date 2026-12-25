@@ -2,6 +2,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { addDays, endOfMonth, startOfMonth, startOfWeek } from 'date-fns'
 import { createContext, useContext } from 'react'
+import type { TableView } from '@/lib/arrange'
 import { api, qs, type Filter, type Page, type Row } from '@/lib/api'
 import { useMe, useResource } from '@/lib/data'
 import { asRows, type Ask, type Figure } from '@/lib/drill'
@@ -13,7 +14,7 @@ import { defaultDate, missing, rangeOf, USUAL, WIDGETS, type Control, type Cross
 
 export type Draft = Pick<Widget, 'type' | 'title' | 'settings'> & { id?: string }
 /** The dashboard a widget is on: its filters, and what a click in a chart may do there. */
-export const OnDashboard = createContext<{ controls: Control[]; /** False outside a dashboard, such as in the report builder. */ on?: boolean; cross?: (c: Cross) => void }>({ controls: USUAL })
+export const OnDashboard = createContext<{ controls: Control[]; /** False outside a dashboard, such as in the report builder. */ on?: boolean; cross?: (c: Cross) => void; /** Keeps what was done with a widget's table. */ table?: (id: string, v: TableView | undefined) => void }>({ controls: USUAL })
 export type Answer = { data: unknown; before?: Result & { totals?: Row }; trend?: { bucket: string; points: { at: string; value: number }[] }; ask?: Ask; slots?: unknown[]; filters?: { key: string; field?: string }[]; left_out?: string[] }
 /** Loads what a widget shows. The engine applies the dashboard's filters and says which ones reached it. */
 export function useWidgetData(w: Draft, filters: DashFilters, month: Date) {
@@ -24,7 +25,7 @@ export function useWidgetData(w: Draft, filters: DashFilters, month: Date) {
   const span: Range = range ?? { from: iso(startOfWeek(new Date(), { weekStartsOn: week })), to: iso(addDays(startOfWeek(new Date(), { weekStartsOn: week }), 13)) }
   const head = source ? (boardIdOf(source) ? ['board', boardIdOf(source)] : [source === 'tasks' ? 'board' : source]) : shape === 'board' || shape === 'board?' ? ['board', s.board_id ?? 'all'] : [shape === 'goal' ? 'goals' : shape === 'planner' ? 'bookings' : shape === 'report' ? 'reports' : 'metrics']
   // A chart that was clicked keeps showing everything, with the others narrowed around it.
-  const own = w.id ? { ...filters, cross: filters.cross?.filter((c) => c.from !== w.id) } : filters
+  const { tables: _t, ...asks } = filters, own: DashFilters = w.id ? { ...asks, cross: filters.cross?.filter((c) => c.from !== w.id) } : asks
   const q = useQuery({
     queryKey: [...head, 'widget', w.type, s, own, controls, mKey], enabled: ready, placeholderData: keepPreviousData, staleTime: 60_000,
     queryFn: async (): Promise<Answer> => {

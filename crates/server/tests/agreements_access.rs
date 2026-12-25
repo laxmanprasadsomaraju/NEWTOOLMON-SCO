@@ -154,6 +154,11 @@ async fn pictures_need_to_be_yours_to_show() {
     let t = boot().await; let m = t.member("max", "member", &[]).await; let up = async |w: &T| { let (ty, b) = sign::form(&[], "x.png", &base64::Engine::decode(&base64::engine::general_purpose::STANDARD, sign::PIXEL.split(',').nth(1).unwrap()).unwrap()); let r = Request::post("/api/v1/files").header("cookie", &w.cookie).header("x-keystead", "1").header("content-type", ty).body(Body::from(b)).unwrap(); let r = w.router.clone().oneshot(r).await.unwrap(); let v: Value = serde_json::from_slice(&axum::body::to_bytes(r.into_body(), 1 << 24).await.unwrap()).unwrap(); id(&v).to_string() };
     let (hers, his) = (up(&t).await, up(&m).await); let with = |f: &str| json!({"title": "x", "content": {"type": "doc", "content": [{"type": "image", "attrs": {"src": format!("/api/v1/files/{f}/content")}}]}});
     m.post("/r/agreements", with(&his)).await; m.fails(Method::POST, "/r/agreements", with(&hers), 422).await; m.fails(Method::POST, "/r/agreement_templates", json!({"name": "x", "content": with(&hers)["content"]}), 422).await;
+    // Whoever may read the text sees its pictures, and nobody else.
+    let see = async || { let r = Request::get(format!("/api/v1/files/{hers}/content")).header("cookie", &m.cookie).body(Body::empty()).unwrap(); m.router.clone().oneshot(r).await.unwrap().status().as_u16() };
+    assert_eq!(see().await, 404); let a = t.post("/r/agreements", with(&hers)).await; assert_eq!(see().await, 200);
+    t.patch(&format!("/r/agreements/{}", id(&a)), json!({"visibility": "private"})).await; assert_eq!(see().await, 404, "a private agreement keeps its pictures private");
+    t.fails(Method::GET, &format!("/public/sign/{}/pictures/{hers}", "x".repeat(43)), Value::Null, 404).await;
 }
 
 #[tokio::test]

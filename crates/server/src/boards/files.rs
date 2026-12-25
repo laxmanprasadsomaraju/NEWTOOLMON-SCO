@@ -120,7 +120,7 @@ async fn open(tx: &mut Tx, id: Uuid, write: bool) -> Result<(File, Option<Uuid>)
         (Some(t), Some(o)) => access(tx, t, o, f.column_key.as_deref(), write).await.map_err(|e| if matches!(e, Error::NotFound(_) | Error::Field { .. }) { not_found("file") } else { e })?.0,
         _ => {
             let mine = tx.who.manages() || (f.created_by.is_some() && f.created_by == tx.who.user);
-            if !mine { let on: Option<Uuid> = sqlx::query_scalar("select id from expenses where file_id = $1 and deleted_at is null limit 1").bind(id).fetch_optional(&mut *tx.c).await?; let ok = match on { Some(e) if !write => titles(tx, "expenses", &[e]).await?.contains_key(&e), _ => false }; if !ok { return Err(not_found("file")); } }
+            if !mine { let on: Option<Uuid> = sqlx::query_scalar("select id from expenses where file_id = $1 and deleted_at is null limit 1").bind(id).fetch_optional(&mut *tx.c).await?; let ok = match on { Some(e) if !write => titles(tx, "expenses", &[e]).await?.contains_key(&e), _ => false } || (!write && f.mime.starts_with("image/") && crate::agreements::content::shows_picture(tx, id).await?); if !ok { return Err(not_found("file")); } }
             None
         }
     };

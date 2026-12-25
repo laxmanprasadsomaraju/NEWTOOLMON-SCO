@@ -138,8 +138,8 @@ pub async fn remove_h(ctx: Ctx, Path(id): Path<Uuid>) -> Result<StatusCode> {
 }
 #[derive(Deserialize)] pub struct Certify { /** A note, or what a description is about. */ #[serde(default)] pub id: Option<Uuid>, #[serde(default)] pub about: Option<String>, #[serde(default = "yes")] pub certified: bool }
 fn yes() -> bool { true }
-/// Agents and programs read certified texts as true, so none of them can declare one.
-pub fn by_a_person(tx: &Tx) -> Result<()> { if tx.who.source == "api" { return Err(Error::Forbidden("Only a person can certify. Ask them to do it under Context, signed in".into())); } Ok(()) }
+/// Agents and programs read certified texts as true, so none of them can declare one. Nor can a file: a program may have sent it.
+pub fn by_a_person(tx: &Tx) -> Result<()> { if matches!(tx.who.source, "api" | "import") { return Err(Error::Forbidden("Only a person can certify. Ask them to do it under Context, signed in".into())); } Ok(()) }
 /// Someone says: this is right. That takes a person who is signed in; an access token may only take it back.
 pub async fn certify_h(ctx: Ctx, Json(b): Json<Certify>) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?; if b.certified { by_a_person(&tx)?; } let c = Catalogue::load(&mut tx).await?;

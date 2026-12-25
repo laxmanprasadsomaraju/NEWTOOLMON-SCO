@@ -161,6 +161,19 @@ async fn a_repeated_request_happens_once() {
     let kept = kit::one(&t, "select answer from idempotency_keys where key = 'k-3'").await; assert!(kept["answer"].is_string() && !kept.to_string().contains(&secret));
 }
 
+/// The answer kept under a key is given only to a request that would be let in today.
+#[tokio::test]
+async fn a_kept_answer_is_not_a_way_in() {
+    let mut t = boot().await; let mut c = (*t.app.cfg).clone(); c.proxy_secret = Some("pp".into()); t.app.cfg = std::sync::Arc::new(c); t.router = keystead_server::router(t.app.clone());
+    let m = kit::join(&t, "m@example.com", "admin").await; let token = async |scope: &str| m.post("/auth/tokens", json!({"name": scope, "scope": scope})).await["token"].as_str().unwrap().to_string(); let (write, read) = (token("write").await, token("read").await);
+    let ask = async |tok: &str, ip: &str| { let (s, h, _) = kit::raw(&m, Method::POST, "/r/companies", &[("authorization", &format!("Bearer {tok}")), ("idempotency-key", "k-9"), ("x-proxy-secret", "pp"), ("x-forwarded-for", ip)], json!({"name": "A"})).await; (s, h.contains_key("idempotency-replayed")) };
+    assert_eq!(ask(&write, "203.0.113.5").await, (StatusCode::CREATED, false)); assert_eq!(ask(&write, "203.0.113.5").await, (StatusCode::CREATED, true));
+    assert_eq!(ask(&read, "203.0.113.5").await, (StatusCode::FORBIDDEN, false));
+    kit::sql(&t, "insert into org_security (org_id, ip_ranges) values (cur_org(), '{203.0.113.0/24}') on conflict (org_id) do update set ip_ranges = excluded.ip_ranges").await;
+    assert_eq!(ask(&write, "198.51.100.1").await, (StatusCode::FORBIDDEN, false)); assert_eq!(ask(&write, "203.0.113.5").await, (StatusCode::CREATED, true));
+    kit::sql(&t, &format!("update memberships set active = false where user_id = '{}'", m.user)).await; assert_eq!(ask(&write, "203.0.113.5").await, (StatusCode::UNAUTHORIZED, false));
+}
+
 #[tokio::test]
 async fn records_by_the_id_of_another_system() {
     let t = boot().await; let p = "/r/companies/external/erp/C-17"; let (s, _) = t.req(Method::GET, p, Value::Null).await; assert_eq!(s, StatusCode::NOT_FOUND);

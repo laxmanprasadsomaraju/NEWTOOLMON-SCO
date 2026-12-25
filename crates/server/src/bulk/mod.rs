@@ -88,6 +88,16 @@ async fn create_h(ctx: Ctx, Json(mut n): Json<New>) -> Result<(StatusCode, Json<
 
 #[derive(Deserialize)] struct DataQ { #[serde(default)] offset: u64 }
 async fn data_h(ctx: Ctx, Path(id): Path<Uuid>, Query(q): Query<DataQ>, body: Body) -> Result<Json<Value>> { store(&ctx, id, q.offset, body).await?; Ok(Json(one(&ctx, id).await?)) }
+/// Refuses more once the organisation's files that are still here fill its space. Asked of the disk, so files on their way in count too.
+async fn room(ctx: &Ctx, id: Uuid) -> Result<()> {
+    let mut tx = ctx.tx().await?; if load(&mut tx, id, false).await?.status != "open" { return Err(Error::Conflict("This job was cancelled".into())); }
+    let ids: Vec<Uuid> = sqlx::query_scalar("select id from bulk_jobs where status not in ('done', 'undone')").fetch_all(&mut *tx.c).await?; drop(tx);
+    let mut n = 0; for i in ids { if let Ok(m) = tokio::fs::metadata(path(&ctx.app, i)).await { n += m.len(); } }
+    let most = ctx.app.cfg.import_space;
+    if n >= most { return Err(Error::Conflict(format!("Your organisation's files that aren't loaded yet take up {:.1} GB, and {:.1} GB is the most. Wait for one to finish, or cancel one that isn't needed and hasn't started. Stopped ones go after 7 days.", n as f64 / (1u64 << 30) as f64, most as f64 / (1u64 << 30) as f64))); }
+    Ok(())
+}
+const ROOM_EVERY: u64 = 64 << 20;
 /// Adds to the file from `offset`, which must be where it ends. After a broken line, the job's `bytes` says where to go on.
 async fn store(ctx: &Ctx, id: Uuid, offset: u64, body: Body) -> Result<()> {
     { let mut tx = ctx.tx().await?; if load(&mut tx, id, false).await?.status != "open" { return Err(Error::Conflict("This job has its file already. Make a new job for another one.".into())); } }
@@ -95,11 +105,11 @@ async fn store(ctx: &Ctx, id: Uuid, offset: u64, body: Body) -> Result<()> {
     if let Some(d) = to.parent() { tokio::fs::create_dir_all(d).await.map_err(io)?; }
     let f = std::fs::OpenOptions::new().create(true).append(true).open(&to).map_err(io)?; if f.try_lock().is_err() { return Err(Error::Conflict("This file is still being received on another connection".into())); }
     let mut n = f.metadata().map_err(io)?.len(); if n != offset { return Err(Error::Conflict(format!("{n} bytes are here. Go on with offset={n}"))); }
-    let mut f = tokio::fs::File::from_std(f); let mut body = body.into_data_stream(); let mut end = Ok(());
-    while let Some(c) = body.next().await { let c = match c { Ok(c) => c, Err(_) => { end = bad("The connection broke. Ask the job how much arrived and go on from there"); break; } }; n += c.len() as u64; if n > LARGEST { end = bad("A file can have at most 5 GB. Split it, or send it as a zip."); break; }
+    let mut f = tokio::fs::File::from_std(f); let mut body = body.into_data_stream(); let mut end = Ok(()); let mut ask = n; // the disk is asked before the first byte and then every 64 MB
+    while let Some(c) = body.next().await { let c = match c { Ok(c) => c, Err(_) => { end = bad("The connection broke. Ask the job how much arrived and go on from there"); break; } }; if n >= ask { if let Err(e) = room(ctx, id).await { end = Err(e); break; } ask = n + ROOM_EVERY; } n += c.len() as u64; if n > LARGEST { end = bad("A file can have at most 5 GB. Split it, or send it as a zip."); break; }
     if let Err(e) = f.write_all(&c).await { end = Err(io(e)); break; } }
     f.flush().await.map_err(io)?; let n = f.metadata().await.map_err(io)?.len();
-    let mut tx = ctx.tx().await?; sqlx::query("update bulk_jobs set bytes = $2 where id = $1").bind(id).bind(n as i64).execute(&mut *tx.c).await?; tx.commit().await?; end
+    let mut tx = ctx.tx().await?; sqlx::query("update bulk_jobs set bytes = $2 where id = $1 and status = 'open'").bind(id).bind(n as i64).execute(&mut *tx.c).await?; tx.commit().await?; end
 }
 
 /// `mapping` here settles what a refused heading asked, without sending the file again.
@@ -139,10 +149,13 @@ async fn begin(ctx: &Ctx, id: Uuid, body: Body) -> Result<(StatusCode, Json<Valu
 }
 async fn drop_job(ctx: &Ctx, id: Uuid) -> Result<()> { let _ = tokio::fs::remove_file(path(&ctx.app, id)).await; let mut tx = ctx.tx().await?; sqlx::query("delete from bulk_jobs where id = $1").bind(id).execute(&mut *tx.c).await?; tx.commit().await }
 
+/// A job that had begun or was in line can go on later, so its file stays. One that never started takes its file with it.
 async fn cancel_h(ctx: Ctx, Path(id): Path<Uuid>) -> Result<Json<Value>> {
-    let mut tx = ctx.tx().await?; load(&mut tx, id, false).await?;
-    let n = sqlx::query("update bulk_jobs set status = 'cancelled', finished_at = now() where id = $1 and status in ('open', 'queued', 'running')").bind(id).execute(&mut *tx.c).await?.rows_affected();
-    if n == 0 { return Err(Error::Conflict("This job isn't running".into())); } tx.commit().await?; Ok(Json(one(&ctx, id).await?))
+    let mut tx = ctx.tx().await?; let j = load(&mut tx, id, true).await?;
+    if !matches!(j.status.as_str(), "open" | "queued" | "running") { return Err(Error::Conflict("This job isn't running".into())); }
+    let never = j.status == "open";
+    sqlx::query("update bulk_jobs set status = 'cancelled', finished_at = now(), bytes = case when $2 then 0 else bytes end where id = $1").bind(id).bind(never).execute(&mut *tx.c).await?; tx.commit().await?;
+    if never { let _ = tokio::fs::remove_file(path(&ctx.app, id)).await; } Ok(Json(one(&ctx, id).await?))
 }
 async fn undo_h(ctx: Ctx, Path(id): Path<Uuid>) -> Result<(StatusCode, Json<Value>)> {
     let mut tx = ctx.tx().await?; let j = load(&mut tx, id, true).await?; load::may(&ctx.who, &j.target)?;

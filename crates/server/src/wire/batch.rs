@@ -1,10 +1,11 @@
 //! Many records in one call, for resources and board items alike, and records by the id another system gives them.
-use crate::{boards::{items, model::{Board, uid}}, crud, ctx::{Ctx, Tx}, error::{Error, Result, bad, field, not_found}, migrate::ext, wire::accept};
+use crate::{boards::{items, model::{Board, uid}}, crud, ctx::{Ctx, Tx, Who}, error::{Error, Result, bad, field, not_found}, migrate::ext, platform, wire::accept};
 use axum::{Json, extract::Path, http::{HeaderMap, StatusCode}};
 use keystead_core::{caps::Access, columns::ColumnType as T, registry::{Kind, Resource}};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use sqlx::QueryBuilder;
+use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
 const MAX: usize = 1000;
@@ -16,6 +17,27 @@ impl To {
     async fn create(&mut self, tx: &mut Tx, v: Value) -> Result<Value> { match self { To::Records(r) => crud::insert(tx, r, v).await, To::Items(b) => { let r = items::insert(tx, b, v).await?; Ok(r.json(b, &|c| c.visible)) } } }
     async fn update(&mut self, tx: &mut Tx, id: Uuid, v: Value) -> Result<Value> { match self { To::Records(r) => crud::update(tx, r, id, v).await, To::Items(b) => { items::apply(tx, b, id, v).await?; let r = crate::boards::model::Row::find(tx, id, false).await?; Ok(r.json(b, &|c| c.visible)) } } }
     async fn delete(&mut self, tx: &mut Tx, id: Uuid) -> Result<()> { match self { To::Records(r) => crud::delete(tx, r, id).await, To::Items(b) => { if crate::boards::model::Row::find(tx, id, false).await?.board_id != b.id { return Err(not_found("item")); } items::remove(tx, b, id).await } } }
+
+    /// Which of these the caller may open. Row security alone doesn't say: some rules, such as "only one's own", live in the engine.
+    async fn seen(&self, tx: &mut Tx, ids: &[Uuid]) -> Result<HashSet<Uuid>> {
+        let mut q = QueryBuilder::new(format!("select t.id from {} t where t.deleted_at is null and t.id = any(", match self { To::Records(r) => r.key, To::Items(_) => "items" })); q.push_bind(ids).push(")");
+        match self { To::Records(r) => { crud::may_read(&tx.who, r)?; crud::push_visible(&mut q, tx, r); } To::Items(b) => { q.push(" and t.board_id = ").push_bind(b.id); } }
+        Ok(q.build_query_scalar().fetch_all(&mut *tx.c).await?.into_iter().collect())
+    }
+    /// The records these outside ids stand for. One that is deleted counts as none, and its id is free again. One the caller may
+    /// not open is `None` here: it can't be changed, and its id can't be taken from it either.
+    pub async fn meant(&self, tx: &mut Tx, source: &str, exts: &[String]) -> Result<HashMap<String, Option<Uuid>>> {
+        let hits: Vec<(String, Uuid)> = sqlx::query_as("select external_id, object_id from external_ids where source = $1 and external_type = $2 and external_id = any($3)").bind(source).bind(self.kind()).bind(exts).fetch_all(&mut *tx.c).await?;
+        if hits.is_empty() { return Ok(HashMap::new()); }
+        // Asked separately: in one query the planner reads both tables whole.
+        let seen = self.seen(tx, &hits.iter().map(|h| h.1).collect::<Vec<_>>()).await?; let rest: Vec<Uuid> = hits.iter().map(|h| h.1).filter(|i| !seen.contains(i)).collect();
+        let hidden: HashSet<Uuid> = if rest.is_empty() { HashSet::new() } else {
+            let me = platform::become_who(tx, Who::system(tx.who.org, tx.who.source)).await?;
+            let l = sqlx::query_scalar(&format!("select id from {} where id = any($1) and deleted_at is null", match self { To::Records(r) => r.key, To::Items(_) => "items" })).bind(rest).fetch_all(&mut *tx.c).await;
+            platform::become_who(tx, me).await?; l?.into_iter().collect()
+        };
+        Ok(hits.into_iter().filter_map(|(e, i)| if seen.contains(&i) { Some((e, Some(i))) } else { hidden.contains(&i).then_some((e, None)) }).collect())
+    }
 
     /// [`To::like`] for many rows at once where the fields are plain text, which outside numbers and addresses are.
     pub async fn alike(&self, tx: &mut Tx, on: &[String], rows: &[&Map<String, Value>]) -> Result<Vec<std::result::Result<Option<Uuid>, String>>> {
@@ -33,7 +55,7 @@ impl To {
         let mut q = QueryBuilder::new(format!("select t.id, array[{}] from {table} t where t.deleted_at is null and {} = any(", exprs.iter().map(|e| e.1.as_str()).collect::<Vec<_>>().join(", "), exprs[0].1));
         q.push_bind(keys.iter().flatten().map(|k| k[0].clone()).collect::<Vec<_>>()).push(")");
         match self { To::Records(r) => crud::push_visible(&mut q, tx, r), To::Items(b) => { q.push(" and t.parent_id is null and t.board_id = ").push_bind(b.id); } }
-        let mut hits: std::collections::HashMap<Vec<Option<String>>, Vec<Uuid>> = Default::default();
+        let mut hits: HashMap<Vec<Option<String>>, Vec<Uuid>> = Default::default();
         for (id, k) in q.build_query_as::<(Uuid, Vec<Option<String>>)>().fetch_all(&mut *tx.c).await? { hits.entry(k).or_default().push(id); }
         Ok(keys.into_iter().map(|k| match k.and_then(|k| hits.get(&k.into_iter().map(Some).collect::<Vec<_>>())) { None => Ok(None), Some(l) if l.len() == 1 => Ok(Some(l[0])), Some(_) => Err(format!("Several records have the same {}. Send the id or an external_id", on.join(" and "))) }).collect())
     }
@@ -87,7 +109,7 @@ pub async fn upsert(tx: &mut Tx, to: &mut To, m: &Match, v: Value, only_update: 
     if let (None, Some(e)) = (found, &ext_id) {
         // Two callers sending the same new id at once: the second waits and then updates what the first made.
         sqlx::query("select pg_advisory_xact_lock(hashtextextended($1, 11))").bind(format!("{}:{}:{}:{e}", tx.who.org, m.source, to.kind())).execute(&mut *tx.c).await?;
-        found = ext::get(tx, &m.source, to.kind(), e).await?; linked = found.is_some();
+        if let Some(at) = to.meant(tx, &m.source, std::slice::from_ref(e)).await?.remove(e) { found = Some(at.ok_or_else(|| not_found(to.kind()))?); linked = true; }
     }
     if found.is_none() { found = to.like(tx, &m.on, &v, ext_id.is_none()).await?; }
     let (did, row) = match found {
@@ -144,9 +166,7 @@ pub async fn items_h(ctx: Ctx, Path(id): Path<Uuid>, Json(b): Json<Batch>) -> Re
 
 // ── one record by the id another system gives it ──
 async fn by(tx: &mut Tx, to: &To, source: &str, ext_id: &str) -> Result<Uuid> {
-    let id = ext::get(tx, source, to.kind(), ext_id).await?.ok_or_else(|| not_found(to.kind()))?;
-    if let To::Items(b) = to && items::board_of(tx, id).await? != b.id { return Err(not_found("item")); }
-    Ok(id)
+    to.meant(tx, source, &[ext_id.to_string()]).await?.remove(ext_id).flatten().ok_or_else(|| not_found(to.kind()))
 }
 async fn show(tx: &mut Tx, to: &To, id: Uuid) -> Result<Value> { match to { To::Records(r) => crud::fetch(tx, r, id).await, To::Items(_) => items::fetch(tx, id).await } }
 async fn put(tx: &mut Tx, mut to: To, source: String, ext_id: String, h: &HeaderMap, body: Value) -> Result<(StatusCode, Json<Value>)> {

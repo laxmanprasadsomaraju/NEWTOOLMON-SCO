@@ -95,6 +95,7 @@ With a proxy on the same machine, publish the port to that machine only: `PORT=1
 | `LOG_FORMAT`, `RUST_LOG` | api | `json` for one JSON object a line. `RUST_LOG=debug` says more. |
 | `SECURE_COOKIES` | api | Follows `PUBLIC_URL`. |
 | `BIND`, `DATA_DIR`, `API_URL`, `MEDIA_DIR` | | Set inside the images. `API_URL` counts when the web image is **built**. |
+| `IMPORT_SPACE_GB` | api | How much disk one organisation's large files may take while they wait to be loaded. 20 if left out. |
 | `ALLOW_PRIVATE_EGRESS` | api | Lets webhooks and importers call private addresses. For development only: with it, any administrator can reach your internal network. |
 
 ## Backup and restore

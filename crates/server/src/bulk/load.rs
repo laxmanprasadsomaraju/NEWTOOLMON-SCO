@@ -142,13 +142,8 @@ async fn past(tx: &mut Tx, b: &mut Body, keep: bool, h: Hints) -> Result<(Option
 async fn known(tx: &mut Tx, job: &Job, to: &mut To, m: &Match, rows: Vec<New>, t: &mut Tally) -> Result<Vec<New>> {
     let ids: Vec<Uuid> = rows.iter().filter_map(|r| r.body.get("id").and_then(uid)).collect();
     let exts: Vec<String> = rows.iter().filter_map(|r| r.ext.clone()).collect();
-    let mut at: HashMap<String, Uuid> = HashMap::new();
-    let (table, kind) = match to { To::Records(r) => (r.key, r.singular), To::Items(_) => ("items", "item") };
-    if !exts.is_empty() {
-        at.extend(sqlx::query_as::<_, (String, Uuid)>("select external_id, object_id from external_ids where source = $1 and external_type = $2 and external_id = any($3)").bind(&m.source).bind(kind).bind(&exts).fetch_all(&mut *tx.c).await?);
-        // Asked separately: in one query the planner reads both tables whole.
-        if !at.is_empty() { let live: HashSet<Uuid> = sqlx::query_scalar(&format!("select id from {table} where id = any($1) and deleted_at is null")).bind(at.values().copied().collect::<Vec<_>>()).fetch_all(&mut *tx.c).await?.into_iter().collect(); at.retain(|_, i| live.contains(i)); }
-    }
+    let kind = match to { To::Records(r) => r.singular, To::Items(_) => "item" };
+    let at = if exts.is_empty() { HashMap::new() } else { to.meant(tx, &m.source, &exts).await? };
     let like = if m.on.is_empty() { None } else { Some(to.alike(tx, &m.on, &rows.iter().map(|r| &r.body).collect::<Vec<_>>()).await?) };
     let mut fresh = vec![]; let mut pairs: Vec<(New, Uuid)> = vec![]; let mut keys: HashSet<String> = HashSet::new();
     for (i, mut r) in rows.into_iter().enumerate() {
@@ -157,7 +152,7 @@ async fn known(tx: &mut Tx, job: &Job, to: &mut To, m: &Match, rows: Vec<New>, t
             _ if job.operation == "create" => { if r.ext.as_ref().is_some_and(|e| at.contains_key(e)) { t.reject(&r, &Error::Field { field: "external_id".into(), message: "A record with this external_id is already here. Use the operation upsert to change it".into() }); continue; } Ok(None) }
             (Some(v), _, _) if ids.contains(&uid(v).unwrap_or_default()) => Ok(uid(v)),
             (Some(_), _, _) => Err(Error::Field { field: "id".into(), message: "`id` must be an id".into() }),
-            (_, Some(e), _) if at.contains_key(e) => Ok(at.get(e).copied()),
+            (_, Some(e), _) if at.contains_key(e) => at[e].map(Some).ok_or_else(|| crate::error::not_found(kind)),
             (_, None, None) => Err(Error::Field { field: "external_id".into(), message: "Say which record is meant: with `id`, `external_id`, or fields named in `match_on`".into() }),
             (_, None, Some(_)) if !m.on.iter().any(|f| r.body.iter().chain(r.body.get("cells").and_then(Value::as_object).into_iter().flatten()).any(|(k, v)| accept::same(k, f) && !plain(v).trim().is_empty())) => Err(Error::Field { field: "match_on".into(), message: format!("This row has nothing in {}, by which it should be found", m.on.join(" and ")) }),
             (_, _, Some(l)) => match &l[i] { Ok(x) => Ok(*x), Err(e) => Err(Error::Conflict(e.clone())) },
@@ -174,7 +169,14 @@ async fn known(tx: &mut Tx, job: &Job, to: &mut To, m: &Match, rows: Vec<New>, t
         }
     }
     if pairs.is_empty() { return Ok(fresh); }
-    let now: HashMap<Uuid, Value> = sqlx::query_as::<_, (Uuid, Value)>(&format!("select id, to_jsonb(t) from {table} t where id = any($1)")).bind(pairs.iter().map(|p| p.1).collect::<Vec<_>>()).fetch_all(&mut *tx.c).await?.into_iter().collect();
+    // Only what this person may open and change is compared; the rest is refused by the write, which reads the same for "not there" and "not yours".
+    let now: HashMap<Uuid, Value> = match to {
+        To::Items(_) => HashMap::new(),
+        To::Records(r) => {
+            crud::may_read(&tx.who, r)?; let mut q = sqlx::QueryBuilder::new(format!("select t.id, to_jsonb(t) from {} t where t.deleted_at is null and t.id = any(", r.key)); q.push_bind(pairs.iter().map(|p| p.1).collect::<Vec<_>>()).push(")"); crud::push_visible(&mut q, tx, r);
+            q.build_query_as::<(Uuid, Value)>().fetch_all(&mut *tx.c).await?.into_iter().filter(|(_, v)| crud::own_row_rule(tx, r, v).is_ok()).collect()
+        }
+    };
     let mut changed: HashSet<Uuid> = HashSet::new();
     for (r, id) in pairs {
         // A file sent again mostly says what is already so. Seeing that costs nothing; a write costs a version and an event.
@@ -188,7 +190,7 @@ async fn known(tx: &mut Tx, job: &Job, to: &mut To, m: &Match, rows: Vec<New>, t
 async fn same(tx: &mut Tx, to: &To, flat: bool, body: &Body, old: &Value) -> bool {
     let mut b = body.clone(); let h = Hints { flat, ..crate::wire::hints() };
     match to {
-        To::Records(r) => { if reading(h, crud::validate(tx, r, &mut b, false)).await.is_err() { return false; } b.iter().all(|(k, v)| if k == "custom" { v.as_object().is_some_and(|m| m.iter().all(|(k, v)| alike(v, &old["custom"][k]))) } else { alike(v, &old[k]) }) }
+        To::Records(r) => { if reading(h, crud::validate(tx, r, &mut b, false)).await.is_err() || b.keys().any(|k| crud::hides(&tx.who, r, k)) { return false; } b.iter().all(|(k, v)| if k == "custom" { v.as_object().is_some_and(|m| m.iter().all(|(k, v)| alike(v, &old["custom"][k]))) } else { alike(v, &old[k]) }) }
         To::Items(_) => false,
     }
 }

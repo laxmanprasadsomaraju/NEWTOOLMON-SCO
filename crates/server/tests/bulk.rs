@@ -139,3 +139,81 @@ async fn our_own_export_goes_in_again() {
         }
     }
 }
+
+/// Someone put on one client's work: another client's records answer like none at all, whatever is guessed about them.
+#[tokio::test]
+async fn a_file_tells_nothing_about_records_one_may_not_open() {
+    let t = boot().await; let ann = kit::join(&t, "ann@example.com", "member").await;
+    let near = t.post("/r/companies", json!({"name": "Near", "industry": "Food"})).await; t.req(Method::PUT, "/r/companies/external/erp/F-1", json!({"name": "Far", "industry": "Steel"})).await; let far = t.get("/r/companies/external/erp/F-1").await;
+    kit::sql(&t, &format!("update memberships set reach = 'assigned', reach_companies = array['{}'::uuid], grants = '{{crm:write}}' where user_id = '{}'", near["id"].as_str().unwrap(), ann.user)).await;
+    assert_eq!(ann.get("/r/companies").await["total"], 1);
+    let ids = [far["id"].as_str().unwrap().to_string(), "0194f3c0-0000-7000-8000-000000000009".into()];
+    let said = async |by: &T, q: &str, csv: String| { let j = import(by, q, csv).await; let r = by.get(&format!("/bulk/jobs/{}/rejected", j["id"].as_str().unwrap())).await; (counts(&j), r["data"].as_array().unwrap().iter().map(|r| (r["field"].clone(), r["message"].clone())).collect::<Vec<_>>()) };
+    let none = said(&ann, "target=companies&operation=update&source=erp", "external_id,industry\nX-404,Steel\n".into()).await; assert_eq!(none.0, [0, 0, 0, 1]);
+    for op in ["update", "upsert"] {
+        // The record that isn't there and the one that isn't hers, guessed right and wrong.
+        for id in &ids { for guess in ["Steel", "Wood"] { assert_eq!(said(&ann, &format!("target=companies&operation={op}"), format!("id,industry\n{id},{guess}\n")).await, none, "{op} {id} {guess}"); } }
+        for guess in ["Steel", "Wood"] { assert_eq!(said(&ann, &format!("target=companies&operation={op}&source=erp"), format!("external_id,industry\nF-1,{guess}\n")).await, none, "{op} F-1 {guess}"); }
+    }
+    // The same through the calls that take a few records, and the outside id still means what it meant.
+    let few = async |op: &str, r: Value| { let v = ann.post("/r/companies/bulk", json!({op: [r], "source": "erp", "partial": true})).await["results"][0].clone(); (v["status"].clone(), v["error"].clone()) };
+    let gone = few("update", json!({"external_id": "X-404", "industry": "Steel"})).await; assert_eq!((&gone.0, &gone.1["code"]), (&json!("failed"), &json!("not_found")));
+    for guess in ["Steel", "Wood"] { for r in [json!({"external_id": "F-1", "industry": guess}), json!({"id": ids[0], "industry": guess}), json!({"id": ids[1], "industry": guess})] { for op in ["update", "upsert"] { assert_eq!(few(op, r.clone()).await, gone, "{op} {r}"); } } }
+    for (m, b) in [(Method::GET, Value::Null), (Method::DELETE, Value::Null), (Method::PUT, json!({"name": "Mine"}))] { assert_eq!(ann.req(m.clone(), "/r/companies/external/erp/F-1", b).await.0, S::NOT_FOUND, "{m}"); }
+    assert_eq!(t.get("/r/companies/external/erp/F-1").await["id"], far["id"]); assert_eq!(t.get("/r/companies").await["total"], 2);
+    // Her own client can be changed, and says so.
+    assert_eq!(said(&ann, "target=companies&operation=update", format!("id,industry\n{0},Food\n{0},Wood\n", near["id"].as_str().unwrap())).await.0, [0, 1, 1, 0]);
+
+    // Rates she may not see are refused, never compared; and a colleague's hours answer like none.
+    let mine = ann.post("/r/time_entries", json!({"date": "2026-01-05", "minutes": 30})).await["id"].as_str().unwrap().to_string(); let theirs = t.post("/r/time_entries", json!({"date": "2026-01-05", "minutes": 30})).await["id"].as_str().unwrap().to_string();
+    kit::sql(&t, "update time_entries set bill_rate = 80").await; let file = |id: &str, f: &str, v: u32| format!("id,{f}\n{id},{v}\n"); let q = "target=time_entries&operation=update";
+    assert_eq!(said(&ann, q, file(&mine, "bill_rate", 80)).await, said(&ann, q, file(&mine, "bill_rate", 81)).await);
+    let p = t.post("/r/projects", json!({"name": "Site", "company_id": near["id"], "budget_amount": 98765})).await["id"].as_str().unwrap().to_string(); kit::sql(&t, &format!("update memberships set grants = '{{crm:write,projects:write}}', reach_projects = array['{p}'::uuid] where user_id = '{}'", ann.user)).await;
+    let budget = "target=projects&operation=update"; let right = said(&ann, budget, file(&p, "budget_amount", 98765)).await; assert_eq!((right.0, &right), ([0, 0, 0, 1], &said(&ann, budget, file(&p, "budget_amount", 1)).await)); assert!(right.1[0].1.as_str().unwrap().contains("access"), "{right:?}");
+    let right = said(&ann, q, file(&theirs, "minutes", 30)).await; assert_eq!((right.0, &right), ([0, 0, 0, 1], &said(&ann, q, file(&theirs, "minutes", 31)).await)); assert_eq!(right, said(&ann, q, file(&ids[1], "minutes", 30)).await);
+}
+
+#[tokio::test]
+async fn jobs_and_files_belong_to_whoever_made_them() {
+    let t = boot().await; let m = kit::join(&t, "m@example.com", "member").await; let o = boot().await;
+    let make = async || { let id = t.post("/bulk/jobs", json!({"target": "companies"})).await["id"].as_str().unwrap().to_string(); call(&t, Method::PUT, &format!("/bulk/jobs/{id}/data"), "text/csv", "name\nA\n").await; id };
+    let id = make().await;
+    for who in [&m, &o] { for (me, p) in [(Method::GET, ""), (Method::PUT, "/data?offset=7"), (Method::POST, "/run"), (Method::GET, "/rejected"), (Method::GET, "/rejected?format=csv"), (Method::POST, "/cancel"), (Method::POST, "/undo")] { assert_eq!(call(who, me.clone(), &format!("/bulk/jobs/{id}{p}"), "application/json", "{}").await.0, S::NOT_FOUND, "{me} {p}"); } }
+    // Rights are asked again when the rows are written: someone who left, or may no longer write, writes nothing.
+    let n = kit::join(&t, "n@example.com", "admin").await; let (s, _) = call(&n, Method::POST, "/bulk/import?target=companies", "text/csv", "name\nLate\n").await; assert_eq!(s, S::ACCEPTED);
+    kit::sql(&t, &format!("update memberships set role = 'viewer' where user_id = '{}'", n.user)).await; settle(&t).await; assert_eq!(t.get("/r/companies").await["total"], 0);
+    // A file can't certify a figure: a program may have sent it.
+    let j = import(&t, "target=metrics", "key,name,source,measure,certified\nx,X,deals,count,yes\n").await; assert_eq!(counts(&j), [0, 0, 0, 1], "{j}");
+    // Stopped before it began, a job gives up its file. Stopped later, it can go on.
+    let file = |id: &str| std::path::Path::new(&t.app.cfg.data_dir).join("bulk").join(id); assert!(file(&id).exists());
+    let j = t.post(&format!("/bulk/jobs/{id}/cancel"), json!({})).await; assert_eq!((&j["status"], &j["bytes"], file(&id).exists()), (&json!("cancelled"), &json!(0), false)); assert_eq!(t.req(Method::POST, &format!("/bulk/jobs/{id}/run"), json!({})).await.0, S::CONFLICT);
+    let id = make().await; t.post(&format!("/bulk/jobs/{id}/run"), json!({})).await; t.post(&format!("/bulk/jobs/{id}/cancel"), json!({})).await; assert!(file(&id).exists()); t.post(&format!("/bulk/jobs/{id}/run"), json!({})).await; settle(&t).await; assert_eq!(t.get("/r/companies").await["total"], 1); assert!(!file(&id).exists());
+}
+
+#[tokio::test]
+async fn files_share_the_space_of_their_organisation() {
+    let mut t = boot().await; let mut c = (*t.app.cfg).clone(); c.import_space = 3000; t.app.cfg = std::sync::Arc::new(c); t.router = keystead_server::router(t.app.clone()); let csv = format!("name\n{}\n", "x".repeat(1994));
+    let make = async || t.post("/bulk/jobs", json!({"target": "companies"})).await["id"].as_str().unwrap().to_string(); let put = async |id: &str| call(&t, Method::PUT, &format!("/bulk/jobs/{id}/data"), "text/csv", csv.clone()).await;
+    let (a, b, c) = (make().await, make().await, make().await); assert_eq!(put(&a).await.0, S::OK); assert_eq!(put(&b).await.0, S::OK);
+    let (s, v) = put(&c).await; assert_eq!(s, S::CONFLICT); assert!(js(&v)["error"]["message"].as_str().unwrap().contains("is the most"));
+    // A stopped job whose file is still here counts; one that gave its file up, or is done, doesn't.
+    t.post(&format!("/bulk/jobs/{a}/run"), json!({})).await; t.post(&format!("/bulk/jobs/{a}/cancel"), json!({})).await; assert_eq!(put(&c).await.0, S::CONFLICT);
+    t.post(&format!("/bulk/jobs/{b}/cancel"), json!({})).await; assert_eq!(put(&c).await.0, S::OK);
+}
+
+/// The whole list as a file goes by the same rules as the list on the screen.
+#[tokio::test]
+async fn an_export_holds_what_its_reader_may_see() {
+    let t = boot().await; let m = kit::join(&t, "m@example.com", "member").await; let near = t.post("/r/companies", json!({"name": "Near"})).await; t.post("/r/companies", json!({"name": "Far"})).await;
+    let p = t.post("/r/projects", json!({"name": "Site", "company_id": near["id"], "budget_amount": 987654321})).await; assert!(p["id"].is_string()); m.post("/r/time_entries", json!({"date": "2026-01-05", "minutes": 31, "note": "my own hours"})).await; t.post("/r/time_entries", json!({"date": "2026-01-05", "minutes": 77, "note": "not for others"})).await;
+    let private = kit::board(&t, "private").await; let text = |r: (S, Vec<u8>)| { assert_eq!(r.0, S::OK); String::from_utf8(r.1).unwrap() };
+    for f in ["csv", "json", "ndjson", "xml"] {
+        let get = async |w: &T, r: &str| text(call(w, Method::GET, &format!("/r/{r}/export?format={f}"), "", "").await);
+        let all = get(&t, "projects").await; assert!(all.contains("987654321") && all.contains("budget_amount")); let s = get(&m, "projects").await; assert!(s.contains("Site") && !s.contains("987654321") && !s.contains("budget_amount"), "{f} {s}");
+        let s = get(&m, "time_entries").await; assert!(s.contains("my own hours") && !s.contains("not for others"), "{f} {s}"); assert!(!get(&boot().await, "projects").await.contains("Site"));
+    }
+    for w in [&m, &boot().await] { assert_eq!(call(w, Method::GET, &format!("/boards/{}/export?format=csv", private.id), "", "").await.0, S::NOT_FOUND); }
+    kit::sql(&t, &format!("update memberships set reach = 'assigned', reach_companies = array['{}'::uuid], grants = '{{crm:read}}' where user_id = '{}'", near["id"].as_str().unwrap(), m.user)).await;
+    let s = text(call(&m, Method::GET, "/r/companies/export?format=csv", "", "").await); assert!(s.contains("Near") && !s.contains("Far"), "{s}");
+    t.patch("/org/security", json!({"exports": "admins"})).await; for p in ["/r/companies/export".to_string(), format!("/boards/{}/export", kit::board(&t, "main").await.id)] { assert_eq!(call(&m, Method::GET, &p, "", "").await.0, S::FORBIDDEN, "{p}"); }
+}

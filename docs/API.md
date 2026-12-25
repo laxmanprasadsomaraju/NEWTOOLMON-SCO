@@ -39,12 +39,12 @@ Every route speaks JSON; everything below is there on top, for all of them alike
 ### Files of any size
 A job takes one file, up to 5 GB, in the background: thousands of rows a second, in steps that survive a restart. For records and for board items.
 - `POST /bulk/jobs {target?,board_id?,name?,format?:csv|ndjson|json|xlsx|zip,operation?:create|update|upsert,source?,match_on?,mapping?,date_order?,decimal?,create_missing?,history?,sheet?,data?}` → 201 Job. `target` is a record type, or `all` for a zip with one file per type, which are loaded in the order they need each other. `mapping` is `{"Column":"field"}` or `"skip"`. `create_missing` adds groups and choices a board doesn't have. `created_at` and `created_by` in the file are kept for admins unless `history` is false. `data` is the file as text, for small ones: the job starts at once.
-- `PUT /bulk/jobs/{id}/data?offset` with the bytes, in one piece or many. `offset` is how much is there; 409 says the right number after a broken connection.
+- `PUT /bulk/jobs/{id}/data?offset` with the bytes, in one piece or many. `offset` is how much is there; 409 says the right number after a broken connection. It also says when the organisation's files that aren't loaded yet fill their space (`IMPORT_SPACE_GB`, 20 GB unless set).
 - `POST /bulk/jobs/{id}/run {mapping?}` → 202 with `columns`, what each column goes to. An unknown column is refused here, before any row: `field` names it, and the same call with `mapping` settles it. On a job that failed or was cancelled it goes on after the last row written.
 - `POST /bulk/import?target&board_id&operation&source&match_on&mapping&date_order&decimal&create_missing&history&sheet&format&name` does the three in one, with the file as the body.
 - `GET /bulk/jobs` · `GET /bulk/jobs/{id}` → `{id,target,board_id,name,format,operation,options,status:open|queued|running|done|failed|cancelled|undoing|undone,progress,bytes,rows,created,updated,unchanged,rejected,rows_per_second,message,created_by,created_at,started_at,finished_at}`. For whoever started them, and admins.
 - `GET /bulk/jobs/{id}/rejected?after&limit&format` → `{data:[{row,field,message,data}],total,next_after}`; as a file, the rows as they came with `_row`, `_field` and `_error` beside them. Correct it and send it as a new job: those three columns are ignored. Kept for 30 days.
-- `POST /bulk/jobs/{id}/cancel` · `POST /bulk/jobs/{id}/undo` removes what the job created; records it changed stay changed.
+- `POST /bulk/jobs/{id}/cancel` (a job that never started gives up its file; one that did can go on with `run`) · `POST /bulk/jobs/{id}/undo` removes what the job created; records it changed stay changed.
 A job stops when its first 1000 rows are all rejected. Automations and webhooks don't run for rows loaded this way. Exports (`/r/{resource}/export`, `/boards/{id}/export`) are streamed; an Excel file goes on in a second sheet after 1,048,575 rows.
 
 ### Examples

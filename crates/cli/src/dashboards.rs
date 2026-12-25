@@ -53,12 +53,15 @@ pub async fn run(c: &Client, cmd: Dashboards, raw: bool) -> Res<()> {
         Dashboards::Check { definition } => { let v = c.post("/dashboards/check", &json_arg(&definition)?).await?; if raw { show::json(&v); } else if v["ok"] == true { show::out("Nothing wrong with it."); } else { for p in list(&v["problems"]) { show::out(&format!("{}: {}", show::cell(&p["at"]), show::cell(&p["message"]))); } return Err(Fail::Usage("Nothing was made.".into())); } }
         Dashboards::Create { definition, template, name, private } => {
             let mut b = match definition { Some(d) => json_arg(&d)?, None if template.is_some() => json!({}), None => return Err(Fail::Usage("Give a definition or --template. See `keystead dashboards templates`.".into())) }; if !b.is_object() { return Err(Fail::Usage("A definition is a JSON object.".into())); }
-            if let Some(t) = template { b["template"] = json!(t); } if let Some(n) = name { b["name"] = json!(n); } if private { b["visibility"] = json!("private"); }
+            if let Some(t) = template { b["template"] = json!(t); }
+            if let Some(n) = name { b["name"] = json!(n); }
+            if private { b["visibility"] = json!("private"); }
             let v = c.post("/dashboards/build", &b).await?; if raw { show::json(&v); } else { show::out(&format!("Made. {}", show::cell(&v["url"]))); }
         }
         Dashboards::Replace { id, definition } => { let v = put(c, &at(&id, "/definition"), &json_arg(&definition)?).await?; if raw { show::json(&v); } else { show::out("Replaced."); } }
         Dashboards::Access { id, everyone, private, person, team } => {
-            let mut b = Map::new(); if let Some(e) = everyone { b.insert("everyone".into(), json!(e)); b.insert("visibility".into(), json!("main")); } if private { b.insert("visibility".into(), json!("private")); }
+            let mut b = Map::new(); if let Some(e) = everyone { b.insert("everyone".into(), json!(e)); b.insert("visibility".into(), json!("main")); }
+            if private { b.insert("visibility".into(), json!("private")); }
             if !person.is_empty() || !team.is_empty() { let mut l = vec![]; for (k, all) in [("user_id", &person), ("team_id", &team)] { for p in all { let (i, lv) = pair(p)?; l.push(json!({k: i, "level": lv})); } } b.insert("people".into(), json!(l)); }
             let v = if b.is_empty() { c.get(&at(&id, "/access")).await? } else { put(c, &at(&id, "/access"), &Value::Object(b)).await? }; show::json(&v);
         }

@@ -4,13 +4,14 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { ArrowDown, ArrowUp, ArrowUpRight, ChevronRight, Columns3, Download, Filter as FilterIcon, Link2, ListTree, Maximize2, X } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { useDeferredValue, useEffect, useState } from 'react'
+import { useDeferredValue, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { api, ApiError } from '@/lib/api'
 import { download, fileName } from '@/lib/csv'
 import { useSchema } from '@/lib/data'
 import { deeper, drillCall, drillUrl, fieldDef, readDrill, said, SIZE, ways, type Drill, type Figure } from '@/lib/drill'
 import { cn, date } from '@/lib/format'
+import { usePlace } from '@/lib/panes'
 import { recordUrl } from '@/lib/record-url'
 import { useFormat } from '@/components/charts'
 import { FilterBuilder } from '@/components/filter-builder'
@@ -58,9 +59,12 @@ export function DrillView({ d, go, tune }: { d: Drill; go: (d: Drill) => void; t
     <div className="flex flex-wrap items-center gap-2 text-sm text-ink-2"><span className="flex-1">{by ? `${f.count} ${f.count === 1 ? 'group' : 'groups'}` : `${f.count.toLocaleString()} ${f.count === 1 ? 'record' : 'records'}`}{f.adds_up && !by && f.format && f.count > 0 ? `, ${fmt(Number(f.value), f.format)} together` : ''}</span>{!by && f.count > SIZE && <><span>{(d.page ?? 0) * SIZE + 1}–{Math.min(f.count, ((d.page ?? 0) + 1) * SIZE)}</span><Button data-action="dashboards.drill.previous" disabled={!d.page} onClick={() => tune({ page: (d.page ?? 0) - 1 || undefined })}>Previous</Button><Button data-action="dashboards.drill.next" disabled={((d.page ?? 0) + 1) * SIZE >= f.count} onClick={() => tune({ page: (d.page ?? 0) + 1 })}>Next</Button></>}</div></div>
 }
 const copy = (d: Drill) => navigator.clipboard.writeText(location.origin + drillUrl(d)).then(() => toast('Link copied'), () => toast.error("The link couldn't be copied"))
+/** The one panel open in each pane. The page stays usable beside it, so clicking another figure replaces it. */
+const OPEN = new Map<string, () => void>()
 /** Beside what was clicked, so nobody loses their place. */
 export function DrillDrawer({ start, onClose }: { start: Drill | null; onClose: () => void }) {
-  const [d, setD] = useState<Drill | null>(null), now = d ?? start, router = useRouter(); const close = () => { setD(null); onClose() }
+  const [d, setD] = useState<Drill | null>(null), now = d ?? start, router = useRouter(); const close = () => { setD(null); onClose() }, pane = usePlace().id, shut = useRef(close); shut.current = close
+  useEffect(() => { if (!start) return; setD(null); const mine = () => shut.current(), other = OPEN.get(pane); if (other) other(); OPEN.set(pane, mine); return () => { if (OPEN.get(pane) === mine) OPEN.delete(pane) } }, [start, pane])
   return <Drawer data-action="dashboards.drill.open-title" width="w-[min(980px,100vw)]" open={!!start} onOpenChange={(v) => { if (!v) close() }} title={now?.title ?? ''}>{now && <><header className="flex items-center gap-1 border-b border-line px-4 py-2.5"><h2 className="min-w-0 flex-1 truncate text-base">{now.title || 'Records'}</h2><IconButton data-action="reports.drill.copy-link" label="Copy link" icon={Link2} onClick={() => void copy(now)} /><Button data-action="reports.drill.open-as-page" variant="ghost" icon={Maximize2} onClick={() => router.push(drillUrl(now))}>Open as a page</Button><IconButton data-action="reports.drill.close" label="Close" icon={X} onClick={close} /></header><div className="min-h-0 flex-1 overflow-y-auto p-4"><DrillView d={now} go={setD} tune={(p) => setD((x) => ({ ...(x ?? now), ...p }))} /></div></>}</Drawer>
 }
 export function DrillPage() {

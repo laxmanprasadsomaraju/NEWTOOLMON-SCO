@@ -18,7 +18,8 @@ fn seen_by(tx: &Tx, t: &Value) -> Vec<Value> {
 }
 /// Gives every widget its size and place, then closes the holes that left-out ones leave: a row fills the width and is one height.
 fn laid(w: &mut [Value]) {
-    for w in w.iter_mut() { let k = kind(w["type"].as_str().unwrap_or_default()); if w["w"].is_null() { w["w"] = json!(k.map(|k| k.w)); } if w["h"].is_null() { w["h"] = json!(k.map(|k| k.h)); } }
+    for w in w.iter_mut() { let k = kind(w["type"].as_str().unwrap_or_default()); if w["w"].is_null() { w["w"] = json!(k.map(|k| k.w)); }
+        if w["h"].is_null() { w["h"] = json!(k.map(|k| k.h)); } }
     super::dashboards::place(w); let n = |v: &Value| v.as_i64().unwrap_or(0); let mut i = 0;
     while i < w.len() { let y = n(&w[i]["y"]); let end = i + w[i..].iter().take_while(|x| n(&x["y"]) == y).count(); let high = w[i..end].iter().map(|x| n(&x["h"])).max().unwrap_or(1); for x in &mut w[i..end] { x["h"] = high.into(); } let last = &mut w[end - 1]; last["w"] = (12 - n(&last["x"])).into(); i = end; }
 }

@@ -1,5 +1,6 @@
 'use client'
 /** Parts shared by the CRM, project and finance screens. */
+import { usePlace } from '@/lib/panes'
 import { useQuery } from '@tanstack/react-query'
 import { Download, Lock, Paperclip, Trash2, Upload } from 'lucide-react'
 import { endOfMonth, endOfQuarter, endOfYear, startOfMonth, startOfQuarter, startOfYear, subMonths, subQuarters, subYears } from 'date-fns'
@@ -16,8 +17,8 @@ import { MediaViewer } from '@/components/media'
 
 /** One value kept in the URL, so tabs, filters and open drawers survive reload and can be shared. */
 export function useParam(key: string, fallback = ''): [string, (v: string | null) => void] {
-  const sp = useSearchParams(); const path = usePathname(); const router = useRouter()
-  return [sp.get(key) ?? fallback, (v) => { const n = new URLSearchParams(window.location.search); if (!v || v === fallback) n.delete(key); else n.set(key, v); router.replace(`${path}${n.size ? `?${n}` : ''}`, { scroll: false }) }]
+  const sp = useSearchParams(); const path = usePathname(); const router = useRouter(), place = usePlace()
+  return [sp.get(key) ?? fallback, (v) => { const n = new URL(place.href()).searchParams; if (!v || v === fallback) n.delete(key); else n.set(key, v); router.replace(`${path}${n.size ? `?${n}` : ''}`, { scroll: false }) }]
 }
 /** The id of a merged record leads to the one that was kept; the address should say so too. */
 export function useFollow(id: string | null | undefined, row: { id: string } | undefined, go: (id: string) => void) { useEffect(() => { if (id && row && row.id !== id) go(row.id) }, [id, row?.id]) } // eslint-disable-line react-hooks/exhaustive-deps

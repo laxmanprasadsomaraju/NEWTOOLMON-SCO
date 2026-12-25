@@ -182,6 +182,7 @@ Widgets and whole dashboards are described under *Dashboards as JSON* below; `GE
 - `POST /reports/{name}/drill {report:{from?,to?,group_by?,project_id?,company_id?,user_id?}, column?, path?:[{field,bucket?,value}], group_by?:{field,bucket?}, filter?, q?, sort?, columns?, limit?, offset?, format?:"json"|"csv"}` opens one figure of a built-in report. `path` starts with the report's own grouping and the row's `id` (empty: the total); add steps to go deeper. The amounts of the records add up to the figure. Report columns that can be opened carry `drill: true`.
 - `POST /query/drill {query:<as in /query>, …the same}` does it for any question.
 - With `group_by` the answer is the next level, otherwise the records, with the fields there are to show, filter and group by. The reader's rights apply; what they may not see is not counted either. In the web app each level has its own address, `/reports/drill?d=<that JSON>`.
+- Projects grouped by `status` answer with the organisation's own statuses where they are used: the value is the id, with `status_label` and `status_color`. Filtering by a built-in status finds everything that counts as it, by an own id only that one.
 
 ### Dashboards as JSON
 `{name, description?, filters?:[…], start_with?:{…}, widgets:[{type, title?, w?, h?, x?, y?, settings?, filters?}]}`. Left-out positions are filled in, 12 columns wide.

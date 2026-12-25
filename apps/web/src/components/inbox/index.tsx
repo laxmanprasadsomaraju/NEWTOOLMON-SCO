@@ -1,4 +1,5 @@
 'use client'
+import { inFront, usePlace } from '@/lib/panes'
 import Link from 'next/link'
 import { Archive, Check, CheckCheck, CircleHelp, Clock, MailOpen, X } from 'lucide-react'
 import { useRouter, useSearchParams } from 'next/navigation'
@@ -32,9 +33,9 @@ function NoteList({ tab }: { tab: Tab }) {
   const open = (n: Note) => { if (!n.read_at) mark(n, true); const url = n.url || (n.object_type && n.object_id ? recordUrl(n.object_type, n.object_id, schema) : null); if (url) router.push(url) }
   const file = (n: Note) => { setKeep((s) => { const x = new Set(s); x.delete(n.id); return x }); edit(n.id, { archived_at: new Date().toISOString() }); archive.mutate(n.id) }
   const later = (n: Note, until: Date) => { setKeep((s) => { const x = new Set(s); x.delete(n.id); return x }); edit(n.id, { snoozed_until: until.toISOString() }); snooze.mutate({ id: n.id, until }) }
-  const keys = useRef<(e: KeyboardEvent) => void>(() => {})
+  const place = usePlace(), keys = useRef<(e: KeyboardEvent) => void>(() => {})
   keys.current = (e) => {
-    if (e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement).closest('input,textarea,[contenteditable=true],[role=menu],[role=dialog]')) return
+    if (!inFront(place) || e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement).closest('input,textarea,[contenteditable=true],[role=menu],[role=dialog]')) return
     const n = rows[i], move = (to: number) => { e.preventDefault(); setAt(to); list.current?.querySelectorAll<HTMLElement>('[data-row]')[to]?.focus() }
     if (e.key === 'j' || e.key === 'ArrowDown') move(Math.min(i + 1, rows.length - 1)); else if (e.key === 'k' || e.key === 'ArrowUp') move(Math.max(i - 1, 0)); else if (!n) return; else if (e.key === 'e' && tab !== 'archive') file(n); else if (e.key === 'u') mark(n, !n.read_at)
   }

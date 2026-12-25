@@ -1,7 +1,7 @@
 //! What can be asked about a resource or a board: each field's SQL, type and how its values are labelled.
 use crate::{boards, business::util::text, ctx::Tx, crud, error::{Error, Result, not_found}, sqlfilter::{Target, Ty}};
-use keystead_core::{caps::Access, registry::{Kind, Resource}};
-use serde_json::{Map, Value};
+use keystead_core::{caps::Access, filter::{Filter, Op}, registry::{Kind, Resource}};
+use serde_json::{Map, Value, json};
 use sqlx::{Postgres, QueryBuilder};
 use std::collections::HashMap;
 use uuid::Uuid;
@@ -25,8 +25,27 @@ impl Source {
         tx.who.need(r.module, Access::Read)?;
         // Custom fields are typed by their definition; the generic resolver only knows them as text.
         let custom: Vec<(String, String, String, Value)> = sqlx::query_as("select key, name, type, settings from custom_fields where resource = $1 and deleted_at is null").bind(r.key).fetch_all(&mut *tx.c).await?;
-        Ok(Source::Resource(r, custom.into_iter().filter(|c| safe(&c.0)).map(|(k, n, t, s)| (format!("custom.{k}"), column("t.custom", &k, &n, &t, &s))).collect()))
+        let mut custom: HashMap<String, Field> = custom.into_iter().filter(|c| safe(&c.0)).map(|(k, n, t, s)| (format!("custom.{k}"), column("t.custom", &k, &n, &t, &s))).collect();
+        if r.key == "projects" && let Some(f) = own_status(tx, r).await? { custom.insert("status".into(), f); }
+        Ok(Source::Resource(r, custom))
     }
+    /// A filter as people mean it: a built-in project status finds everything that counts as it, one of your own finds just that one.
+    pub fn meant(&self, f: Filter) -> Filter {
+        let Source::Resource(r, own) = self else { return f }; if r.key != "projects" || !own.contains_key("status") { return f; }
+        let all = |l: Vec<Filter>| l.into_iter().map(|f| self.meant(f)).collect();
+        match f {
+            Filter::And { and } => Filter::And { and: all(and) }, Filter::Or { or } => Filter::Or { or: all(or) }, Filter::Not { not } => Filter::Not { not: Box::new(self.meant(*not)) },
+            Filter::Cond { field, op, value } if field == "status" && matches!(op, Op::Eq | Op::In | Op::Ne | Op::NotIn) => {
+                let (ids, words): (Vec<Value>, Vec<Value>) = match value { Value::Array(a) => a, v => vec![v] }.into_iter().partition(|v| v.as_str().is_some_and(|v| v.parse::<Uuid>().is_ok()));
+                if ids.is_empty() { return Filter::Cond { field, op, value: if matches!(op, Op::Eq | Op::Ne) { words.into_iter().next().unwrap_or(Value::Null) } else { json!(words) } }; }
+                let out = matches!(op, Op::Ne | Op::NotIn); let part = |field: &str, l: Vec<Value>| Filter::Cond { field: field.into(), op: if out { Op::NotIn } else { Op::In }, value: json!(l) };
+                let l = vec![part("status", words), part("status_id", ids)]; if out { Filter::And { and: l } } else { Filter::Or { or: l } }
+            }
+            f => f,
+        }
+    }
+    /// What a filter compares: the field itself, or the built-in status where projects have statuses of their own.
+    pub fn compared(&self, tx: &Tx, name: &str) -> Option<Target> { match self { Source::Resource(r, _) if r.key == "projects" && name == "status" => crud::visible_target(&tx.who, r, name), _ => self.field(tx, name).map(|f| f.target) } }
     pub fn field(&self, tx: &Tx, name: &str) -> Option<Field> {
         match self {
             Source::Board(_, f) => f.get(name).cloned(), Source::Tasks(_) => task_field(name),
@@ -61,6 +80,14 @@ impl Source {
             Source::Board(b, _) => { q.push(format!(" from items t {joins} where t.deleted_at is null and t.archived_at is null{} and t.board_id = ", if subitems { "" } else { " and t.parent_id is null" })); q.push_bind(*b); }
         }
     }
+}
+/// The status of a project under the organisation's own names and colours. Without any, the built-in field stays as it is.
+async fn own_status(tx: &mut Tx, r: &Resource) -> Result<Option<Field>> {
+    let (Some(base), Some(_)) = (crud::visible_target(&tx.who, r, "status"), crud::visible_target(&tx.who, r, "status_id")) else { return Ok(None) };
+    let own: Vec<Value> = sqlx::query_scalar("select jsonb_build_object('id', id, 'label', name, 'color', color) from project_statuses where deleted_at is null order by position, name").fetch_all(&mut *tx.c).await?;
+    if own.is_empty() { return Ok(None); }
+    let built = match r.field("status").map(|f| &f.kind) { Some(Kind::Enum(l)) => l.iter().map(|s| json!({"id": s, "label": humanise(s)})).collect(), _ => vec![] };
+    Ok(Some(Field { name: "Status".into(), target: Target { expr: format!("coalesce(t.status_id::text, {}::text)", base.expr), ty: Ty::Text }, label: Label::Options(built.into_iter().chain(own).collect()), format: None }))
 }
 /// What can be asked about tasks wherever they live.
 fn task_field(name: &str) -> Option<Field> {

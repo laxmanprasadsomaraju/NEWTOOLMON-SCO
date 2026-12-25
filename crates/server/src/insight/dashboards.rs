@@ -102,7 +102,8 @@ fn spell_out(s: &mut Map<String, Value>) {
 /// What must hold for any widget, however it is saved. `widgets` written record by record are held to this.
 fn sane(b: &Body) -> Result<()> {
     if let Some(t) = b.get("type").and_then(Value::as_str) && kind(t).is_none() { let all: Vec<&str> = KINDS.iter().map(|k| k.key).collect(); let mut r = Notes::default(); r.pick("type", t, "kind of widget", &all); return field("type", format!("{}. Choose from {}", r.found[0].message, all.join(", "))); }
-    if let Some(s) = b.get("settings") { if !(s.is_object() || s.is_null()) { return field("settings", "Send settings as an object"); } if s.to_string().len() > 200_000 { return field("settings", "That widget holds too much"); }
+    if let Some(s) = b.get("settings") { if !(s.is_object() || s.is_null()) { return field("settings", "Send settings as an object"); }
+        if s.to_string().len() > 200_000 { return field("settings", "That widget holds too much"); }
         if s["query"].is_object() && s["query"]["source"].is_string() { let mut m = s.as_object().unwrap().clone(); spell_out(&mut m); serde_json::from_value::<super::query::Query>(m["query"].clone()).map_err(|e| Error::Field { field: "settings".into(), message: format!("The question isn't valid: {e}") })?; } }
     Ok(())
 }
@@ -150,7 +151,8 @@ async fn check(tx: &mut Tx, spec: &Value) -> Result<Checked> {
         for k in s.keys().filter(|k| !takes.contains(&k.as_str())) { r.pick(format!("{at}.settings.{k}"), k, &format!("setting of a {t} widget"), &takes); }
         if let Some(f) = s.get("format").and_then(Value::as_str) && !FORMATS.contains(&f) { r.pick(format!("{at}.settings.format"), f, "format", FORMATS); }
         // Which filters reach this widget, and through which field.
-        if let Some(f) = w.get("filters").and_then(Value::as_object) { for (k, v) in f { if !keys.iter().any(|x| x.0 == *k) { let known: Vec<&str> = keys.iter().map(|k| k.0.as_str()).collect(); r.pick(format!("{at}.filters.{k}"), k, "filter on this dashboard", &known); } if !(v.is_string() || *v == json!(false)) { r.say(format!("{at}.filters.{k}"), "Name the field it applies to, or false to leave this widget out"); } } s.insert("reach".into(), json!(f)); }
+        if let Some(f) = w.get("filters").and_then(Value::as_object) { for (k, v) in f { if !keys.iter().any(|x| x.0 == *k) { let known: Vec<&str> = keys.iter().map(|k| k.0.as_str()).collect(); r.pick(format!("{at}.filters.{k}"), k, "filter on this dashboard", &known); }
+            if !(v.is_string() || *v == json!(false)) { r.say(format!("{at}.filters.{k}"), "Name the field it applies to, or false to leave this widget out"); } } s.insert("reach".into(), json!(f)); }
         check_widget(tx, &mut r, &at, kd, &s).await?;
         if r.found.len() == before {
             // It reads well: try it, so nobody finds out later that it doesn't work.
@@ -173,7 +175,8 @@ pub fn place(widgets: &mut [Value]) {
     }
 }
 /// The full form of widgets written in short forms, for whoever draws them without making them first.
-pub fn full(widgets: &mut [Value]) { for w in widgets { if let Some(s) = w["settings"].as_object_mut() { spell_out(s); } if let Some(f) = w.as_object_mut().and_then(|m| m.remove("filters")) { w["settings"]["reach"] = f; } } }
+pub fn full(widgets: &mut [Value]) { for w in widgets { if let Some(s) = w["settings"].as_object_mut() { spell_out(s); }
+    if let Some(f) = w.as_object_mut().and_then(|m| m.remove("filters")) { w["settings"]["reach"] = f; } } }
 async fn check_widget(tx: &mut Tx, r: &mut Notes, at: &str, k: &Kind, s: &Map<String, Value>) -> Result<()> {
     let text = |k: &str| s.get(k).and_then(Value::as_str).unwrap_or_default();
     match k.shape {
@@ -197,10 +200,11 @@ async fn check_widget(tx: &mut Tx, r: &mut Notes, at: &str, k: &Kind, s: &Map<St
         Records => { if let Some(fields) = source(tx, r, &format!("{at}.settings.source"), text("source")).await? { let names: Vec<&str> = fields.iter().map(|f| f.0.as_str()).collect(); for (i, c) in s.get("columns").and_then(Value::as_array).into_iter().flatten().enumerate() { let c = c.as_str().unwrap_or_default(); if !names.contains(&c) { r.pick(format!("{at}.settings.columns[{i}]"), c, &format!("field of `{}`", text("source")), &names); } } } }
         Report => { let d = s.get("report").cloned().unwrap_or_default(); let n = d["name"].as_str().unwrap_or_default(); let all = reports::readable(tx);
             match all.iter().find(|x| x.0 == n) { None => r.pick(format!("{at}.settings.report.name"), n, "report you can open", &all.iter().map(|x| x.0).collect::<Vec<_>>()), Some(x) => if let Some(g) = d["group_by"].as_str() && !x.2.contains(&g) { r.pick(format!("{at}.settings.report.group_by"), g, "grouping of this report", x.2); } }
-            if let Some(v) = d["view"].as_str() && !["chart", "table", "number"].contains(&v) { r.pick(format!("{at}.settings.report.view"), v, "view", &["chart", "table", "number"]); } if d["view"] == "number" && !d["column"].is_string() { r.say(format!("{at}.settings.report.column"), "Say which column's total to show"); } }
+            if let Some(v) = d["view"].as_str() && !["chart", "table", "number"].contains(&v) { r.pick(format!("{at}.settings.report.view"), v, "view", &["chart", "table", "number"]); }
+            if d["view"] == "number" && !d["column"].is_string() { r.say(format!("{at}.settings.report.column"), "Say which column's total to show"); } }
         Goal | Board => { let (k, table) = if k.shape == Goal { ("goal_id", "goals") } else { ("board_id", "boards") }; let ok = match text(k).parse::<Uuid>() { Ok(id) => crud::check_ref(tx, table, id).await?, _ => false }; if !ok { r.say(format!("{at}.settings.{k}"), format!("Give the id of one of the {table} you can see")); } }
         Url => if !text("url").starts_with("https://") { r.say(format!("{at}.settings.url"), "Give an address that starts with https://"); },
-        Date => if text("date").parse::<NaiveDate>().is_err() { r.say(format!("{at}.settings.date"), "Give the date as YYYY-MM-DD"); },
+        Date if text("date").parse::<NaiveDate>().is_err() => r.say(format!("{at}.settings.date"), "Give the date as YYYY-MM-DD"),
         _ => {}
     }
     Ok(())
@@ -225,7 +229,8 @@ fn person_of(fields: &[(String, Field)]) -> Option<&str> {
 /// Where a filter lands on a source: the field someone chose, or the obvious one. `None`: it doesn't apply.
 fn lands<'a>(c: &Value, reach: &'a Value, s: &'a Map<String, Value>, src: &str, fields: &'a [(String, Field)]) -> Option<&'a str> {
     let known = |n: &'a str| fields.iter().any(|f| f.0 == n).then_some(n); let own = &reach[c["key"].as_str()?];
-    if *own == json!(false) { return None; } if let Some(n) = own.as_str() { return known(n); }
+    if *own == json!(false) { return None; }
+    if let Some(n) = own.as_str() { return known(n); }
     let said = |k: &str| s.get(k).and_then(Value::as_str);
     match c["kind"].as_str()? {
         "period" => said("date_field").or_else(|| date_of(fields)), "person" => said("person_field").or_else(|| person_of(fields)),
@@ -287,11 +292,13 @@ async fn answer(tx: &mut Tx, k: &Kind, s: &Map<String, Value>, f: &Value, contro
     if within.as_object().is_some_and(|m| !m.is_empty()) { with.push(within.clone()); }
     if !path.is_empty() && settings["query"].is_object() { settings["query"]["path"] = json!(path.iter().map(|p| json!({"field": p.field, "bucket": p.bucket, "value": p.value})).collect::<Vec<_>>()); }
     if trying { if settings["query"].is_object() { settings["query"]["limit"] = json!(1); } else { settings["limit"] = json!(1); } }
-    let whole = |with: &[Value], own: &Value| { let mut l = with.to_vec(); if own.as_object().is_some_and(|m| !m.is_empty()) { l.push(own.clone()); } if l.is_empty() { json!({}) } else { json!({"and": l}) } };
+    let whole = |with: &[Value], own: &Value| { let mut l = with.to_vec(); if own.as_object().is_some_and(|m| !m.is_empty()) { l.push(own.clone()); }
+        if l.is_empty() { json!({}) } else { json!({"and": l}) } };
     if k.shape == Records {
         // Lists open the same way as the records behind a figure, so every kind of source works alike.
         let q: super::query::Query = serde_json::from_value(json!({"source": src, "measure": {"agg": "count"}, "filter": whole(&with, &settings["filter"])})).map_err(|e| Error::Bad(e.to_string()))?;
-        let title = registry::get(&src).map_or("name", |r| if r.field(r.title).is_some() { r.title } else { r.fields[0].name }); let mut columns: Vec<String> = settings["columns"].as_array().into_iter().flatten().filter_map(|c| c.as_str().map(String::from)).collect(); if !columns.is_empty() && !columns.iter().any(|c| c == title) { columns.insert(0, title.into()); } if let Some(d) = s.get("date_field").and_then(Value::as_str).or_else(|| (k.key == "calendar").then(|| date_of(&fields)).flatten()) && !columns.iter().any(|c| c == d) { if columns.is_empty() { columns.push(title.into()); } columns.push(d.into()); }
+        let title = registry::get(&src).map_or("name", |r| if r.field(r.title).is_some() { r.title } else { r.fields[0].name }); let mut columns: Vec<String> = settings["columns"].as_array().into_iter().flatten().filter_map(|c| c.as_str().map(String::from)).collect(); if !columns.is_empty() && !columns.iter().any(|c| c == title) { columns.insert(0, title.into()); }
+        if let Some(d) = s.get("date_field").and_then(Value::as_str).or_else(|| (k.key == "calendar").then(|| date_of(&fields)).flatten()) && !columns.iter().any(|c| c == d) { if columns.is_empty() { columns.push(title.into()); } columns.push(d.into()); }
         let ask = super::drill::Ask { path, columns, sort: settings["sort"].as_str().map(Into::into), limit: Some(settings["limit"].as_i64().unwrap_or(50).clamp(1, 500)), ..Default::default() }; let mut d = super::drill::query_drill(tx, &q, &ask).await?;
         return Ok(json!({"data": {"columns": d["columns"].take(), "rows": d["rows"].take(), "total": d["count"], "title": title}, "filters": used, "left_out": left, "ask": {"query": {"source": src, "measure": {"agg": "count"}, "filter": q.filter, "path": ask.path.iter().map(|p| json!({"field": p.field, "bucket": p.bucket, "value": p.value})).collect::<Vec<_>>()}}}));
     }
@@ -419,11 +426,13 @@ const LEVELS: [&str; 4] = ["none", "view", "edit", "share"];
 pub async fn level(tx: &mut Tx, id: Uuid) -> Result<String> { Ok(sqlx::query_scalar("select dashboard_access($1)").bind(id).fetch_one(&mut *tx.c).await?) }
 /// Refuses unless the reader may do this much. Someone who can't see it hears that there is nothing there.
 pub async fn need(tx: &mut Tx, id: Uuid, want: &str) -> Result<()> {
-    let has = level(tx, id).await?; let rank = |l: &str| LEVELS.iter().position(|x| *x == l); if rank(&has) >= rank(want) { return Ok(()); } if has == "none" { return Err(not_found("Dashboard")); }
+    let has = level(tx, id).await?; let rank = |l: &str| LEVELS.iter().position(|x| *x == l); if rank(&has) >= rank(want) { return Ok(()); }
+    if has == "none" { return Err(not_found("Dashboard")); }
     Err(Error::Forbidden(match want { "share" => "Only its owner, admins and people allowed to share it can do that", _ => "You can look at this dashboard but not change it. Ask its owner, or make your own copy" }.into()))
 }
 pub async fn before_write(tx: &mut Tx, b: &mut Body, old: Option<&Value>) -> Result<()> {
-    if let Some(s) = b.get("settings") { if !(s.is_object() || s.is_null()) { return field("settings", "Send settings as an object"); } if s.to_string().len() > 60_000 { return field("settings", "That is too much to keep with a dashboard"); } }
+    if let Some(s) = b.get("settings") { if !(s.is_object() || s.is_null()) { return field("settings", "Send settings as an object"); }
+        if s.to_string().len() > 60_000 { return field("settings", "That is too much to keep with a dashboard"); } }
     let Some(o) = old else { return Ok(()) }; let id = o["id"].as_str().and_then(|i| i.parse().ok()).unwrap_or_default();
     need(tx, id, if ["visibility", "everyone", "workspace_id"].iter().any(|k| b.get(*k).is_some_and(|v| *v != o[*k])) { "share" } else { "edit" }).await
 }
@@ -440,7 +449,8 @@ async fn access_of(tx: &mut Tx, id: Uuid) -> Result<Value> {
 async fn access_h(ctx: Ctx, Path(id): Path<Uuid>) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; Ok(Json(access_of(&mut tx, id).await?)) }
 async fn set_access_h(ctx: Ctx, Path(id): Path<Uuid>, Json(b): Json<AccessIn>) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?; tx.who.need(Module::Work, Access::Write)?; need(&mut tx, id, "share").await?;
-    let mut head = Map::new(); if let Some(v) = b.visibility { head.insert("visibility".into(), v.into()); } if let Some(v) = b.everyone { head.insert("everyone".into(), v.into()); }
+    let mut head = Map::new(); if let Some(v) = b.visibility { head.insert("visibility".into(), v.into()); }
+    if let Some(v) = b.everyone { head.insert("everyone".into(), v.into()); }
     if !head.is_empty() { crud::update(&mut tx, crud::resource("dashboards")?, id, Value::Object(head)).await?; }
     if let Some(people) = b.people {
         if people.len() > 200 { return field("people", "Name at most 200 people and teams"); }
@@ -478,7 +488,8 @@ async fn sets_h(ctx: Ctx, Path(id): Path<Uuid>) -> Result<Json<Value>> { let mut
 /// Keeps the current choices under a name. `starts`: open the dashboard like this from now on, for me only.
 async fn keep_set_h(ctx: Ctx, Path(id): Path<Uuid>, Json(b): Json<SetIn>) -> Result<(StatusCode, Json<Value>)> {
     let mut tx = ctx.tx().await?; need(&mut tx, id, "view").await?; let name = b.name.trim();
-    if name.is_empty() || name.chars().count() > 80 { return field("name", "Give it a name of up to 80 characters"); } if !b.choices.is_object() || b.choices.to_string().len() > 20_000 { return field("choices", "Send the filters as an object"); }
+    if name.is_empty() || name.chars().count() > 80 { return field("name", "Give it a name of up to 80 characters"); }
+    if !b.choices.is_object() || b.choices.to_string().len() > 20_000 { return field("choices", "Send the filters as an object"); }
     if b.shared { need(&mut tx, id, "edit").await?; }
     if b.starts { sqlx::query("update filter_sets set starts = false where dashboard_id = $1 and user_id = cur_user() and starts").bind(id).execute(&mut *tx.c).await?; }
     let n: i64 = sqlx::query_scalar("select count(*) from filter_sets where dashboard_id = $1 and user_id = cur_user()").bind(id).fetch_one(&mut *tx.c).await?; if n >= 50 && b.id.is_none() { return bad("Keep at most 50 sets on one dashboard"); }

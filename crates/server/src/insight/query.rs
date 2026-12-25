@@ -52,12 +52,12 @@ pub async fn run(tx: &mut Tx, q: &Query) -> Result<Value> {
         (Agg::Min, Some(Ty::Num | Ty::Date | Ty::Datetime)) => "min(m)", (Agg::Max, Some(Ty::Num | Ty::Date | Ty::Datetime)) => "max(m)",
         _ => return bad("That measure doesn't work on this field"),
     };
-    let filter = Filter::parse(&q.filter).map_err(Error::Bad)?;
+    let filter = src.meant(Filter::parse(&q.filter).map_err(Error::Bad)?);
 
     let picks: Vec<String> = groups.iter().enumerate().map(|(i, g)| format!("{} as g{i}", g.2)).chain([format!("{} as m", field.as_ref().map_or("1", |f| &f.target.expr))]).collect();
     let mut b = QueryBuilder::new(format!("with s as (select {}", picks.join(", ")));
     src.push_from(&mut b, tx, &joins, q.include_subitems);
-    b.push(" and "); sqlfilter::push(&mut b, &filter, &|n| src.field(tx, n).map(|f| f.target))?; push_path(&mut b, &src, tx, &q.path, week_start)?;
+    b.push(" and "); sqlfilter::push(&mut b, &filter, &|n| src.compared(tx, n))?; push_path(&mut b, &src, tx, &q.path, week_start)?;
     let keys: Vec<String> = (0..groups.len()).map(|i| format!("g{i}")).collect();
     b.push(format!("), a as (select {}{agg} as v from s{}) select jsonb_build_array(v{}", keys.iter().map(|k| format!("{k}, ")).collect::<String>(), if keys.is_empty() { String::new() } else { format!(" group by {}", keys.join(", ")) }, keys.iter().map(|k| format!(", {k}")).collect::<String>()));
     for (i, g) in groups.iter().enumerate() { b.push(", ").push(label_sql(tx, &g.1.label, &format!("g{i}")).unwrap_or_else(|| "null::text".into())); }

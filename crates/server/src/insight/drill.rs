@@ -144,12 +144,13 @@ pub async fn query_drill(tx: &mut Tx, q: &Query, ask: &Ask) -> Result<Value> {
     let mut preset = vec![title.to_string()];
     for s in within.path.iter().map(|s| &s.field) { if !preset.contains(s) { preset.push(s.clone()); } }
     let useful = |k: &str, f: &Field| !matches!(k, "id" | "created_by" | "updated_at" | "created_at" | "position" | "parent_id" | "custom") && !k.ends_with(".start") && !matches!(kind_of(f), "yes_no");
-    for (k, f) in &fields { if preset.len() >= 7 { break; } if useful(k, f) && !preset.contains(k) && q.measure.field.as_ref() != Some(k) { preset.push(k.clone()); } }
+    for (k, f) in &fields { if preset.len() >= 7 { break; }
+        if useful(k, f) && !preset.contains(k) && q.measure.field.as_ref() != Some(k) { preset.push(k.clone()); } }
     let kind = match &src { Source::Resource(r, _) => r.key, _ => "items" };
     let t = Table { fields, preset, amounts: amount.into_iter().filter(|a| a.3 == Ty::Num).map(|a| ("amount", a.0, a.1, a.2)).collect(), record: (format!("'{kind}'"), "t.id".into()), sort: if matches!(q.measure.agg, Agg::Count | Agg::CountDistinct) || q.measure.field.is_none() { "-updated_at" } else { "-amount" } };
     let sort = if t.amounts.is_empty() && t.sort == "-amount" { "-updated_at" } else { t.sort }; let t = Table { sort, ..t };
-    let filter = Filter::parse(&within.filter).map_err(Error::Bad)?;
-    let (rows, count, columns) = page(tx, &t, ask, &|b, tx| { src.push_from(b, tx, "", q.include_subitems); b.push(" and "); sqlfilter::push(b, &filter, &|n| src.field(tx, n).map(|f| f.target))?; query::push_path(b, &src, tx, &within.path, week_start) }).await?;
+    let filter = src.meant(Filter::parse(&within.filter).map_err(Error::Bad)?);
+    let (rows, count, columns) = page(tx, &t, ask, &|b, tx| { src.push_from(b, tx, "", q.include_subitems); b.push(" and "); sqlfilter::push(b, &filter, &|n| src.compared(tx, n))?; query::push_path(b, &src, tx, &within.path, week_start) }).await?;
     out["rows"] = json!(rows); out["count"] = json!(count); out["columns"] = json!(columns);
     Ok(out)
 }

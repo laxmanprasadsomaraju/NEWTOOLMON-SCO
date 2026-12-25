@@ -13,7 +13,7 @@ import { recordUrl, resourceOf } from '@/lib/record-url'
 import { RefPicker } from '@/components/records'
 import type { Hit } from '@/components/shell/command'
 import { Button, Dialog, ErrorState, FormField, IconButton, PageFrame, Select, Skeleton } from '@/components/ui'
-import { useOntology } from './index'
+import { useOntology } from '@/lib/model'
 import { GraphView } from './graph-view'
 /** One record and what it touches. Selecting a neighbour lets you open it or pull in its own neighbours. */
 export function RecordGraph({ type, id }: { type: string; id: string }) {

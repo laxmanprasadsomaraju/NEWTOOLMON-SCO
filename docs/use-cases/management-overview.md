@@ -4,7 +4,7 @@ Sales, delivery and money on one page, always up to date.
 
 For owners and managers. About 4 minutes.
 
-## 1. Start a dashboard. The delivery, sales and finance ones come with their charts.
+## 1. Pick a ready-made dashboard for your area or your role. You see it with your own data before you use it.
 
 ![Step 1](../../apps/web/public/help/management-overview-1.webp)
 

@@ -32,4 +32,4 @@ pub async fn before_delete(tx: &mut Tx, r: &Resource, id: Uuid, old: &Value) -> 
     insight::before_delete(tx, r, id, old).await
 }
 pub async fn after_delete(tx: &mut Tx, r: &Resource, id: Uuid, old: &Value) -> Result<()> { business::after_delete(tx, r, id, old).await }
-pub async fn validate_custom(tx: &mut Tx, resource: &str, v: &Value, _creating: bool) -> Result<()> { custom::validate(tx, resource, v).await }
+pub async fn validate_custom(tx: &mut Tx, resource: &str, v: &mut Value, _creating: bool) -> Result<()> { custom::validate(tx, resource, v).await }

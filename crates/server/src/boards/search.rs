@@ -103,7 +103,7 @@ pub async fn my_work(tx: &mut Tx) -> Result<Value> {
     for r in rows { let b = &boards[&r.board_id]; if !b.is_done(&r) && b.seen(r.parent_id.is_some()).any(|c| c.ty == T::People && ids(r.cell(&c.key)).iter().any(|i| mine.contains(i))) { by.entry(b.id).or_default().push(r.into()); } }
     let mut found: Vec<(Option<NaiveDate>, String, Value)> = vec![];
     for (bid, mut items) in by {
-        let b = &boards[&bid]; compute::compute(tx, b, &mut items, None, &clock, 3).await?; compute::counts(tx, &mut items, b).await?;
+        let b = &boards[&bid]; compute::compute(tx, b, &mut items, None, &clock, super::lookup::DEPTH).await?; compute::counts(tx, &mut items, b).await?;
         for i in &items {
             let sub = i.sub(); let when = due(b, &i.row, sub);
             let st = b.status(sub, None); let mut v = i.json(b); v["board_name"] = b.name.clone().into(); v["date"] = json!(when);

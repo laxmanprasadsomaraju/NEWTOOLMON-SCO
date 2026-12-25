@@ -127,17 +127,25 @@
         "query",
         "metrics",
         "reports",
+        "dashboards",
+        "drill",
         "share"
       ],
       "code": [
         "apps/web/src/components/dashboards",
+        "apps/web/src/components/charts-more.tsx",
         "apps/web/src/lib/widgets.ts",
+        "apps/web/src/lib/shapes.ts",
+        "apps/web/src/lib/slides.ts",
+        "apps/web/src/lib/picture.ts",
         "apps/web/src/lib/grid.ts"
       ],
       "routes": [],
       "tables": [],
       "tests": [
         "apps/web/src/lib/widgets.test.ts",
+        "apps/web/src/lib/shapes.test.ts",
+        "apps/web/src/lib/slides.test.ts",
         "apps/web/src/lib/grid.test.ts"
       ]
     },

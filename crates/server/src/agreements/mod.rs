@@ -11,7 +11,7 @@ mod fit;
 pub mod freeze;
 pub mod jobs;
 mod links;
-mod paper;
+pub mod paper;
 mod plain;
 mod provider;
 mod public;

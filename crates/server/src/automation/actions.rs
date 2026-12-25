@@ -61,7 +61,7 @@ pub async fn run(tx: &mut Tx, r: &mut Run<'_>, a: &Value) -> Result<String> {
             let id: Uuid = id.ok_or_else(|| Error::Bad("There is no invoice here".into()))?;
             let (subject, message) = (r.text(tx, a["subject"].as_str().unwrap_or("")).await?, r.text(tx, a["message"].as_str().unwrap_or("")).await?);
             let me = as_author(tx, r).await?;
-            let to = crate::business::actions::remind(tx, id, &subject, &message).await?;
+            let to = crate::business::actions::remind(tx, None, id, &subject, &message).await?;
             platform::become_who(tx, me).await?;
             Ok(format!("Sent a payment reminder to {to}"))
         }

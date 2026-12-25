@@ -14,7 +14,7 @@ import { OwnerFilter } from '@/components/crm/deals-page'
 import { NewProject } from './new-project'
 import { Timeline } from './project-timeline'
 
-export type ReportData = { columns: { key: string; label: string; format: string }[]; rows: Row[]; totals: Row; chart?: { type: string; x: string; series: { key: string; label: string }[] }; group_by?: string; group_bys?: string[]; from?: string | null; to?: string | null; warnings?: string[] }
+export type ReportData = { columns: { key: string; label: string; format: string; drill?: boolean }[]; rows: Row[]; totals: Row; chart?: { type: string; x: string; series: { key: string; label: string }[] }; how?: string; group_by?: string; group_bys?: string[]; from?: string | null; to?: string | null; warnings?: string[] }
 export const useReport = (name: string, params: Record<string, string | null | undefined>, enabled = true) => useQuery({ queryKey: ['reports', name, params], enabled, queryFn: () => api.get<ReportData>(`/reports/${name}${qs(Object.fromEntries(Object.entries(params).filter(([, v]) => v)))}`) })
 const statuses = ['planned', 'active', 'on_hold', 'completed', 'cancelled'], healths = ['on_track', 'at_risk', 'off_track']
 /** Used share of the hours budget, coloured as it runs out. */

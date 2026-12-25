@@ -115,6 +115,7 @@ weight = How much it counts within its goal
 [docs] A written page: notes, a brief, a wiki page or a canvas | Knowledge and notes, often attached to a project or item | documents, pages, notes, wiki
 cover = Picture at the top
 [dashboards] A page of charts and figures | Shows figures and work side by side for a group of readers | reports, overviews
+everyone = What people who can open it may do with it: look or change
 [saved_reports] A report someone kept, with its question and filters | Answers the same question again with today's data, and can be mailed on a schedule | reports
 type = How it is drawn
 every = How often it is mailed
@@ -214,6 +215,7 @@ submitted_at = When it was handed in
 reviewed_at = When it was approved or sent back
 # ── finance ──
 [documents] A quote, order, invoice, credit note, purchase order or bill | All sales and purchase papers; always filter by kind before adding up | invoices, quotes, estimates, bills, credit notes, purchase orders, orders
+design_id = The look it is printed and sent in; the usual one if empty
 kind = What it is. Quotes, invoices and bills are in one table, so choose the kind first
 status = Where it stands; drafts and void ones don't count as invoiced
 source_id = The document it was made from, such as the quote behind an invoice
@@ -432,3 +434,12 @@ actions = What was done
 
 [project_statuses] A status a project can have, in the organisation's own words | Lets every team name its steps while reports still know what is planned, active or done | statuses of projects
 counts_as = Which of the five fixed statuses it stands for in reports
+[document_designs] A look for quotes, invoices and other documents | Decides how they are printed and what the mail around them says | invoice templates, letterheads
+kinds = Kinds of document that use it unless another is chosen
+settings = Fonts, colours and what is shown
+before = Text above the lines
+after = Text below the lines
+email_subject = Subject of the mail it is sent with
+email_message = Text of the mail it is sent with
+reminder_subject = Subject of a payment reminder
+reminder_message = Text of a payment reminder

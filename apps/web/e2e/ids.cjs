@@ -18,7 +18,7 @@ const audit = () => {
 ;(async () => {
   const b = await chromium.launch(); let bad = 0, total = 0, seen = 0
   for (const [who, pages] of [['owner', TEAM], ['client', PORTAL]]) {
-    const c = await b.newContext({ viewport: { width: 1360, height: 900 } }); const p0 = await c.newPage(); await p0.goto(`${d.url}/login`); await p0.locator('[data-action="auth.login.email"]').fill(d[who]); await p0.locator('[data-action="auth.login.password"]').fill(d.password); await p0.keyboard.press('Enter'); await p0.waitForURL(/home|portal/)
+    const c = await b.newContext({ viewport: { width: 1360, height: 900 } }); const p0 = await c.newPage(); await p0.goto(`${d.url}/login`); await p0.locator('[data-action="auth.parts.submit"]:enabled').waitFor(); await p0.locator('[data-action="auth.login.email"]').fill(d[who]); await p0.locator('[data-action="auth.login.password"]').fill(d.password); await p0.keyboard.press('Enter'); await p0.waitForURL(/home|portal/)
     // Two of a thing show an ambiguity that one hides.
     if (who === 'owner') for (const [r, row] of [['docs', { title: 'Second page' }], ['docs', { title: 'Third page' }], ['goals', { name: 'One' }], ['goals', { name: 'Two' }], ['dashboards', { name: 'One' }], ['dashboards', { name: 'Two' }], ['products', { name: 'One' }], ['products', { name: 'Two' }], ['expenses', { name: 'One', amount: 1 }], ['expenses', { name: 'Two', amount: 2 }]]) { const st = await p0.evaluate(([r, row]) => fetch(`/api/v1/r/${r}`, { method: 'POST', headers: { 'x-keystead': '1', 'content-type': 'application/json' }, body: JSON.stringify(row) }).then((x) => x.status), [r, row]); if (st > 299) throw new Error(`could not add to ${r}: ${st}`) }
     // A workflow with every way out of a step, open in the builder.

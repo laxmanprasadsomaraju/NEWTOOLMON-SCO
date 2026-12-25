@@ -133,17 +133,44 @@ pub fn normalize_settings(ty: T, settings: &Value) -> R<Value> {
         }
         fill_options(&mut s);
     }
+    one_of(&s, "footer", &["sum", "avg", "min", "max", "median", "count", "filled", "empty", "unique", "percent_filled", "none"])?;
     match ty {
-        T::Number => { one_of(&s, "unit_position", &["left", "right"])?; one_of(&s, "footer", &["sum", "avg", "min", "max", "median", "count", "none"])?; if !s["decimals"].is_null() && !s["decimals"].as_u64().is_some_and(|d| d <= 10) { return Err("`decimals` must be 0 to 10".into()); } }
+        T::Number => { one_of(&s, "unit_position", &["left", "right"])?; if !s["decimals"].is_null() && !s["decimals"].as_u64().is_some_and(|d| d <= 10) { return Err("`decimals` must be 0 to 10".into()); } }
         T::Rating => if !s["max"].as_u64().is_some_and(|m| (1..=10).contains(&m)) { return Err("`max` must be 1 to 10".into()); },
         T::Formula => { let e = s["expression"].as_str().ok_or("`expression` must be text")?; if !e.trim().is_empty() { Formula::parse(e)?; } }
-        T::Mirror | T::Rollup => { one_of(&s, "agg", AGGS)?; for k in ["relation_column", "source_column"] { if !s[k].is_null() && !s[k].is_string() { return Err(format!("`{k}` must be a column key")); } } }
+        T::Mirror | T::Rollup => { one_of(&s, "agg", AGGS)?; for k in ["relation_column", "source_column"] { if !s[k].is_null() && !s[k].is_string() { return Err(format!("`{k}` must be a column key")); } } if !s["filter"].is_null() { crate::filter::Filter::parse(&s["filter"])?; } }
         T::Relation => if !s["board_ids"].as_array().is_some_and(|a| a.len() <= 50 && a.iter().all(is_uuid)) { return Err("`board_ids` must be a list of board ids".into()); },
         T::Record if crate::registry::title_of(sget(&s, "resource")).is_none() || sget(&s, "resource") == "items" => return Err("`resource` must be a kind of record, such as companies".into()),
         _ => {}
     }
+    check_rules(ty, &s)?;
     if !s["default"].is_null() { if ty.readonly() { return Err("This column is calculated and can't have a default".into()); } s["default"] = validate(ty, &s["default"], &s).map_err(|e| format!("Default value: {e}"))?; }
     Ok(s)
+}
+
+// ───────────── rules a value must meet ─────────────
+/// Types whose text can be held to a pattern.
+pub fn patterned(ty: T) -> bool { matches!(ty, T::Text | T::LongText | T::Email | T::Phone | T::Link) }
+/// Types that can have a lowest and highest value.
+pub fn ranged(ty: T) -> bool { matches!(ty, T::Number | T::Progress | T::Date) }
+fn whole(p: &str) -> R<regex::Regex> { regex::RegexBuilder::new(&format!("^(?:{p})$")).size_limit(1 << 20).build().map_err(|_| "That pattern isn't valid".to_string()) }
+fn check_rules(ty: T, s: &Value) -> R<()> {
+    if patterned(ty) && !s["pattern"].is_null() { let p = s["pattern"].as_str().ok_or("`pattern` must be text")?; if p.len() > 500 { return Err("That pattern is too long".into()); } whole(p)?; }
+    if ty == T::Number || ty == T::Progress { let at = |k: &str| if s[k].is_null() { Ok(None) } else { number(&s[k]).map(Some).map_err(|e| format!("`{k}` {e}")) }; if let (Some(a), Some(b)) = (at("min")?, at("max")?) && a > b { return Err("The lowest value is above the highest".into()); } }
+    if ty == T::Date { let at = |k: &str| if s[k].is_null() { Ok(None) } else { date(&s[k]).map(Some).map_err(|e| format!("`{k}` {e}")) }; if let (Some(a), Some(b)) = (at("min")?, at("max")?) && a > b { return Err("The first allowed day is after the last".into()); } }
+    if matches!(ty, T::Relation | T::Record) && !s["on_delete"].is_null() && !s["on_delete"].as_str().is_some_and(|x| ["keep", "clear", "refuse"].contains(&x)) { return Err("`on_delete` must be keep, clear or refuse".into()); }
+    Ok(())
+}
+/// Whether a stored value is within the column's range and pattern.
+pub fn within_rules(ty: T, v: &Value, s: &Value) -> R<()> {
+    if v.is_null() { return Ok(()); }
+    if patterned(ty) && let Some(p) = s["pattern"].as_str().filter(|p| !p.is_empty()) {
+        let t = match v { Value::Object(_) => ["url", "email", "phone"].iter().find_map(|k| v[*k].as_str()).unwrap_or(""), o => o.as_str().unwrap_or("") };
+        if !whole(p)?.is_match(t) { return Err(match sget(s, "pattern_hint").trim() { "" => format!("must match the pattern {p}"), h => format!("must look like {h}") }); }
+    }
+    if ty == T::Number || ty == T::Progress { let n = number(v)?; if let Some(m) = dec(&s["min"]).filter(|m| n < *m) { return Err(format!("must be at least {}", m.normalize())); } if let Some(m) = dec(&s["max"]).filter(|m| n > *m) { return Err(format!("must be at most {}", m.normalize())); } }
+    if ty == T::Date && let Some(d) = v["date"].as_str() { if s["min"].as_str().is_some_and(|m| d < m) { return Err(format!("must be on or after {}", sget(s, "min"))); } if s["max"].as_str().is_some_and(|m| d > m) { return Err(format!("must be on or before {}", sget(s, "max"))); } }
+    Ok(())
 }
 
 // ───────────── values ─────────────
@@ -171,7 +198,9 @@ fn email(s: &str) -> R<String> { let ok = s.len() < 255 && !s.contains(|c: char|
 fn phone(s: &str) -> R<String> { let digits = s.chars().filter(char::is_ascii_digit).count(); if (3..=20).contains(&digits) && s.chars().all(|c| c.is_ascii_digit() || " +-().x/#*".contains(c)) { Ok(s.into()) } else { Err("must be a phone number".into()) } }
 
 /// Checks a cell and returns the one stored form of it. `null`, blank text and empty lists all mean "clear".
-pub fn validate(ty: T, v: &Value, settings: &Value) -> R<Value> {
+pub fn validate(ty: T, v: &Value, settings: &Value) -> R<Value> { let v = fits(ty, v, settings)?; within_rules(ty, &v, settings)?; Ok(v) }
+/// The type alone, without range and pattern: a changed column keeps values its new rules would refuse.
+fn fits(ty: T, v: &Value, settings: &Value) -> R<Value> {
     if v.is_null() { return Ok(Value::Null); }
     if ty.readonly() { return Err("is calculated and can't be set".into()); }
     if v.as_str() == Some("") || v.as_array().is_some_and(Vec::is_empty) { return Ok(Value::Null); }
@@ -276,7 +305,7 @@ pub fn to_text(ty: T, v: &Value, settings: &Value, names: &dyn Fn(&str) -> Optio
 /// Converts a stored value to another type through what it says, or None when it can't be kept.
 pub fn convert(from: T, v: &Value, from_settings: &Value, to: T, to_settings: &Value, names: &dyn Fn(&str) -> Option<String>) -> Option<Value> {
     if v.is_null() || to.readonly() { return None; }
-    let done = |v: Value| validate(to, &v, to_settings).ok().filter(|v| !v.is_null());
+    let done = |v: Value| fits(to, &v, to_settings).ok().filter(|v| !v.is_null());
     if from == to && let Some(x) = done(v.clone()) { return Some(x); }
     let t = to_text(from, v, from_settings, names);
     match (from, to) {
@@ -339,6 +368,15 @@ mod tests {
         assert!(is_done(&s, "done") && !is_done(&s, "a")); assert!(is_done(&json!({"options": [{"id": "z", "label": "Complete"}]}), "z"));
         let w = with_labels(&s, &["done".into(), "New".into(), "New".into()]); assert_eq!(options(&w).len(), 3); assert_eq!(w["options"][2]["id"], "new");
         assert_eq!(normalize_settings(T::Status, &json!({"options": [{"id": "a", "label": "Go"}], "default": "go"})).unwrap()["default"], "a");
+    }
+    #[test]
+    fn rules_limit_values_but_not_conversions() {
+        let s = normalize_settings(T::Text, &json!({"pattern": "[A-Z]{2} \\d+", "pattern_hint": "ZH 123"})).unwrap();
+        assert_eq!(validate(T::Text, &json!("ZH 12"), &s), Ok(json!("ZH 12"))); assert_eq!(validate(T::Text, &json!("xZH 12"), &s), Err("must look like ZH 123".into()));
+        let n = normalize_settings(T::Number, &json!({"min": 0, "max": 10})).unwrap(); assert!(validate(T::Number, &json!(10), &n).is_ok() && validate(T::Number, &json!(10.1), &n).is_err() && validate(T::Number, &json!(-1), &n).is_err());
+        assert_eq!(convert(T::Text, &json!("99"), &json!({}), T::Number, &n, &|_| None), Some(json!(99)));
+        let d = normalize_settings(T::Date, &json!({"min": "2026-01-01"})).unwrap(); assert!(validate(T::Date, &json!("2025-12-31"), &d).is_err() && validate(T::Date, &json!("2026-01-01"), &d).is_ok());
+        for (t, v) in [(T::Number, json!({"min": 5, "max": 1})), (T::Text, json!({"pattern": "("})), (T::Relation, json!({"on_delete": "explode"})), (T::Number, json!({"min": 5, "default": 1}))] { assert!(normalize_settings(t, &v).is_err(), "{t:?} {v}"); }
     }
     #[test]
     fn conversion_keeps_meaning() {

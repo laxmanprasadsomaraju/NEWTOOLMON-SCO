@@ -40,7 +40,8 @@ pub async fn connect(cfg: config::Config) -> Result<App> {
     let bypass: bool = sqlx::query_scalar("select rolsuper or rolbypassrls from pg_roles where rolname = current_user").fetch_one(&boot).await?;
     if bypass { bail!("DATABASE_URL uses a role that bypasses row-level security. Use a non-superuser role."); }
     boot.close().await;
-    let pool = PgPoolOptions::new().max_connections(20).connect_with(base.options([("search_path", "core,public")])).await?;
+    // Our statements are many-branched and return few rows: compiling them took 15 seconds where running them took half of one.
+    let pool = PgPoolOptions::new().max_connections(20).connect_with(base.options([("search_path", "core,public"), ("jit", "off")])).await?;
     sqlx::migrate!("./migrations").run(&pool).await?;
     let _ = platform::mail::PUBLIC_URL.set(cfg.public_url.clone());
     let key = sealed::key(cfg.secret_key.as_deref(), &cfg.data_dir)?;

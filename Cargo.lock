@@ -3029,6 +3029,7 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "chrono-tz",
+ "regex",
  "rust_decimal",
  "serde",
  "serde_json",
@@ -3059,6 +3060,7 @@ dependencies = [
  "typst-pdf",
  "url",
  "x509-parser",
+ "zip",
 ]
 
 [[package]]

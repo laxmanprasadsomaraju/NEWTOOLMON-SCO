@@ -23,6 +23,7 @@ impl Doc {
     pub fn statutory(&self) -> bool { statutory(&self.kind) }
 }
 /// Kinds whose numbers must be gap-free and whose content is final once issued.
+pub const KINDS: &[&str] = &["quote", "order", "contract", "invoice", "prepayment_invoice", "credit_note", "purchase_order", "bill"];
 pub fn statutory(kind: &str) -> bool { matches!(kind, "invoice" | "prepayment_invoice" | "credit_note") }
 pub fn noun(kind: &str) -> String { kind.replace('_', " ") }
 fn prefix(kind: &str) -> &'static str { match kind { "quote" => "Q", "order" => "SO", "contract" => "CON", "invoice" => "INV", "prepayment_invoice" => "PRE", "credit_note" => "CN", "purchase_order" => "PO", _ => "BILL" } }
@@ -149,7 +150,7 @@ async fn transition(tx: &mut Tx, d: &Doc, to: &str, b: &mut Body, old: &Value) -
             b.insert("approved_by".into(), json!(tx.who.user));
         }
         "pending_approval" | "received" => ready(tx, d, b, old).await?,
-        "sent" => { ready(tx, d, b, old).await?; b.insert("sent_at".into(), json!(Utc::now())); }
+        "sent" => { ready(tx, d, b, old).await?; b.insert("sent_at".into(), json!(Utc::now())); super::designs::keep(tx, d).await?; }
         "accepted" => {
             b.insert("accepted_at".into(), json!(Utc::now()));
             if let Some(u) = tx.who.user { let n: String = sqlx::query_scalar("select name from users where id = $1").bind(u).fetch_one(&mut *tx.c).await?; b.insert("accepted_by_name".into(), n.into()); }
@@ -158,6 +159,7 @@ async fn transition(tx: &mut Tx, d: &Doc, to: &str, b: &mut Body, old: &Value) -
             if let Some(x) = derived(tx, d.id).await? { return Err(Error::Conflict(format!("{x} is already based on this document"))); }
             if d.paid_total != Decimal::ZERO { return Err(Error::Conflict("Remove its payments first".into())); }
             for k in ["sent_at", "accepted_at", "accepted_by_name", "approved_by"] { b.insert(k.into(), Value::Null); }
+            sqlx::query("update documents set kept_design = null where id = $1").bind(d.id).execute(&mut *tx.c).await?;
         }
         "void" => {
             if let Some(x) = derived(tx, d.id).await? { return Err(Error::Conflict(format!("Void {x} first, because it is based on this document"))); }

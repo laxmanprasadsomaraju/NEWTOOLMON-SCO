@@ -32,7 +32,7 @@ pub async fn before_write(tx: &mut Tx, b: &mut Body, old: Option<&Value>) -> Res
 }
 
 /// The days a period stands for on `today`. The web app's `rangeOf` gives the same answers.
-fn span(f: &Value, today: NaiveDate, week_start: i32) -> Option<(NaiveDate, NaiveDate)> {
+pub fn span(f: &Value, today: NaiveDate, week_start: i32) -> Option<(NaiveDate, NaiveDate)> {
     let day = |n: i64| today.checked_add_signed(Duration::days(n)); let week = week_of(today, week_start); let month = today.with_day(1)?; let quarter = month.with_month(month.month0() / 3 * 3 + 1)?;
     let until = |a: NaiveDate, m: u32| a.checked_add_months(Months::new(m)).and_then(|d| d.pred_opt()); let back = |a: NaiveDate, m: u32| a.checked_sub_months(Months::new(m));
     Some(match f["period"].as_str()? {
@@ -42,34 +42,43 @@ fn span(f: &Value, today: NaiveDate, week_start: i32) -> Option<(NaiveDate, Naiv
         "custom" => (f["from"].as_str()?.parse().ok()?, f["to"].as_str()?.parse().ok()?), _ => return None,
     })
 }
-/// The report's own filter together with the period, people and project chosen for it.
-fn narrowed(s: &Value, own: &Value, today: NaiveDate, week_start: i32) -> Value {
-    let f = &s["filters"]; let source = s["query"]["source"].as_str().or(s["source"].as_str()).unwrap_or_default(); let mut l = vec![];
-    if let (Some((a, z)), Some(k)) = (span(f, today, week_start), s["date_field"].as_str()) { let z = if k.ends_with("_at") { json!(format!("{z}T23:59:59Z")) } else { json!(z) }; l.push(json!({"field": k, "op": "between", "value": [a, z]})); }
-    if let (Some(u), Some(k)) = (f["users"].as_array().filter(|u| !u.is_empty()), s["person_field"].as_str()) { l.push(json!({"field": k, "op": "in", "value": u})); }
-    if let Some(p) = f["project_id"].as_str() { l.push(json!({"field": if source == "projects" { "id" } else { "project_id" }, "op": "eq", "value": p})); }
-    if own.as_object().is_some_and(|m| !m.is_empty()) { l.push(own.clone()); }
-    if l.is_empty() { json!({}) } else { json!({"and": l}) }
+/// The people and project chosen for a report, with "me" filled in, its period, and what they add to its own filter.
+fn chosen(s: &Value, me: Option<Uuid>, today: NaiveDate, week_start: i32) -> (Value, Option<(NaiveDate, NaiveDate)>, Vec<Value>) {
+    let f = if s["filters"].is_object() { super::dashboards::mine(&s["filters"], me) } else { Value::Null }; let span = span(&f, today, week_start); let source = s["query"]["source"].as_str().or(s["source"].as_str()).unwrap_or_default(); let mut with = vec![];
+    if let (Some((a, z)), Some(k)) = (span, s["date_field"].as_str()) { let z = if k.ends_with("_at") { json!(format!("{z}T23:59:59Z")) } else { json!(z) }; with.push(json!({"field": k, "op": "between", "value": [a, z]})); }
+    if let (Some(u), Some(k)) = (f["users"].as_array().filter(|u| !u.is_empty()), s["person_field"].as_str()) { with.push(json!({"field": k, "op": "in", "value": u})); }
+    if let Some(p) = f["project_id"].as_str() { with.push(json!({"field": if source == "projects" { "id" } else { "project_id" }, "op": "eq", "value": p})); }
+    (f, span, with)
 }
+fn all(with: &[Value], own: &Value) -> Value { let mut l = with.to_vec(); if own.as_object().is_some_and(|m| !m.is_empty()) { l.push(own.clone()); } if l.is_empty() { json!({}) } else { json!({"and": l}) } }
 /// The question a saved report asks. One that lists records counts them.
 async fn asked(tx: &mut Tx, r: &Value) -> Result<Query> {
-    let (s, o) = (&r["settings"], org(tx).await?); let mut q = if s["query"].is_null() { json!({"source": s["source"], "measure": {"agg": "count"}}) } else { s["query"].clone() };
-    q["filter"] = narrowed(s, if s["query"].is_null() { &s["filter"] } else { &s["query"]["filter"] }, o.today, o.week_start); serde_json::from_value(q).map_err(|e| Error::Bad(e.to_string()))
+    let (s, o) = (&r["settings"], org(tx).await?); let (_, _, with) = chosen(s, tx.who.user, o.today, o.week_start); let lists = s["query"].is_null();
+    let mut q = if lists { json!({"source": s["source"], "measure": {"agg": "count"}}) } else { s["query"].clone() }; q["filter"] = all(&with, if lists { &s["filter"] } else { &s["query"]["filter"] }); serde_json::from_value(q).map_err(|e| Error::Bad(e.to_string()))
 }
 /// The report as a plain table: `{columns, rows, from, to, currency}`.
 async fn compute(tx: &mut Tx, r: &Value) -> Result<Value> {
-    let s = &r["settings"]; let o = org(tx).await?; let f = &s["filters"]; let span = span(f, o.today, o.week_start); let users = f["users"].as_array().filter(|u| !u.is_empty()); let source = s["query"]["source"].as_str().or(s["source"].as_str()).unwrap_or_default();
+    let s = &r["settings"]; let o = org(tx).await?; let (f, span, with) = chosen(s, tx.who.user, o.today, o.week_start); let id = |v: &Value| v.as_str().and_then(|x| x.parse().ok());
+    let only = reports::Only { user: f["users"].as_array().filter(|u| u.len() == 1).and_then(|u| id(&u[0])), project: id(&f["project_id"]), company: None };
+    table(tx, s, with, span, &only).await
+}
+/// What a report or widget shows, narrowed by `with`. Built-in reports take a period and `only` instead.
+pub async fn table(tx: &mut Tx, s: &Value, with: Vec<Value>, span: Option<(NaiveDate, NaiveDate)>, only: &reports::Only) -> Result<Value> {
+    let o = org(tx).await?; let source = s["query"]["source"].as_str().or(s["source"].as_str()).unwrap_or_default();
     let mut out = if let Some(name) = s["report"]["name"].as_str() {
-        let id = |v: &Value| v.as_str().and_then(|x| x.parse().ok()); let one = users.filter(|u| u.len() == 1).and_then(|u| id(&u[0]));
-        reports::build(tx, name, reports::Q::of(span, s["report"]["group_by"].as_str(), id(&f["project_id"]), one)).await?
+        reports::build(tx, name, reports::Q::of(span, s["report"]["group_by"].as_str(), only)).await?
     } else if !s["query"].is_null() {
-        let mut q = s["query"].clone(); q["filter"] = narrowed(s, &s["query"]["filter"], o.today, o.week_start); query::run(tx, &serde_json::from_value(q).map_err(|e| Error::Bad(e.to_string()))?).await?
+        let mut q = s["query"].clone(); q["filter"] = all(&with, &s["query"]["filter"]); query::run(tx, &serde_json::from_value(q).map_err(|e| Error::Bad(e.to_string()))?).await?
     } else if let Some(res) = registry::get(source) {
-        let q = crud::ListQ { filter: Some(narrowed(s, &s["filter"], o.today, o.week_start).to_string()), sort: s["sort"].as_str().map(Into::into), limit: Some(s["limit"].as_i64().unwrap_or(200).clamp(1, 500)), ..Default::default() };
+        let q = crud::ListQ { filter: Some(all(&with, &s["filter"]).to_string()), sort: s["sort"].as_str().map(Into::into), limit: Some(s["limit"].as_i64().unwrap_or(200).clamp(1, 500)), ..Default::default() };
         let found = crud::list(tx, res, &q).await?; let mut keys: Vec<&str> = vec![res.title];
         keys.extend(s["columns"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|k| *k != res.title)); if keys.len() == 1 { keys.extend(res.fields.iter().map(|f| f.name).filter(|k| *k != res.title).take(5)); }
         let rows: Vec<Value> = found["data"].as_array().into_iter().flatten().map(|x| Value::Object(keys.iter().map(|k| (k.to_string(), if x["_labels"][*k].is_null() { x[*k].clone() } else { x["_labels"][*k].clone() })).collect::<Map<_, _>>())).collect();
         json!({"columns": keys.iter().map(|k| json!({"key": k, "label": super::fields::humanise(k)})).collect::<Vec<_>>(), "rows": rows})
+    } else if !source.is_empty() {
+        // Tasks and boards: the same rows a figure opens to, with names in place of ids.
+        let q: query::Query = serde_json::from_value(json!({"source": source, "measure": {"agg": "count"}, "filter": all(&with, &s["filter"])})).map_err(|e| Error::Bad(e.to_string()))?; let mut columns: Vec<String> = s["columns"].as_array().into_iter().flatten().filter_map(|c| c.as_str().map(String::from)).collect(); if !columns.is_empty() && !columns.iter().any(|c| c == "name") { columns.insert(0, "name".into()); }
+        let d = super::drill::query_drill(tx, &q, &super::drill::Ask { columns, sort: s["sort"].as_str().map(Into::into), limit: Some(s["limit"].as_i64().unwrap_or(200).clamp(1, 500)), ..Default::default() }).await?; json!({"columns": d["columns"], "rows": d["rows"]})
     } else { return bad("Open this report in Keystead to see it"); };
     if let Some((a, z)) = span { out["from"] = json!(a); out["to"] = json!(z); }
     out["currency"] = json!(o.base); Ok(out)

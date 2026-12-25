@@ -1,7 +1,7 @@
 //! Relation, dependency and record cells are also rows in `links`, so the ontology sees one graph.
 //! Two-way relations keep both boards' cells in step here.
 use super::{items::{self, Changes}, model::*};
-use crate::{ctx::Tx, error::Result};
+use crate::{ctx::Tx, error::{Error, Result}};
 use keystead_core::{columns::ColumnType as T, registry};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -73,4 +73,19 @@ pub async fn set_cells(tx: &mut Tx, b: &Board, row: &Row, cells: Vec<(String, Va
     if ch.is_empty() { return Ok(()); }
     after.version = sqlx::query_scalar("update items set cells = $2, version = version + 1 where id = $1 returning version").bind(row.id).bind(&after.cells).fetch_one(&mut *tx.c).await?;
     items::emit(tx, b, "updated", &after, ch.json()).await
+}
+/// Before records go to the trash: links to them stay, are cleared, or stop it, as each link column says.
+pub async fn leaving(tx: &mut Tx, gone: &[Uuid]) -> Result<()> {
+    let held: Vec<(Uuid, Uuid, String, Uuid, String)> = sqlx::query_as("select c.id, c.board_id, c.settings->>'on_delete', l.from_id, c.name from links l join columns c on c.id = l.column_id and c.deleted_at is null and c.settings->>'on_delete' in ('clear', 'refuse') join items i on i.id = l.from_id and i.deleted_at is null join boards b on b.id = i.board_id and b.deleted_at is null
+        where l.to_id = any($1) and l.deleted_at is null and not l.from_id = any($1)").bind(gone).fetch_all(&mut *tx.c).await?;
+    if held.is_empty() { return Ok(()); }
+    let stop: Vec<&(Uuid, Uuid, String, Uuid, String)> = held.iter().filter(|h| h.2 == "refuse").collect();
+    if let Some(h) = stop.first() {
+        let n = stop.iter().map(|h| h.3).collect::<std::collections::HashSet<_>>().len(); let board = Board::load_many(tx, &[h.1]).await?.remove(&h.1).filter(|b| b.cols.iter().any(|c| c.id == h.0 && c.visible));
+        return Err(Error::Conflict(match board { Some(b) => format!("{n} {} in {} still link here through {}. Change those first.", if n == 1 { "record" } else { "records" }, b.name, h.4), None => format!("{n} other {} still link here. Change those first.", if n == 1 { "record" } else { "records" }) }));
+    }
+    let boards: Vec<Uuid> = held.iter().map(|h| h.1).collect(); let was = std::mem::replace(&mut tx.who.system, true); let boards = Board::load_many(tx, &boards).await; tx.who.system = was; let boards = boards?;
+    let mut seen = std::collections::HashSet::new();
+    for (c, b, _, item, _) in held { if !seen.insert((c, item)) { continue; } let Some(b) = boards.get(&b) else { continue }; let Some(c) = b.cols.iter().find(|x| x.id == c) else { continue }; edit(tx, b, c, item, |l| l.retain(|x| !gone.contains(x))).await?; }
+    Ok(())
 }

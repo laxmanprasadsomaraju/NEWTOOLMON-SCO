@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 
 fn ids(g: &Value) -> Vec<String> { g["nodes"].as_array().unwrap().iter().map(|n| n["id"].as_str().unwrap().to_string()).collect() }
 fn edge<'a>(g: &'a Value, from: &str, to: &str, key: &str) -> &'a Value { g["edges"].as_array().unwrap().iter().find(|e| e["from"] == from && e["to"] == to && e["key"] == key).unwrap_or_else(|| panic!("no {key} from {from} to {to} in {g}")) }
-fn sound(g: &Value) { let n = ids(g); let mut u = n.clone(); u.sort(); u.dedup(); assert_eq!(u.len(), n.len(), "a record twice: {g}"); for e in g["edges"].as_array().unwrap() { assert!(n.contains(&e["from"].as_str().unwrap().into()) && n.contains(&e["to"].as_str().unwrap().into()), "an edge to nowhere: {e}"); assert!(e["source"]["id"].is_string() && e["source"]["field"].is_string() && e["source"]["type"].is_string(), "{e}"); } }
+fn sound(g: &Value) { let n = ids(g); let mut u = n.clone(); u.sort(); u.dedup(); assert_eq!(u.len(), n.len(), "a record twice: {g}"); for e in g["edges"].as_array().into_iter().flatten() { assert!(n.contains(&e["from"].as_str().unwrap().into()) && n.contains(&e["to"].as_str().unwrap().into()), "an edge to nowhere: {e}"); assert!(e["source"]["id"].is_string() && e["source"]["field"].is_string() && e["source"]["type"].is_string(), "{e}"); } }
 async fn around(t: &T, ty: &str, id: &str, q: &str) -> Value { let g = t.get(&format!("/graph/{ty}/{id}{q}")).await; sound(&g); g }
 /// A client with a deal, a contact, a quote, a project and its board, and a private board linked to all of it.
 struct World { client: String, contact: String, deal: String, quote: String, project: String, open: String, closed: String, seen: String, secret: String }

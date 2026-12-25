@@ -339,8 +339,9 @@ async fn walk(tx: &mut Tx, w: &mut Walk, want: &Want, a: Key, b: Key, max: usize
         let mut next = vec![]; let mut best: Option<(usize, Key)> = None;
         for h in hits {
             let far = h.far(); if seen[s].contains_key(&far) { continue; }
+            let hub = !through && matches!(far.0, "users" | "teams" | "workspaces"); if hub && far != a && far != b { continue; }
             if let Some((d, _)) = seen[1 - s].get(&far) && best.is_none_or(|b| *d < b.0) { best = Some((*d, far)); }
-            seen[s].insert(far, (deep[s], Some(h))); if through || !matches!(far.0, "users" | "teams" | "workspaces") { next.push(far); }
+            seen[s].insert(far, (deep[s], Some(h))); if !hub { next.push(far); }
         }
         if let Some((_, mid)) = best {
             let trail = |side: usize| { let mut out = vec![]; let mut at = mid; while let Some((_, Some(h))) = seen[side].get(&at) { at = h.near; out.push(h.clone()); } out };

@@ -223,6 +223,24 @@
       ]
     },
     {
+      "id": "ui-graph",
+      "name": "Connections page and view",
+      "depends_on": [
+        "ui-kit-platform",
+        "object-graph"
+      ],
+      "code": [
+        "apps/web/src/components/graph",
+        "apps/web/src/lib/explore.ts"
+      ],
+      "routes": [],
+      "tables": [],
+      "tests": [
+        "apps/web/src/lib/explore.test.ts",
+        "apps/web/e2e/graph.cjs"
+      ]
+    },
+    {
       "id": "ui-custom-fields",
       "name": "Custom field inputs and definitions",
       "depends_on": [

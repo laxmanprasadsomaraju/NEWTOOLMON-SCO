@@ -678,6 +678,32 @@
    "import-again"
   ]
  },
+ "/graph": {
+  "title": "Connections",
+  "what": "Your clients, projects, people and files as one picture, joined by what is really recorded. Nobody has to draw it, and you only see what you may open.",
+  "steps": [
+   {
+    "text": "Find a record to start from.",
+    "at": "graph.find"
+   },
+   {
+    "text": "Double-click a record to bring in what it is connected to. Drag to move around."
+   },
+   {
+    "text": "Switch kinds on and off to see only what matters.",
+    "at": "graph.explorer.kind"
+   },
+   {
+    "text": "Select a record and ask how it is connected to another. Every step is a field or a mention you can open.",
+    "at": "graph.explorer.connected-to"
+   },
+   {
+    "text": "Read the same thing as a list.",
+    "at": "graph.explorer.view"
+   }
+  ],
+  "cases": []
+ },
  "/ontology": {
   "title": "Ontology",
   "what": "The map of your record types and how they connect. Add your own types and links.",

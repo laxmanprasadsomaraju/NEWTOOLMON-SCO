@@ -12,15 +12,16 @@ import { ago, cn, date } from '@/lib/format'
 import { recordUrl } from '@/lib/record-url'
 import { useRows } from '@/lib/rows'
 import { Button, Confirm, Empty, ErrorState, IconButton, Menu, PageFrame, Popover, Skeleton, StatusPill, Tabs, Textarea, UserAvatar } from '@/components/ui'
+import { AskCard, OneAsk, useAsks } from '@/components/agents/requests'
 import { inTab, snoozeTimes, type Note, type Tab } from './types'
 
 const EMPTY: Record<Tab, [string, string]> = { all: ['Nothing here yet', 'Mentions, assignments and replies arrive here.'], unread: ["You're all caught up", 'New notifications land here first.'], mentions: ['No mentions', 'When someone writes @ and your name, it shows up here.'], assigned: ['Nothing assigned', 'Work given to you shows up here.'], snoozed: ['Nothing snoozed', 'Snooze a notification and it comes back when you asked.'], archive: ['The archive is empty', 'Archived notifications stay here.'], approvals: ['Nothing waits for you', 'Timesheets, time off, quotes, expenses and questions from workflows appear here.'] }
 export function Inbox() {
-  const router = useRouter(), params = useSearchParams(), tab = ((params.get('tab') as Tab) in EMPTY ? params.get('tab') : 'all') as Tab; const approvals = useApprovals()
+  const router = useRouter(), params = useSearchParams(), tab = ((params.get('tab') as Tab) in EMPTY ? params.get('tab') : 'all') as Tab; const approvals = useApprovals(), asks = useAsks()
   const setTab = (t: string) => router.replace(t === 'all' ? '/inbox' : `/inbox?tab=${t}`)
-  const tabs = [{ value: 'all', label: 'All' }, { value: 'unread', label: 'Unread' }, { value: 'mentions', label: 'Mentions' }, { value: 'assigned', label: 'Assigned' }, ...(approvals.allowed || tab === 'approvals' ? [{ value: 'approvals', label: 'Approvals', count: approvals.rows.length }] : []), { value: 'snoozed', label: 'Snoozed' }, { value: 'archive', label: 'Archive' }]
+  const tabs = [{ value: 'all', label: 'All' }, { value: 'unread', label: 'Unread' }, { value: 'mentions', label: 'Mentions' }, { value: 'assigned', label: 'Assigned' }, ...(approvals.allowed || !!asks.data?.length || tab === 'approvals' ? [{ value: 'approvals', label: 'Approvals', count: approvals.rows.length + (asks.data?.length ?? 0) }] : []), { value: 'snoozed', label: 'Snoozed' }, { value: 'archive', label: 'Archive' }]
   const all = useAction(() => api.post('/notifications/read', { all: true }), ['notifications'])
-  return <PageFrame title="Inbox" actions={<Button data-action="inbox.mark-all-as-read" icon={CheckCheck} loading={all.isPending} onClick={() => all.mutate(undefined)}>Mark all as read</Button>}><Tabs data-action="inbox.tabs" value={tab} onChange={setTab} tabs={tabs} className="mb-3" />{tab === 'approvals' ? <ApprovalList a={approvals} at={params.get('approval')} /> : <NoteList key={tab} tab={tab} />}</PageFrame>
+  return <PageFrame title="Inbox" actions={<Button data-action="inbox.mark-all-as-read" icon={CheckCheck} loading={all.isPending} onClick={() => all.mutate(undefined)}>Mark all as read</Button>}><Tabs data-action="inbox.tabs" value={tab} onChange={setTab} tabs={tabs} className="mb-3" />{tab === 'approvals' ? <Waiting a={approvals} asks={asks} at={params.get('approval')} request={params.get('request')} /> : <NoteList key={tab} tab={tab} />}</PageFrame>
 }
 function NoteList({ tab }: { tab: Tab }) {
   const router = useRouter(), qc = useQueryClient(), schema = useSchema().data?.resources, key = ['notifications', 'list', tab]
@@ -59,6 +60,11 @@ function Answered({ id }: { id: string }) {
   const q = useQuery({ queryKey: ['notifications', 'approval', id], queryFn: () => api.get<Decision>(`/workflow-approvals/${id}`), retry: false }); if (q.isPending) return null
   if (!q.data) return <p className="card mb-3 p-3 text-sm text-ink-2">That question doesn&apos;t exist any more, or it isn&apos;t yours to answer.</p>
   return <section className="card mb-3 p-3 text-sm"><p className="flex items-center gap-2 font-medium">{q.data.title}<StatusPill status={q.data.status} /></p><ul className="mt-1 text-ink-2">{q.data.approvers.map((p) => <li key={p.user_id}>{p.name}: {p.decision ? `${p.decision}${p.decided_at ? `, ${ago(p.decided_at)}` : ''}` : 'no answer'}{p.note && `. “${p.note}”`}</li>)}</ul></section>
+}
+/** Questions of agents stand above the rest: something is waiting to go on. */
+function Waiting({ a, asks, at, request }: { a: ReturnType<typeof useApprovals>; asks: ReturnType<typeof useAsks>; at: string | null; request: string | null }) {
+  const rows = (asks.data ?? []).filter((r) => r.id !== request)
+  return <>{request && <OneAsk key={request} id={request} />}{asks.error && <ErrorState error={asks.error} retry={() => asks.refetch()} />}{rows.length > 0 && <section className="mb-4"><h2 className="mb-2 text-sm">Your agents ask</h2><ul className="card divide-y divide-line overflow-hidden">{rows.map((r) => <AskCard key={r.id} r={r} />)}</ul></section>}{!(a.rows.length === 0 && !a.loading && !a.error && (rows.length || request)) && <ApprovalList a={a} at={at} />}</>
 }
 function ApprovalList({ a, at }: { a: ReturnType<typeof useApprovals>; at?: string | null }) {
   const [no, setNo] = useState<Approval | null>(null), [note, setNote] = useState(''); const noted = no?.kind === 'timesheet' || no?.kind === 'time_off' || no?.kind === 'workflow' || no?.kind === 'agreement', gone = at && !a.loading && !a.rows.some((r) => r.id === at) ? <Answered id={at} /> : null

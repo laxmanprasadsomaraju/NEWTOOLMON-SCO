@@ -1,5 +1,5 @@
 //! `keystead`: the API from a terminal, a script or an agent.
-mod agreements; mod automate; mod catalogue; mod charts; mod client; mod dashboards; mod duplicates; mod graph; mod import; mod mcp; mod show;
+mod agents; mod agreements; mod automate; mod catalogue; mod charts; mod client; mod dashboards; mod duplicates; mod graph; mod import; mod mcp; mod show;
 use clap::{Args, CommandFactory, Parser, Subcommand};
 use client::{Client, Fail, Res, Saved, usage};
 use keystead_core::tools::{self, Effect, TOOLS, encode};
@@ -61,6 +61,8 @@ enum Cmd {
         #[arg(long)] types: Option<String> },
     /// What is assigned to you, by when it is due
     MyWork,
+    /// Agents: helpers with limits of their own, what they did and what they ask
+    Agents { #[command(subcommand)] cmd: agents::Agents },
     /// Charts: which ones suit some data, what stands out in it, how they can look
     Charts { #[command(subcommand)] cmd: charts::Charts },
     /// Dashboards: read, make from a template or a definition, share
@@ -269,6 +271,7 @@ async fn run(cli: Cli) -> Res<()> {
                 print(&c.send(c.request(Method::PATCH, &path).json(&body)).await?, &[]);
             }
         },
+        Cmd::Agents { cmd } => agents::run(&c, cmd, cli.json).await?,
         Cmd::Charts { cmd } => charts::run(&c, cmd, cli.json).await?,
         Cmd::Catalogue { cmd } => catalogue::run(&c, cmd, cli.json).await?,
         Cmd::Graph { cmd } => graph::run(&c, cmd, cli.json).await?,

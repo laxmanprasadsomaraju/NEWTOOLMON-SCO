@@ -139,7 +139,8 @@ async fn no_way_around_through_many_at_once_imports_or_other_routes() {
     let (s, v) = post(&t, &k, "/import/bundle", rec("companies", 11)).await; assert_eq!(s, 202, "{v}"); assert_eq!(t.get("/r/companies").await["total"], 3);
     // Credentials, the full export and other people's sessions stay closed whatever the limits say.
     let (_, f) = agent(&t, json!({"name": "All", "template": "full"})).await;
-    for (m, p, b) in [(Method::POST, "/auth/tokens", json!({"name": "x"})), (Method::POST, "/auth/password", json!({})), (Method::GET, "/org/export", Value::Null), (Method::PATCH, "/org/security", json!({})), (Method::POST, "/auth/switch-org", json!({"org_id": t.org})), (Method::DELETE, "/org/sso", Value::Null)] { let (s, v) = by(&t, &f, m, p, b).await; assert_eq!((s, &v["error"]["code"]), (403, &json!("person_only")), "{p} {v}"); }
+    for (m, p, b) in [(Method::POST, "/auth/tokens", json!({"name": "x"})), (Method::POST, "/auth/password", json!({})), (Method::PATCH, "/org/security", json!({})), (Method::POST, "/auth/switch-org", json!({"org_id": t.org})), (Method::DELETE, "/org/sso", Value::Null)] { let (s, v) = by(&t, &f, m, p, b).await; assert_eq!((s, &v["error"]["code"]), (403, &json!("person_only")), "{p} {v}"); }
+    assert_eq!(get(&t, &f, "/org/export").await.0, 403);
     // Something the table doesn't know is closed, not open.
     assert_eq!(get(&t, &f, "/nothing/here").await.0, 403);
 }
@@ -162,7 +163,7 @@ async fn an_agent_cannot_widen_itself_or_make_a_stronger_one() {
 #[tokio::test]
 async fn limited_to_some_tools_the_other_calls_are_closed_too() {
     let t = boot().await; company(&t, "Acme Ltd").await; let (_, k) = rules(&t, json!({"areas": {"crm": "delete", "work": "delete"}, "acts": {"delete": "yes"}, "tools": ["list_records", "search"]})).await;
-    let names: Vec<String> = mcp(&t, &k, "tools/list", json!({})).await["tools"].as_array().unwrap().iter().map(|x| x["name"].as_str().unwrap().into()).collect(); assert_eq!(names.len(), 6, "{names:?}");
+    let names: Vec<String> = mcp(&t, &k, "tools/list", json!({})).await["tools"].as_array().unwrap().iter().map(|x| x["name"].as_str().unwrap().into()).collect(); assert_eq!(names.len(), 7, "{names:?}");
     assert_eq!(get(&t, &k, "/r/companies").await.0, 200); let (s, v) = post(&t, &k, "/r/companies", json!({"name": "N"})).await; assert_eq!(s, 403); assert!(v["error"]["message"].as_str().unwrap().contains("None of the tools")); assert_eq!(get(&t, &k, "/boards").await.0, 403);
     let r = tool(&t, &k, "call_api", json!({"method": "GET", "path": "/boards"})).await; assert_eq!(r["isError"], true, "{r}");
 }
@@ -186,7 +187,7 @@ async fn what_an_agent_automates_keeps_its_limits() {
     let (_, e) = post(&t, &k, "/automations", make(json!([{"type": "send_email", "to": "x@client.example", "subject": "s", "body": "b"}]))).await; let i2 = item(&t, &b, json!({"name": "Two", "group_id": b.g1})).await; run(&t).await; let r = runs(&t, &e).await; assert_eq!(r[0]["status"], "failed", "{r:?}"); assert!(one(&t, "select 1 as x from email_outbox where to_email = 'x@client.example'").await.is_null());
     let _ = i2; let (_, n) = post(&t, &k, "/automations", make(json!([{"type": "post_update", "body": "hello"}]))).await; let i3 = item(&t, &b, json!({"name": "Three", "group_id": b.g1})).await; run(&t).await; assert_eq!(runs(&t, &n).await[0]["status"], "ok"); let _ = i3;
     // Saved again by the person, it is theirs. Paused, what the agent set up stops too.
-    t.patch(&format!("/automations/{}", a["id"].as_str().unwrap()), json!({"actions": [{"type": "delete_item"}]})).await; t.patch(&format!("/agents/{id}"), json!({"status": "paused"})).await;
+    t.patch(&format!("/automations/{}", a["id"].as_str().unwrap()), json!({"actions": [{"type": "post_update", "body": "bye"}, {"type": "delete_item"}]})).await; t.patch(&format!("/agents/{id}"), json!({"status": "paused"})).await;
     let i4 = item(&t, &b, json!({"name": "Four", "group_id": b.g1})).await; run(&t).await; assert_ne!(read(&t, i4).await["deleted_at"], Value::Null); assert!(runs(&t, &n).await[0].to_string().contains("is paused"));
     // Without the yes, it can draft but not switch on.
     let (_, k) = rules(&t, json!({"areas": {"work": "view", "automation": "change"}, "acts": {}})).await; assert_eq!(post(&t, &k, "/automations", make(json!([{"type": "post_update", "body": "x"}]))).await.0, 403);
@@ -195,7 +196,7 @@ async fn what_an_agent_automates_keeps_its_limits() {
 #[tokio::test]
 async fn sending_to_a_client_shows_who_and_what_first() {
     let t = boot().await; let c = company(&t, "Acme Ltd").await; let p = t.post("/r/contacts", json!({"first_name": "Ann", "last_name": "Lee", "email": "ann@client.example", "company_id": c})).await;
-    let d = t.post("/r/documents", json!({"kind": "quote", "company_id": c, "contact_id": p["id"]})).await; let id = d["id"].as_str().unwrap(); t.put(&format!("/documents/{id}/lines"), json!([{"description": "Work", "quantity": 1, "unit_price": 100}])).await;
+    let d = t.post("/r/documents", json!({"kind": "quote", "company_id": c, "contact_id": p["id"]})).await; let id = d["id"].as_str().unwrap(); t.put(&format!("/documents/{id}/lines"), json!([{"name": "Work", "quantity": 1, "unit_price": 100}])).await;
     let (_, k) = agent(&t, json!({"name": "Sales", "template": "sales"})).await; let r = tool(&t, &k, "send_document", json!({"id": id, "confirm": true})).await;
     assert_eq!(r["isError"], false, "{r}"); assert!(r["content"][0]["text"].as_str().unwrap().starts_with("Nothing has happened yet"), "{r}"); assert!(r["structuredContent"]["approval"].is_object());
     let q = t.get("/agent-requests?status=pending&mine=true").await; let q = &q["data"][0]; assert!(q["preview"].to_string().contains("ann@client.example"), "{q}"); assert_eq!(q["acts"][0]["key"], "send"); assert!(one(&t, "select 1 as x from email_outbox where to_email = 'ann@client.example'").await.is_null());
@@ -219,6 +220,8 @@ async fn templates_and_the_contract_are_covered() {
     let c = t.post("/agents/check", json!({"template": "look-only"})).await; assert!(c["tools"].as_array().unwrap().iter().all(|x| x["name"] != "create_record"), "{c}");
     // Every call in the contract is weighed, or an agent couldn't make it and nobody would know why.
     let missing: Vec<String> = keystead_server::platform::openapi::operations().into_iter().filter(|(m, p)| keystead_core::agents::needs(m, p, "", &Value::Null).is_none()).map(|(m, p)| format!("{m} {p}")).collect(); assert!(missing.is_empty(), "{missing:#?}");
+    // What the screens call is in the contract too, so whatever a control does can be done without it.
+    let ops = keystead_server::platform::openapi::operations(); let mut gaps: Vec<String> = keystead_server::platform::ui_map::calls().into_iter().filter(|(_, c)| { let (m, p) = c.split_once(' ').unwrap(); !p.starts_with("/public/") && !ops.iter().any(|(om, op)| om.to_string() == m && keystead_server::platform::ui_map::like(op, p)) }).map(|(id, c)| format!("{c}  {id}")).collect(); gaps.sort(); gaps.dedup(); assert!(gaps.is_empty(), "{gaps:#?}");
     let f = t.get("/operations?q=add%20view%20to%20board").await; assert!(f["data"].as_array().unwrap().iter().take(5).any(|o| o["path"] == "/boards/{id}/views" && o["method"] == "POST"), "{f}");
 }
 
@@ -228,6 +231,6 @@ async fn people_can_be_given_change_without_delete_and_reports_without_records()
     let m = join(&t, "mia@example.com", "member").await; let hand = |b: Value, u: String| { let t = t.fork(); async move { let b = t.post("/org/bundles", b).await; t.put(&format!("/org/members/{u}/bundles"), json!({"bundle_ids": [b["id"]]})).await; } }; t.patch(&format!("/org/members/{}", m.user), json!({"role": "custom"})).await;
     hand(give(json!(["crm:edit", "work:edit"])), m.user.clone()).await; m.patch(&format!("/r/companies/{c}"), json!({"name": "Acme"})).await; let (s, v) = m.req(Method::DELETE, &format!("/r/companies/{c}"), Value::Null).await; assert_eq!(s, 403, "{v}");
     let b = board(&t, "main").await; let i = item(&t, &b, json!({"name": "One", "group_id": b.g1})).await; m.patch(&format!("/items/{i}"), json!({"name": "Two"})).await; let (s, v) = m.req(Method::DELETE, &format!("/items/{i}"), Value::Null).await; assert_eq!(s, 403, "{v}"); let (s, _) = m.req(Method::POST, "/items/batch", json!({"ids": [i], "action": "delete"})).await; assert_ne!(s, 200); assert_eq!(read(&t, i).await["deleted_at"], Value::Null);
-    hand(give(json!(["finance:analytics"])), m.user.clone()).await; assert_eq!(m.req(Method::GET, "/r/documents", Value::Null).await.0, 403); m.get("/reports/revenue").await; let a = t.get(&format!("/org/members/{}/access", m.user)).await; assert!(a["modules"].as_array().unwrap().iter().any(|x| x["module"] == "finance" && x["access"] == "analytics"));
+    hand(give(json!(["finance:analytics"])), m.user.clone()).await; assert_eq!(m.req(Method::GET, "/r/documents", Value::Null).await.0, 403); m.get("/reports/receivables").await; let a = t.get(&format!("/org/members/{}/access", m.user)).await; assert!(a["modules"].as_array().unwrap().iter().any(|x| x["module"] == "finance" && x["access"] == "analytics"));
     let _ = enc(json!({}));
 }

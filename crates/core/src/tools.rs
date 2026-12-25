@@ -416,8 +416,7 @@ mod tests {
             assert!(seen.insert(t.name), "duplicate {}", t.name); assert!(t.description.len() > 25, "{}", t.name);
             for seg in t.path.split('/').filter_map(|s| s.strip_prefix('{')) { let n = seg.trim_end_matches('}'); assert!(t.params.iter().any(|p| p.name == n && p.required), "{} path {n}", t.name); }
             if let Body::Arg(a) = t.body { assert!(t.params.iter().any(|p| p.name == a && p.required), "{} body {a}", t.name); }
-            assert_eq!(t.effect == Effect::Read, t.method == "GET" || matches!(t.name, "query_items" | "query_data" | "find_person" | "preview_erase" | "check_duplicates" | "preview_merge" | "preview_column" | "preview_model" | "drill_report" | "drill_data" | "check_dashboard" | "read_dashboard" | "preview_chart" | "suggest_charts" | "chart_findings"), "{}", t.name);
-            assert_eq!(t.effect == Effect::Read, t.method == "GET" || matches!(t.name, "query_items" | "query_data" | "find_person" | "preview_erase" | "check_duplicates" | "preview_merge" | "check_agent_limits"), "{}", t.name);
+            assert_eq!(t.effect == Effect::Read, t.method == "GET" || matches!(t.name, "query_items" | "query_data" | "find_person" | "preview_erase" | "check_duplicates" | "preview_merge" | "preview_column" | "preview_model" | "drill_report" | "drill_data" | "check_dashboard" | "read_dashboard" | "preview_chart" | "suggest_charts" | "chart_findings" | "check_agent_limits"), "{}", t.name);
             assert!(t.params.iter().all(|p| !p.help.starts_with('$')), "{}", t.name);
         }
         assert!(TOOLS.len() >= 45);

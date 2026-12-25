@@ -1,5 +1,5 @@
 //! People, collaboration and everything objects have in common: visibility, comments, notifications, sharing.
-pub mod access; pub mod account; pub mod calendar; pub mod takeaway; pub mod custom; pub mod delivery; pub mod docs; pub mod feed; mod guide; pub mod handover; pub mod limits; pub mod mail; pub mod notify; pub mod openapi; mod ui_map; pub mod org; pub mod richtext; pub mod share; pub mod updates;
+pub mod access; pub mod account; pub mod calendar; pub mod takeaway; pub mod custom; pub mod delivery; pub mod docs; pub mod feed; mod guide; pub mod handover; pub mod limits; pub mod mail; pub mod notify; pub mod openapi; pub mod ui_map; pub mod org; pub mod richtext; pub mod share; pub mod updates;
 
 use crate::{crud, ctx::{App, Tx, Who}, error::{Error, Result, not_found}, events::{self, Ev}, security};
 use axum::Router;

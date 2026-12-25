@@ -78,7 +78,7 @@ pub fn is_json(h: &HeaderMap) -> bool { h.get(header::CONTENT_TYPE).is_some_and(
 /// Puts a JSON answer into the format asked for and gives reads a version to compare.
 async fn deliver(res: Response, method: &Method, format: Format, stale: Option<String>) -> Result<Response> {
     let read = *method == Method::GET;
-    if !res.status().is_success() || !is_json(res.headers()) || res.headers().contains_key(header::CONTENT_DISPOSITION) || (!read && format == Format::Json) { return Ok(res); }
+    if res.status() == axum::http::StatusCode::ACCEPTED || !res.status().is_success() || !is_json(res.headers()) || res.headers().contains_key(header::CONTENT_DISPOSITION) || (!read && format == Format::Json) { return Ok(res); }
     let (mut parts, body) = res.into_parts();
     let bytes = to_bytes(body, usize::MAX).await.map_err(anyhow::Error::from)?;
     let v: Value = if format == Format::Json && !read { Value::Null } else { serde_json::from_slice(&bytes).map_err(anyhow::Error::from)? };

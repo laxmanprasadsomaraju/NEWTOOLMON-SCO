@@ -19,6 +19,9 @@ fn docs(c: &Catalogue) -> Vec<Doc> {
     for n in &c.notes { out.push(Doc { at: format!("note:{}", n.id), strong: n.title.iter().chain(&n.synonyms).cloned().collect(), weak: n.body.clone() }); }
     out
 }
+/// Verbs whose forms share no stem, as people ask about work and money. Asking for one finds the others.
+const FORMS: &[&[&str]] = &[&["win", "won"], &["lose", "lost"], &["sell", "sold"], &["buy", "bought"], &["pay", "paid"], &["owe", "owing"], &["spend", "spent"], &["send", "sent"], &["leave", "left"], &["give", "given"], &["write", "written"], &["begin", "began", "begun"], &["choose", "chosen"], &["person", "people"]];
+fn forms(q: &str) -> Vec<(String, &'static str)> { let low = q.to_lowercase(); low.split(|c: char| !c.is_alphanumeric()).flat_map(|w| FORMS.iter().filter(move |f| f.contains(&w)).flat_map(move |f| f.iter().filter(move |x| **x != w).map(move |x| (w.to_string(), *x)))).collect() }
 /// How one word of the question met one thing.
 #[derive(Clone, Copy, PartialEq, PartialOrd)] enum How { Text = 1, Near = 2, Name = 3 }
 struct Hit { score: f64, words: BTreeMap<String, How>, named: Option<String> }
@@ -27,13 +30,14 @@ pub struct Found { pub tables: Vec<(String, f64, Vec<String>, Vec<String>)>, pub
 
 pub async fn search(tx: &mut Tx, c: &Catalogue, q: &str) -> Result<Found> {
     let docs = docs(c); let rows: Vec<Value> = docs.iter().enumerate().map(|(i, d)| json!({"i": i, "s": d.strong.join(" | "), "w": d.weak})).collect();
+    let more = forms(q); let asked = more.iter().fold(q.to_string(), |a, (_, x)| format!("{a} {x}"));
     // Words that carry no meaning have no stem and drop out here.
     let hits: Vec<(String, i32, i32)> = sqlx::query_as("with word as materialized (select distinct on (stem) w, stem from (select w, (tsvector_to_array(to_tsvector('english', w)))[1] as stem, n from regexp_split_to_table(lower($1), '[^[:alnum:]]+') with ordinality as x(w, n) where length(w) > 1) y where stem is not null and w !~ '^[0-9]+$' order by stem, n limit 40),
         doc as materialized (select i, s, to_tsvector('english', s) as sv, to_tsvector('english', w) as wv from jsonb_to_recordset($2) as d(i int, s text, w text))
         select w.w, coalesce(d.i, -1), case when d.i is null then 0 when d.sv @@ (quote_literal(w.stem))::tsquery then 3 when d.wv @@ (quote_literal(w.stem))::tsquery then 1 else 2 end
-        from word w left join doc d on d.sv @@ (quote_literal(w.stem))::tsquery or d.wv @@ (quote_literal(w.stem))::tsquery or length(w.w) > 4 and word_similarity(w.w, d.s) >= 0.62").bind(q).bind(Value::Array(rows)).fetch_all(&mut *tx.c).await?;
+        from word w left join doc d on d.sv @@ (quote_literal(w.stem))::tsquery or d.wv @@ (quote_literal(w.stem))::tsquery or length(w.w) > 4 and word_similarity(w.w, d.s) >= 0.62").bind(&asked).bind(Value::Array(rows)).fetch_all(&mut *tx.c).await?;
     let mut df: HashMap<&str, (f64, bool)> = HashMap::new(); for (w, i, h) in &hits { let e = df.entry(w).or_default(); if *i >= 0 { e.0 += 1.0; e.1 |= *h != 2; } }
-    let n = docs.len().max(1) as f64; let low = format!(" {} ", q.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ")); let mut got: HashMap<usize, Hit> = HashMap::new();
+    let n = docs.len().max(1) as f64; let low = format!(" {} ", asked.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ")); let mut got: HashMap<usize, Hit> = HashMap::new();
     for (w, i, h) in hits.iter().filter(|h| h.1 >= 0) {
         let (count, exact) = df[w.as_str()]; if *h == 2 && exact { continue; } // a near miss only counts when nothing is spelled that way
         let how = match h { 3 => How::Name, 1 => How::Text, _ => How::Near }; let idf = (1.0 + n / count).ln(); let e = got.entry(*i as usize).or_insert(Hit { score: 0.0, words: BTreeMap::new(), named: None });
@@ -62,7 +66,7 @@ pub async fn search(tx: &mut Tx, c: &Catalogue, q: &str) -> Result<Found> {
     for m in metrics.iter().take(3) { if let Some(k) = m.0.strip_prefix("metric:").and_then(|k| c.metric(k)) && let Some(t) = c.tables.iter().find(|t| t.source.as_deref() == Some(&k.source)) { let s = m.1 * 0.6; let w = format!("“{}” is worked out from it", k.name); match out.iter_mut().find(|x| x.0 == t.at) { Some(x) => { x.1 += s * 0.5; x.2.push(w); } None => out.push((t.at.clone(), s, vec![w], vec![])) } } }
     out.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0))); let top = out.first().map_or(0.0, |t| t.1); out.retain(|t| t.1 >= top * 0.3);
     notes.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-    let words: BTreeSet<String> = hits.iter().filter(|h| h.1 >= 0).map(|h| h.0.clone()).collect(); let unmatched: BTreeSet<String> = hits.iter().filter(|h| h.1 < 0).map(|h| h.0.clone()).collect();
+    let words: BTreeSet<String> = hits.iter().filter(|h| h.1 >= 0).map(|h| h.0.clone()).collect(); let unmatched: BTreeSet<String> = hits.iter().filter(|h| h.1 < 0 && !more.iter().any(|(w, x)| *x == h.0 || *w == h.0 && words.contains(*x))).map(|h| h.0.clone()).collect();
     Ok(Found { tables: out, metrics, notes, words: words.into_iter().collect(), unmatched: unmatched.into_iter().collect() })
 }
 

@@ -180,6 +180,20 @@ Records and what connects them. Edges come from references, relation, record, pe
 `GET /graph/search?q&kinds&limit=1..100` → `{nodes,truncated}` · `GET /graph?kinds&limit` → the records that changed last with their connections, and `counts:[{type,label,count}]`
 A record you may not open looks exactly like one that doesn't exist: no node, no edge, no place in a count, and 404 as an end.
 
+### Context catalogue
+What the organisation's data is and means, worked out from what is there with the caller's rights. Needs read access to the ontology; writing needs write access to it, or to the board. References: `deals`, `deals.value`, `board:<id>`, `board:<id>.<column key>`, `type:<key>`, `metric:<key>`, `org`.
+`GET /context?detail=short|full` → `{organisation,everywhere,tables:[{ref,kind,name,row,about,about_from,also,source,place,url,rows,changed_at,owner,certified,weight,why,field_count|fields}],links,metrics:[{ref,key,name,about,definition,source,measure,filter,…}],words,rules,examples,can_edit}`. Fields: `{ref,key,name,type,meaning,choices,unit,links_to,worked_out,from,personal,askable,filled,lowest,highest,used_by}`. `filled` is a percentage. `personal` fields never show a range or values.
+`GET /context/table?ref` → one table with `fields`, `links`, `notes`, `metrics`, `filled_by`, `used_by` · `GET /context/lineage?ref` → `{filled_by,used_by,nodes,edges:[{from,to,how}]}`; automations only for people who manage
+`GET /context/find?q&limit&max_chars` → the few `tables`, `metrics`, `rules`, `examples` and `words` that fit a question, each with `why`, `not_understood`, and `text` for a prompt, no longer than `max_chars` (6000). The same question gives the same answer.
+`GET /context/gaps?ref&kind&limit` → `{total,kinds,tables,tables_described,data:[{kind,ref,name,worth,title,why,fix,draft?,note_id?}]}` · `GET /context/suggest?about` → `{body,because}`, 404 when the facts say nothing
+`GET|POST /context-notes {about?,kind:description|rule|caution|example|term,title?,body?,synonyms?,query?,owner_id?}`, `PATCH|DELETE /context-notes/{id}`. Descriptions of boards, columns, metrics and object types are kept where they always were. An example's `query` has to run. `origin` is `person`, `suggestion`, `import` or `agent`; the last two are `unconfirmed` until certified.
+`POST /context-notes/certify {about|id,certified?}` · `GET /context/history?about&note_id&limit` · `POST /context-history/{id}/restore`. A certificate is about the text as it was: a later change shows as `outdated`.
+`GET /context/export?format=markdown|json|csv|osi|dbt|openmetadata|atlas|unity&tables=used|all|<refs>&download` → `{format,name,mime,tables,content}`, or the file
+`POST /context/import {content,name?,format?,dry_run=true,stamp?,replace?:none|all|[n],choices?:{n:ref|skip},skip?:[n]}` → `{format,stamp,counts:{add,change,same,unclear,skip},rows:[{n,what,name,action,ref,here,now,then,why,candidates}],done?}`. Nothing is written without `dry_run:false`, and texts that differ stay unless named in `replace`. `stamp` from the preview gives 409 if something changed since. Certificates are never imported.
+
+### Evidence
+`evidence:true` on `POST /query`, and `?evidence=true` on `/metrics/{key}/value`, `/reports/{name}` and `/saved_reports/{id}/run`, adds `evidence:{id,fingerprint,title,definition,filters,filter,source,source_name,rows,as_of,fresh_at,timezone,currency,rules,records:{total,shown:[{id,title,url}],all},groups?:[{id,group,value,filter,rows}],recheck:{method,path,body}}`. It is worked out with the same question and rights as the figure. `id` names the question, `fingerprint` the answer: ask again with `recheck` to see whether it still holds. A built-in report names its `sources` instead of single records.
+
 
 ### Tasks and saved reports
 - `POST /query` with `source: "tasks"` covers every board the caller can open: `name board_id project_id status done overdue assignee due created_at updated_at created_by`.

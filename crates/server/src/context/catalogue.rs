@@ -107,7 +107,7 @@ impl Catalogue {
             }
             for (id, _, key, name, ty, s, required) in custom.iter().filter(|c| c.1 == r.key) { let mut f = column_field(&format!("{}.custom.{key}", r.key), &format!("custom.{key}"), name, ty, s); f.required = *required; f.id = Some(*id); f.custom = true; fields.push(f); }
             tables.push(Table { at: r.key.into(), kind: "business", name: r.label.into(), row: w.map_or_else(|| humanise(r.singular), |w| w.row.into()), about: w.map(|w| w.about.into()), about_from: w.map(|_| "built-in"), also: w.map(|w| w.also.iter().map(|s| s.to_string()).collect()).unwrap_or_default(),
-                source: Some(r.key.into()), place: Some(humanise(r.module.key())), url: list_url(r.key), fields, can_edit: writes, ..Default::default() });
+                source: Some(r.key.into()), place: Some(if r.module == Module::Crm { "Clients".into() } else { humanise(r.module.key()) }), url: list_url(r.key), fields, can_edit: writes, ..Default::default() });
         }
         if tx.who.can(Module::Work, Access::Read) { tables.push(tasks(writes)); links.push(Link { from: "tasks".into(), to: "projects".into(), name: "Project".into(), field: Some("project_id".into()), cardinality: "many_one".into(), about: None }); tables.push(people(writes)); }
         links.retain(|l| tables.iter().any(|t| t.at == l.to));
@@ -147,7 +147,7 @@ impl Catalogue {
     /// How much each thing matters, from who relies on it.
     fn weigh(&mut self) {
         let score = |u: &Use| match u.kind { "dashboard" if u.lead => 9, "dashboard" => 5, "goal" => 5, "metric" => 4, "report" => 3, "alert" => 2, _ => 1 };
-        let label = |k: &str, n: usize| match (k, n) { ("dashboard", 1) => "on a dashboard".into(), ("dashboard", n) => format!("on {n} dashboards"), (k, 1) => format!("used by a {k}"), (k, n) => format!("used by {n} {k}s") };
+        let label = |k: &str, n: usize| match (k, n) { ("dashboard", 1) => "on a dashboard".into(), ("dashboard", n) => format!("on {n} dashboards"), (k, 1) => format!("used by {} {k}", if k.starts_with('a') { "an" } else { "a" }), (k, n) => format!("used by {n} {k}s") };
         let why = |us: &[&Use]| { let mut out: List = vec![]; if let Some(u) = us.iter().find(|u| u.lead) { out.push(format!("on “{}”, which leads the organisation's figures", u.name)); }
             for k in ["dashboard", "metric", "goal", "report", "alert", "automation", "form"] { let n = us.iter().filter(|u| u.kind == k).count(); if n > 0 { out.push(label(k, n)); } } out };
         let top = |s: i64| (100.0 * (1.0 - (-(s as f64) / 25.0).exp())).round() as i64;

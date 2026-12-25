@@ -241,6 +241,25 @@
       ]
     },
     {
+      "id": "ui-context",
+      "name": "Context page",
+      "depends_on": [
+        "context-catalogue",
+        "ui-kit-platform"
+      ],
+      "code": [
+        "apps/web/src/components/context",
+        "apps/web/src/lib/context.ts",
+        "apps/web/src/app/(app)/(main)/context"
+      ],
+      "routes": [],
+      "tables": [],
+      "tests": [
+        "apps/web/src/lib/context.test.ts",
+        "apps/web/e2e/context.cjs"
+      ]
+    },
+    {
       "id": "ui-custom-fields",
       "name": "Custom field inputs and definitions",
       "depends_on": [

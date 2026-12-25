@@ -171,6 +171,7 @@ done = Whether it has been done
 [projects] A piece of work with a start, an end and a budget | Ties together its board, team, time, money and client | jobs, engagements, matters, cases
 board_id = The board its tasks are on
 status = Planned, active, on hold, completed or cancelled
+status_id = The status in the organisation's own words; each one counts as one of the five fixed ones
 health = Whether it is on track, at risk or off track
 billing = How it is paid: by time, at a fixed price, from a retainer, or not at all
 budget_amount = The most it should cost or be billed, before tax
@@ -428,3 +429,6 @@ authority_told_at = When the authority was told
 people_told_at = When the people were told
 actions = What was done
 [suppressions] An address that must not get messages | People who don't want mail |
+
+[project_statuses] A status a project can have, in the organisation's own words | Lets every team name its steps while reports still know what is planned, active or done | statuses of projects
+counts_as = Which of the five fixed statuses it stands for in reports

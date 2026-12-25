@@ -91,6 +91,7 @@ async fn a_question_finds_what_matters() {
     let v = t.get("/context/find?q=how%20much%20is%20the%20open%20fee%20on%20site%20work").await; assert_eq!(v["tables"][0]["ref"], b.as_str(), "{v}"); assert_eq!(v["metrics"][0]["key"], "fees_open"); assert!(!v["tables"][0]["why"].as_array().unwrap().is_empty());
     assert!(v["rules"].to_string().contains("leave out tax") && v["examples"].to_string().contains("open fees")); assert!(v["tables"].as_array().unwrap().len() <= 4);
     assert_eq!(v["tables"], t.get("/context/find?q=how%20much%20is%20the%20open%20fee%20on%20site%20work").await["tables"], "the same question, the same answer");
+    let v = t.get("/context/find?q=how%20many%20deals%20did%20we%20win").await; assert_eq!((&v["metrics"][0]["key"], &v["not_understood"]), (&json!("won_deals"), &json!([])), "{v}");
     assert!(t.get("/context/find?q=runway").await["words"].to_string().contains("Burn")); let small = t.get("/context/find?q=fee&max_chars=1500").await; assert!(small["text"].as_str().unwrap().chars().count() <= 1500, "the text for a prompt keeps to its size");
     t.fails(Method::GET, "/context/find?q=%20", Value::Null, 422).await;
 }

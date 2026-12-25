@@ -16,7 +16,7 @@ pub struct Doc {
     pub id: Uuid, pub kind: String, pub number: Option<String>, pub title: Option<String>, pub status: String,
     pub company_id: Option<Uuid>, pub contact_id: Option<Uuid>, pub project_id: Option<Uuid>, pub deal_id: Option<Uuid>, pub source_id: Option<Uuid>,
     pub issue_date: NaiveDate, pub due_date: Option<NaiveDate>, pub currency: String, pub fx_rate: Decimal, pub discount_pct: Decimal,
-    pub subtotal: Decimal, pub total: Decimal, pub paid_total: Decimal, pub balance: Decimal, pub hours_total: Decimal, pub owner_id: Option<Uuid>, pub allow_over: bool,
+    pub subtotal: Decimal, pub total: Decimal, pub paid_total: Decimal, pub balance: Decimal, pub hours_total: Decimal, pub owner_id: Option<Uuid>, pub allow_over: bool, pub client_order_id: Option<Uuid>,
 }
 impl Doc {
     pub fn name(&self) -> String { self.number.clone().or_else(|| self.title.clone()).unwrap_or_else(|| format!("draft {}", noun(&self.kind))) }
@@ -61,7 +61,8 @@ pub fn allowed(kind: &str, from: &str, to: &str) -> bool {
 pub async fn before_write(tx: &mut Tx, b: &mut Body, old: Option<&Value>) -> Result<()> {
     currency(b, "currency")?; range(b, "discount_pct", 0, 100)?;
     if b.get("fx_rate").and_then(dec).is_some_and(|d| d <= Decimal::ZERO) { return field("fx_rate", "The exchange rate must be above zero"); }
-    match old { None => create(tx, b).await, Some(o) => change(tx, b, o).await }
+    match old { None => create(tx, b).await?, Some(o) => change(tx, b, o).await? }
+    super::orders::on_document(tx, b, old).await
 }
 
 type Parent = Option<(Option<Uuid>, Option<Uuid>, Option<String>)>;
@@ -157,6 +158,7 @@ async fn transition(tx: &mut Tx, d: &Doc, to: &str, b: &mut Body, old: &Value) -
             ready(tx, d, b, old).await?; let over = limits(tx, d, b, old).await?;
             if d.status == "draft" && over.iter().any(|x| x.project.cap.cap_then == "approval") { return Err(Error::Conflict("This goes over an agreed maximum, so somebody has to approve it first".into())); }
             b.insert("sent_at".into(), json!(Utc::now())); super::designs::keep(tx, d).await?;
+            sqlx::query("update documents d set kept_order = (select number from client_orders o where o.id = d.client_order_id) where id = $1").bind(d.id).execute(&mut *tx.c).await?;
         }
         "accepted" => {
             b.insert("accepted_at".into(), json!(Utc::now()));
@@ -166,7 +168,7 @@ async fn transition(tx: &mut Tx, d: &Doc, to: &str, b: &mut Body, old: &Value) -
             if let Some(x) = derived(tx, d.id).await? { return Err(Error::Conflict(format!("{x} is already based on this document"))); }
             if d.paid_total != Decimal::ZERO { return Err(Error::Conflict("Remove its payments first".into())); }
             for k in ["sent_at", "accepted_at", "accepted_by_name", "approved_by"] { b.insert(k.into(), Value::Null); }
-            sqlx::query("update documents set kept_design = null where id = $1").bind(d.id).execute(&mut *tx.c).await?;
+            sqlx::query("update documents set kept_design = null, kept_order = null where id = $1").bind(d.id).execute(&mut *tx.c).await?;
         }
         "void" => {
             if let Some(x) = derived(tx, d.id).await? { return Err(Error::Conflict(format!("Void {x} first, because it is based on this document"))); }
@@ -183,8 +185,10 @@ async fn transition(tx: &mut Tx, d: &Doc, to: &str, b: &mut Body, old: &Value) -
     Ok(())
 }
 
-/// Agreed maximums, which hold for every way an invoice can go out.
-async fn limits(tx: &mut Tx, d: &Doc, b: &Body, old: &Value) -> Result<Vec<super::caps::Excess>> { super::caps::check(tx, d, after(b, Some(old), "allow_over") == &Value::Bool(true)).await }
+/// Agreed maximums, plans and orders, which hold for every way an invoice can go out.
+async fn limits(tx: &mut Tx, d: &Doc, b: &Body, old: &Value) -> Result<Vec<super::caps::Excess>> {
+    let allowed = after(b, Some(old), "allow_over") == &Value::Bool(true); super::plan::check(tx, d).await?; super::orders::check(tx, d, allowed).await?; super::caps::check(tx, d, allowed).await
+}
 
 /// What a document needs before anyone else may rely on it.
 async fn ready(tx: &mut Tx, d: &Doc, b: &mut Body, old: &Value) -> Result<()> {

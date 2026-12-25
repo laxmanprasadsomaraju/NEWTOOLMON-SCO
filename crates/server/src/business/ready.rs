@@ -16,10 +16,10 @@ pub fn routes() -> Router<App> { Router::new().route("/invoices/ready", get(read
 #[derive(Default, Deserialize)] #[serde(default)] struct Q { /** Work up to this day; today when left out. */ to: Option<NaiveDate>, project_id: Option<Uuid> }
 async fn ready_h(ctx: Ctx, Query(q): Query<Q>) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; Ok(Json(ready(&mut tx, q.to, q.project_id).await?)) }
 
-#[derive(Deserialize)] struct Draft { project_id: Uuid, to: Option<NaiveDate>, group_by: Option<String>, design_id: Option<Uuid>, over_cap: Option<caps::Over> }
+#[derive(Deserialize)] struct Draft { project_id: Uuid, to: Option<NaiveDate>, group_by: Option<String>, design_id: Option<Uuid>, over_cap: Option<caps::Over>, part_ids: Option<Vec<Uuid>> }
 async fn draft_h(ctx: Ctx, Json(b): Json<Draft>) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?; let to = b.to.unwrap_or(org(&mut tx).await?.today);
-    let v = billing::from_work(&mut tx, &billing::Work { project_id: Some(b.project_id), to: Some(to), group_by: b.group_by, design_id: b.design_id, include_expenses: true, over_cap: b.over_cap, ready: true, ..Default::default() }).await?;
+    let v = billing::from_work(&mut tx, &billing::Work { project_id: Some(b.project_id), to: Some(to), group_by: b.group_by, design_id: b.design_id, include_expenses: true, over_cap: b.over_cap, part_ids: b.part_ids, ready: true, ..Default::default() }).await?;
     tx.commit().await?; Ok(Json(v))
 }
 
@@ -47,7 +47,7 @@ pub async fn ready(tx: &mut Tx, to: Option<NaiveDate>, project: Option<Uuid>) ->
     for (id, name, number, billing, status, company, client, manager, manager_name, currency) in heads {
         let mut blocked: Vec<Value> = vec![]; let mut stop: Option<String> = None;
         let mut mine: Vec<Entry> = hours.iter().filter(|e| e.project_id == id && billing == "time_materials").cloned().collect(); let mut costs: Vec<Spent> = spent.iter().filter(|e| e.project_id == id).cloned().collect();
-        let price = if billing == "fixed" { fixed::of(tx, id).await? } else { Default::default() };
+        let mut price = if billing == "fixed" { fixed::of(tx, id).await? } else { Default::default() };
         let rate = fx(tx, Some(&currency), o.today).await?;
         if company.is_none() { stop = Some("Choose a client for this project first".into()); blocked.push(json!({"reason": "no_client", "text": "The project has no client to invoice", "url": format!("/projects/{id}")})); }
         if rate.is_none() { stop = stop.or(Some(format!("Add an exchange rate for {currency} first"))); blocked.push(json!({"reason": "no_rate", "text": format!("There is no exchange rate for {currency}"), "url": "/products?tab=fx"})); }
@@ -58,9 +58,11 @@ pub async fn ready(tx: &mut Tx, to: Option<NaiveDate>, project: Option<Uuid>) ->
             blocked.push(json!({"reason": why, "text": text, "minutes": who.iter().map(|w| w.4).sum::<i64>(), "since": first, "people": who.iter().map(|w| json!({"user_id": w.1, "name": w.2, "minutes": w.4, "since": w.5})).collect::<Vec<_>>(), "url": url}));
         } }
         if billing != "retainer" { for (_, s, n, amount) in waiting.iter().filter(|w| w.0 == id) { let mut b = json!({"reason": if s == "submitted" { "expense_waiting" } else { "expense_draft" }, "text": if s == "submitted" { "Expenses waiting for approval" } else { "Expenses not submitted yet" }, "count": n, "url": "/expenses"}); if money { b["amount"] = json!(amount); b["currency"] = json!(o.base); } blocked.push(b); } }
+        for p in price.later.iter().filter(|p| p.part_id.is_some()) { let mut b = json!({"reason": "part_open", "text": format!("{} can be invoiced {}", p.name, p.when.as_deref().unwrap_or_default()), "part_id": p.part_id, "url": format!("/projects/{id}?tab=budget")}); if money { b["amount"] = json!(p.amount); b["currency"] = json!(currency); } blocked.push(b); }
+        price.later.retain(|p| p.part_id.is_none());
         if money { for p in &price.later { blocked.push(json!({"reason": if p.phase_id.is_some() { "phase_open" } else { "project_open" }, "text": if p.phase_id.is_some() { format!("{} isn’t completed yet", p.name) } else { format!("{} can be invoiced when the project is completed", p.name) }, "phase_id": p.phase_id, "amount": p.amount, "currency": currency, "url": format!("/projects/{id}")})); } }
         else { for p in price.later.iter().filter(|p| p.phase_id.is_some()) { blocked.push(json!({"reason": "phase_open", "text": format!("{} isn’t completed yet", p.name), "phase_id": p.phase_id, "url": format!("/projects/{id}")})); } }
-        if billing == "fixed" && price.agreed.is_none() && price.ready.is_empty() && price.later.is_empty() { blocked.push(json!({"reason": "no_agreed_price", "text": "No price is set for this project or its phases", "url": format!("/projects/{id}")})); }
+        if billing == "fixed" && price.agreed.is_none() && price.ready.is_empty() && price.later.is_empty() && price.plan.iter().all(|s| s.worth.is_none()) { blocked.push(json!({"reason": "no_agreed_price", "text": "No price is set for this project or its phases", "url": format!("/projects/{id}")})); }
 
         let otherwise = rate.unwrap_or(Decimal::ONE); let rates = Rates::of(tx, &currency, otherwise, mine.iter().map(|e| e.first).chain(costs.iter().map(|e| e.date))).await?;
         let worth = caps::worth;
@@ -80,7 +82,7 @@ pub async fn ready(tx: &mut Tx, to: Option<NaiveDate>, project: Option<Uuid>) ->
         if !any && blocked.iter().all(|b| matches!(b["reason"].as_str(), Some("no_client" | "no_rate" | "no_agreed_price"))) && mine_drafts.is_empty() && project.is_none() { continue; }
         if stop.is_none() && any { sum += money::to_base(amount, otherwise).unwrap_or(amount); minutes += worked; }
         let mut row = json!({"project_id": id, "name": name, "number": number, "billing": billing, "status": status, "company_id": company, "company_name": client, "manager_id": manager, "manager_name": manager_name, "currency": currency,
-            "ready": {"any": any, "minutes": worked, "people": people, "expenses": costs.len(), "parts": price.ready.iter().map(|p| if money { json!({"phase_id": p.phase_id, "name": p.name, "amount": p.amount}) } else { json!({"phase_id": p.phase_id, "name": p.name}) }).collect::<Vec<_>>(), "from": mine.iter().map(|e| e.first).chain(costs.iter().map(|e| e.date)).min(), "to": mine.iter().map(|e| e.first).chain(costs.iter().map(|e| e.date)).max()},
+            "ready": {"any": any, "minutes": worked, "people": people, "expenses": costs.len(), "parts": price.ready.iter().map(|p| if money { json!({"phase_id": p.phase_id, "part_id": p.part_id, "name": p.name, "amount": p.amount}) } else { json!({"phase_id": p.phase_id, "part_id": p.part_id, "name": p.name}) }).collect::<Vec<_>>(), "from": mine.iter().map(|e| e.first).chain(costs.iter().map(|e| e.date)).min(), "to": mine.iter().map(|e| e.first).chain(costs.iter().map(|e| e.date)).max()},
             "blocked": blocked, "drafts": mine_drafts, "can_draft": can && any && stop.is_none(), "why_not": stop.or((!any).then(|| "Nothing is ready yet".to_string()))});
         if money { let r = &mut row["ready"]; r["hours_amount"] = json!(of_hours); r["expenses_amount"] = json!(of_costs); r["parts_amount"] = json!(of_parts); r["amount"] = json!(amount); r["amount_base"] = json!(money::to_base(amount, otherwise)); row["agreed"] = json!(price.agreed); row["invoiced"] = if billing == "fixed" { json!(price.invoiced) } else { Value::Null }; }
         out.push(row);

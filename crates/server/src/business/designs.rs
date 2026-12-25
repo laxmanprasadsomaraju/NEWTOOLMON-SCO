@@ -167,6 +167,7 @@ pub async fn bill(tx: &mut Tx, app: &App, d: &Doc, x: &Design) -> Result<(lib::B
     let mut facts = vec![(st.w("date"), st.date(&doc["issue_date"]))];
     if d.kind != "credit_note" { facts.push((st.w(if d.kind == "quote" { "valid_until" } else { "due" }), st.date(&doc["due_date"]))); }
     if on("reference") { facts.push((st.w("reference"), text(&doc["reference"]))); }
+    facts.push((st.w("client_order"), order_number(tx, d.id).await?));
     if on("project") { facts.push((st.w("project"), project)); }
     if on("hours_total") && !d.hours_total.is_zero() { facts.push((st.w("hours_total"), Some(st.number(d.hours_total, None)))); }
     let tax_no = |v: &Value| text(v).filter(|_| on("tax_numbers")).map(|n| format!("{} {n}", st.w("tax_number")));
@@ -184,6 +185,8 @@ pub async fn bill(tx: &mut Tx, app: &App, d: &Doc, x: &Design) -> Result<(lib::B
     let footer = Some(s.footer.as_deref().filter(|f| !f.trim().is_empty()).map(&mut fill).unwrap_or_else(|| [Some(heading.clone()), Some(brand.name.clone())].into_iter().flatten().collect::<Vec<_>>().join(" · ")));
     Ok((lib::Bill { layout: s.layout, language: st.lang.clone(), paper: s.paper, size: s.size.unwrap_or(10.0), show_logo: on("logo"), watermark: state.clone(), state, heading, from: us, to: them, facts: facts.into_iter().filter_map(|(k, v)| Some((k, v?))).collect(), title: text(&doc["title"]), intro: text(&doc["intro"]), before, after, lines, sums, notes, annexes, images, footer }, brand))
 }
+/// The client's own order number: as it was when this went out. Always shown, because clients pay by it.
+pub async fn order_number(tx: &mut Tx, doc: Uuid) -> Result<Option<String>> { Ok(sqlx::query_scalar("select coalesce(d.kept_order, o.number) from documents d join client_orders o on o.id = d.client_order_id where d.id = $1").bind(doc).fetch_optional(&mut *tx.c).await?.flatten()) }
 /// The hours billed on this document, as a page of its own.
 async fn hours(tx: &mut Tx, d: &Doc, s: &Settings, st: &Style, people: bool) -> Result<Option<lib::Table>> {
     let each = match s.hours.as_deref() { Some("entries") => true, Some("people") if people => false, _ => return Ok(None) };

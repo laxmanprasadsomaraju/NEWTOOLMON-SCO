@@ -253,6 +253,7 @@ approved_by = Who approved it
 accepted_at = When the client accepted it
 accepted_by_name = Who accepted it for the client
 last_reminded_at = When a reminder was last sent
+client_order_id = The client's order it draws from
 allow_over = Whether somebody decided that it may go over an agreed maximum or a client's order
 [document_lines] A line on a quote, invoice or bill | What is sold or bought: how much of it, at what price | line items, positions
 section = Heading it stands under
@@ -268,6 +269,7 @@ tax_amount < document_lines.amount document_lines.tax_rate = Tax on it
 optional = Whether the client may leave it out
 selected = Whether the client chose it; optional lines that weren't chosen don't count
 supplier_id = Who it is bought from
+billing_part_id = The part of the billing plan this line bills
 source_line_id = The line it was copied from
 [payments] Money received for an invoice or paid on a bill | Settles invoices and bills | receipts, transactions
 amount = How much, in the currency of the document
@@ -302,6 +304,30 @@ rate = What one unit of it is worth in the organisation's currency
 [rates] One price on a rate card | The hourly price for a role, person or kind of work | hourly rates
 rate_card_id = The rate card it is on
 hourly = Price of an hour
+[client_orders] An order a client sent with a number, an amount and a period | Invoices draw from it and carry its number; what was drawn is worked out from them | purchase order from a client, PO, call-off, drawdown
+company_id = The client who sent it
+number = The client's own number for it
+title = What it is for
+amount = What may be invoiced under it, before tax
+currency = The currency of the amount
+start_date = The first day an invoice may draw from it
+end_date = The last day an invoice may draw from it
+status = Whether invoices can still draw from it
+project_ids = The projects it is for; none means all of this client's
+owner_id = Who is told when it runs low or ends
+levels = The percentages used at which its owner is told
+warn_days = How many days before its end its owner is told
+
+[billing_parts] One part of an agreed price and when it can be invoiced | Splits a fixed price into deposits, milestones and dates; each part is invoiced once | milestones, instalments, payment schedule
+project_id = The project whose price it is part of
+name = What stands on the invoice for it
+position = Its place in the plan
+amount = What it comes to before tax, when it isn't a percentage
+percent = Its share of the agreed price, when it isn't an amount
+phase_id = The phase that has to be completed first
+due_on = The day from which it can be invoiced
+reached_on = The day somebody said it was reached
+
 [retainers] An agreement to deliver hours for a fixed amount each period | Regular income and the hours owed for it | subscriptions, monthly contracts, support contracts, recurring revenue
 period = How long one period is
 hours = Hours included in each period

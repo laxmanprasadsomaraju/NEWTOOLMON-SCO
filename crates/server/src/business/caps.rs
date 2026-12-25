@@ -123,16 +123,16 @@ pub async fn check(tx: &mut Tx, d: &Doc, allowed: bool) -> Result<Vec<Excess>> {
 }
 
 pub fn may_change(tx: &Tx) -> Result<()> { if tx.who.manages() || tx.who.can(Module::Finance, Access::Write) || tx.who.system { Ok(()) } else { Err(Error::Forbidden("Changing an agreed maximum needs access to finance".into())) } }
-pub fn levels(b: &mut Body) -> Result<()> {
-    let Some(v) = b.get("cap_levels") else { return Ok(()) };
-    let mut l: Vec<i64> = match v { Value::Null => vec![], Value::Array(a) if a.iter().all(|x| x.as_i64().is_some_and(|n| (1..=500).contains(&n))) && a.len() <= 10 => a.iter().filter_map(Value::as_i64).collect(), _ => return field("cap_levels", "Give up to 10 percentages from 1 to 500, such as [75, 90, 100]") };
-    l.sort(); l.dedup(); b.insert("cap_levels".into(), json!(l)); Ok(())
+pub fn levels(b: &mut Body, key: &str) -> Result<()> {
+    let Some(v) = b.get(key) else { return Ok(()) };
+    let mut l: Vec<i64> = match v { Value::Null => vec![], Value::Array(a) if a.iter().all(|x| x.as_i64().is_some_and(|n| (1..=500).contains(&n))) && a.len() <= 10 => a.iter().filter_map(Value::as_i64).collect(), _ => return field(key, "Give up to 10 percentages from 1 to 500, such as [75, 90, 100]") };
+    l.sort(); l.dedup(); b.insert(key.into(), json!(l)); Ok(())
 }
 /// Rules for the fields on a project or phase.
 pub fn before_write(tx: &Tx, b: &mut Body, old: Option<&Value>) -> Result<()> {
     if old.is_none() { b.retain(|k, v| !(k == "cap_then" && v.is_null())); }
     if ["cap_amount", "cap_then", "cap_expenses"].iter().any(|k| changes(b, old, k)) { may_change(tx)?; }
-    range(b, "cap_amount", 0, 999_999_999_999)?; levels(b)?;
+    range(b, "cap_amount", 0, 999_999_999_999)?; levels(b, "cap_levels")?;
     // Somebody new to the levels hears of them from the start.
     if changes(b, old, "cap_amount") || changes(b, old, "cap_levels") { b.insert("cap_told".into(), json!(0)); }
     Ok(())

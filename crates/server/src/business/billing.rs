@@ -13,7 +13,7 @@ use uuid::Uuid;
 pub fn routes() -> Router<App> { Router::new().route("/invoices/from-work", post(from_work_h)) }
 
 #[derive(Default, Deserialize)]
-pub struct Work { /** One project, or several of the same client. */ #[serde(default)] pub project_id: Option<Uuid>, #[serde(default)] pub project_ids: Vec<Uuid>, #[serde(default)] pub design_id: Option<Uuid>, pub from: Option<NaiveDate>, pub to: Option<NaiveDate>, #[serde(default)] pub group_by: Option<String>, #[serde(default)] pub include_expenses: bool, /** Only what is approved and priced, with the finished parts of a fixed price; see [`super::ready`]. */ #[serde(skip)] pub ready: bool, /** What to do with work past an agreed maximum; see [`super::caps`]. */ #[serde(default)] pub over_cap: Option<caps::Over> }
+pub struct Work { /** One project, or several of the same client. */ #[serde(default)] pub project_id: Option<Uuid>, #[serde(default)] pub project_ids: Vec<Uuid>, #[serde(default)] pub design_id: Option<Uuid>, pub from: Option<NaiveDate>, pub to: Option<NaiveDate>, #[serde(default)] pub group_by: Option<String>, #[serde(default)] pub include_expenses: bool, /** Only what is approved and priced, with the finished parts of a fixed price; see [`super::ready`]. */ #[serde(skip)] pub ready: bool, /** What to do with work past an agreed maximum; see [`super::caps`]. */ #[serde(default)] pub over_cap: Option<caps::Over>, /** Only these parts of the billing plan, and nothing else. */ #[serde(skip)] pub part_ids: Option<Vec<Uuid>> }
 async fn from_work_h(ctx: Ctx, Json(b): Json<Work>) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; let v = from_work(&mut tx, &b).await?; tx.commit().await?; Ok(Json(v)) }
 
 #[derive(Clone, sqlx::FromRow)]
@@ -84,6 +84,10 @@ pub async fn from_work(tx: &mut Tx, b: &Work) -> Result<Value> {
     let mut parts = vec![];
     if b.ready { for p in &projects { if p.3 != "time_materials" { entries.retain(|e| e.project_id != p.0); }
     if p.3 == "fixed" { parts.push((p.0, fixed::of(tx, p.0).await?.ready)); } } }
+    if let Some(only) = &b.part_ids {
+        entries.clear(); expenses.clear(); for p in &mut parts { p.1.retain(|x| x.part_id.is_some_and(|x| only.contains(&x))); }
+        if parts.iter().flat_map(|p| &p.1).count() != only.iter().collect::<std::collections::BTreeSet<_>>().len() { return Err(Error::Conflict("Part of this isn’t reached yet, or it is on an invoice already. Look at the plan again.".into())); }
+    }
     let mut caps = BTreeMap::new(); for p in &projects { if let Some(c) = caps::of(tx, p.0, true, None).await? { caps.insert(p.0, c); } }
     let how = |c: &caps::Capped| b.over_cap.unwrap_or(c.usual());
     for c in caps.values() {
@@ -109,7 +113,7 @@ pub async fn from_work(tx: &mut Tx, b: &Work) -> Result<Value> {
     let many = projects.len() > 1; let mut position = 0;
     for (pid, project, ..) in &projects {
         let put = |n: New| New { section: if many { Some(project.clone()) } else { n.section }, project_id: many.then_some(*pid), tax_rate: tax, ..n };
-        for p in parts.iter().filter(|p| p.0 == *pid).flat_map(|p| &p.1) { position += 1; insert_line(tx, made, position, &put(New { name: p.name.clone(), quantity: Decimal::ONE, unit: "pc".into(), unit_price: p.amount, phase_id: p.phase_id, ..Default::default() })).await?; }
+        for p in parts.iter().filter(|p| p.0 == *pid).flat_map(|p| &p.1) { position += 1; insert_line(tx, made, position, &put(New { name: p.name.clone(), quantity: Decimal::ONE, unit: "pc".into(), unit_price: p.amount, phase_id: p.phase_id, billing_part_id: p.part_id, ..Default::default() })).await?; }
         let cap = caps.get(pid); let hours = hour_lines(entries.iter().filter(|e| e.project_id == *pid), &rates, cap.is_some_and(|c| !c.phases.is_empty()));
         let off = match cap.filter(|c| how(c) == caps::Over::Deduct).zip(there.get(pid)) { Some((c, t)) => { let costs: Vec<New> = expenses.iter().filter(|e| c.cap.cap_expenses && e.project_id == *pid).map(|e| spent_line(e, &rates)).collect(); caps::taken_off(c, &hours.iter().map(|h| &h.0).chain(&costs).collect::<Vec<_>>(), t) } None => vec![] };
         for (line, on) in hours {
@@ -122,6 +126,6 @@ pub async fn from_work(tx: &mut Tx, b: &Work) -> Result<Value> {
         }
         for n in off { position += 1; insert_line(tx, made, position, &put(n)).await?; }
     }
-    lines::recalc(tx, made, true).await?;
+    lines::recalc(tx, made, true).await?; super::orders::attach(tx, made).await?;
     crud::fetch(tx, crud::resource("documents")?, made).await
 }

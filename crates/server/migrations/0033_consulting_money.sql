@@ -6,19 +6,44 @@ alter table project_phases add column cap_amount numeric(14,2) check (cap_amount
 alter table documents add column allow_over boolean not null default false;
 -- On an invoice for several projects each line says which one it bills.
 alter table document_lines add column project_id uuid references projects on delete set null; create index on document_lines (project_id) where project_id is not null; create index on document_lines (source_line_id) where source_line_id is not null;
+-- ───────────── a price paid in parts ─────────────
+-- A part is an amount, or a percentage of the agreed price. It can be invoiced once its phase is done, its day has come, or somebody says so.
+create table billing_parts (project_id uuid not null references projects on delete cascade, name text not null, position double precision not null default 0, amount numeric(14,2) check (amount > 0), percent numeric(7,4) check (percent > 0 and percent <= 100),
+  phase_id uuid references project_phases on delete set null, due_on date, reached_on date, check (num_nonnulls(amount, percent) = 1), check (num_nonnulls(phase_id, due_on) <= 1));
+select std('billing_parts'); create index on billing_parts (project_id); create index on billing_parts (phase_id) where phase_id is not null;
+create policy reach on billing_parts as restrictive using (not (select limited()) or exists (select 1 from projects p where p.id = project_id));
+alter table document_lines add column billing_part_id uuid references billing_parts on delete set null; create index on document_lines (billing_part_id) where billing_part_id is not null;
+
+-- ───────────── orders clients send us ─────────────
+create table client_orders (company_id uuid not null references companies on delete cascade, number text not null, title text, amount numeric(14,2) not null check (amount >= 0), currency text, start_date date, end_date date, status text not null default 'active' check (status in ('active','closed')),
+  project_ids uuid[] not null default '{}', owner_id uuid references users on delete set null, levels jsonb not null default '[80, 100]', warn_days int not null default 30 check (warn_days between 0 and 365), note text, told int not null default 0, told_end date, checked_at timestamptz, check (end_date >= start_date));
+select std('client_orders'); create index on client_orders (company_id); create index on client_orders (owner_id) where owner_id is not null;
+create unique index on client_orders (org_id, company_id, lower(number)) where deleted_at is null;
+create policy reach on client_orders as restrictive using (not (select limited()) or company_id = any((select ids('app.clients'))::uuid[]) or project_ids && ((select ids('app.projects'))::uuid[]) or created_by = cur_user());
+-- The number stays on an invoice as it was when it went out.
+alter table documents add column client_order_id uuid references client_orders on delete set null, add column kept_order text; create index on documents (client_order_id) where client_order_id is not null;
+-- What was taken from an order: net and signed, in the order's currency. Everybody who may use the order gets the whole sum.
+create function order_drawn(o uuid) returns table (document_id uuid, issued boolean, net numeric) language plpgsql stable as $$
+#variable_conflict use_column
+declare reach text := coalesce(current_setting('app.reach', true), ''); begin perform set_config('app.reach', '', true); return query
+  select d.id, d.status not in ('draft','pending_approval','approved'), round((case when d.kind = 'credit_note' then -1 else 1 end) * case when d.currency = coalesce(x.currency, g.base_currency) then d.subtotal else d.subtotal * d.fx_rate / coalesce(fx_rate(x.currency, d.issue_date), 1) end, 2)
+  from client_orders x join orgs g on g.id = x.org_id join documents d on d.client_order_id = x.id and d.deleted_at is null and d.status not in ('void','declined') and (d.kind in ('invoice','prepayment_invoice') or d.kind = 'credit_note' and d.status not in ('draft','pending_approval','approved'))
+  where x.id = o; perform set_config('app.reach', reach, true); end $$;
 update document_lines l set project_id = e.project_id from (select distinct on (document_line_id) document_line_id, project_id from (select document_line_id, project_id from time_entries where document_line_id is not null union all select document_line_id, project_id from expenses where document_line_id is not null) x order by document_line_id) e
   where e.document_line_id = l.id and exists (select 1 from documents d where d.id = l.document_id and d.project_id is null);
 
 -- Everything billed to a client for one project: a row per line on a live invoice, prepayment or issued credit note, net of all discounts and signed, in the project's currency.
-create function project_billed(p uuid) returns table (line_id uuid, document_id uuid, kind text, source_line_id uuid, source_id uuid, phase_id uuid, issued boolean, expense boolean, net numeric) language sql stable as $$
-  select l.id, d.id, d.kind, l.source_line_id, d.source_id, l.phase_id, d.status not in ('draft','pending_approval'),
+create function project_billed(p uuid) returns table (line_id uuid, document_id uuid, kind text, source_line_id uuid, source_id uuid, phase_id uuid, part_id uuid, issued boolean, expense boolean, net numeric) language plpgsql stable as $$
+#variable_conflict use_column
+declare reach text := coalesce(current_setting('app.reach', true), ''); begin perform set_config('app.reach', '', true); return query
+  select l.id, d.id, d.kind, l.source_line_id, d.source_id, l.phase_id, l.billing_part_id, d.status not in ('draft','pending_approval'),
     exists (select 1 from expenses e where e.document_line_id = case when d.kind = 'credit_note' then coalesce(l.source_line_id, l.id) else l.id end),
     round((case when d.kind = 'credit_note' then -1 else 1 end) * (case when l.amount > 0 then round(l.amount * (100 - d.discount_pct) / 100, 2) else l.amount end) * case when d.currency = coalesce(x.currency, o.base_currency) then 1 else d.fx_rate / coalesce(fx_rate(x.currency, org_today()), 1) end, 2)
   from projects x join orgs o on o.id = x.org_id
     join documents d on (d.project_id = x.id or d.project_id is null and d.id in (select document_id from document_lines where project_id = p)) and d.deleted_at is null
       and (d.kind in ('invoice','prepayment_invoice') and d.status not in ('void','declined') or d.kind = 'credit_note' and d.status not in ('draft','pending_approval','approved','void','declined'))
     join document_lines l on l.document_id = d.id and l.deleted_at is null and (not l.optional or l.selected) and coalesce(l.project_id, d.project_id) = x.id
-  where x.id = p $$;
+  where x.id = p; perform set_config('app.reach', reach, true); end $$;
 -- How much of a project's revenue lies past a maximum that is never billed, in the organisation's currency.
 create function over_cap(p uuid, revenue numeric) returns numeric language sql stable as $$
   select coalesce((select greatest(revenue - case when x.cap_expenses then 0 else coalesce((select sum(value) from work_ledger w where w.project_id = p and w.source = 'expense'), 0) end - round(x.cap_amount * coalesce(fx_rate(x.currency, org_today()), 1), 2), 0)

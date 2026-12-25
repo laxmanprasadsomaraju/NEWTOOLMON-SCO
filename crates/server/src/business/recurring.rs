@@ -37,6 +37,7 @@ async fn make(tx: &mut Tx, template: &Value, on: NaiveDate, owner: Option<Uuid>)
     let doc = id_of(&crud::insert(tx, r, Value::Object(b)).await?)?;
     let rows = t.get("lines").and_then(Value::as_array).filter(|l| !l.is_empty()).ok_or_else(|| Error::Field { field: "lines".into(), message: "Add at least one line".into() })?;
     lines::replace(tx, doc, rows.iter().cloned().map(|mut l| { if let Some(o) = l.as_object_mut() { o.shift_remove("id"); } l }).collect()).await?;
+    super::orders::attach(tx, doc).await?;
     if t.get("issue") == Some(&Value::Bool(true)) { crud::update(tx, r, doc, json!({"status": if t.get("kind").is_some_and(|k| k == "bill") { "received" } else { "sent" }})).await?; }
     Ok(doc)
 }

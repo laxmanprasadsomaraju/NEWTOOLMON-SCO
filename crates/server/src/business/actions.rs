@@ -49,6 +49,7 @@ pub async fn full(tx: &mut Tx, doc: Uuid) -> Result<Value> {
         select jsonb_build_object(
           'company', (select to_jsonb(c) - 'org_id' || coalesce(d.kept_company, '{}') from companies c where c.id = d.company_id), 'contact', (select to_jsonb(c) - 'org_id' || case when d.kept_contact is null then '{}' else jsonb_build_object('name', d.kept_contact) end from contacts c where c.id = d.contact_id), 'project', (select to_jsonb(p) - 'org_id' from projects p where p.id = d.project_id),
           'source', (select j from s where s.id = d.source_id), 'derived', coalesce((select jsonb_agg(j order by s.created_at) from s where s.source_id = d.id), '[]'),
+          'client_order', (select jsonb_build_object('id', o.id, 'number', coalesce(d.kept_order, o.number)) from client_orders o where o.id = d.client_order_id),
           'org', (select jsonb_build_object('name', name, 'base_currency', base_currency, 'settings', settings) from orgs where id = cur_org()),
           'approvals', coalesce((select jsonb_agg(jsonb_build_object('id', a.id, 'approver_id', a.approver_id, 'approver_name', u.name, 'status', a.status, 'note', a.note, 'required', a.required, 'decided_at', a.decided_at) order by a.created_at, u.name) from approvals a join users u on u.id = a.approver_id where a.object_type = 'document' and a.object_id = d.id and a.deleted_at is null), '[]'))
         from documents d where d.id = $1").bind(doc).fetch_one(&mut *tx.c).await?;
@@ -56,6 +57,8 @@ pub async fn full(tx: &mut Tx, doc: Uuid) -> Result<Value> {
     let d = super::documents::peek(tx, doc).await?; let mut checks: Vec<Value> = vec![];
     if matches!(d.status.as_str(), "draft" | "pending_approval" | "approved") {
         for x in super::caps::excess(tx, &d, false).await? { let then = x.project.cap.cap_then.as_str(); checks.push(json!({"kind": "over_cap", "text": format!("{}.", x.said()), "then": then, "project_id": x.project.cap.id, "can_allow": then != "not_billable" && !d.allow_over, "allowed": then != "not_billable" && d.allow_over})); }
+        if let Some(t) = super::orders::trouble(tx, &d, false).await? { checks.push(json!({"kind": "over_order", "text": format!("{t}."), "can_allow": !d.allow_over, "allowed": d.allow_over})); }
+        let open = super::orders::unnamed(tx, &d).await?; if !open.is_empty() { checks.push(json!({"kind": "order_open", "text": format!("This client has an open order this doesn’t name: {}.", open.join(", "))})); }
     }
     let mut out = json!({"document": document, "lines": lines, "lines_version": version, "payments": payments, "checks": checks});
     if let (Some(o), Value::Object(e)) = (out.as_object_mut(), extra) { o.extend(e); }
@@ -251,8 +254,8 @@ async fn duplicate_h(ctx: Ctx, Path(old_id): Path<Uuid>) -> Result<Json<Value>> 
     let b: Body = ["kind", "title", "company_id", "contact_id", "project_id", "deal_id", "currency", "discount_pct", "intro", "terms", "reference", "custom"].iter().map(|k| (k.to_string(), old[*k].clone())).collect();
     let new = crud::insert(&mut tx, docs()?, Value::Object(b)).await?;
     let new_id = id(&new["id"]).ok_or(Error::Db(sqlx::Error::RowNotFound))?;
-    sqlx::query("insert into document_lines (document_id, position, section, name, description, product_id, job_role_id, ledger_account_id, quantity, unit, unit_price, unit_cost, discount_pct, tax_rate, hours, optional, selected, supplier_id, custom)
-        select $2, position, section, name, description, product_id, job_role_id, ledger_account_id, quantity, unit, unit_price, unit_cost, discount_pct, tax_rate, hours, optional, selected, supplier_id, custom from document_lines where document_id = $1 and deleted_at is null").bind(old_id).bind(new_id).execute(&mut *tx.c).await?;
+    sqlx::query("insert into document_lines (document_id, position, section, name, description, product_id, job_role_id, ledger_account_id, quantity, unit, unit_price, unit_cost, discount_pct, tax_rate, hours, optional, selected, supplier_id, custom, project_id, billing_part_id)
+        select $2, position, section, name, description, product_id, job_role_id, ledger_account_id, quantity, unit, unit_price, unit_cost, discount_pct, tax_rate, hours, optional, selected, supplier_id, custom, project_id, billing_part_id from document_lines where document_id = $1 and deleted_at is null").bind(old_id).bind(new_id).execute(&mut *tx.c).await?;
     lines::recalc(&mut tx, new_id, false).await?;
     let v = crud::fetch(&mut tx, docs()?, new_id).await?;
     tx.commit().await?; Ok(Json(v))

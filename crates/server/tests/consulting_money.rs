@@ -27,6 +27,9 @@ async fn portal(t: &T, company: &Value) -> T {
 }
 async fn ready_of(t: &T, p: &Value) -> Value { list(&t.get(&format!("/invoices/ready?project_id={}", id(p))).await["projects"]).first().cloned().unwrap_or(Value::Null) }
 async fn gone(t: &T, table: &str, v: &Value) { let (s, b) = t.req(Method::DELETE, &format!("/r/{table}/{}", id(v)), Value::Null).await; assert!(s.is_success(), "{b}"); t.sql("update time_entries set status = 'approved' where status = 'confirmed'").await; }
+async fn page(t: &T, path: &str) -> String {
+    use tower::ServiceExt; let r = axum::http::Request::builder().uri(format!("/api/v1{path}")).header("cookie", &t.cookie).body(axum::body::Body::empty()).unwrap(); let r = t.router.clone().oneshot(r).await.unwrap(); assert!(r.status().is_success()); String::from_utf8(axum::body::to_bytes(r.into_body(), 50_000_000).await.unwrap().to_vec()).unwrap()
+}
 fn says(v: &Value, what: &str) { assert!(v.to_string().contains(what), "should say “{what}”: {v}"); }
 
 // ───────────── agreed maximums ─────────────
@@ -107,4 +110,86 @@ async fn warnings_name_the_level_and_no_amounts() {
     let mut other = t.fork(); other.signup("elsewhere@x.test", "Elsewhere").await; other.fails(Method::GET, &path, Value::Null, 404).await;
     let fin = t.member("fin", "member", &["finance:read"]).await; num!(fin.get(&path).await["left"], 150); fin.fails(Method::PUT, &path, json!({"amount": 1}), 403).await;
     assert_eq!(t.put(&path, json!({"amount": null, "expenses": true})).await["capped"], false); t.fails(Method::PUT, &path, json!({"amount": -1}), 422).await; t.fails(Method::PUT, &path, json!({"levels": [0]}), 422).await;
+}
+
+// ───────────── a price paid in parts ─────────────
+
+async fn plan(t: &T, p: &Value, parts: Value) -> Value { t.put(&format!("/projects/{}/billing-plan", id(p)), json!({"parts": parts})).await }
+fn part<'a>(v: &'a Value, name: &str) -> &'a Value { list(&v["parts"]).iter().find(|p| p["name"] == name).unwrap_or_else(|| panic!("no part {name}: {v}")) }
+
+#[tokio::test]
+async fn a_part_of_the_price_is_invoiced_once_it_is_reached_and_only_once() {
+    let t = boot().await; let (p, _) = site(&t, "fixed", json!({"budget_amount": "1000.01"})).await; let ph = t.post("/r/project_phases", json!({"project_id": p["id"], "name": "Design"})).await; let path = format!("/projects/{}/billing-plan", id(&p));
+    let v = plan(&t, &p, json!([{"name": "Deposit", "percent": "33.33"}, {"name": "Design approved", "percent": "33.33", "phase_id": ph["id"]}, {"name": "Go-live", "percent": "33.34", "due_on": plus(t.today().await, 5)}])).await;
+    num!(part(&v, "Deposit")["worth"], 333.30); num!(part(&v, "Go-live")["worth"], 333.41); num!(v["planned"], 1000.01); assert!(list(&v["parts"]).iter().all(|p| p["state"] == "later"));
+    assert_eq!(ready_of(&t, &p).await["can_draft"], false); says(&ready_of(&t, &p).await["blocked"], "Design approved can be invoiced when Design is completed");
+    let v = t.post(&format!("/billing-parts/{}/reached", id(part(&v, "Deposit"))), json!({})).await; assert_eq!(part(&v, "Deposit")["state"], "ready"); let deposit = part(&v, "Deposit")["id"].clone();
+    // Two people at once: one draft.
+    let ask = || t.req(Method::POST, "/invoices/ready", json!({"project_id": p["id"], "part_ids": [deposit]})); let (x, y) = tokio::join!(ask(), ask()); let made: Vec<Value> = [x, y].into_iter().filter(|r| r.0.is_success()).map(|r| r.1).collect(); assert_eq!(made.len(), 1); num!(made[0]["subtotal"], 333.30);
+    assert_eq!(part(&t.get(&path).await, "Deposit")["state"], "drafted"); t.act(&made[0], "send", json!({"silent": true})).await; let v = t.get(&path).await; assert_eq!(part(&v, "Deposit")["state"], "invoiced"); num!(v["invoiced"], 333.30);
+    // A copy of the invoice bills the same part, so it can't go out.
+    let copy = t.act(&made[0], "duplicate", json!({})).await; says(&t.refuse(&copy, "send", json!({"silent": true}), 422).await, "was invoiced already"); gone(&t, "documents", &copy).await;
+    // An issued credit note opens the part again, by what it gives back.
+    let c = t.act(&made[0], "convert", json!({"to": "credit_note", "percent": 50})).await; assert_eq!(part(&t.get(&path).await, "Deposit")["state"], "invoiced"); t.act(&c, "send", json!({"silent": true})).await; let v = t.get(&path).await; assert_eq!(part(&v, "Deposit")["state"], "ready"); num!(part(&v, "Deposit")["left"], 166.65);
+    t.patch(&format!("/r/project_phases/{}", id(&ph)), json!({"status": "completed"})).await; let r = ready_of(&t, &p).await; num!(r["ready"]["amount"], 499.95); let d = t.post("/invoices/ready", json!({"project_id": p["id"]})).await; num!(d["subtotal"], 499.95); t.act(&d, "send", json!({"silent": true})).await;
+    t.fails(Method::POST, "/invoices/ready", json!({"project_id": p["id"]}), 409).await; t.patch(&format!("/r/projects/{}", id(&p)), json!({"status": "completed"})).await; let d = t.post("/invoices/ready", json!({"project_id": p["id"]})).await; num!(d["subtotal"], 333.41); num!(t.get(&path).await["invoiced"], 1000.01);
+}
+
+#[tokio::test]
+async fn a_deposit_from_the_quote_counts_and_the_plan_stays_sound() {
+    let t = boot().await; let co = t.company("Globex").await; let q = t.doc("quote", &co, &[("Work", 1.0, 1000.0, 20.0)]).await; let q = t.act(&q, "send", json!({"silent": true})).await; t.act(&q, "accept", json!({})).await; let p = t.act(&q, "create-project", json!({})).await; let path = format!("/projects/{}/billing-plan", id(&p));
+    let v = plan(&t, &p, json!([{"name": "Deposit", "amount": 300}, {"name": "Rest", "amount": 700, "due_on": t.today().await}])).await;
+    let bad = |parts: Value| { let (t, path) = (&t, &path); async move { t.fails(Method::PUT, path, json!({"parts": parts}), 422).await } };
+    says(&bad(json!([{"name": "All", "amount": 1001}])).await, "more than was agreed"); says(&bad(json!([{"name": "A", "percent": 60}, {"name": "B", "percent": 60}])).await, "more than 100"); bad(json!([{"name": "A", "percent": 60, "amount": 5}])).await; bad(json!([{"name": "A", "amount": 0}])).await; bad(json!([{"name": " ", "amount": 5}])).await;
+    let pre = t.act(&q, "convert", json!({"to": "prepayment_invoice", "percent": 40})).await; t.act(&pre, "send", json!({"silent": true})).await;
+    // 400 were billed from the quote: the deposit is done and a hundred of the rest.
+    let now = t.get(&path).await; assert_eq!(part(&now, "Deposit")["state"], "invoiced"); num!(part(&now, "Rest")["left"], 600); let d = t.post("/invoices/ready", json!({"project_id": p["id"]})).await; num!(d["subtotal"], 600);
+    says(&t.refuse(&q, "convert", json!({"to": "invoice"}), 409).await, "invoiced from the project already");
+    says(&t.fails(Method::PUT, &path, json!({"parts": []}), 409).await, "on an invoice"); assert_eq!(list(&t.get(&path).await["parts"]).len(), 2); t.fails(Method::DELETE, &format!("/r/billing_parts/{}", id(part(&v, "Rest"))), Value::Null, 409).await;
+    let ph = t.post("/r/project_phases", json!({"project_id": site(&t, "fixed", json!({})).await.0["id"], "name": "Elsewhere"})).await; t.fails(Method::POST, "/r/billing_parts", json!({"project_id": p["id"], "name": "X", "amount": 1, "phase_id": ph["id"]}), 422).await;
+    let (tm, _) = site(&t, "time_materials", json!({})).await; t.fails(Method::POST, "/r/billing_parts", json!({"project_id": tm["id"], "name": "X", "amount": 1}), 422).await;
+}
+
+#[tokio::test]
+async fn whoever_runs_the_project_marks_parts_without_seeing_money() {
+    let t = boot().await; let pam = t.member("pam", "member", &[]).await; let mia = t.member("mia", "member", &[]).await; let (p, co) = site(&t, "fixed", json!({"budget_amount": 900, "manager_id": pam.user})).await; let v = plan(&t, &p, json!([{"name": "Kick-off", "amount": 900}])).await; let k = part(&v, "Kick-off")["id"].as_str().unwrap().to_string(); let path = format!("/projects/{}/billing-plan", id(&p));
+    mia.fails(Method::POST, &format!("/billing-parts/{k}/reached"), json!({}), 403).await; let v = pam.post(&format!("/billing-parts/{k}/reached"), json!({})).await; assert_eq!(v["parts"][0]["state"], "ready"); assert!(!v.to_string().contains("900"), "{v}"); pam.fails(Method::PUT, &path, json!({"parts": []}), 403).await; pam.fails(Method::GET, "/r/billing_parts", Value::Null, 403).await;
+    assert!(!pam.get(&format!("/invoices/ready?project_id={}", id(&p))).await.to_string().contains("900")); let ana = portal(&t, &co).await; assert!(ana.req(Method::GET, &path, Value::Null).await.0.is_client_error()); let v = pam.post(&format!("/billing-parts/{k}/reached"), json!({"reached": false})).await; assert_eq!(v["parts"][0]["state"], "later");
+}
+
+// ───────────── orders clients send ─────────────
+
+async fn bill(t: &T, co: &Value, p: Option<&Value>, net: f64, more: Value) -> Value {
+    let mut b = json!({"kind": "invoice", "company_id": co["id"], "project_id": p.map(|p| p["id"].clone())}); b.as_object_mut().unwrap().extend(more.as_object().unwrap().clone()); let d = t.post("/r/documents", b).await; t.put(&format!("/documents/{}/lines", id(&d)), json!([{"name": "Work", "quantity": 1, "unit_price": net, "tax_rate": 20}])).await["document"].clone()
+}
+
+#[tokio::test]
+async fn invoices_draw_from_a_clients_order_and_never_past_it_by_accident() {
+    let t = boot().await; let (p, co) = site(&t, "time_materials", json!({})).await; let p2 = t.post("/r/projects", json!({"name": "Support", "company_id": co["id"], "billing": "time_materials"})).await; let today = t.today().await;
+    let o = t.post("/r/client_orders", json!({"company_id": co["id"], "number": " 4500-17 ", "amount": 1000, "end_date": plus(today, 60), "project_ids": [p["id"], p2["id"]]})).await; assert_eq!(o["number"], "4500-17"); let of = |o: &Value| { let (t, path) = (&t, format!("/client-orders?id={}", id(o))); async move { t.get(&path).await["data"][0].clone() } };
+    let a = bill(&t, &co, Some(&p), 700.0, json!({"client_order_id": o["id"]})).await; let b = bill(&t, &co, Some(&p2), 700.0, json!({"client_order_id": o["id"]})).await; num!(of(&o).await["drafts"], 1400); num!(of(&o).await["left"], 1000);
+    let (pa, pb) = (format!("/documents/{}/send", id(&a)), format!("/documents/{}/send", id(&b))); let (x, y) = tokio::join!(t.req(Method::POST, &pa, json!({"silent": true})), t.req(Method::POST, &pb, json!({"silent": true}))); assert_eq!([x.0.is_success(), y.0.is_success()].iter().filter(|x| **x).count(), 1);
+    let (sent, late, why) = if x.0.is_success() { (&a, &b, &y.1) } else { (&b, &a, &x.1) }; says(why, "400.00 USD over order 4500-17"); let checks = t.get(&format!("/documents/{}/full", id(late))).await["checks"].clone(); assert_eq!(checks[0]["kind"], "over_order");
+    // Prices with tax don't count; a credit note gives back.
+    num!(of(&o).await["drawn"], 700); let c = t.act(sent, "convert", json!({"to": "credit_note"})).await; assert_eq!(c["client_order_id"], o["id"]); t.act(&c, "send", json!({"silent": true})).await; num!(of(&o).await["drawn"], 0); t.act(late, "send", json!({"silent": true})).await; num!(of(&o).await["left"], 300); assert_eq!(list(&of(&o).await["documents"]).len(), 3);
+    let more = bill(&t, &co, Some(&p), 400.0, json!({"client_order_id": o["id"]})).await; t.refuse(&more, "send", json!({"silent": true}), 422).await; t.patch(&format!("/r/documents/{}", id(&more)), json!({"allow_over": true})).await; t.act(&more, "send", json!({"silent": true})).await; num!(of(&o).await["left"], -100);
+    // Its number is on what the client gets, and stays as it was.
+    t.patch(&format!("/r/client_orders/{}", id(&o)), json!({"number": "4500-18"})).await; let link = t.post("/share-links", json!({"object_type": "document", "object_id": late["id"]})).await; let shown = t.fork().post(&format!("/public/share/{}", link["token"].as_str().unwrap()), json!({})).await; assert_eq!(shown["object"]["document"]["client_order"], "4500-17");
+    let html = page(&t, &format!("/documents/{}/file?format=html", id(late))).await; assert!(html.contains("4500-17") && !html.contains("4500-18"));
+    t.fails(Method::DELETE, &format!("/r/client_orders/{}", id(&o)), Value::Null, 409).await; t.fails(Method::PATCH, &format!("/r/client_orders/{}", id(&o)), json!({"currency": "GBP"}), 409).await;
+}
+
+#[tokio::test]
+async fn new_invoices_find_their_order_and_owners_hear_in_time() {
+    let t = boot().await; let mia = t.member("mia", "member", &[]).await; price(&t, &mia, json!(100), 40).await; let (p, co) = site(&t, "time_materials", json!({})).await; let today = t.today().await; let fin = t.member("fin", "member", &["finance:write"]).await;
+    let mk = |n: &'static str, amount: i64, more: Value| { let (fin, co) = (&fin, &co); async move { let mut b = json!({"company_id": co["id"], "number": n, "amount": amount}); b.as_object_mut().unwrap().extend(more.as_object().unwrap().clone()); fin.post("/r/client_orders", b).await } };
+    mk("OLD", 5000, json!({"end_date": today - Days::new(1)})).await; mk("SMALL", 100, json!({"end_date": plus(today, 3), "project_ids": [p["id"]]})).await; let right = mk("RIGHT", 900, json!({"end_date": plus(today, 10), "project_ids": [p["id"]]})).await; mk("ALL", 9000, json!({})).await;
+    worked(&t, &mia, &p, &[(0, 480, None)]).await; let d = t.post("/invoices/ready", json!({"project_id": p["id"]})).await; assert_eq!(d["client_order_id"], right["id"], "the earliest with room for 800");
+    let due = || keystead_server::business::orders::warn_due(&t.app); due().await.unwrap(); let n = fin.get("/notifications?limit=20").await; says(&n, "Order RIGHT of Globex: 88% is used"); says(&n, "Order RIGHT of Globex ends on"); assert!(!n.to_string().contains("Order OLD of Globex ends")); assert_eq!(due().await.unwrap(), 0);
+    // Late, closed, or somebody else's.
+    let late = bill(&t, &co, None, 10.0, json!({"client_order_id": right["id"], "issue_date": plus(today, 20)})).await; says(&t.refuse(&late, "send", json!({"silent": true}), 422).await, "ended on"); t.patch(&format!("/r/client_orders/{}", id(&right)), json!({"status": "closed"})).await; t.fails(Method::POST, "/r/documents", json!({"kind": "invoice", "company_id": co["id"], "client_order_id": right["id"]}), 422).await;
+    let other = t.company("Initech").await; t.fails(Method::POST, "/r/documents", json!({"kind": "invoice", "company_id": other["id"], "client_order_id": right["id"]}), 422).await; t.fails(Method::POST, "/r/client_orders", json!({"company_id": other["id"], "number": "X", "amount": 1, "project_ids": [p["id"]]}), 422).await; t.fails(Method::POST, "/r/client_orders", json!({"company_id": co["id"], "number": "all", "amount": 1}), 422).await; t.fails(Method::POST, "/r/client_orders", json!({"company_id": co["id"], "number": "Y", "amount": 1, "start_date": today, "end_date": today - Days::new(1)}), 422).await;
+    // Another currency is counted at the rate of the invoice's day.
+    t.post("/r/exchange_rates", json!({"currency": "EUR", "date": today - Days::new(30), "rate": 2})).await; let e = mk("EUR", 100, json!({"currency": "EUR"})).await; bill(&t, &co, None, 50.0, json!({"client_order_id": e["id"], "currency": "USD"})).await; num!(t.get(&format!("/client-orders?id={}", id(&e))).await["data"][0]["drafts"], 25);
+    mia.fails(Method::GET, "/client-orders", Value::Null, 403).await;
 }

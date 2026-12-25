@@ -33,13 +33,13 @@ fn ready(d: &Doc) -> Result<()> {
 
 /// A line about to be written to a new document.
 #[derive(Default)]
-pub struct New { pub section: Option<String>, pub name: String, pub description: Option<String>, pub product_id: Option<Uuid>, pub job_role_id: Option<Uuid>, pub phase_id: Option<Uuid>, /** On an invoice for several projects. */ pub project_id: Option<Uuid>, pub ledger_account_id: Option<Uuid>, pub supplier_id: Option<Uuid>, pub source_line_id: Option<Uuid>, pub quantity: Decimal, pub unit: String, pub unit_price: Decimal, pub unit_cost: Decimal, pub discount_pct: Decimal, pub tax_rate: Decimal, pub hours: Decimal }
+pub struct New { pub section: Option<String>, pub name: String, pub description: Option<String>, pub product_id: Option<Uuid>, pub job_role_id: Option<Uuid>, pub phase_id: Option<Uuid>, /** On an invoice for several projects. */ pub project_id: Option<Uuid>, pub billing_part_id: Option<Uuid>, pub ledger_account_id: Option<Uuid>, pub supplier_id: Option<Uuid>, pub source_line_id: Option<Uuid>, pub quantity: Decimal, pub unit: String, pub unit_price: Decimal, pub unit_cost: Decimal, pub discount_pct: Decimal, pub tax_rate: Decimal, pub hours: Decimal }
 pub async fn insert_line(tx: &mut Tx, doc: Uuid, position: usize, n: &New) -> Result<Uuid> {
-    Ok(sqlx::query_scalar("insert into document_lines (document_id, position, section, name, description, product_id, job_role_id, phase_id, ledger_account_id, supplier_id, source_line_id, quantity, unit, unit_price, unit_cost, discount_pct, tax_rate, hours, project_id) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) returning id")
-        .bind(doc).bind(position as f64).bind(&n.section).bind(&n.name).bind(&n.description).bind(n.product_id).bind(n.job_role_id).bind(n.phase_id).bind(n.ledger_account_id).bind(n.supplier_id).bind(n.source_line_id).bind(n.quantity).bind(&n.unit).bind(n.unit_price).bind(n.unit_cost).bind(n.discount_pct).bind(n.tax_rate).bind(n.hours).bind(n.project_id).fetch_one(&mut *tx.c).await?)
+    Ok(sqlx::query_scalar("insert into document_lines (document_id, position, section, name, description, product_id, job_role_id, phase_id, ledger_account_id, supplier_id, source_line_id, quantity, unit, unit_price, unit_cost, discount_pct, tax_rate, hours, project_id, billing_part_id) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20) returning id")
+        .bind(doc).bind(position as f64).bind(&n.section).bind(&n.name).bind(&n.description).bind(n.product_id).bind(n.job_role_id).bind(n.phase_id).bind(n.ledger_account_id).bind(n.supplier_id).bind(n.source_line_id).bind(n.quantity).bind(&n.unit).bind(n.unit_price).bind(n.unit_cost).bind(n.discount_pct).bind(n.tax_rate).bind(n.hours).bind(n.project_id).bind(n.billing_part_id).fetch_one(&mut *tx.c).await?)
 }
 impl New {
-    fn copy(l: &Line) -> New { New { section: l.section.clone(), name: l.name.clone(), description: l.description.clone(), product_id: l.product_id, job_role_id: l.job_role_id, phase_id: l.phase_id, project_id: l.project_id, ledger_account_id: l.ledger_account_id, supplier_id: l.supplier_id, source_line_id: Some(l.id), quantity: l.quantity, unit: l.unit.clone(), unit_price: l.unit_price, unit_cost: l.unit_cost, discount_pct: l.discount_pct, tax_rate: l.tax_rate, hours: l.hours } }
+    fn copy(l: &Line) -> New { New { section: l.section.clone(), name: l.name.clone(), description: l.description.clone(), product_id: l.product_id, job_role_id: l.job_role_id, phase_id: l.phase_id, project_id: l.project_id, billing_part_id: l.billing_part_id, ledger_account_id: l.ledger_account_id, supplier_id: l.supplier_id, source_line_id: Some(l.id), quantity: l.quantity, unit: l.unit.clone(), unit_price: l.unit_price, unit_cost: l.unit_cost, discount_pct: l.discount_pct, tax_rate: l.tax_rate, hours: l.hours } }
     /// Part of a line, as a single exact amount.
     fn part(l: &Line, whole: Decimal, amount: Decimal, label: &str) -> New {
         let share = |x: Decimal| if whole.is_zero() { Decimal::ZERO } else { money::round2(x * amount / whole) };
@@ -171,12 +171,13 @@ pub async fn convert(tx: &mut Tx, id: Uuid, to: &str, line_ids: Option<&[Uuid]>,
     if !buying && to != "prepayment_invoice" { b["discount_pct"] = json!(d.discount_pct.to_string()); }
     // Credit at the rate that was invoiced, so the two cancel out exactly.
     if to == "credit_note" { b["fx_rate"] = json!(d.fx_rate.to_string()); }
+    if matches!(to, "credit_note" | "invoice") { b["client_order_id"] = json!(d.client_order_id); }
     let r = crud::resource("documents")?;
     let made = crud::insert(tx, r, b).await?;
     let made = self::id_of(&made)?;
     system_update(tx, "documents", made, json!({"source_id": id})).await?;
     for (i, n) in new.iter().enumerate() { insert_line(tx, made, i + 1, n).await?; }
-    lines::recalc(tx, made, true).await?;
+    lines::recalc(tx, made, true).await?; super::orders::attach(tx, made).await?;
     crud::fetch(tx, r, made).await
 }
 pub fn id_of(row: &Value) -> Result<Uuid> { id(&row["id"]).ok_or(Error::Db(sqlx::Error::RowNotFound)) }

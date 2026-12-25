@@ -103,7 +103,7 @@ fn select_sql(r: &Resource, who: &Who) -> String {
 
 /// Rows that stop existing when their parent is deleted: (table, parent, column).
 const PARENTS: &[(&str, &str, &str)] = &[
-    ("document_lines", "documents", "document_id"), ("payments", "documents", "document_id"), ("project_phases", "projects", "project_id"), ("project_members", "projects", "project_id"),
+    ("document_lines", "documents", "document_id"), ("payments", "documents", "document_id"), ("project_phases", "projects", "project_id"), ("project_members", "projects", "project_id"), ("billing_parts", "projects", "project_id"),
     ("deal_stages", "pipelines", "pipeline_id"), ("rates", "rate_cards", "rate_card_id"), ("retainer_periods", "retainers", "retainer_id"), ("key_results", "goals", "goal_id"), ("widgets", "dashboards", "dashboard_id"),
     ("agreement_recipients", "agreements", "agreement_id"), ("agreement_fields", "agreements", "agreement_id"), ("obligations", "agreements", "agreement_id"), ("room_entries", "rooms", "room_id"),
 ];

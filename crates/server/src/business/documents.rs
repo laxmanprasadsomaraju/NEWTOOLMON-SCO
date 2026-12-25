@@ -16,7 +16,7 @@ pub struct Doc {
     pub id: Uuid, pub kind: String, pub number: Option<String>, pub title: Option<String>, pub status: String,
     pub company_id: Option<Uuid>, pub contact_id: Option<Uuid>, pub project_id: Option<Uuid>, pub deal_id: Option<Uuid>, pub source_id: Option<Uuid>,
     pub issue_date: NaiveDate, pub due_date: Option<NaiveDate>, pub currency: String, pub fx_rate: Decimal, pub discount_pct: Decimal,
-    pub subtotal: Decimal, pub total: Decimal, pub paid_total: Decimal, pub balance: Decimal, pub hours_total: Decimal, pub owner_id: Option<Uuid>,
+    pub subtotal: Decimal, pub total: Decimal, pub paid_total: Decimal, pub balance: Decimal, pub hours_total: Decimal, pub owner_id: Option<Uuid>, pub allow_over: bool,
 }
 impl Doc {
     pub fn name(&self) -> String { self.number.clone().or_else(|| self.title.clone()).unwrap_or_else(|| format!("draft {}", noun(&self.kind))) }
@@ -32,6 +32,8 @@ fn prefix(kind: &str) -> &'static str { match kind { "quote" => "Q", "order" => 
 pub async fn load(tx: &mut Tx, id: Uuid) -> Result<Doc> {
     sqlx::query_as("select * from documents where id = $1 and deleted_at is null for update").bind(id).fetch_optional(&mut *tx.c).await?.ok_or_else(|| not_found("document"))
 }
+/// Reads it without holding anyone up.
+pub async fn peek(tx: &mut Tx, id: Uuid) -> Result<Doc> { sqlx::query_as("select * from documents where id = $1 and deleted_at is null").bind(id).fetch_optional(&mut *tx.c).await?.ok_or_else(|| not_found("document")) }
 pub fn need_draft(d: &Doc) -> Result<()> {
     if d.status == "draft" { return Ok(()); }
     Err(Error::Conflict(if d.statutory() && !matches!(d.status.as_str(), "pending_approval" | "approved") { format!("{} has been issued and can't be edited. Void it or create a credit note.", d.name()) } else { format!("{} is {}. Move it back to draft to edit it.", d.name(), noun(&d.status)) }))
@@ -118,7 +120,7 @@ async fn change(tx: &mut Tx, b: &mut Body, old: &Value) -> Result<()> {
     let d = load(tx, id(&old["id"]).ok_or(Error::Unauthorized)?).await?;
     if changes(b, Some(old), "kind") { return field("kind", "A document can't change kind. Convert it instead."); }
     let edits: Vec<String> = b.keys().filter(|k| changes(b, Some(old), k)).cloned().collect();
-    if edits.iter().any(|k| !matches!(k.as_str(), "status" | "owner_id" | "deal_id" | "due_date" | "promised_on" | "custom")) { need_draft(&d)?; }
+    if edits.iter().any(|k| !matches!(k.as_str(), "status" | "owner_id" | "deal_id" | "due_date" | "promised_on" | "allow_over" | "custom")) { need_draft(&d)?; }
     if edits.iter().any(|k| k == "number") {
         if d.statutory() && tx.who.source != "import" { return field("number", "Numbers are assigned when the document is issued"); }
         if text(b, "number").is_none_or(|n| n.trim().is_empty()) { return field("number", "Enter a number"); }
@@ -146,11 +148,16 @@ async fn transition(tx: &mut Tx, d: &Doc, to: &str, b: &mut Body, old: &Value) -
                 let (waiting, yes): (i64, i64) = sqlx::query_as("select count(*) filter (where status = 'pending' and required), count(*) filter (where status = 'approved') from approvals where object_type = 'document' and object_id = $1 and deleted_at is null").bind(d.id).fetch_one(&mut *tx.c).await?;
                 if waiting > 0 || yes == 0 { return Err(Error::Conflict("This document is still waiting for its approvers".into())); }
             } else if !tx.who.manages() { return Err(Error::Forbidden("Only managers can approve. Request approval instead.".into())); }
-            ready(tx, d, b, old).await?;
+            ready(tx, d, b, old).await?; limits(tx, d, b, old).await?;
             b.insert("approved_by".into(), json!(tx.who.user));
         }
-        "pending_approval" | "received" => ready(tx, d, b, old).await?,
-        "sent" => { ready(tx, d, b, old).await?; b.insert("sent_at".into(), json!(Utc::now())); super::designs::keep(tx, d).await?; }
+        "pending_approval" => { ready(tx, d, b, old).await?; limits(tx, d, b, old).await?; }
+        "received" => ready(tx, d, b, old).await?,
+        "sent" => {
+            ready(tx, d, b, old).await?; let over = limits(tx, d, b, old).await?;
+            if d.status == "draft" && over.iter().any(|x| x.project.cap.cap_then == "approval") { return Err(Error::Conflict("This goes over an agreed maximum, so somebody has to approve it first".into())); }
+            b.insert("sent_at".into(), json!(Utc::now())); super::designs::keep(tx, d).await?;
+        }
         "accepted" => {
             b.insert("accepted_at".into(), json!(Utc::now()));
             if let Some(u) = tx.who.user { let n: String = sqlx::query_scalar("select name from users where id = $1").bind(u).fetch_one(&mut *tx.c).await?; b.insert("accepted_by_name".into(), n.into()); }
@@ -175,6 +182,9 @@ async fn transition(tx: &mut Tx, d: &Doc, to: &str, b: &mut Body, old: &Value) -
     }
     Ok(())
 }
+
+/// Agreed maximums, which hold for every way an invoice can go out.
+async fn limits(tx: &mut Tx, d: &Doc, b: &Body, old: &Value) -> Result<Vec<super::caps::Excess>> { super::caps::check(tx, d, after(b, Some(old), "allow_over") == &Value::Bool(true)).await }
 
 /// What a document needs before anyone else may rely on it.
 async fn ready(tx: &mut Tx, d: &Doc, b: &mut Body, old: &Value) -> Result<()> {

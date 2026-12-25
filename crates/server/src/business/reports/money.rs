@@ -12,7 +12,7 @@ async fn projects(tx: &mut Tx, p: &Params, from: Option<chrono::NaiveDate>, fiel
 }
 
 /// What a project still brings in: the rest of a fixed price, or the hours to come at their rate.
-pub const TO_COME: &str = "case when p.status = 'cancelled' then 0 when p.billing = 'fixed' then coalesce(f.contract_value - f.revenue, 0) else coalesce(a.value, 0) end";
+pub const TO_COME: &str = "case when p.status = 'cancelled' then 0 when p.billing = 'fixed' then coalesce(f.contract_value - f.revenue, 0) else coalesce(a.value, 0) - over_cap(p.id, f.revenue + coalesce(a.value, 0)) end";
 pub async fn expected(tx: &mut Tx, p: &Params) -> Result<Report> {
     let named = |id: &str, table: &str, none: &str| (format!("{id}::text"), format!("coalesce((select name from {table} where id = {id}), '{none}')"));
     let (key, label) = match p.group { "company" => named("p.company_id", "companies", "No client"), "manager" => named("p.manager_id", "users", "No manager"), _ => ("p.id::text".into(), "p.name".into()) };

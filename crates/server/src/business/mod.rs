@@ -1,6 +1,6 @@
 //! The business side: finance documents, time, planning, retainers and reports.
 //! CRUD rules for these resources are dispatched from here; each arm calls the module that owns them.
-pub mod actions; pub mod billing; pub mod booking; pub mod calendar; pub mod chase; pub mod checks; pub mod convert; pub mod crm; pub mod designs; pub mod documents; pub mod expenses; pub mod feeds; pub mod free; pub mod figures; pub mod financials; pub mod fixed; pub mod holidays; pub mod jobs; pub mod kickoff; pub mod leave; pub mod lines; pub mod my_week; pub mod payments; pub mod people;
+pub mod actions; pub mod billing; pub mod booking; pub mod calendar; pub mod caps; pub mod chase; pub mod checks; pub mod convert; pub mod crm; pub mod designs; pub mod documents; pub mod expenses; pub mod feeds; pub mod free; pub mod figures; pub mod financials; pub mod fixed; pub mod holidays; pub mod jobs; pub mod kickoff; pub mod leave; pub mod lines; pub mod my_week; pub mod payments; pub mod people;
 pub mod planner; pub mod rates; pub mod ready; pub mod recur; pub mod recurring; pub mod reminders; pub mod reports; pub mod retainers; pub mod rules; pub mod suggest; pub mod tasks; pub mod time; pub mod timesheets; pub mod util;
 use crate::{ctx::{App, Tx}, error::Result};
 use axum::Router;
@@ -10,7 +10,7 @@ use util::Body;
 use uuid::Uuid;
 
 pub fn routes() -> Router<App> {
-    Router::new().merge(actions::routes()).merge(convert::routes()).merge(kickoff::routes()).merge(designs::routes()).merge(billing::routes()).merge(financials::routes()).merge(ready::routes()).merge(chase::routes()).merge(leave::routes()).merge(time::routes()).merge(timesheets::routes())
+    Router::new().merge(actions::routes()).merge(convert::routes()).merge(kickoff::routes()).merge(designs::routes()).merge(billing::routes()).merge(financials::routes()).merge(ready::routes()).merge(chase::routes()).merge(caps::routes()).merge(leave::routes()).merge(time::routes()).merge(timesheets::routes())
         .merge(planner::routes()).merge(people::routes()).merge(retainers::routes()).merge(reports::routes())
         .merge(calendar::routes()).merge(checks::routes()).merge(feeds::routes()).merge(free::routes()).merge(booking::routes()).merge(figures::routes()).merge(holidays::routes()).merge(my_week::routes()).merge(rules::routes()).merge(suggest::routes()).merge(tasks::routes())
 }
@@ -42,7 +42,7 @@ pub async fn before_write(tx: &mut Tx, r: &Resource, b: &mut Body, old: Option<&
         "rate_cards" => rates::card(tx, b, old).await,
         "companies" => util::currency(b, "currency"),
         "taxes" => util::range(b, "rate", 0, 100),
-        "project_phases" => util::in_order(b, old, "start_date", "due_date"),
+        "project_phases" => { caps::before_write(tx, b, old)?; b.shift_remove("cap_told"); util::in_order(b, old, "start_date", "due_date") }
         _ => Ok(()),
     }
 }

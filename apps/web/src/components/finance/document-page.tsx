@@ -14,6 +14,7 @@ import { UpdatesThread } from '@/components/updates'
 import { Connections, EventFeed, FilesPanel, Rows, Section, useFinance, useManages } from '@/components/business'
 import { InlineFields } from '@/components/inline-fields'
 import { useStored } from '@/components/shell'
+import { Checks } from './doc-checks'
 import { DocDialog, type DialogKey } from './doc-dialogs'
 import { Approvals, Lineage, MarginPanel, Payments, Progress, TotalsBlock } from './doc-side'
 import { docName } from './document-table'
@@ -69,6 +70,7 @@ function Editor({ full }: { full: Full }) {
   const ofCompany = d.company_id ? { field: 'company_id', op: 'eq' as const, value: d.company_id } : undefined
   return <PageFrame title={<span className="flex min-w-0 items-center gap-2.5"><span className="truncate">{docName(d)}</span><StatusPill status={d.status} /></span>} icon={ReceiptText} crumbs={[info.list]} actions={<>{draft && <Saved state={ed.state} retry={() => void ed.flush()} />}<Button data-action="finance.document-page.preview" icon={Eye} onClick={async () => { if (await ready()) setLook(true) }}>Preview</Button><Menu align="end" trigger={<Button data-action="finance.document-page.download" variant="ghost" size="icon" aria-label="Download"><Download /></Button>} items={[...FILES.map(([format, name]) => ({ act: 'finance.document-page.download-as', label: name, onSelect: () => void download(format) })), 'separator', { act: 'finance.document-page.print-or-save-as-pdf', label: 'Print', onSelect: () => void print() }]} />{fin.edit && <IconButton data-action="finance.document-page.share-link" label="Share link" icon={Share2} onClick={async () => { if (await ready()) setDialog('share') }} />}{main.slice(1).map((s) => <Button data-action="finance.document-page.run" key={s} data-item={s} size="md" onClick={() => void run(s)}>{label(s, d)}</Button>)}{main[0] && <Button data-action="finance.document-page.editor.run" size="md" variant="primary" loading={act.isPending || save.isPending} onClick={() => void run(main[0]!)}>{label(main[0], d)}</Button>}{fin.edit && <Menu align="end" trigger={<Button data-action="finance.document-page.more-actions" variant="ghost" size="icon" aria-label="More actions"><MoreHorizontal /></Button>} items={more} />}</>}>
     <div className="mb-4"><Progress kind={d.kind} status={d.status} /></div>
+    <Checks doc={d} checks={full.checks ?? []} canEdit={fin.edit} />
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_300px]"><div className="grid min-w-0 content-start gap-6">
       <div className="card p-4"><InlineFields resource="documents" row={d} fields={fields} readOnly={fixed} className="sm:grid-cols-3 lg:grid-cols-4" filters={{ contact_id: ofCompany, project_id: info.purchase ? undefined : ofCompany, deal_id: ofCompany, company_id: info.purchase ? { field: 'kind', op: 'in', value: ['supplier', 'partner'] } : undefined }} /></div>
       {(draft || d.intro) && <InlineFields resource="documents" row={d} fields={[['intro', 'Introduction']]} readOnly={!draft} />}

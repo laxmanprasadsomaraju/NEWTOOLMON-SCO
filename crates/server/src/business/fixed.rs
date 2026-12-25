@@ -11,10 +11,8 @@ use uuid::Uuid;
 #[derive(Debug, Default)]
 pub struct Fixed { pub ready: Vec<Part>, /** Agreed, but not finished. */ pub later: Vec<Part>, /** What was agreed: the project's budget, else its accepted quotes. */ pub agreed: Option<Decimal>, pub invoiced: Decimal }
 
-/// A line's net amount in the project's currency. Expenses are billed on top of the price, so they don't count.
-const LINES: &str = "select l.id, l.phase_id, l.source_line_id, d.source_id, round((case when d.kind = 'credit_note' then -1 else 1 end) * (case when l.amount > 0 then round(l.amount * (100 - d.discount_pct) / 100, 2) else l.amount end) * case when d.currency = coalesce(p.currency, o.base_currency) then 1 else d.fx_rate / coalesce(fx_rate(p.currency, org_today()), 1) end, 2) as net
-    from projects p join orgs o on o.id = p.org_id join documents d on d.project_id = p.id and d.deleted_at is null and (d.kind in ('invoice','prepayment_invoice') and d.status not in ('void','declined') or d.kind = 'credit_note' and d.status not in ('draft','pending_approval','approved','void','declined'))
-    join document_lines l on l.document_id = d.id and l.deleted_at is null and (not l.optional or l.selected) where p.id = $1 and not exists (select 1 from expenses e where e.document_line_id = l.id)";
+/// What was invoiced towards the price. Expenses are billed on top of it, so they don't count.
+const LINES: &str = "select * from project_billed($1) where not expense";
 
 /// Waits for anyone turning one of these projects' quotes into an invoice at this moment. Taken before the projects themselves are locked, as converting does.
 pub async fn lock(tx: &mut Tx, projects: &[Uuid]) -> Result<()> {

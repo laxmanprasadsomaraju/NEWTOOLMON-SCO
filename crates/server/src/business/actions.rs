@@ -53,7 +53,11 @@ pub async fn full(tx: &mut Tx, doc: Uuid) -> Result<Value> {
           'approvals', coalesce((select jsonb_agg(jsonb_build_object('id', a.id, 'approver_id', a.approver_id, 'approver_name', u.name, 'status', a.status, 'note', a.note, 'required', a.required, 'decided_at', a.decided_at) order by a.created_at, u.name) from approvals a join users u on u.id = a.approver_id where a.object_type = 'document' and a.object_id = d.id and a.deleted_at is null), '[]'))
         from documents d where d.id = $1").bind(doc).fetch_one(&mut *tx.c).await?;
     let version = super::lines::version(tx, doc).await?;
-    let mut out = json!({"document": document, "lines": lines, "lines_version": version, "payments": payments});
+    let d = super::documents::peek(tx, doc).await?; let mut checks: Vec<Value> = vec![];
+    if matches!(d.status.as_str(), "draft" | "pending_approval" | "approved") {
+        for x in super::caps::excess(tx, &d, false).await? { let then = x.project.cap.cap_then.as_str(); checks.push(json!({"kind": "over_cap", "text": format!("{}.", x.said()), "then": then, "project_id": x.project.cap.id, "can_allow": then != "not_billable" && !d.allow_over, "allowed": then != "not_billable" && d.allow_over})); }
+    }
+    let mut out = json!({"document": document, "lines": lines, "lines_version": version, "payments": payments, "checks": checks});
     if let (Some(o), Value::Object(e)) = (out.as_object_mut(), extra) { o.extend(e); }
     Ok(out)
 }

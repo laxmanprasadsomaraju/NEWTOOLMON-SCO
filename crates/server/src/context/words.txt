@@ -182,11 +182,16 @@ health = Whether it is on track, at risk or off track
 billing = How it is paid: by time, at a fixed price, from a retainer, or not at all
 budget_amount = The most it should cost or be billed, before tax
 budget_hours = The hours planned for it
+cap_amount = The most that may be billed for work by time, before tax, in the project's currency
+cap_then = What happens past the maximum: a warning, an approval, or it is not billed
+cap_expenses = Whether expenses use up the maximum too
+cap_levels = The percentages of the maximum at which whoever runs it is told
 manager_id = The person running it
 [project_phases] A part of a project | Splits a project's time and budget into steps | stages, milestones, workstreams
 is_milestone = Whether it is a single day to reach, not a stretch of work
 budget_hours = The hours planned for it
 budget_amount = The money planned for it
+cap_amount = The most that may be billed for the time in this phase
 [project_members] A person on a project | Who works on it, in which role and at which price | project team
 bill_rate = What the client pays for an hour of this person on this project; their usual price if empty
 [risks] A risk, issue, assumption, dependency, decision or change request | What could go wrong or was decided, and who deals with it | issues, RAID log, decisions, change requests
@@ -248,6 +253,7 @@ approved_by = Who approved it
 accepted_at = When the client accepted it
 accepted_by_name = Who accepted it for the client
 last_reminded_at = When a reminder was last sent
+allow_over = Whether somebody decided that it may go over an agreed maximum or a client's order
 [document_lines] A line on a quote, invoice or bill | What is sold or bought: how much of it, at what price | line items, positions
 section = Heading it stands under
 phase_id = The part of the project

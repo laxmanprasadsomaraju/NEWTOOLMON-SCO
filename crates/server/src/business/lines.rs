@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct Line {
-    pub id: Uuid, pub position: f64, pub section: Option<String>, pub name: String, pub description: Option<String>, pub product_id: Option<Uuid>, pub job_role_id: Option<Uuid>, pub phase_id: Option<Uuid>, pub ledger_account_id: Option<Uuid>, pub supplier_id: Option<Uuid>, pub source_line_id: Option<Uuid>,
+    pub id: Uuid, pub position: f64, pub section: Option<String>, pub name: String, pub description: Option<String>, pub product_id: Option<Uuid>, pub job_role_id: Option<Uuid>, pub phase_id: Option<Uuid>, pub project_id: Option<Uuid>, pub ledger_account_id: Option<Uuid>, pub supplier_id: Option<Uuid>, pub source_line_id: Option<Uuid>,
     pub quantity: Decimal, pub unit: String, pub unit_price: Decimal, pub unit_cost: Decimal, pub discount_pct: Decimal, pub tax_rate: Decimal, pub hours: Decimal, pub amount: Decimal, pub optional: bool, pub selected: bool,
 }
 impl Line {

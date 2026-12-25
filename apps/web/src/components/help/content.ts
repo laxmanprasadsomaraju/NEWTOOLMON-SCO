@@ -12,7 +12,8 @@ export const GUIDES: Guide[] = [
 ]
 /** `mod` is shown as the Command or Ctrl key, whichever this device has. */
 export const SHORTCUTS: { title: string; keys: [string[], string][] }[] = [
-  { title: 'Everywhere', keys: [[['mod', 'K'], 'Search, jump to a page or create something'], [['Esc'], 'Close what is open']] },
+  { title: 'Everywhere', keys: [[['mod', 'K'], 'Search, jump to a page or create something'], [['Esc'], 'Close what is open'], [['C'], 'Create something'], [['G', 'then H, I, M, T, B, P, D, R or S'], 'Go to Home, Inbox, My work, Time, Boards, Projects, Docs, Reports or Settings']] },
+  { title: 'Tabs and pages side by side', keys: [[['Shift', 'Click'], 'Open a link beside this page'], [['Alt', 'Click'], 'Open a link in a new tab'], [['Alt', '1 to 9'], 'Go to that tab'], [['Alt', '[ or ]'], 'Previous or next tab'], [['Alt', 'T'], 'New tab'], [['Alt', 'B'], 'Add a page beside this one'], [['Alt', 'W'], 'Close the tab']] },
   { title: 'Inbox', keys: [[['J'], 'Next'], [['K'], 'Previous'], [['E'], 'Archive'], [['U'], 'Mark read or unread']] },
   { title: 'Board table', keys: [[['Arrows'], 'Move between cells'], [['Shift', 'Arrows'], 'Select several cells'], [['Enter'], 'Edit the cell'], [['Shift', 'Enter'], 'Open the item'], [['Shift', 'Space'], 'Pick the row'], [['mod', 'A'], 'Pick every row'], [['mod', 'C'], 'Copy cells'], [['mod', 'V'], 'Paste, also from a spreadsheet'], [['Delete'], 'Clear cells'], [['Alt', 'Up or Down'], 'Move the item']] },
   { title: 'Writing', keys: [[['/'], 'Insert a heading, list, table or image'], [['@'], 'Mention someone'], [['mod', 'B'], 'Bold'], [['mod', 'I'], 'Italic'], [['mod', 'Enter'], 'Send an update']] },

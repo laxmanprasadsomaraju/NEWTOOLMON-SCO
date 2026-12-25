@@ -59,6 +59,14 @@ step('a board is renamed, archived and brought back from the sidebar', 'owner', 
   await treeMenu(p); await act(p, 'nav.board.rename').click(); await act(p, 'nav.name-dialog.name').fill('Garden and yard'); await act(p, 'nav.name-dialog.save').click(); await p.getByRole('heading', { name: 'Garden and yard' }).waitFor()
   await treeMenu(p); await act(p, 'nav.board.archive').click(); await p.locator(`aside [data-item="${flow.id}"]`).waitFor({ state: 'detached' }); await p.getByRole('button', { name: 'Undo' }).click(); await p.locator(`aside [data-item="${flow.id}"]`).waitFor()
 })
+step('a plan fits the screen, fills the window and becomes a picture', 'owner', async (p) => {
+  await p.goto(`${d.url}/boards/${ids.board}`); await p.getByRole('tab', { name: 'Gantt' }).click(); await act(p, 'boards.gantt.fit').click(); await p.waitForTimeout(500); is(await p.locator('[data-bar]').count() > 3, 'the bars are out of sight')
+  await act(p, 'shell.full-page').click(); const box = await p.locator('#board-view').boundingBox(); is(box.x === 0 && box.width === 1360, `not the whole window: ${JSON.stringify(box)}`); is(await p.evaluate(() => !!document.elementFromPoint(20, 400)?.closest('[data-full]')), 'something covers the page'); await act(p, 'boards.toolbar.filter').click(); await p.getByRole('dialog').waitFor(); await p.keyboard.press('Escape'); await p.getByRole('dialog').waitFor({ state: 'detached' }); is(await p.locator('[data-full]').count(), 'closing a menu left the full page'); await p.keyboard.press('Escape'); await until(async () => !await p.locator('[data-full]').count(), 'Escape did not leave the full page', 5000)
+  const [file] = await Promise.all([p.waitForEvent('download'), act(p, 'boards.gantt.picture').click()]); flow.png = await file.path(); if (shots) await file.saveAs(`${shots}/plan.png`); is(/plan\.png$/.test(file.suggestedFilename()) && require('node:fs').statSync(flow.png).size > 20_000, 'the picture is empty')
+})
+step('G and a letter goes there, C creates', 'owner', async (p) => {
+  await p.keyboard.press('Escape'); await p.evaluate(() => document.activeElement?.blur()); await p.keyboard.press('g'); await p.keyboard.press('p'); await p.waitForURL(/\/projects/); await p.keyboard.press('g'); await p.keyboard.press('i'); await p.waitForURL(/\/inbox/); await p.keyboard.press('g'); await p.keyboard.press('s'); await p.waitForURL(/\/settings/); await p.keyboard.press('c'); await p.getByRole('dialog').waitFor(); await p.keyboard.press('Escape')
+})
 step('people without rights see no way to change the tree', 'client', async (p) => { is(!await act(p, 'nav.place.options').count() && !await act(p, 'boards.new-item').count(), 'an outside person can change things') })
 step('on a phone the tabs are a list', ['owner', { width: 390, height: 844 }], async (p) => { await p.goto(`${d.url}/boards/${ids.board}`); await act(p, 'shell.tabs.list').click(); await p.getByRole('menu').waitFor(); await fits(p) })
 

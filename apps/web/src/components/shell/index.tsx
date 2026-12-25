@@ -4,7 +4,7 @@ import { ChevronDown, ChevronRight, ChevronsUpDown, FolderOpen, LogOut, Menu as 
 import { useTheme } from 'next-themes'
 import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode, useCallback, useRef } from 'react'
 import { api, type Row } from '@/lib/api'
 import { useAction, useCan, useList, useMe } from '@/lib/data'
 import { cn, hm } from '@/lib/format'
@@ -19,8 +19,9 @@ import { FOOT, NAV, type NavLink } from './nav'
 import { Names } from './names'
 import { SavedPages, SavePage, useSavedCount } from './saved-pages'
 import { arrive, forget, inNewTab, restore } from '@/lib/panes'
+import { useGoKeys } from './go'
 import { WorkspaceTree } from './workspace-tree'
-import { Panes, TabStrip, useLinks } from './panes'
+import { Panes, TabStrip, useLinks, useOpen } from './panes'
 
 export type BoardLite = Row & { name: string; workspace_id: string; folder_id: string | null; icon: string; color: string; visibility: string; object_type_id?: string | null }
 export const useBoards = () => useQuery({ queryKey: ['boards'], queryFn: () => api.get<{ data: BoardLite[] }>('/boards').then((r) => r.data) })
@@ -65,6 +66,8 @@ export function Shell({ children }: { children: ReactNode }) {
   const off = (me.data?.user.settings.nav as NavSettings | undefined)?.hidden ?? []; const saved = useSavedCount(); useDesktopNotices(unread.data)
   const nav = useMemo(() => NAV.map((s) => ({ ...s, links: s.links.filter((l) => (!l.needs || can(l.needs, l.write)) && !off.includes(l.href)) })).filter((s) => s.links.length), [me.data]) // eslint-disable-line react-hooks/exhaustive-deps
   const client = me.data?.role === 'guest', home = client && (path === '/home' || path === '/my-work'); useEffect(() => { if (home) router.replace('/portal') }, [home]) // eslint-disable-line react-hooks/exhaustive-deps
+  const open = useOpen(), pages = useRef<Set<string>>(new Set()); pages.current = new Set([...nav.flatMap((g) => g.links.map((l) => l.href)), '/home', '/settings', ...(can('work') ? ['/boards'] : [])])
+  useGoKeys(useCallback((to: string) => { if (pages.current.has(to)) open.tab(to) }, []), !!me.data && !client) // eslint-disable-line react-hooks/exhaustive-deps
   if (!me.data || home) return <div className="grid h-dvh place-items-center"><Spinner /></div>
   const { user, org, orgs } = me.data, foot = FOOT.filter((l) => (!l.needs || can(l.needs, l.write)) && !off.includes(l.href)), manage = foot.filter((l) => !LAST.has(l.href)); const s = slim && !mobile
   return <div className="flex h-dvh overflow-hidden" onClickCapture={links.onClickCapture} onContextMenu={links.onContextMenu}><a data-action="shell.skip-to-content" href="#main" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-surface focus:p-2">Skip to content</a>

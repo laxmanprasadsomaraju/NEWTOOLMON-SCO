@@ -202,3 +202,6 @@ A trigger that recalculated rights ran while an invitation was being accepted, b
 
 ## [2026-12-24] outside-people | Part of a board, enforced in the database
 A guest's seat has a scope. `assigned` works out the visible items once per transaction (`enter_outside`) and restrictive policies on items, comments, files and events do the rest, so no endpoint can forget it. Tagging a guest on an item shows it to them. Asking for access always answers the same, so it can't reveal what exists.
+
+## [2026-12-24] tabs | Side pages are the real pages
+A page beside another is the same component with its own address, not a frame or a special preview. `usePlace()` gives a page its own address and keys; reading `location` or listening on `window` without it breaks as soon as two pages are open. Breakpoints follow the width of the pane. Every new page is listed in `components/shell/routes.tsx`, and a test compares that list with the files.

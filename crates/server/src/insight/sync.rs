@@ -2,6 +2,7 @@
 //!
 //! A property and a column belong together by key, so renames and new types never lose values. Only what changed is
 //! passed on; widths, order and other looks stay each board's own. A column somebody removed from a board stays away.
+#![allow(clippy::possible_missing_else)] // guards read best one per phrase, on one line
 use super::{links::ancestry, props::{self, s}};
 use crate::{boards::{column::{self, Effect}, lookup, model::{Board, Column}}, ctx::Tx, error::{Error, Result, field}, events::{self, Ev}};
 use keystead_core::{caps::{Access, Module}, formula, registry::{self, Kind}};

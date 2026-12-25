@@ -7,6 +7,7 @@ import { toast } from 'sonner'
 import { api } from '@/lib/api'
 import { useCan, useList, useMe, useRemove, useResource, useSave } from '@/lib/data'
 import { cn } from '@/lib/format'
+import { inFront, usePlace } from '@/lib/panes'
 import { Avatar, Button, Confirm, Drawer, Empty, IconButton, Menu, Tip } from '@/components/ui'
 import { Icon } from '@/components/icon'
 import { ActivityFeed } from './activity'
@@ -21,14 +22,14 @@ import { ViewTabs } from './view-tabs'
 
 /** The URL is the state: `?view=` and `?item=`. Opening an item adds a history entry, so Back closes it. */
 export function BoardPage({ id }: { id: string }) {
-  const params = useSearchParams(), item = params.get('item'), view = params.get('view'), go = useCallback((k: 'item' | 'view', v: string | null, push: boolean) => { const u = new URL(location.href); if (v) u.searchParams.set(k, v); else u.searchParams.delete(k); if (u.href !== location.href) window.history[push ? 'pushState' : 'replaceState'](null, '', u) }, []), openItem = useCallback((i: string | null) => go('item', i, !!i), [go])
+  const params = useSearchParams(), item = params.get('item'), view = params.get('view'), place = usePlace(), go = useCallback((k: 'item' | 'view', v: string | null, push: boolean) => { const u = new URL(place.href()); if (v) u.searchParams.set(k, v); else u.searchParams.delete(k); if (u.href !== place.href()) place.go(u.pathname + u.search, push) }, [place]), openItem = useCallback((i: string | null) => go('item', i, !!i), [go])
   return <BoardProvider id={id} openItem={openItem}><BoardBody view={view} onView={(v) => go('view', v, true)} /><ItemDrawer id={item} onClose={() => openItem(null)} /></BoardProvider>
 }
 function BoardBody({ view, onView }: { view: string | null; onView: (id: string) => void }) {
   const b = useBoard(), { board, views, act, can } = b, sprints = !!board.settings.sprints_enabled, current = views.find((v) => v.id === view) ?? views.find((v) => v.is_default) ?? views[0], onSprints = view === 'sprints' && sprints
-  useEffect(() => { document.title = `${board.name} · Keystead` }, [board.name])
-  useEffect(() => { const f = (e: KeyboardEvent) => { if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'z' || (e.target as HTMLElement).closest?.('input,textarea,[contenteditable=true]')) return; e.preventDefault(); void (e.shiftKey ? act.redo() : act.undo()) }; window.addEventListener('keydown', f); return () => window.removeEventListener('keydown', f) }, [act])
-  return <div className="flex h-full min-w-0 flex-col"><Head />{board.archived_at && <Archived />}<ViewTabs active={onSprints ? 'sprints' : current?.id ?? ''} sprints={sprints} onPick={onView} /><div className="min-h-0 flex-1">{onSprints ? <Sprints /> : current ? <ViewBodyHost key={current.id} view={current} /> : <Empty title="This board has no views" body={can.structure ? 'Add one with the plus button above.' : undefined} />}</div></div>
+  const place = usePlace(); useEffect(() => { if (place.id === 'main') document.title = `${board.name} · Keystead` }, [board.name, place])
+  useEffect(() => { const f = (e: KeyboardEvent) => { if (!inFront(place) || !(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'z' || (e.target as HTMLElement).closest?.('input,textarea,[contenteditable=true]')) return; e.preventDefault(); void (e.shiftKey ? act.redo() : act.undo()) }; window.addEventListener('keydown', f); return () => window.removeEventListener('keydown', f) }, [act])
+  return <div className="flex h-full min-w-0 flex-col"><Head />{board.archived_at && <Archived />}<ViewTabs active={onSprints ? 'sprints' : current?.id ?? ''} sprints={sprints} onPick={onView} /><div className="min-h-0 flex-1">{onSprints ? <Sprints /> : current ? <ViewBodyHost key={current.id} view={current} onView={onView} /> : <Empty title="This board has no views" body={can.structure ? 'Add one with the plus button above.' : undefined} />}</div></div>
 }
 function Archived() { const { boardId, can } = useBoard(), { reload } = useSchemaActions(), qc = useQueryClient(); return <div className="mx-4 mb-2 flex items-center gap-3 rounded-md bg-warn-soft px-3 py-2 text-sm sm:mx-6">This board is archived and can't be changed.{can.manage && <Button data-action="boards.board-page.unarchive" size="xs" onClick={() => void api.post(`/boards/${boardId}/unarchive`).then(() => { void reload(); void qc.invalidateQueries({ queryKey: ['boards'] }) }, (e: Error) => toast.error(e.message))}>Unarchive</Button>}</div> }
 function Head() {

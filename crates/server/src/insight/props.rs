@@ -1,4 +1,5 @@
 //! A property of an object type and the board column that holds it: two spellings of one field.
+#![allow(clippy::possible_missing_else)] // guards read best one per phrase, on one line
 use crate::{boards::{column::RESERVED, lookup, model::{Column, ids}}, ctx::Tx, error::Result};
 use keystead_core::{columns::{self, ColumnType as T}, formula::Formula, registry};
 use serde_json::{Map, Value, json};

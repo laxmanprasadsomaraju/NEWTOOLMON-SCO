@@ -1,6 +1,7 @@
 //! The whole data model as one document: read it, write it, see first what writing it would change, start from a
 //! ready-made one, and look back at who changed what. A preview does the work and takes it back, so it can't be wrong
 //! about what the real thing does.
+#![allow(clippy::possible_missing_else)] // guards read best one per phrase, on one line
 use super::{home, links::ancestry, props::{self, s}, sync};
 use crate::{boards::{self, column, lookup}, business::util::Body, crud, ctx::{App, Ctx, Tx}, error::{Error, Result, bad, field, not_found}};
 use axum::{Json, Router, extract::{Path, Query}, routing::{get, post}};

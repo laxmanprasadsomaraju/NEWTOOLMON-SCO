@@ -29,7 +29,7 @@ async fn a_column_and_its_property_are_one_thing() {
     assert_eq!(prop(&t, &car, "state").await["of"], json!(["In use", "Gone", "Stolen"])); assert_eq!(col(&t, &b, "state").await["settings"]["options"].as_array().unwrap().len(), 3); assert_eq!(one(&t, &y).await["cells"]["state"], "sold", "a renamed choice keeps its id");
     // From the type: a new type converts what can be read as one, on every table; looks stay local.
     t.patch(&format!("/columns/{}", id(&col(&t, &a, "plate").await)), json!({"width": 300})).await;
-    let mut props = t.get(&format!("/r/object_types/{}", id(&car))).await["properties"].as_array().unwrap().clone(); for p in &mut props { if p["key"] == "km" { *p = json!({"key": "km", "name": "Mileage", "type": "num"}); } if p["key"] == "plate" { p["unique"] = true.into(); p["pattern"] = "[A-Z]{2} \\d+".into(); } }
+    let mut props = t.get(&format!("/r/object_types/{}", id(&car))).await["properties"].as_array().unwrap().clone(); for p in &mut props { if p["key"] == "km" { *p = json!({"key": "km", "name": "Mileage", "type": "num"}); } else if p["key"] == "plate" { p["unique"] = true.into(); p["pattern"] = "[A-Z]{2} \\d+".into(); } }
     t.patch(&format!("/r/object_types/{}", id(&car)), json!({"properties": props})).await;
     assert_eq!(n(&one(&t, &x).await["cells"]["km"]), 120.0); assert_eq!(one(&t, &y).await["cells"]["km"], Value::Null); assert_eq!(col(&t, &a, "plate").await["width"], 300); assert_ne!(col(&t, &b, "plate").await["width"], 300);
     let last = t.get("/model/history?type=car&field=km&limit=1").await["data"][0].clone(); assert_eq!((&last["action"], n(&last["effect"]["converted"]), n(&last["effect"]["cleared"]), &last["by"]), (&json!("field_changed"), 1.0, 1.0, &json!("Owner")));

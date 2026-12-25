@@ -9,6 +9,15 @@
 - **Copy**: sentence case, plain verbs, the button names the outcome ("Send quote"). Errors say what to do next.
 - **Permissions**: hide what `useCan` denies; the server still enforces.
 
+## Tabs and pages side by side
+Pages open as tabs, and up to two more beside the first. A side page is the real page, so write every page as if two copies could be open:
+- Read and change the address with `usePlace()` from `lib/panes` or with Next's hooks, never through `location` or `history`.
+- Shortcuts on `window` first ask `inFront(place)`: only the pane in use answers.
+- Breakpoints (`sm:` to `2xl:`, `max-sm:`) measure the pane, not the window.
+- Add a new page to `components/shell/routes.tsx`; a test fails if it is missing.
+- `Drawer` docks beside the page when there is room and covers it when there isn't. Drag previews go in `Lifted`.
+- `useOpen()` gives `tab(href)` and `beside(href, name)` for menus.
+
 ## Identifiers
 The drawing surface on a canvas is a third-party component: its own toolbar has no ids of ours. Everything around it does.
 

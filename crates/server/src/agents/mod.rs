@@ -116,7 +116,7 @@ pub async fn may_step(tx: &mut Tx, agent: Uuid, step: &Value) -> Result<()> {
 pub async fn run_tool(app: &App, org: Uuid, agent: Uuid, client: Client, tool: &str, args: &Value) -> Result<(StatusCode, Value)> {
     let t = tools::get(tool).ok_or_else(|| Error::NotFound(format!("Tool `{tool}`")))?;
     let c = t.call(args).map_err(Error::Bad)?;
-    let (st, _, bytes) = inside(app, ActAs { org, agent, client, approved: None }, &c.method, &c.path, c.body.map(|b| b.to_string())).await?;
+    let (st, _, bytes) = inside(app, ActAs { org, agent, client, approved: None }, c.method, &c.path, c.body.map(|b| b.to_string())).await?;
     Ok((st, serde_json::from_slice(&bytes).unwrap_or(Value::Null)))
 }
 /// The tools an agent can use right now, for whoever offers them to it.

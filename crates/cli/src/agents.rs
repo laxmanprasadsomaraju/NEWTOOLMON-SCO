@@ -53,10 +53,14 @@ pub async fn run(c: &Client, cmd: Agents, raw: bool) -> Res<()> {
         Agents::Show { id } => { let v = c.get(&format!("/agents/{id}")).await?; if raw { show::json(&v); } else { one(&v); } }
         Agents::Templates { words: w } => { let v = c.get(&format!("/agent-templates?q={}", keystead_core::tools::encode(&w.join(" ")))).await?; if raw { show::json(&v); } else { for t in list(&v["data"]) { show::out(&format!("{}  {}\n  {}", show::cell(&t["key"]), show::cell(&t["name"]), show::cell(&t["about"]))); words(&t["words"]); } } }
         Agents::New { name, template, rules, until } => {
-            let mut b = json!({"name": name}); if let Some(t) = template { b["template"] = t.into(); } if let Some(r) = rules { b["rules"] = json_arg(&r)?; } if let Some(u) = until { b["expires_at"] = day(&u); }
+            let mut b = json!({"name": name}); if let Some(t) = template { b["template"] = t.into(); }
+            if let Some(r) = rules { b["rules"] = json_arg(&r)?; }
+            if let Some(u) = until { b["expires_at"] = day(&u); }
             let v = c.post("/agents", &b).await?; if raw { show::json(&v); } else { one(&v); show::out(&format!("\nMake its key in the app: Settings → Agents, or {}", show::cell(&v["id"]))); }
         }
-        Agents::Change { id, name, rules, until } => { let mut b = json!({}); if let Some(n) = name { b["name"] = n.into(); } if let Some(r) = rules { b["rules"] = json_arg(&r)?; } if let Some(u) = until { b["expires_at"] = day(&u); } let v = patch(c, &id, &b).await?; if raw { show::json(&v); } else { one(&v); } }
+        Agents::Change { id, name, rules, until } => { let mut b = json!({}); if let Some(n) = name { b["name"] = n.into(); }
+            if let Some(r) = rules { b["rules"] = json_arg(&r)?; }
+            if let Some(u) = until { b["expires_at"] = day(&u); } let v = patch(c, &id, &b).await?; if raw { show::json(&v); } else { one(&v); } }
         Agents::Pause { id } => { let v = patch(c, &id, &json!({"status": "paused"})).await?; if raw { show::json(&v); } else { show::out("Paused"); } }
         Agents::Resume { id } => { let v = patch(c, &id, &json!({"status": "active"})).await?; if raw { show::json(&v); } else { show::out("Working again"); } }
         Agents::End { id } => { c.send(c.request(Method::DELETE, &format!("/agents/{id}"))).await?; show::out("Ended"); }

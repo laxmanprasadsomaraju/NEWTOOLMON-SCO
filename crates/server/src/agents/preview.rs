@@ -97,7 +97,8 @@ pub async fn describe(app: &App, tx: &mut Tx, method: &str, path: &str, body: &V
         Some((k, id)) => { let n = name(tx, k, *id).await?; if n.is_none() { return Err(Error::NotFound(words(k))); }
             // Who will hear from this, which is what the yes is mostly about.
             if k == "document" { let who: Option<(Option<String>, Option<String>, String, String)> = sqlx::query_as("select nullif(concat_ws(' ', c.first_name, c.last_name), ''), c.email, coalesce(d.total::text, '0'), d.currency from documents d left join contacts c on c.id = d.contact_id where d.id = $1").bind(id).fetch_optional(&mut *tx.c).await?;
-                if let Some((n, e, total, cur)) = who { if seg.last() == Some(&"send") || seg.last() == Some(&"remind") { rows.push(json!({"label": "To", "value": body["to"].as_str().map(short).unwrap_or_else(|| [n, e].into_iter().flatten().collect::<Vec<_>>().join(", "))})); } if tx.who.money() { rows.push(json!({"label": "Total", "value": format!("{total} {cur}")})); } } }
+                if let Some((n, e, total, cur)) = who { if seg.last() == Some(&"send") || seg.last() == Some(&"remind") { rows.push(json!({"label": "To", "value": body["to"].as_str().map(short).unwrap_or_else(|| [n, e].into_iter().flatten().collect::<Vec<_>>().join(", "))})); }
+                    if tx.who.money() { rows.push(json!({"label": "Total", "value": format!("{total} {cur}")})); } } }
             if k == "agreement" { let to: Vec<String> = sqlx::query_scalar("select concat_ws(', ', name, email) from agreement_recipients where agreement_id = $1 order by created_at").bind(id).fetch_all(&mut *tx.c).await?; rows.push(json!({"label": "Recipients", "value": short(&to.join("; "))})); }
             format!("{does}: {}", n.unwrap_or_default()) }
         None => match body["name"].as_str().or_else(|| body["title"].as_str()).or_else(|| body["email"].as_str()) { Some(n) => format!("{does}: {}", short(n)), None => does },

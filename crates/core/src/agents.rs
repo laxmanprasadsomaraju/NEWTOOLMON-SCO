@@ -554,7 +554,7 @@ pub fn needs(method: &str, path: &str, query: &str, body: &Value) -> Option<Need
             let a = area(r)?; let own = matches!(*r, "favorites");
             let mut n = match (method, rest) {
                 ("GET", ["export"]) => { let mut n = one(a, Level::View); n.acts.push("export"); n } ("GET", ["external", _, _]) => one(a, Level::View), ("PUT", ["external", _, _]) => one(a, Level::Change), ("DELETE", ["external", _, _]) => { let mut n = one(a, Level::Delete); n.acts.push("delete"); n }
-                ("GET", [] | [_]) => one(if own { "free" } else if matches!(*r, "teams" | "custom_fields") { "free" } else { a }, Level::View), ("POST", []) => one(a, Level::Create), ("PATCH", [_]) => one(a, Level::Change),
+                ("GET", [] | [_]) => one(if own || matches!(*r, "teams" | "custom_fields") { "free" } else { a }, Level::View), ("POST", []) => one(a, Level::Create), ("PATCH", [_]) => one(a, Level::Change),
                 ("DELETE", [_]) => { let mut n = one(a, Level::Delete); n.acts.push("delete"); n } ("POST", [_, "restore"]) => one(a, Level::Change),
                 ("POST", ["bulk"]) => { let gone = count(body, &["delete"]) > 0; let l = if gone { Level::Delete } else if count(body, &["update", "upsert"]) > 0 { Level::Change } else { Level::Create };
                     let mut n = one(a, l); if gone { n.acts.push("delete"); } many(n, count(body, &["create", "update", "upsert", "delete"])) }
@@ -580,11 +580,12 @@ pub fn needs(method: &str, path: &str, query: &str, body: &Value) -> Option<Need
         ("POST", ["updates"]) => one(match body["object_type"].as_str() { None | Some("item" | "items" | "board" | "boards" | "update" | "file") => if body["object_type"].is_null() { "any" } else { "work" }, Some(t) => area(t).unwrap_or("any") }, Level::Create),
         ("POST", ["import", "bundle"]) => if dry { one("any", Level::View) } else { many(one("any", Level::Create), count(body, &["records"])) },
         ("POST", ["duplicates", w @ ("merge" | "merge-certain")]) => { let mut n = one(area(body["resource"].as_str().unwrap_or("{resource}"))?, Level::Delete); n.acts.push("delete"); if *w == "merge-certain" { n.acts.push("bulk"); } n }
-        ("POST", ["agreement-templates", _, "bulk-send"]) => { let mut n = one("agreements", Level::Create); if !dry { n.acts.push("send"); } if dry { n } else { many(n, count(body, &["rows"])) } }
+        ("POST", ["agreement-templates", _, "bulk-send"]) => { let mut n = one("agreements", Level::Create); if dry { n } else { n.acts.push("send"); many(n, count(body, &["rows"])) } }
         // A draft does nothing until it is published; everything else starts running.
         ("POST", ["automations"]) => { let mut n = one("automation", Level::Create); if body["kind"] != "workflow" && body["enabled"] != false { n.acts.push("automation"); } n }
         ("PATCH", ["automations", _]) => { let mut n = one("automation", Level::Change); let quiet = body.as_object().is_none_or(|m| m.iter().all(|(k, v)| matches!(k.as_str(), "draft" | "name" | "description" | "folder") || k == "enabled" && v == false)); if !quiet { n.acts.push("automation"); } n }
-        ("POST" | "PATCH", ["alerts"] | ["alerts", _]) => { let mut n = one("automation", if method == "POST" { Level::Create } else { Level::Change }); if seg.last() == Some(&"preview") { return Some(one("automation", Level::View)); } if !matches!(body["chat_url"].as_str(), None | Some("")) { n.acts.push("share"); } n }
+        ("POST" | "PATCH", ["alerts"] | ["alerts", _]) => { let mut n = one("automation", if method == "POST" { Level::Create } else { Level::Change }); if seg.last() == Some(&"preview") { return Some(one("automation", Level::View)); }
+            if !matches!(body["chat_url"].as_str(), None | Some("")) { n.acts.push("share"); } n }
         ("PATCH", ["forms", _]) => { let mut n = one("work", Level::Change); if body["active"] == true { n.acts.push("share"); } n }
         _ => LINES.iter().find(|l| (l.methods == ["*"] || l.methods.contains(&method)) && l.path.len() == seg.len() && l.path.iter().zip(&seg).all(|(p, s)| *p == "*" || p == s))?.need.clone(),
     };

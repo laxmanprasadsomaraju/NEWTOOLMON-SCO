@@ -49,8 +49,11 @@ fn shown(c: &Control, whole: bool) -> Value {
     let mut v = json!({"id": c.id, "kind": c.kind, "label": c.label, "pages": c.pages, "selector": format!("[data-action=\"{}\"]", c.id)}); let o = v.as_object_mut().expect("an object"); let brief = |ids: &[String]| ids.iter().map(|i| match AT.get(i.as_str()) { Some(x) => json!({"id": i, "kind": x.kind, "label": x.label}), None => json!({"id": i}) }).collect::<Vec<_>>();
     if !c.calls.is_empty() { o.insert("calls".into(), c.calls.iter().map(|x| without_screen(x)).collect()); }
     if !c.opens.is_empty() { o.insert("opens".into(), if whole { json!(brief(&c.opens)) } else { json!(c.opens.len()) }); }
-    if !c.goes.is_empty() { o.insert("goes_to".into(), json!(c.goes)); } if !c.options.is_empty() { o.insert("options".into(), json!(c.options)); } if !c.saved_by.is_empty() { o.insert("saved_by".into(), json!(brief(&c.saved_by))); }
-    if c.screen_only { o.insert("screen_only".into(), json!(true)); } if let Some(w) = &c.why { o.insert("why_no_call".into(), json!(w)); } v
+    if !c.goes.is_empty() { o.insert("goes_to".into(), json!(c.goes)); }
+    if !c.options.is_empty() { o.insert("options".into(), json!(c.options)); }
+    if !c.saved_by.is_empty() { o.insert("saved_by".into(), json!(brief(&c.saved_by))); }
+    if c.screen_only { o.insert("screen_only".into(), json!(true)); }
+    if let Some(w) = &c.why { o.insert("why_no_call".into(), json!(w)); } v
 }
 async fn find(_: Ctx, Query(ask): Query<Ask>) -> Result<Json<Value>> {
     let hits = search(&ask); let whole = hits.len() <= 25; let data: Vec<Value> = hits.into_iter().map(|c| shown(c, whole)).collect();

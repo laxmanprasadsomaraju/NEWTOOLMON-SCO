@@ -221,7 +221,7 @@ async fn templates_and_the_contract_are_covered() {
     // Every call in the contract is weighed, or an agent couldn't make it and nobody would know why.
     let missing: Vec<String> = keystead_server::platform::openapi::operations().into_iter().filter(|(m, p)| keystead_core::agents::needs(m, p, "", &Value::Null).is_none()).map(|(m, p)| format!("{m} {p}")).collect(); assert!(missing.is_empty(), "{missing:#?}");
     // What the screens call is in the contract too, so whatever a control does can be done without it.
-    let ops = keystead_server::platform::openapi::operations(); let mut gaps: Vec<String> = keystead_server::platform::ui_map::calls().into_iter().filter(|(_, c)| { let (m, p) = c.split_once(' ').unwrap(); !p.starts_with("/public/") && !ops.iter().any(|(om, op)| om.to_string() == m && keystead_server::platform::ui_map::like(op, p)) }).map(|(id, c)| format!("{c}  {id}")).collect(); gaps.sort(); gaps.dedup(); assert!(gaps.is_empty(), "{gaps:#?}");
+    let ops = keystead_server::platform::openapi::operations(); let mut gaps: Vec<String> = keystead_server::platform::ui_map::calls().into_iter().filter(|(_, c)| { let (m, p) = c.split_once(' ').unwrap(); !p.starts_with("/public/") && !ops.iter().any(|(om, op)| om == m && keystead_server::platform::ui_map::like(op, p)) }).map(|(id, c)| format!("{c}  {id}")).collect(); gaps.sort(); gaps.dedup(); assert!(gaps.is_empty(), "{gaps:#?}");
     let f = t.get("/operations?q=add%20view%20to%20board").await; assert!(f["data"].as_array().unwrap().iter().take(5).any(|o| o["path"] == "/boards/{id}/views" && o["method"] == "POST"), "{f}");
 }
 

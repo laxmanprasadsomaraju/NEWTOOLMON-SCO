@@ -33,3 +33,23 @@ async fn managers_add_fields_and_admins_remove_them() {
     m.patch(&at, json!({"name": "Area"})).await; assert_eq!(m.req("DELETE".parse().unwrap(), &at, json!(null)).await.0, StatusCode::FORBIDDEN);
     t.del(&at).await;
 }
+#[tokio::test]
+async fn reports_say_the_own_name_and_count_the_built_in_one() {
+    let t = boot().await; let ask = |f: serde_json::Value| json!({"source": "projects", "measure": {"agg": "sum", "field": "budget_hours"}, "group_by": ["status"], "filter": f});
+    let make = |name: &str, more: serde_json::Value| { let mut p = json!({"name": name, "budget_hours": 10}); p.as_object_mut().unwrap().extend(more.as_object().unwrap().clone()); p };
+    t.post("/r/projects", make("Plain", json!({"status": "active"}))).await; t.post("/r/projects", make("Held", json!({"status": "on_hold"}))).await;
+    // Without own statuses nothing changes.
+    let v = t.post("/query", ask(json!({}))).await; assert!(v["rows"].as_array().unwrap().iter().any(|r| r["status"] == "on_hold" && r["status_label"] == "On hold"), "{v}");
+    let s = t.post("/r/project_statuses", json!({"name": "In review", "color": "#8a4fd0", "counts_as": "active"})).await; let sid = s["id"].as_str().unwrap();
+    t.post("/r/projects", make("Mine", json!({"status_id": sid, "budget_hours": 7}))).await;
+    let v = t.post("/query", ask(json!({}))).await; let rows = v["rows"].as_array().unwrap(); assert_eq!(rows.len(), 3, "{v}");
+    let mine = rows.iter().find(|r| r["status"] == sid).unwrap(); assert_eq!((&mine["status_label"], &mine["status_color"], mine["value"].as_f64()), (&json!("In review"), &json!("#8a4fd0"), Some(7.0)));
+    assert!(rows.iter().any(|r| r["status"] == "active" && r["status_label"] == "Active"));
+    // The built-in one finds everything that counts as it, the own one only itself, and leaving out works the same way.
+    for (f, want) in [(json!({"field": "status", "op": "eq", "value": "active"}), 17.0), (json!({"field": "status", "op": "eq", "value": sid}), 7.0), (json!({"field": "status", "op": "in", "value": [sid, "on_hold"]}), 17.0), (json!({"field": "status", "op": "ne", "value": sid}), 20.0), (json!({"not": {"field": "status", "op": "in", "value": ["active"]}}), 10.0), (json!({"and": [{"field": "status", "op": "not_in", "value": [sid, "on_hold"]}]}), 10.0)] {
+        let mut q = ask(f.clone()); q["group_by"] = json!([]); assert_eq!(t.post("/query", q.clone()).await["rows"][0]["value"].as_f64(), Some(want), "{f}");
+        assert_eq!(t.post("/query/drill", json!({"query": q})).await["value"].as_f64(), Some(want), "{f}");
+    }
+    // Every group opens to the projects it was made of.
+    for r in rows { let mut q = ask(json!({})); q["group_by"] = json!([]); let d = t.post("/query/drill", json!({"query": q, "path": [{"field": "status", "value": r["status"]}]})).await; assert_eq!((d["value"].as_f64(), &d["count"], &d["trail"][0]["value_label"]), (r["value"].as_f64(), &json!(1), &r["status_label"]), "{d}"); }
+}

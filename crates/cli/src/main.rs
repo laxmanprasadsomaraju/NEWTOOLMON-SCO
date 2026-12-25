@@ -1,5 +1,5 @@
 //! `keystead`: the API from a terminal, a script or an agent.
-mod agreements; mod automate; mod client; mod duplicates; mod import; mod mcp; mod show;
+mod agreements; mod automate; mod client; mod dashboards; mod duplicates; mod import; mod mcp; mod show;
 use clap::{Args, CommandFactory, Parser, Subcommand};
 use client::{Client, Fail, Res, Saved, usage};
 use keystead_core::tools::{self, Effect, TOOLS, encode};
@@ -57,8 +57,12 @@ enum Cmd {
         #[arg(long)] types: Option<String> },
     /// What is assigned to you, by when it is due
     MyWork,
+    /// Dashboards: read, make from a template or a definition, share
+    Dashboards { #[command(subcommand)] cmd: dashboards::Dashboards },
     /// Run a report: `keystead report profitability --from 2026-01-01 --group-by project`
-    Report { name: String, #[arg(long)] from: Option<String>, #[arg(long)] to: Option<String>, #[arg(long)] group_by: Option<String>, #[arg(long)] project: Option<String>, #[arg(long)] company: Option<String>, #[arg(long)] user: Option<String> },
+    Report { name: String, #[arg(long)] from: Option<String>, #[arg(long)] to: Option<String>, #[arg(long)] group_by: Option<String>, #[arg(long)] project: Option<String>, #[arg(long)] company: Option<String>, #[arg(long)] user: Option<String>, /// Show the records behind this figure, by its key: `--behind margin`
+        #[arg(long)] behind: Option<String>, /// Open one group first: `--open month=2026-03`. Repeat to go deeper
+        #[arg(long, value_name = "FIELD=VALUE")] open: Vec<String> },
     /// Count, sum or average: `keystead query deals --agg sum --field value --by stage_id`
     Query { /// Record type, or board:<id>
         source: String, #[arg(long, default_value = "count")] agg: String, #[arg(long)] field: Option<String>, /// field, or field:month (day, week, month, quarter, year)
@@ -254,6 +258,7 @@ async fn run(cli: Cli) -> Res<()> {
                 print(&c.send(c.request(Method::PATCH, &path).json(&body)).await?, &[]);
             }
         },
+        Cmd::Dashboards { cmd } => dashboards::run(&c, cmd, cli.json).await?,
         Cmd::Duplicates { cmd } => duplicates::run(&c, cmd, cli.json).await?,
         Cmd::Agreements { cmd } => agreements::run(&c, cmd, cli.json).await?,
         Cmd::Workflows { cmd } => automate::run(&c, cmd, cli.json).await?,
@@ -270,7 +275,14 @@ async fn run(cli: Cli) -> Res<()> {
         }
         Cmd::Search { words, types } => print(&c.get(&format!("/search{}", query(&[("q", Some(words.join(" "))), ("types", types)]))).await?, &[]),
         Cmd::MyWork => { let v = c.get("/my-work").await?; if cli.json { show::json(&v); return Ok(()); } let mut any = false; for (k, rows) in v["buckets"].as_object().into_iter().flatten() { if let Some(a) = rows.as_array().filter(|a| !a.is_empty()) { any = true; show::out(&format!("{} ({})", k.replace('_', " ").to_uppercase(), a.len())); for i in a { show::out(&format!("  {}  {}", show::cell(&i["id"]), show::cell(i.get("name").unwrap_or(&i["title"])))); } } } if !any { show::out("Nothing is assigned to you."); } }
-        Cmd::Report { name, from, to, group_by, project, company, user } => print(&c.get(&format!("/reports/{}{}", encode(&name), query(&[("from", from), ("to", to), ("group_by", group_by), ("project_id", project), ("company_id", company), ("user_id", user)]))).await?, &[]),
+        Cmd::Report { name, from, to, group_by, project, company, user, behind, open } if behind.is_some() || !open.is_empty() => {
+            let mut path = vec![]; for o in &open { let (f, v) = split(o)?; let (f, b) = f.split_once(':').map_or((f, None), |(f, b)| (f, Some(b))); path.push(json!({"field": f, "bucket": b, "value": if v.is_empty() { Value::Null } else { json!(v) }})); }
+            let v = c.post(&format!("/reports/{}/drill", encode(&name)), &json!({"report": {"from": from, "to": to, "group_by": group_by, "project_id": project, "company_id": company, "user_id": user}, "column": behind, "path": path})).await?;
+            if cli.json { show::json(&v); } else { show::out(&format!("{}: {}, from {} records\n", show::cell(&v["value_label"]), show::cell(&v["value"]), v["count"]));
+                let (keys, heads): (Vec<&str>, Vec<String>) = v["columns"].as_array().into_iter().flatten().filter_map(|x| Some((x["key"].as_str()?, show::cell(&x["label"]).to_uppercase()))).unzip();
+                show::table(&heads, &v["rows"].as_array().into_iter().flatten().map(|r| keys.iter().map(|k| { let l = &r[format!("{k}_label")]; show::cell(if l.is_null() { &r[*k] } else { l }) }).collect()).collect::<Vec<_>>()); }
+        }
+        Cmd::Report { name, from, to, group_by, project, company, user, .. } => print(&c.get(&format!("/reports/{}{}", encode(&name), query(&[("from", from), ("to", to), ("group_by", group_by), ("project_id", project), ("company_id", company), ("user_id", user)]))).await?, &[]),
         Cmd::Query { source, agg, field, by, filter, limit } => {
             if agg != "count" && field.is_none() { return usage(format!("--agg {agg} needs --field")); }
             let mut b = json!({"source": source, "measure": {"agg": agg}, "group_by": by.iter().map(|g| match g.split_once(':') { Some((f, k)) => json!({"field": f, "bucket": k}), None => json!({"field": g}) }).collect::<Vec<_>>()}); if let Some(f) = field { b["measure"]["field"] = f.into(); }

@@ -131,7 +131,9 @@ impl Word<'_> {
                     // The order of these is fixed by the format.
                     let mut p = String::new(); let on = |k: &str| n[k] == true;
                     if on("code") { p += "<w:rFonts w:ascii=\"Consolas\" w:hAnsi=\"Consolas\" w:cs=\"Consolas\"/>"; }
-                    if on("b") { p += "<w:b/><w:bCs/>"; } if on("i") { p += "<w:i/><w:iCs/>"; } if on("x") { p += "<w:strike/>"; }
+                    if on("b") { p += "<w:b/><w:bCs/>"; }
+                    if on("i") { p += "<w:i/><w:iCs/>"; }
+                    if on("x") { p += "<w:strike/>"; }
                     if let Some(c) = n["color"].as_str() { let _ = write!(p, "<w:color w:val=\"{}\"/>", esc(c.trim_start_matches('#'))); } else if n["href"].is_string() { p += "<w:color w:val=\"1F4FA3\"/>"; }
                     if on("u") || n["href"].is_string() { p += "<w:u w:val=\"single\"/>"; }
                     if let Some(c) = n["hl"].as_str() { let _ = write!(p, "<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"{}\"/>", esc(c.trim_start_matches('#'))); }

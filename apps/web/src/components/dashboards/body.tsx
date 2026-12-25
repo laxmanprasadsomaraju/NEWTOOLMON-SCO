@@ -6,11 +6,11 @@ import { rowsOf } from '@/lib/rows'
 import { defaultDate, embedUrl, type Result, type Widget } from '@/lib/widgets'
 import { RichText } from '@/components/editor'
 import { MeasureView, type Drill } from './measure-views'
-import { ActivityView, CalendarView, CountdownView, GanttView, GoalView, RecordsView, ReportView, WorkloadView, type Open, type ReportData } from './work-views'
+import { ActivityView, CalendarView, CountdownView, GanttView, GoalView, RecordsView, ReportView, WorkloadView, type Open, type ReportData, type ReportDrill } from './work-views'
 
-export type BodyProps = { widget: Pick<Widget, 'type' | 'title' | 'settings'>; data: unknown; prev?: unknown; fields?: FieldDef[]; titleKey?: string; onDrill?: Drill; open?: Open; live?: (k: Row) => number | null | undefined; month?: Date; onMonth?: (d: Date) => void; weekStart?: number; links?: boolean }
+export type BodyProps = { widget: Pick<Widget, 'type' | 'title' | 'settings'>; data: unknown; prev?: unknown; trend?: { bucket: string; points: { at: string; value: number }[] }; fields?: FieldDef[]; titleKey?: string; onDrill?: Drill; open?: Open; /** A cell, bar or total of a built-in report. */ onReport?: ReportDrill; live?: (k: Row) => number | null | undefined; month?: Date; onMonth?: (d: Date) => void; weekStart?: number; links?: boolean }
 /** Draws a widget from data in the shape its endpoint returns. Used live, in previews and on shared pages. */
-export function WidgetBody({ widget: { type, title, settings: s }, data, prev, fields = [], titleKey, onDrill, open, live, month, onMonth, weekStart, links = true }: BodyProps) {
+export function WidgetBody({ widget: { type, title, settings: s }, data, prev, trend, fields = [], titleKey, onDrill, onReport, open, live, month, onMonth, weekStart, links = true }: BodyProps) {
   const [own, setOwn] = useState(() => new Date())
   switch (type) {
     case 'text': return <div className="prose-ks h-full overflow-auto text-sm">{s.content ? <RichText value={s.content} /> : null}</div>
@@ -22,7 +22,7 @@ export function WidgetBody({ widget: { type, title, settings: s }, data, prev, f
     case 'workload': return <WorkloadView data={(data ?? {}) as object} />
     case 'activity': return <ActivityView rows={rowsOf(data as never[])} link={links} />
     case 'goal': { const d = data as { goal?: Row; key_results?: Row[] } & Row; const goal = d.goal ?? d; return <GoalView goal={goal} krs={d.key_results ?? []} live={live} /> }
-    case 'report': return <ReportView data={data as ReportData} title={title} view={s.report?.view} />
-    default: return <MeasureView type={type} title={title} settings={s} data={(data ?? {}) as Result} prev={prev as Result | undefined} fields={fields} onDrill={onDrill} />
+    case 'report': return <ReportView data={data as ReportData} before={prev as { totals?: Row | null } | undefined} title={title} view={s.report?.view} column={s.report?.column} target={s.target} lines={s.lines} onDrill={onReport} />
+    default: return <MeasureView type={type} title={title} settings={s} data={(data ?? {}) as Result} prev={prev as Result | undefined} trend={trend} weekStart={weekStart} fields={fields} onDrill={onDrill} />
   }
 }

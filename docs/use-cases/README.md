@@ -34,6 +34,7 @@ Whole jobs, step by step. Every picture is taken by `apps/web/e2e/use-cases.cjs`
 ## Money
 
 - [Invoice the work you tracked](bill-work.md): No hour or expense is forgotten or billed twice.
+- [Give invoices and quotes your own look](invoice-design.md): Every document that leaves the company looks and reads the way you want.
 - [Keep track of who still owes you](get-paid.md): Late invoices are chased, and part payments are booked properly.
 - [Claim an expense and get it approved](expense-approval.md): Receipts are attached, managers decide once, and billable costs reach the client’s invoice.
 - [Order from suppliers and keep the margin right](supplier-costs.md): Outside costs count against the project from the day you order.

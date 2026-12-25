@@ -79,7 +79,8 @@ async fn letter(tx: &mut Tx, app: Option<&App>, d: &Doc, s: &Send, to: &str, rem
     if s.share_url.as_ref().is_some_and(|u| !u.starts_with(&crate::platform::mail::absolute("/"))) { return field("share_url", "The link must point to this workspace"); }
     if !crate::auth::valid_email(to) { return field("to", "Enter a valid email address"); }
     let clean = |v: &[String]| v.iter().map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect::<Vec<_>>(); let (cc, bcc) = (clean(&s.cc), clean(&s.bcc));
-    for (k, v) in [("cc", &cc), ("bcc", &bcc)] { if v.len() > 20 { return field(k, "Up to 20 addresses fit here"); } if let Some(x) = v.iter().find(|x| !crate::auth::valid_email(x)) { return field(k, format!("{x} isn't a valid email address")); } }
+    for (k, v) in [("cc", &cc), ("bcc", &bcc)] { if v.len() > 20 { return field(k, "Up to 20 addresses fit here"); }
+        if let Some(x) = v.iter().find(|x| !crate::auth::valid_email(x)) { return field(k, format!("{x} isn't a valid email address")); } }
     let from = org(tx).await?.name; let (what, name) = (noun(&d.kind), d.name());
     let given = |s: &Option<String>| s.as_ref().filter(|m| !m.trim().is_empty()).map(|m| m.replace(super::designs::NUMBER, &name)); let ready = super::designs::letter(tx, d, reminder).await?;
     let subject = given(&s.subject).or_else(|| ready.as_ref().map(|r| r.subject.clone())).unwrap_or_else(|| format!("{}{}{} {name} from {from}", if reminder { "Reminder: " } else { "" }, what[..1].to_uppercase(), &what[1..]));

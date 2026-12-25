@@ -132,7 +132,7 @@ impl<S> FromRequestParts<S> for Ctx where App: FromRef<S>, S: Send + Sync {
             if s.gate.token_max_days.is_some_and(|d| s.age > d as f64 * 86400.0) { return Err(Error::Unauthorized); }
             // MCP is always POSTed; its tools re-enter the router with the real method, which is checked there.
             // The queries and the check for duplicates are reads that need a body.
-            let reads = safe || (parts.method == Method::POST && (["/mcp", "/query", "/items/query", "/duplicates/check", "/model/preview"].iter().any(|p| path.ends_with(p)) || path.starts_with("/columns/") && path.ends_with("/preview")));
+            let reads = safe || (parts.method == Method::POST && (["/mcp", "/query", "/drill", "/items/query", "/dashboards/check", "/dashboards/preview", "/figures", "/duplicates/check", "/model/preview"].iter().any(|p| path.ends_with(p)) || path.starts_with("/columns/") && path.ends_with("/preview")));
             // Everything at once leaves only through a token made for that, and such a token opens nothing else.
             let backup = safe && path == "/org/export";
             if s.kind == "backup" && !backup { return Err(Error::Forbidden("This token can only download the full export".into())); }

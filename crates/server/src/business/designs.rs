@@ -46,7 +46,8 @@ fn settings(v: &Value) -> Result<Settings> {
     if s.size.is_some_and(|z| !(8.0..=13.0).contains(&z)) { wrong("The text size can be 8 to 13".into())?; }
     for c in s.columns.iter().flatten() { if !COLUMNS.contains(&c.as_str()) { wrong(format!("There is no column `{c}`. Use {}", COLUMNS.join(", ")))?; } }
     for k in s.show.keys() { if !SHOW.iter().any(|x| x.0 == k) { wrong(format!("There is nothing called `{k}` to show"))?; } }
-    for (k, v) in &s.words { if !WORDS.contains_key(k) { wrong(format!("There is no word `{k}`"))?; } if v.chars().count() > 80 { wrong(format!("The word for `{k}` can have up to 80 characters"))?; } }
+    for (k, v) in &s.words { if !WORDS.contains_key(k) { wrong(format!("There is no word `{k}`"))?; }
+        if v.chars().count() > 80 { wrong(format!("The word for `{k}` can have up to 80 characters"))?; } }
     for (what, v, ok) in [("hours", &s.hours, &["none", "entries", "people"][..]), ("numbers", &s.numbers, &["auto", "comma", "point", "space"][..]), ("dates", &s.dates, &["auto", "iso", "dmy", "mdy"][..])] { if let Some(v) = v && !ok.contains(&v.as_str()) { wrong(format!("`{what}` can be {}", ok.join(", ")))?; } }
     if s.language.as_ref().is_some_and(|l| l.len() > 12 || !l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')) { wrong("Choose a language such as en or de".into())?; }
     if s.footer.as_ref().is_some_and(|f| f.chars().count() > 300) { wrong("The footer can have up to 300 characters".into())?; }
@@ -60,7 +61,8 @@ pub async fn before_write(tx: &mut Tx, b: &mut Body) -> Result<()> {
 }
 fn read(v: &Value) -> Result<Design> {
     settings(&v["settings"])?;
-    let mut v = v.clone(); if v["settings"].is_null() { v["settings"] = json!({}); } if v["name"].is_null() { v["name"] = "".into(); }
+    let mut v = v.clone(); if v["settings"].is_null() { v["settings"] = json!({}); }
+    if v["name"].is_null() { v["name"] = "".into(); }
     serde_json::from_value(v).map_err(|e| Error::Bad(format!("This design can't be used: {e}")))
 }
 /// The design kept when the document was issued, the one chosen for it, or the organisation's own for this kind.

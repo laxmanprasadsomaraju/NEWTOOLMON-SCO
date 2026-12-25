@@ -194,6 +194,11 @@ The connections of the engine run with `jit` off. The counting statement behind 
 
 ## [2026-12-24] ontology | The designer writes the same steps an agent would
 Every gesture in the designer is one step of `POST /model`, previewed first when values are already there. Where a card sits is kept in the browser: it is how one person likes to look at the model, and says nothing about it.
+## [2026-12-24] reports | A figure and its records come from one statement
+The records behind a report figure are read from the same rows the report adds up, not from a second query that is meant to agree. A test opens every figure of every report and adds the records up.
+
+## [2026-12-24] dashboards | One description for people, agents and links
+A dashboard is one piece of JSON. The gallery, the editor, the API, MCP and the CLI all read and write it, and the engine works out which filter reaches which widget, so all of them show the same figures. Viewing, changing and sharing are separate rights; the default stays "everyone in the organisation may change it", and the web app asks when a dashboard is made.
 ## [2026-12-24] bundles | Rights are worked out from inside the organisation
 A trigger that recalculated rights ran while an invitation was being accepted, before the transaction belonged to the organisation. Row security hid the bundles, so everyone's rights and limits were emptied. `refresh_access` now sets the organisation itself. A trigger that reads other tables must never rely on its caller's scope.
 
@@ -210,3 +215,5 @@ A page beside another is the same component with its own address, not a frame or
 A design is data: settings, two rich texts and the words of the mail. One description of the page (`Bill`) feeds the PDF, the Word file and the web page, so they can't drift apart. Issuing a document copies its design onto it; editing or deleting the design later never changes what a client received. The editor's preview is the real PDF from the server, not an imitation in HTML.
 ## [2026-12-25] boards | A database is a folder of tables
 Tables that belong together were already folders of boards with an object type, so the tabs under a table and the Schema canvas read that. There is no second store, no second set of rights, and moving a table in the sidebar moves it between databases. How a column is totalled stays with the board: two tables of one type may want different answers.
+## [2026-12-25] reports | Own project statuses are names, not new maths
+Grouping by project status shows an organisation's own statuses with their colours. A filter on a built-in status still finds everything that counts as it, so existing reports and dashboards keep their figures.

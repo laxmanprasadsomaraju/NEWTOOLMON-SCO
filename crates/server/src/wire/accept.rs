@@ -1,6 +1,6 @@
 //! Reads what callers send the way they have it: field names in any spelling, numbers and dates as text, labels, names,
 //! numbers and email addresses in place of ids. What can be read in two ways is refused, with what would settle it.
-use super::hints;
+use super::{hints, memo};
 use crate::{boards::model::{Board, Column, ids}, crud, ctx::Tx, error::{Error, Result, field}, platform::custom};
 use keystead_core::{columns::{self, ColumnType as T}, infer::{self, Reading, slug}, registry::{self, Kind, Resource}};
 use serde_json::{Map, Value, json};
@@ -89,14 +89,18 @@ pub fn value(kind: &Kind, v: &Value, r: Reading) -> std::result::Result<Option<V
 }
 pub fn decimal(n: rust_decimal::Decimal) -> Value { n.normalize().to_string().parse::<serde_json::Number>().map(Value::Number).unwrap_or_default() }
 /// A wall-clock time means the organisation's own zone; one with an offset is a moment already.
-async fn moment(tx: &mut Tx, k: &str, s: &str, r: Reading) -> Result<Value> {
+pub async fn moment(tx: &mut Tx, k: &str, s: &str, r: Reading) -> Result<Value> {
     if s.trim().is_empty() { return Ok(Value::Null); }
     let (d, t) = at(k, infer::sure_date(s, r))?;
-    Ok(sqlx::query_scalar::<_, Value>("select to_jsonb($1::timestamp at time zone (select timezone from orgs where id = cur_org()))").bind(d.and_time(t.unwrap_or_default())).fetch_one(&mut *tx.c).await?)
+    let zone: chrono_tz::Tz = memo::once(|| "timezone".into(), async { Ok(sqlx::query_scalar::<_, String>("select timezone from orgs where id = cur_org()").fetch_one(&mut *tx.c).await?.parse().unwrap_or(chrono_tz::UTC)) }).await?;
+    let local = d.and_time(t.unwrap_or_default());
+    // In the hour a clock skips in spring, the time meant is the one an hour on.
+    let there = local.and_local_timezone(zone).earliest().or_else(|| (local + chrono::Duration::hours(1)).and_local_timezone(zone).earliest());
+    match there { Some(t) => Ok(json!(t.to_utc())), None => field(k, format!("`{k}`: “{}” is not a time", short(s))) }
 }
 
 /// The id a link means; `None` when it is one already.
-async fn link(tx: &mut Tx, to: &str, v: &Value, k: &str, beside: Option<(&Resource, &Map<String, Value>)>) -> Result<Option<Value>> {
+pub async fn link(tx: &mut Tx, to: &str, v: &Value, k: &str, beside: Option<(&Resource, &Map<String, Value>)>) -> Result<Option<Value>> {
     let (text, ext) = match v {
         Value::String(s) if Uuid::parse_str(s.trim()).is_ok() => return Ok(None),
         Value::String(s) if s.trim().is_empty() => return Ok(Some(Value::Null)),
@@ -108,7 +112,9 @@ async fn link(tx: &mut Tx, to: &str, v: &Value, k: &str, beside: Option<(&Resour
         }
         _ => return field(k, format!("`{k}`: send an id, a name or a number")),
     };
-    let mut hits = find(tx, to, &text, ext.as_deref()).await?;
+    let key = || format!("link:{to}:{}:{text}", ext.as_deref().unwrap_or_default());
+    if let Some(id) = memo::get::<Uuid>(key) { return Ok(Some(id.to_string().into())); }
+    let mut hits = find(tx, to, &text, ext.as_deref()).await?; if let [(id, _)] = hits[..] { memo::put(key, id); }
     // Several of that name: the one belonging to what is next to it, such as the stage of the pipeline sent along.
     if hits.len() > 1 && let (Some((r, body)), Some(t)) = (beside, registry::get(to)) {
         for f in t.fields.iter().filter(|f| matches!(f.kind, Kind::Ref(_)) && r.field(f.name).is_some()) {
@@ -195,7 +201,7 @@ pub async fn item(tx: &mut Tx, b: &Board, body: &mut Map<String, Value>) -> Resu
     }
     if let Some(g) = body.get("group_id").and_then(Value::as_str).filter(|g| Uuid::parse_str(g).is_err()).map(str::to_string) {
         if g.trim().is_empty() { body.remove("group_id"); } else {
-            let hits: Vec<Uuid> = sqlx::query_scalar("select id from groups where board_id = $1 and deleted_at is null and lower(name) = lower($2) limit 2").bind(b.id).bind(g.trim()).fetch_all(&mut *tx.c).await?;
+            let hits: Vec<Uuid> = memo::once(|| format!("group:{}", g.trim()), async { Ok(sqlx::query_scalar("select id from groups where board_id = $1 and deleted_at is null and lower(name) = lower($2) limit 2").bind(b.id).bind(g.trim()).fetch_all(&mut *tx.c).await?) }).await?;
             match hits[..] { [i] => { body.insert("group_id".into(), json!(i)); } [] => return field("group_id", format!("This board has no group “{}”", short(&g))), _ => return field("group_id", format!("Several groups are called “{}”. Send the id", short(&g))) }
         }
     }

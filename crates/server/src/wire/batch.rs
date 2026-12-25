@@ -1,7 +1,7 @@
 //! Many records in one call, for resources and board items alike, and records by the id another system gives them.
 use crate::{boards::{items, model::{Board, uid}}, crud, ctx::{Ctx, Tx}, error::{Error, Result, bad, field, not_found}, migrate::ext, wire::accept};
 use axum::{Json, extract::Path, http::{HeaderMap, StatusCode}};
-use keystead_core::{caps::Access, registry::{Kind, Resource}};
+use keystead_core::{caps::Access, columns::ColumnType as T, registry::{Kind, Resource}};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use sqlx::QueryBuilder;
@@ -17,8 +17,30 @@ impl To {
     async fn update(&mut self, tx: &mut Tx, id: Uuid, v: Value) -> Result<Value> { match self { To::Records(r) => crud::update(tx, r, id, v).await, To::Items(b) => { items::apply(tx, b, id, v).await?; let r = crate::boards::model::Row::find(tx, id, false).await?; Ok(r.json(b, &|c| c.visible)) } } }
     async fn delete(&mut self, tx: &mut Tx, id: Uuid) -> Result<()> { match self { To::Records(r) => crud::delete(tx, r, id).await, To::Items(b) => { if crate::boards::model::Row::find(tx, id, false).await?.board_id != b.id { return Err(not_found("item")); } items::remove(tx, b, id).await } } }
 
-    /// The record these fields point at. More than one is an error: updating either would be a guess.
-    async fn like(&self, tx: &mut Tx, on: &[String], v: &Map<String, Value>) -> Result<Option<Uuid>> {
+    /// [`To::like`] for many rows at once where the fields are plain text, which outside numbers and addresses are.
+    pub async fn alike(&self, tx: &mut Tx, on: &[String], rows: &[&Map<String, Value>]) -> Result<Vec<std::result::Result<Option<Uuid>, String>>> {
+        let (table, exprs): (&str, Option<Vec<(String, String)>>) = match self {
+            To::Records(r) => (r.key, on.iter().map(|f| match accept::known(r, f)[..] { [n] if matches!(r.field(n).map(|f| &f.kind), Some(Kind::Text)) && !crud::hides(&tx.who, r, n) => Some((n.to_string(), format!("lower(t.{n})"))), _ => None }).collect()),
+            To::Items(b) => ("items", on.iter().map(|f| if accept::norm(f) == "name" { Some(("name".into(), "lower(t.name)".into())) } else { b.seen(false).find(|c| c.key == *f || accept::norm(&c.name) == accept::norm(f)).filter(|c| c.ty == T::Text && keystead_core::columns::valid_key(&c.key)).map(|c| (c.name.clone(), format!("lower(t.cells->>'{}')", c.key))) }).collect()),
+        };
+        let Some(exprs) = exprs else {
+            let mut out = vec![];
+            for r in rows { out.push(match self.like(tx, on, r, false).await { Ok(x) => Ok(x), Err(e) if e.parts().0.is_server_error() => return Err(e), Err(e) => Err(e.parts().2) }); }
+            return Ok(out);
+        };
+        let of = |r: &Map<String, Value>| -> Option<Vec<String>> { exprs.iter().zip(on).map(|((n, _), f)| { let is = |k: &str| k == f || accept::same(k, n) || accept::same(k, f); r.iter().find(|(k, _)| is(k)).or_else(|| r.get("cells")?.as_object()?.iter().find(|(k, _)| is(k))).map(|x| super::format::plain(x.1).trim().to_lowercase()).filter(|v| !v.is_empty()) }).collect() };
+        let keys: Vec<Option<Vec<String>>> = rows.iter().map(|r| of(r)).collect();
+        let mut q = QueryBuilder::new(format!("select t.id, array[{}] from {table} t where t.deleted_at is null and {} = any(", exprs.iter().map(|e| e.1.as_str()).collect::<Vec<_>>().join(", "), exprs[0].1));
+        q.push_bind(keys.iter().flatten().map(|k| k[0].clone()).collect::<Vec<_>>()).push(")");
+        match self { To::Records(r) => crud::push_visible(&mut q, tx, r), To::Items(b) => { q.push(" and t.parent_id is null and t.board_id = ").push_bind(b.id); } }
+        let mut hits: std::collections::HashMap<Vec<Option<String>>, Vec<Uuid>> = Default::default();
+        for (id, k) in q.build_query_as::<(Uuid, Vec<Option<String>>)>().fetch_all(&mut *tx.c).await? { hits.entry(k).or_default().push(id); }
+        Ok(keys.into_iter().map(|k| match k.and_then(|k| hits.get(&k.into_iter().map(Some).collect::<Vec<_>>())) { None => Ok(None), Some(l) if l.len() == 1 => Ok(Some(l[0])), Some(_) => Err(format!("Several records have the same {}. Send the id or an external_id", on.join(" and "))) }).collect())
+    }
+    /// The record these fields point at. More than one is an error: updating either would be a guess. So is none of them given,
+    /// unless something else says which record is meant: it would be made anew each time.
+    async fn like(&self, tx: &mut Tx, on: &[String], v: &Map<String, Value>, must: bool) -> Result<Option<Uuid>> {
+        let none = || if must { field("match_on", format!("This record has nothing in {}, by which it should be found", on.join(" and "))) } else { Ok(None) };
         if on.is_empty() { return Ok(None); }
         let mut q = match self {
             To::Records(r) => {
@@ -27,7 +49,7 @@ impl To {
                 for f in on {
                     let name = match accept::known(r, f)[..] { [n] => n, _ => return field("match_on", format!("`match_on`: {} have no field `{f}`", r.label)) };
                     let Some(k) = r.field(name).filter(|k| !matches!(k.kind, Kind::Json | Kind::Tags | Kind::Refs(_)) && !crud::hides(&tx.who, r, name)) else { return field("match_on", format!("Records can't be matched by `{name}`")) };
-                    let x = match v.get(name) { None | Some(Value::Null) => return Ok(None), Some(x) => super::format::plain(x) }; if x.trim().is_empty() { return Ok(None); }
+                    let x = match v.get(name) { None | Some(Value::Null) => return none(), Some(x) => super::format::plain(x) }; if x.trim().is_empty() { return none(); }
                     match k.kind { Kind::Text | Kind::Long | Kind::Enum(_) => { q.push(format!(" and lower(t.{name}) = lower(")).push_bind(x).push(")"); } _ => { q.push(format!(" and t.{name} = (jsonb_populate_record(null::{}, ", r.key)).push_bind(json!({name: x})).push(format!(")).{name}")); } }
                 }
                 crud::push_visible(&mut q, tx, r); q
@@ -36,9 +58,9 @@ impl To {
                 let mut v = v.clone(); v.retain(|k, _| k != "external_id"); accept::item(tx, b, &mut v).await?;
                 let mut q = QueryBuilder::new("select t.id from items t where t.deleted_at is null and t.parent_id is null and t.board_id = "); q.push_bind(b.id);
                 for f in on {
-                    if accept::norm(f) == "name" { let Some(n) = v.get("name").and_then(Value::as_str) else { return Ok(None) }; q.push(" and lower(t.name) = lower(").push_bind(n.trim().to_string()).push(")"); continue; }
+                    if accept::norm(f) == "name" { let Some(n) = v.get("name").and_then(Value::as_str) else { return none() }; q.push(" and lower(t.name) = lower(").push_bind(n.trim().to_string()).push(")"); continue; }
                     let Some(c) = b.seen(false).find(|c| c.key == *f || accept::norm(&c.name) == accept::norm(f)) else { return field("match_on", format!("`match_on`: this board has no column `{f}`")) };
-                    let cells = v.get("cells").and_then(Value::as_object); let Some(x) = cells.and_then(|m| m.iter().find(|(k, _)| **k == c.key || accept::norm(k) == accept::norm(&c.name))).map(|x| x.1.clone()).filter(|x| !x.is_null() && x != "") else { return Ok(None) };
+                    let cells = v.get("cells").and_then(Value::as_object); let Some(x) = cells.and_then(|m| m.iter().find(|(k, _)| **k == c.key || accept::norm(k) == accept::norm(&c.name))).map(|x| x.1.clone()).filter(|x| !x.is_null() && x != "") else { return none() };
                     let x = accept::cell(tx, c, &x).await?.unwrap_or(x); let x = keystead_core::columns::validate(c.ty, &x, &c.settings).map_err(|e| Error::Field { field: c.key.clone(), message: format!("{} {e}", c.name) })?;
                     q.push(" and t.cells @> ").push_bind(json!({c.key.clone(): x}));
                 }
@@ -67,7 +89,7 @@ pub async fn upsert(tx: &mut Tx, to: &mut To, m: &Match, v: Value, only_update: 
         sqlx::query("select pg_advisory_xact_lock(hashtextextended($1, 11))").bind(format!("{}:{}:{}:{e}", tx.who.org, m.source, to.kind())).execute(&mut *tx.c).await?;
         found = ext::get(tx, &m.source, to.kind(), e).await?; linked = found.is_some();
     }
-    if found.is_none() { found = to.like(tx, &m.on, &v).await?; }
+    if found.is_none() { found = to.like(tx, &m.on, &v, ext_id.is_none()).await?; }
     let (did, row) = match found {
         Some(i) => ("updated", to.update(tx, i, v.into()).await?),
         None if only_update => return Err(not_found(to.kind())),

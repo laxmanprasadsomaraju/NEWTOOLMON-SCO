@@ -9,6 +9,7 @@ import { Confirm, Drawer, ErrorState, IconButton, TabPanel, Tabs } from '@/compo
 import { UpdatesThread } from '@/components/updates'
 import { Everything } from '@/components/agreements/everything'
 import { Connections, EventFeed, FilesPanel, Rows, useBase, useFinance, useFollow, useParam } from '@/components/business'
+import { RecordLookups } from '@/components/custom-fields'
 import { InlineFields } from '@/components/inline-fields'
 import { DocumentsPanel } from '@/components/finance/documents-panel'
 import { Activities } from './activities'
@@ -24,7 +25,7 @@ export function DealDrawer({ id, onClose, onCloseDeal }: { id: string; onClose: 
     <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{q.error ? <ErrorState error={q.error} retry={() => q.refetch()} /> : !d ? <Rows /> : <div className="grid gap-5">
       <div role="radiogroup" aria-label="Stage" className="flex gap-1 overflow-x-auto p-0.5">{own.map((s, i) => { const on = s.id === stage?.id, past = stage?.kind === 'open' && s.kind === 'open' && i < at; return <button data-action="crm.deal-drawer.open-name" key={s.id} data-item={s.id} role="radio" aria-checked={on} disabled={!can} onClick={() => go(s.id)} className={cn('h-7.5 flex-1 rounded-md px-2.5 text-xs font-medium whitespace-nowrap', on ? s.kind === 'lost' ? 'bg-danger text-white dark:text-black' : 'bg-accent text-on-accent' : past ? 'bg-accent-soft text-accent-ink' : 'bg-sunken text-ink-2 hover:text-ink')}>{s.name}</button> })}</div>
       {stage?.kind === 'lost' && d.lost_reason && <p className="rounded-md bg-danger-soft px-3 py-2 text-sm">Lost: {d.lost_reason}</p>}
-      <InlineFields resource="deals" row={d} fields={['name', 'value', 'currency', 'probability', 'expected_close', ['company_id', 'Company'], ['contact_id', 'Contact'], ['owner_id', 'Owner'], 'source', 'tags', 'notes']} />
+      <InlineFields resource="deals" row={d} fields={['name', 'value', 'currency', 'probability', 'expected_close', ['company_id', 'Company'], ['contact_id', 'Contact'], ['owner_id', 'Owner'], 'source', 'tags', 'notes']} /><RecordLookups resource="deals" row={d} />
       <Tabs data-action="crm.deal-drawer.tabs" value={tab} onChange={setTab} tabs={[{ value: 'activities', label: 'Activities' }, { value: 'everything', label: 'Everything' }, ...(fin.see ? [{ value: 'quotes', label: 'Quotes' }] : []), { value: 'thread', label: 'Discussion' }, { value: 'files', label: 'Files' }, { value: 'links', label: 'Connections' }, { value: 'history', label: 'History' }]}><div className="pt-4">
         <TabPanel value="everything"><Everything type="deal" id={d.id} start={{ deal_id: d.id, company_id: d.company_id, contact_id: d.contact_id, title: d.name, _labels: d._labels }} /></TabPanel>
         <TabPanel value="activities"><Activities filter={{ field: 'deal_id', op: 'eq', value: d.id }} defaults={{ deal_id: d.id, company_id: d.company_id, contact_id: d.contact_id }} /></TabPanel>

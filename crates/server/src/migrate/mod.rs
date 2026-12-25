@@ -2,7 +2,7 @@
 //!
 //! Every source is parsed into the same [`Table`]s and [`Row`]s, staged in `import_rows`, and written by
 //! [`run`]. A new source therefore only has to produce tables. `external_ids` makes re-runs update and rollback possible.
-mod bundle; pub(crate) mod ext; mod files; mod run; mod services; mod suggest; pub mod twins; mod values;
+mod bundle; pub(crate) mod ext; pub(crate) mod files; mod run; mod services; mod suggest; pub mod twins; mod values;
 
 use crate::{ctx::{App, Ctx, Tx, Who}, error::{Error, Result, bad, field, not_found}};
 use axum::{Json, Router, extract::{DefaultBodyLimit, FromRequest, Multipart, Path, Query, Request}, http::{StatusCode, header}, response::IntoResponse, routing::{get, post}};

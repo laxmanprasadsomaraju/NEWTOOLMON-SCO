@@ -11,3 +11,11 @@ For project managers and finance. About 3 minutes.
 ## 2. Check the draft. The hours in it are reserved, so nobody else can bill them.
 
 ![Step 2](../../apps/web/public/help/bill-work-2.webp)
+
+## 3. “Preview” shows the page your client gets. Pick another design there if you like.
+
+![Step 3](../../apps/web/public/help/bill-work-3.webp)
+
+## 4. Send it. The email is already written, and the PDF is attached.
+
+![Step 4](../../apps/web/public/help/bill-work-4.webp)

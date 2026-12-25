@@ -1,6 +1,6 @@
 //! Outgoing email: a queue written in the same transaction as its cause, and the worker that drains it over SMTP.
 use crate::{ctx::{App, Tx}, error::Result};
-use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor, message::{Mailbox, MultiPart, header::{HeaderName, HeaderValue}}};
+use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor, message::{Attachment, Mailbox, MultiPart, SinglePart, header::{HeaderName, HeaderValue}}};
 use uuid::Uuid;
 
 /// Where links in mail point. Set once at start-up; mail is queued from places that only hold a transaction.
@@ -28,6 +28,10 @@ pub struct Mail<'a> {
     /// Contains a link that signs someone in: hidden from admins and erased once sent.
     pub sensitive: bool, pub related: Option<(&'a str, Uuid)>,
     pub purpose: Purpose,
+    /// More people who get the same mail, openly or not.
+    pub cc: &'a [String], pub bcc: &'a [String],
+    /// Stored files that go with it.
+    pub files: &'a [Uuid],
     /// The row itself goes once the message has left: nobody needs to look it up later.
     pub forget: bool,
 }
@@ -62,8 +66,9 @@ pub async fn queue(tx: &mut Tx, m: Mail<'_>) -> Result<Uuid> {
 pub async fn store(tx: &mut Tx, m: &Mail<'_>, subject: &str, body: &str, html: Option<&str>) -> Result<Uuid> {
     let blocked: Option<String> = sqlx::query_scalar("select mail_blocked($1, $2)").bind(m.to).bind(m.purpose.key()).fetch_one(&mut *tx.c).await?;
     let (body, html) = if blocked.is_some() { ("", None) } else { (body, html) };
-    Ok(sqlx::query_scalar("insert into email_outbox (to_email, subject, body_text, body_html, sensitive, related_type, related_id, purpose, forget, status, error, unsubscribe) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,case when $10::text is null then 'queued' else 'suppressed' end,$10,$11) returning id")
-        .bind(m.to).bind(subject).bind(body).bind(html).bind(m.sensitive).bind(m.related.map(|r| r.0)).bind(m.related.map(|r| r.1)).bind(m.purpose.key()).bind(m.forget).bind(blocked).bind(m.stop.map(|s| absolute(&format!("/api/v1/public/unsubscribe/{}", s.1)))).fetch_one(&mut *tx.c).await?)
+    Ok(sqlx::query_scalar("insert into email_outbox (to_email, subject, body_text, body_html, sensitive, related_type, related_id, purpose, forget, status, error, unsubscribe, cc, bcc, file_ids) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,case when $10::text is null then 'queued' else 'suppressed' end,$10,$11,
+        array(select x from unnest($12::text[]) x where mail_blocked(x, $8) is null), array(select x from unnest($13::text[]) x where mail_blocked(x, $8) is null), $14) returning id")
+        .bind(m.to).bind(subject).bind(body).bind(html).bind(m.sensitive).bind(m.related.map(|r| r.0)).bind(m.related.map(|r| r.1)).bind(m.purpose.key()).bind(m.forget).bind(blocked).bind(m.stop.map(|s| absolute(&format!("/api/v1/public/unsubscribe/{}", s.1)))).bind(m.cc).bind(m.bcc).bind(m.files).fetch_one(&mut *tx.c).await?)
 }
 
 const MAX_ATTEMPTS: i32 = 8;
@@ -74,7 +79,7 @@ pub async fn run_due(app: &App) -> Result<usize> {
     let mut sent = 0;
     loop {
         // Claiming moves the next attempt forward, so a crash mid-send leads to a retry rather than a lost mail.
-        type Row = (Uuid, String, String, String, Option<String>, i32, bool, Option<String>);
+        type Row = (Uuid, String, String, String, Option<String>, i32, bool, Option<String>, Vec<String>, Vec<String>, Vec<Uuid>);
         let mut c = Tx::all_orgs(&app.pool).await?;
         // A notification nobody could be sent for a week is noise, not news.
         sqlx::query("update email_outbox set status = 'expired' where status = 'queued' and created_at < now() - interval '7 days'").execute(&mut *c).await?;
@@ -82,11 +87,12 @@ pub async fn run_due(app: &App) -> Result<usize> {
         // Someone may have objected since the message was queued.
         sqlx::query("update email_outbox set status = 'suppressed', body_text = '', body_html = null, error = mail_blocked(to_email, purpose, org_id) where status = 'queued' and next_attempt_at <= now() and mail_blocked(to_email, purpose, org_id) is not null").execute(&mut *c).await?;
         let batch: Vec<Row> = sqlx::query_as("update email_outbox set attempts = attempts + 1, next_attempt_at = now() + interval '2 minutes' where id in
-            (select id from email_outbox where status = 'queued' and next_attempt_at <= now() order by next_attempt_at limit 20 for update skip locked) returning id, to_email, subject, body_text, body_html, attempts, sensitive, unsubscribe").fetch_all(&mut *c).await?;
+            (select id from email_outbox where status = 'queued' and next_attempt_at <= now() order by next_attempt_at limit 20 for update skip locked) returning id, to_email, subject, body_text, body_html, attempts, sensitive, unsubscribe,
+            array(select x from unnest(cc) x where mail_blocked(x, purpose, org_id) is null), array(select x from unnest(bcc) x where mail_blocked(x, purpose, org_id) is null), file_ids").fetch_all(&mut *c).await?;
         c.commit().await?;
         if batch.is_empty() { return Ok(sent); }
-        for (id, to, subject, body, body_html, attempts, sensitive, stop) in batch {
-            let result = match build(&app.cfg.mail_from, &to, subject, body, body_html, stop) { Ok(m) => smtp.send(m).await.map(|_| ()).map_err(|e| (e.is_permanent(), e.to_string())), Err(e) => Err((true, e.to_string())) };
+        for (id, to, subject, body, body_html, attempts, sensitive, stop, cc, bcc, files) in batch {
+            let result = match async { build(&app.cfg.mail_from, &to, &cc, &bcc, subject, body, body_html, stop, load(app, &files).await?) }.await { Ok(m) => smtp.send(m).await.map(|_| ()).map_err(|e| (e.is_permanent(), e.to_string())), Err(e) => Err((true, e.to_string())) };
             let mut c = Tx::all_orgs(&app.pool).await?;
             match result {
                 Ok(()) => { sent += 1; sqlx::query("update email_outbox set status = 'sent', sent_at = now(), error = null, body_text = case when $2 then '' else body_text end, body_html = case when $2 then null else body_html end where id = $1").bind(id).bind(sensitive).execute(&mut *c).await?; sqlx::query("delete from email_outbox where id = $1 and forget").bind(id).execute(&mut *c).await?; }
@@ -98,11 +104,25 @@ pub async fn run_due(app: &App) -> Result<usize> {
 }
 /// 30 s, 1 min, 2 min … doubling per attempt.
 pub fn backoff(attempts: i32) -> f64 { 30.0 * 2f64.powi(attempts.clamp(1, 12) - 1) }
-fn build(from: &str, to: &str, subject: String, body: String, html: Option<String>, stop: Option<String>) -> anyhow::Result<Message> {
+/// Name, type and content of each file. Missing ones stop the mail rather than leaving it without what it promises.
+async fn load(app: &App, ids: &[Uuid]) -> anyhow::Result<Vec<(String, String, Vec<u8>)>> {
+    if ids.is_empty() { return Ok(vec![]); }
+    let mut c = Tx::all_orgs(&app.pool).await.map_err(|e| anyhow::anyhow!("{e}"))?;
+    let rows: Vec<(String, String, String)> = sqlx::query_as("select f.name, f.mime, f.storage_key from unnest($1::uuid[]) with ordinality x(id, n) join files f on f.id = x.id order by x.n").bind(ids).fetch_all(&mut *c).await?;
+    if rows.len() != ids.len() { anyhow::bail!("An attached file is gone"); }
+    let mut out = vec![]; for (name, mime, key) in rows { out.push((name, mime, tokio::fs::read(std::path::Path::new(&app.cfg.data_dir).join("files").join(key)).await?)); }
+    Ok(out)
+}
+#[allow(clippy::too_many_arguments)]
+fn build(from: &str, to: &str, cc: &[String], bcc: &[String], subject: String, body: String, html: Option<String>, stop: Option<String>, files: Vec<(String, String, Vec<u8>)>) -> anyhow::Result<Message> {
     let mut b = Message::builder().from(from.parse::<Mailbox>()?).to(to.parse::<Mailbox>()?).subject(subject);
+    for x in cc { b = b.cc(x.parse::<Mailbox>()?); } for x in bcc { b = b.bcc(x.parse::<Mailbox>()?); }
     // Mail programs show their own unsubscribe button for these two.
     if let Some(u) = stop { let h = |n: &'static str, v: String| HeaderValue::new(HeaderName::new_from_ascii_str(n), v); b = b.raw_header(h("List-Unsubscribe", format!("<{u}>"))).raw_header(h("List-Unsubscribe-Post", "List-Unsubscribe=One-Click".into())); }
-    Ok(match html { Some(h) => b.multipart(MultiPart::alternative_plain_html(body, h))?, None => b.body(body)? })
+    if files.is_empty() { return Ok(match html { Some(h) => b.multipart(MultiPart::alternative_plain_html(body, h))?, None => b.body(body)? }); }
+    let mixed = MultiPart::mixed(); let mut m = match html { Some(h) => mixed.multipart(MultiPart::alternative_plain_html(body, h)), None => mixed.singlepart(SinglePart::plain(body)) };
+    for (name, mime, bytes) in files { m = m.singlepart(Attachment::new(name).body(bytes, mime.parse()?)); }
+    Ok(b.multipart(m)?)
 }
 
 pub async fn run_loop(app: App) {
@@ -123,5 +143,11 @@ mod tests {
         assert!(!h.contains("<script>") && !h.contains("<b>Hi") && h.contains("a &amp; b") && h.contains("a=1&amp;b=&quot;"));
         assert!(text(&m).contains("Open: https://x.test/"));
         assert_eq!((backoff(1), backoff(3)), (30.0, 120.0));
+    }
+    #[test]
+    fn a_mail_with_a_file_and_more_readers() {
+        let m = build("a@x.test", "b@x.test", &["c@x.test".into()], &["hidden@x.test".into()], "S".into(), "Hello".into(), Some("<p>Hello</p>".into()), None, vec![("INV 1.pdf".into(), "application/pdf".into(), b"%PDF-1".to_vec())]).unwrap();
+        let (s, to) = (String::from_utf8(m.formatted()).unwrap(), m.envelope().to().len());
+        assert!(s.contains("Cc: c@x.test") && s.contains("INV 1.pdf") && s.contains("multipart/mixed") && s.contains("multipart/alternative") && !s.contains("hidden@x.test"), "{s}"); assert_eq!(to, 3);
     }
 }

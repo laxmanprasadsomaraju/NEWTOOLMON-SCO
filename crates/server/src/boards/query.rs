@@ -113,7 +113,7 @@ pub async fn find(tx: &mut Tx, b: &Board, q: &Q, clock: &Clock) -> Result<(Vec<I
     let total;
     if slow {
         if fields.iter().any(|f| f == "sprint_id") { counts(tx, &mut items, b).await?; }
-        compute(tx, b, &mut items, Some(fields), clock, 3).await?;
+        compute(tx, b, &mut items, Some(fields), clock, super::lookup::DEPTH).await?;
         let mut kept = Vec::with_capacity(items.len());
         for it in items { if matching::matches(&filter, &|f| value(b, &it, f), clock.today()).map_err(Error::Bad)? { kept.push(it); } }
         total = kept.len() as i64;
@@ -131,7 +131,7 @@ pub async fn find(tx: &mut Tx, b: &Board, q: &Q, clock: &Clock) -> Result<(Vec<I
         let ids: Vec<Uuid> = items.iter().map(|i| i.row.id).collect();
         items.extend(descendants(tx, &ids).await?.into_iter().map(Item::from));
     }
-    compute(tx, b, &mut items, None, clock, 3).await?;
+    compute(tx, b, &mut items, None, clock, super::lookup::DEPTH).await?;
     Ok((items, total))
 }
 impl Q { pub fn paged(&self) -> bool { self.cursor.is_some() || self.updated_since.as_deref().is_some_and(|s| !s.is_empty()) } }
@@ -174,6 +174,21 @@ pub async fn list_h(ctx: Ctx, Path(id): Path<Uuid>, Qs(l): Qs<ListQ>) -> Result<
 /// Every live subitem below `ids`, at any depth.
 pub async fn descendants(tx: &mut Tx, ids: &[Uuid]) -> Result<Vec<Row>> {
     Ok(sqlx::query_as(&format!("with recursive d as (select id from items where parent_id = any($1) and deleted_at is null and archived_at is null union select i.id from items i join d on i.parent_id = d.id where i.deleted_at is null and i.archived_at is null) select {ROW} from items t join d on d.id = t.id order by t.position, t.seq")).bind(ids).fetch_all(&mut *tx.c).await?)
+}
+/// The ids of all top-level items a list would show, in its order.
+pub async fn all_ids(tx: &mut Tx, b: &Board, q: &Q, clock: &Clock) -> Result<Vec<Uuid>> {
+    let filter = personalise(tx, b, false, parse_filter(&q.filter)?);
+    if !q.sort.is_empty() || matching::fields(&filter).iter().any(|f| is_late(b, false, f)) { return Ok(find_all(tx, b, Q { include_subitems: false, ..q.clone() }, clock).await?.iter().map(|i| i.row.id).collect()); }
+    if let Some(f) = matching::fields(&filter).into_iter().find(|f| target(b, false, f).is_none()) { return bad(format!("Unknown field `{}`", f.chars().take(60).collect::<String>())); }
+    clock.pin(tx).await?;
+    let mut s = QueryBuilder::new("select t.id from items t left join groups g on g.id = t.group_id where t.deleted_at is null and t.archived_at is null and t.parent_id is null and t.board_id = "); s.push_bind(b.id); s.push(" and ");
+    sqlfilter::push(&mut s, &filter, &|f| target(b, false, f))?; s.push(" order by g.position nulls last, t.group_id, t.position, t.seq, t.id"); Ok(s.build_query_scalar().fetch_all(&mut *tx.c).await?)
+}
+/// These items in this order, each with its subitems after it, computed cells filled in.
+pub async fn with_ids(tx: &mut Tx, b: &Board, ids: &[Uuid], subitems: bool, clock: &Clock) -> Result<Vec<Item>> {
+    let place: HashMap<Uuid, usize> = ids.iter().enumerate().map(|(n, i)| (*i, n)).collect(); let mut rows = Row::find_many(tx, ids).await?; rows.sort_by_key(|r| place.get(&r.id).copied().unwrap_or(usize::MAX));
+    if subitems { rows.extend(descendants(tx, ids).await?); }
+    let mut items: Vec<Item> = rows.into_iter().map(Item::from).collect(); compute(tx, b, &mut items, None, clock, super::lookup::DEPTH).await?; Ok(items)
 }
 /// Every item of a board matching `filter`, for exports and reports.
 pub async fn find_all(tx: &mut Tx, b: &Board, mut q: Q, clock: &Clock) -> Result<Vec<Item>> {

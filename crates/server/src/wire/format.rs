@@ -82,7 +82,7 @@ pub fn xml(o: &mut String, name: &str, v: &Value) {
     }
     let _ = write!(o, "</{tag}>");
 }
-fn esc(s: &str) -> String { let mut o = String::with_capacity(s.len()); for c in s.chars() { match c { '&' => o.push_str("&amp;"), '<' => o.push_str("&lt;"), '>' => o.push_str("&gt;"), '"' => o.push_str("&quot;"), '\r' => o.push_str("&#13;"), c if (c < ' ' && c != '\n' && c != '\t') || matches!(c, '\u{fffe}' | '\u{ffff}') => {} c => o.push(c) } } o }
+pub fn esc(s: &str) -> String { let mut o = String::with_capacity(s.len()); for c in s.chars() { match c { '&' => o.push_str("&amp;"), '<' => o.push_str("&lt;"), '>' => o.push_str("&gt;"), '"' => o.push_str("&quot;"), '\r' => o.push_str("&#13;"), c if (c < ' ' && c != '\n' && c != '\t') || matches!(c, '\u{fffe}' | '\u{ffff}') => {} c => o.push(c) } } o }
 
 pub fn xlsx(head: &[String], rows: &[Vec<Value>]) -> Result<Vec<u8>> {
     let e = |e: rust_xlsxwriter::XlsxError| Error::Internal(e.into());

@@ -1,6 +1,6 @@
 //! What every API request passes on its way in and out: rate limits, repeated requests, the format of the body and of the
 //! answer. Handlers keep speaking JSON; this layer translates, so a new route has all of it without doing anything.
-pub mod accept; pub mod batch; pub mod body; pub mod format; pub mod once;
+pub mod accept; pub mod batch; pub mod body; pub mod format; pub mod memo; pub mod once;
 
 use crate::{ctx::{App, Ctx}, error::{Error, Result}};
 use axum::{body::{Body, to_bytes}, extract::{FromRequestParts, Request, State}, http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header}, middleware::Next, response::{IntoResponse, Response}};

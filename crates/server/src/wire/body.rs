@@ -30,7 +30,7 @@ pub async fn to_json(req: Request) -> Result<(Request, bool)> {
     let text = || std::str::from_utf8(&bytes).map(|s| s.trim_start_matches('\u{feff}')).map_err(|_| Error::Bad("The request body must be UTF-8 text".into()));
     let v = match kind {
         'f' => { if many { return bad("Send CSV, NDJSON or JSON here; a form holds one record"); } Value::Object(form(&bytes)) }
-        'c' => Value::Array(csv(text()?)?),
+        'c' => Value::Array(csv(text()?, !path.contains("/items"))?),
         'j' => serde_json::from_slice(&bytes).map_err(|e| Error::Bad(format!("The request body isn't JSON: {e}")))?,
         _ => { let mut a = vec![]; for (i, l) in text()?.lines().enumerate() { if l.trim().is_empty() { continue; } a.push(serde_json::from_str(l).map_err(|e| Error::Bad(format!("Line {} isn't JSON: {e}", i + 1)))?); } Value::Array(a) }
     };
@@ -63,8 +63,8 @@ fn form(b: &[u8]) -> Map<String, Value> {
     }
     nest(out)
 }
-/// Rows by header. An empty cell says nothing, so it is left out.
-fn csv(s: &str) -> Result<Vec<Value>> {
+/// Rows by header. An empty cell says nothing, so it is left out. A dot in the name of a board's column is just a dot.
+fn csv(s: &str, nested: bool) -> Result<Vec<Value>> {
     let first = s.lines().next().unwrap_or_default(); let sep = [b',', b';', b'\t'].into_iter().max_by_key(|c| first.bytes().filter(|b| b == c).count()).unwrap_or(b',');
     let mut r = ::csv::ReaderBuilder::new().delimiter(sep).flexible(true).from_reader(s.as_bytes());
     let head: Vec<String> = r.headers().map_err(|e| Error::Bad(format!("The CSV can't be read: {e}")))?.iter().map(|h| h.trim().to_string()).collect();
@@ -74,7 +74,8 @@ fn csv(s: &str) -> Result<Vec<Value>> {
     for (i, rec) in r.records().enumerate() {
         let rec = rec.map_err(|e| Error::Bad(format!("The CSV can't be read: {e}")))?;
         if rec.len() > head.len() && rec.iter().skip(head.len()).any(|c| !c.trim().is_empty()) { return bad(format!("Row {} has more cells than the header", i + 1)); }
-        out.push(Value::Object(nest(head.iter().zip(rec.iter()).filter(|(h, c)| !h.is_empty() && !c.trim().is_empty()).map(|(h, c)| (h.clone(), Value::String(unguard(c).into()))).collect())));
+        let cells: Vec<(String, Value)> = head.iter().zip(rec.iter()).filter(|(h, c)| !h.is_empty() && !c.trim().is_empty()).map(|(h, c)| (h.clone(), Value::String(unguard(c).into()))).collect();
+        out.push(Value::Object(if nested { nest(cells) } else { cells.into_iter().collect() }));
         if out.len() > MAX_ROWS { break; }
     }
     Ok(out)
@@ -88,7 +89,7 @@ mod tests {
     #[test]
     fn forms_and_csv_become_records() {
         assert_eq!(Value::Object(form(b"name=A+B&custom[size]=3&custom.tier=x&tags=a&tags=b&ids[]=1")), json!({"name": "A B", "custom": {"size": "3", "tier": "x"}, "tags": ["a", "b"], "ids": ["1"]}));
-        assert_eq!(csv("name;phone;custom.size\nA;'+49 1;\n\"B;C\";;2\n").unwrap(), vec![json!({"name": "A", "phone": "+49 1"}), json!({"name": "B;C", "custom": {"size": "2"}})]);
-        assert!(csv("a,a\n1,2").is_err()); assert!(csv("a\n1,2").is_err());
+        assert_eq!(csv("name;phone;custom.size\nA;'+49 1;\n\"B;C\";;2\n", true).unwrap(), vec![json!({"name": "A", "phone": "+49 1"}), json!({"name": "B;C", "custom": {"size": "2"}})]);
+        assert!(csv("a,a\n1,2", true).is_err()); assert!(csv("a\n1,2", true).is_err());
     }
 }

@@ -12,7 +12,7 @@ pub const MAX_COPY: usize = 20_000;
 const BOARD: &str = "to_jsonb(b) - 'org_id' - 'custom' - 'deleted_at'";
 
 async fn one(tx: &mut Tx, id: Uuid) -> Result<Value> { Ok(sqlx::query_scalar(&format!("select {BOARD} from boards b where id = $1")).bind(id).fetch_one(&mut *tx.c).await?) }
-async fn say(tx: &mut Tx, verb: &str, id: Uuid, name: &str, data: Value) -> Result<()> { events::emit(tx, Ev { verb, object_type: "board", object_id: id, board_id: Some(id), title: Some(name), data }).await?; Ok(()) }
+pub(super) async fn say(tx: &mut Tx, verb: &str, id: Uuid, name: &str, data: Value) -> Result<()> { events::emit(tx, Ev { verb, object_type: "board", object_id: id, board_id: Some(id), title: Some(name), data }).await?; Ok(()) }
 
 #[derive(Deserialize)] pub struct ListQ { workspace_id: Option<Uuid>, #[serde(default)] archived: bool }
 pub async fn list_h(ctx: Ctx, Query(q): Query<ListQ>) -> Result<Json<Value>> {
@@ -21,7 +21,7 @@ pub async fn list_h(ctx: Ctx, Query(q): Query<ListQ>) -> Result<Json<Value>> {
         from (select x.*, board_access(x.id) as a from boards x where x.deleted_at is null and ($1::uuid is null or x.workspace_id = $1) and (x.archived_at is not null) = $2) b where b.a <> 'none' order by b.position, b.name, b.id")).bind(q.workspace_id).bind(q.archived).fetch_all(&mut *tx.c).await?;
     Ok(Json(json!({"total": v.len(), "data": v})))
 }
-async fn members(tx: &mut Tx, id: Uuid) -> Result<Vec<Value>> { Ok(sqlx::query_scalar("select jsonb_build_object('user_id', u.id, 'name', u.name, 'email', case when current_setting('app.role', true) = 'guest' then null else u.email end, 'color', u.color, 'avatar_url', u.avatar_url, 'access', case when b.created_by = u.id then 'owner' else bm.access end, 'role', m.role) from boards b join memberships m on m.org_id = b.org_id and m.active join users u on u.id = m.user_id left join board_members bm on bm.board_id = b.id and bm.user_id = u.id where b.id = $1 and (bm.user_id is not null or b.created_by = u.id) order by u.name").bind(id).fetch_all(&mut *tx.c).await?) }
+async fn members(tx: &mut Tx, id: Uuid) -> Result<Vec<Value>> { Ok(sqlx::query_scalar("select jsonb_build_object('user_id', u.id, 'name', u.name, 'email', case when current_setting('app.role', true) = 'guest' then null else u.email end, 'color', u.color, 'avatar_url', u.avatar_url, 'access', case when b.created_by = u.id then 'owner' else bm.access end, 'scope', coalesce(bm.scope, 'all'), 'role', m.role) from boards b join memberships m on m.org_id = b.org_id and m.active join users u on u.id = m.user_id left join board_members bm on bm.board_id = b.id and bm.user_id = u.id where b.id = $1 and (bm.user_id is not null or b.created_by = u.id) order by u.name").bind(id).fetch_all(&mut *tx.c).await?) }
 /// The board with everything needed to draw it.
 pub async fn full(tx: &mut Tx, id: Uuid) -> Result<Value> {
     let b = Board::load(tx, id).await?; let board = one(tx, id).await?;
@@ -49,7 +49,7 @@ pub async fn create(tx: &mut Tx, body: Value) -> Result<Value> {
         None => (templates::default(), true),
         Some(t) => match templates::builtin(t) { Some(c) => (c, true), None => { let id = Uuid::parse_str(t).map_err(|_| Error::Field { field: "template".into(), message: "Unknown template".into() })?; (sqlx::query_scalar("select content from templates where id = $1 and kind = 'board' and deleted_at is null").bind(id).fetch_optional(&mut *tx.c).await?.ok_or_else(|| Error::Field { field: "template".into(), message: "Unknown template".into() })?, false) } },
     };
-    create_from(tx, body, content, builtin).await
+    let b = create_from(tx, body, content, builtin).await?; if let Some(id) = uid(&b["id"]).filter(|_| !b["object_type_id"].is_null()) { crate::insight::sync::bound(tx, id).await?; } Ok(b)
 }
 /// A board made of the given content. `ours` content must be right in every detail; other content keeps what fits.
 pub async fn create_from(tx: &mut Tx, body: Value, content: Value, ours: bool) -> Result<Value> {
@@ -167,6 +167,7 @@ pub async fn update_h(ctx: Ctx, Path(id): Path<Uuid>, Json(body): Json<Value>) -
     let settings = match body.get("settings") { None | Some(Value::Null) => None, Some(s) => { let mut m = b.settings.clone(); let Some(o) = s.as_object() else { return field("settings", "`settings` must be an object") }; if !m.is_object() { m = json!({}); } for (k, v) in o { if v.is_null() { if let Some(x) = m.as_object_mut() { x.shift_remove(k); } } else { m[k] = v.clone(); } } check_settings(&m)?; Some(m) } };
     sqlx::query("update boards set name = coalesce($2, name), description = case when $3 then $4 else description end, workspace_id = coalesce($5, workspace_id), folder_id = case when $6 then $7 else folder_id end, icon = coalesce($8, icon), color = coalesce($9, color), visibility = coalesce($10, visibility), item_name = coalesce($11, item_name), key_prefix = coalesce($12, key_prefix), object_type_id = case when $13 then $14 else object_type_id end, permissions = coalesce($15, permissions), settings = coalesce($16, settings), position = coalesce($17, position) where id = $1")
         .bind(id).bind(text_of(&body, "name", 200)?).bind(body.contains_key("description")).bind(body.get("description").and_then(Value::as_str)).bind(ws).bind(folder.is_some()).bind(folder.flatten()).bind(text_of(&body, "icon", 60)?).bind(color_of(&body, "color")?).bind(visibility(&body)?).bind(text_of(&body, "item_name", 60)?).bind(prefix(&body)?).bind(ot.is_some()).bind(ot.flatten()).bind(mode).bind(settings).bind(num_of(&body, "position")?).execute(&mut *tx.c).await?;
+    if ot.flatten().is_some_and(|o| Some(o) != uid(&old["object_type_id"])) { crate::insight::sync::bound(&mut tx, id).await?; }
     let new = one(&mut tx, id).await?; let ch = events::diff(&old, &new);
     if ch.as_object().is_some_and(|c| !c.is_empty()) { say(&mut tx, "updated", id, new["name"].as_str().unwrap_or(""), json!({"changes": ch})).await?; }
     tx.commit().await?; Ok(Json(new))
@@ -192,21 +193,25 @@ pub async fn restore_h(ctx: Ctx, Path(id): Path<Uuid>) -> Result<Json<Value>> {
     let v = one(&mut tx, id).await?; if gone == Some(true) { say(&mut tx, "restored", id, v["name"].as_str().unwrap_or(""), json!({})).await?; } tx.commit().await?; Ok(Json(v))
 }
 
-#[derive(Deserialize)] pub struct Member { user_id: Uuid, #[serde(default = "editor")] access: String }
+#[derive(Deserialize)] pub struct Member { user_id: Uuid, #[serde(default = "editor")] access: String, #[serde(default)] scope: Option<String> }
 fn editor() -> String { "editor".into() }
 /// Replaces the member list. This is the only way guests reach a board.
 pub async fn members_h(ctx: Ctx, Path(id): Path<Uuid>, Json(list): Json<Vec<Member>>) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?; let b = Board::load(&mut tx, id).await?; b.need_owner()?;
     if list.len() > 2000 { return bad("Too many members"); }
     for m in &list { if Level::parse(&m.access) == Level::None { return field("access", "`access` must be owner, editor or viewer"); } }
+    if list.iter().any(|m| m.scope.as_deref().is_some_and(|s| s != "all" && s != "assigned")) { return field("scope", "Use all or assigned"); }
     let ids: Vec<Uuid> = list.iter().map(|m| m.user_id).collect::<HashSet<_>>().into_iter().collect(); if ids.len() != list.len() { return field("user_id", "Someone is listed twice"); }
     let guests: Vec<(Uuid, String)> = sqlx::query_as("select user_id, role from memberships where org_id = cur_org() and user_id = any($1)").bind(&ids).fetch_all(&mut *tx.c).await?;
     if guests.len() != ids.len() { return field("user_id", "Someone listed isn't in this organisation"); }
     if list.iter().any(|m| m.access == "owner" && guests.iter().any(|g| g.0 == m.user_id && g.1 == "guest")) { return field("access", "Guests can't own boards"); }
+    if list.iter().any(|m| m.scope.as_deref() == Some("assigned") && guests.iter().any(|g| g.0 == m.user_id && g.1 != "guest")) { return field("scope", "Only guests can be limited to what they are on"); }
     let before: Vec<Uuid> = sqlx::query_scalar("select user_id from board_members where board_id = $1").bind(id).fetch_all(&mut *tx.c).await?;
     let access: Vec<String> = list.iter().map(|m| m.access.clone()).collect(); let who: Vec<Uuid> = list.iter().map(|m| m.user_id).collect();
+    let scope: Vec<Option<String>> = list.iter().map(|m| m.scope.clone()).collect(); let said: Vec<Uuid> = list.iter().filter(|m| m.scope.is_some()).map(|m| m.user_id).collect();
+    sqlx::query("delete from item_guests where item_id in (select id from items where board_id = $1) and not (user_id = any($2))").bind(id).bind(&who).execute(&mut *tx.c).await?;
     sqlx::query("delete from board_members where board_id = $1 and not (user_id = any($2))").bind(id).bind(&who).execute(&mut *tx.c).await?;
-    sqlx::query("insert into board_members (board_id, user_id, access) select $1, x.u, x.a from unnest($2::uuid[], $3::text[]) x(u, a) on conflict (board_id, user_id) do update set access = excluded.access").bind(id).bind(&who).bind(&access).execute(&mut *tx.c).await?;
+    sqlx::query("insert into board_members (board_id, user_id, access, scope) select $1, x.u, x.a, coalesce(x.s, 'all') from unnest($2::uuid[], $3::text[], $4::text[]) x(u, a, s) on conflict (board_id, user_id) do update set access = excluded.access, scope = case when excluded.user_id = any($5) then excluded.scope else board_members.scope end").bind(id).bind(&who).bind(&access).bind(&scope).bind(&said).execute(&mut *tx.c).await?;
     let added: Vec<&Uuid> = who.iter().filter(|u| !before.contains(u)).collect(); let removed: Vec<&Uuid> = before.iter().filter(|u| !who.contains(u)).collect();
     say(&mut tx, "members_changed", id, &b.name, json!({"added": added, "removed": removed})).await?;
     let v = members(&mut tx, id).await?; tx.commit().await?; Ok(Json(json!(v)))

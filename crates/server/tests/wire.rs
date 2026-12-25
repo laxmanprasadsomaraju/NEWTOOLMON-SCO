@@ -48,7 +48,7 @@ async fn an_export_rule_covers_every_way_to_get_a_file() {
 async fn records_are_read_the_way_people_have_them() {
     let t = boot().await; let sam = kit::join(&t, "sam@example.com", "member").await;
     let acme = t.post("/r/companies", json!({"name": "Acme", "VAT number": "DE1", "paymentTermsDays": "30", "Owner": "sam@example.com", "creditLimit": "1.234,50", "kind": "Client", "Tags": "a, b"})).await;
-    assert_eq!((&acme["vat_number"], &acme["payment_terms_days"], &acme["owner_id"], &acme["credit_limit"], &acme["kind"], &acme["tags"]), (&json!("DE1"), &json!(30), &json!(sam.user), &json!(1234.5), &json!("client"), &json!(["a", "b"])));
+    assert_eq!((&acme["vat_number"], &acme["payment_terms_days"], &acme["owner_id"], &json!(acme["credit_limit"].as_f64()), &acme["kind"], &acme["tags"]), (&json!("DE1"), &json!(30), &json!(sam.user), &json!(1234.5), &json!("client"), &json!(["a", "b"])));
     let p = t.post("/r/projects", json!({"name": "Site", "company": "acme", "Start date": "31/01/2026", "due_date": "3 Mar 2026", "manager": "me"})).await;
     assert_eq!((&p["company_id"], &p["start_date"], &p["due_date"], &p["manager_id"]), (&acme["id"], &json!("2026-01-31"), &json!("2026-03-03"), &json!(t.user)));
     let e = t.post("/r/time_entries", json!({"project": p["number"], "date": "2026-02-01", "minutes": "90", "billable": "yes"})).await; assert_eq!((&e["project_id"], &e["minutes"], &e["billable"]), (&p["id"], &json!(90), &json!(true)));
@@ -57,7 +57,7 @@ async fn records_are_read_the_way_people_have_them() {
     refused(&t, "/r/companies", json!({"name": "X", "credit_limit": "1,234"}), "credit_limit", "1234 or 1.234").await;
     refused(&t, "/r/companies", json!({"name": "X", "credit_limit": "$5"}), "credit_limit", "currency").await;
     assert_eq!(t.post("/r/projects?date_order=mdy", json!({"name": "X", "start_date": "03/04/2026"})).await["start_date"], "2026-03-04");
-    assert_eq!(t.post("/r/companies?decimal=,", json!({"name": "Y", "credit_limit": "1.234"})).await["credit_limit"], 1234);
+    assert_eq!(t.post("/r/companies?decimal=,", json!({"name": "Y", "credit_limit": "1.234"})).await["credit_limit"].as_f64(), Some(1234.0));
     t.post("/r/companies", json!({"name": "acme"})).await;
     refused(&t, "/r/projects", json!({"name": "X", "company": "Acme"}), "company_id", "could be").await;
     refused(&t, "/r/projects", json!({"name": "X", "company": "Nobody Ltd"}), "company_id", "the exact name").await;
@@ -114,7 +114,7 @@ async fn pages_stay_right_while_rows_come_and_go() {
     let (mut names, mut c) = (vec![], String::new());
     loop { let v = t.get(&format!("/boards/{}/items?limit=2&cursor={c}", b.id)).await; names.extend(v["data"].as_array().unwrap().iter().map(|x| x["name"].as_str().unwrap().to_string())); match v["next_cursor"].as_str() { Some(n) => c = n.into(), None => break } }
     assert_eq!(names, ["I0", "I1", "I2", "I3", "I4"]);
-    assert_eq!(t.get(&format!("/boards/{}/items?sort=-name&filter={}", b.id, enc(json!({"field": "name", "op": "neq", "value": "I4"})))).await["data"][0]["name"], "I3");
+    assert_eq!(t.get(&format!("/boards/{}/items?sort=-name&filter={}", b.id, enc(json!({"field": "name", "op": "ne", "value": "I4"})))).await["data"][0]["name"], "I3");
 }
 
 #[tokio::test]
@@ -155,7 +155,7 @@ async fn a_repeated_request_happens_once() {
     let k = ("idempotency-key", "k-2"); assert!(send(&t, Method::POST, "/r/companies", &[j, k], r#"{"nme":"B"}"#).await.0.is_client_error()); assert_eq!(send(&t, Method::POST, "/r/companies", &[j, k], r#"{"name":"B"}"#).await.0, StatusCode::CREATED);
     // Another person's key is another key, and nothing readable is stored.
     let m = kit::join(&t, "m@example.com", "manager").await; let (s, h, _) = send(&m, Method::POST, "/r/companies", &[j, ("idempotency-key", "k-1")], r#"{"name":"A"}"#).await; assert_eq!(s, StatusCode::CREATED); assert!(h.get("idempotency-replayed").is_none());
-    let (_, _, tok) = send(&t, Method::POST, "/tokens", &[j, ("idempotency-key", "k-3")], r#"{"name":"x"}"#).await; let secret = js(&tok)["token"].as_str().unwrap().to_string();
+    let (_, _, tok) = send(&t, Method::POST, "/auth/tokens", &[j, ("idempotency-key", "k-3")], r#"{"name":"x"}"#).await; let secret = js(&tok)["token"].as_str().unwrap().to_string();
     let kept = kit::one(&t, "select answer from idempotency_keys where key = 'k-3'").await; assert!(kept["answer"].is_string() && !kept.to_string().contains(&secret));
 }
 
@@ -177,7 +177,7 @@ async fn records_by_the_id_of_another_system() {
 
 #[tokio::test]
 async fn tokens_see_their_limit() {
-    let t = boot().await; let tok = t.post("/tokens", json!({"name": "x"})).await["token"].as_str().unwrap().to_string(); let bearer = format!("Bearer {tok}");
+    let t = boot().await; let tok = t.post("/auth/tokens", json!({"name": "x"})).await["token"].as_str().unwrap().to_string(); let bearer = format!("Bearer {tok}");
     let (_, h, _) = send(&t, Method::GET, "/r/companies", &[("authorization", &bearer)], "").await; assert_eq!((h["ratelimit-limit"].to_str().unwrap(), h["ratelimit-remaining"].to_str().unwrap()), ("1200", "1199")); assert!(h.contains_key("ratelimit-reset"));
     let key = keystead_server::ctx::hash_token(tok.trim_start_matches("ks_pat_")); while t.app.limits.hit("api", &key, 1200, 60).0.is_some() {}
     let (s, h, b) = send(&t, Method::GET, "/r/companies", &[("authorization", &bearer)], "").await; assert_eq!((s, js(&b)["error"]["code"].as_str()), (StatusCode::TOO_MANY_REQUESTS, Some("rate_limited"))); assert!(h["retry-after"].to_str().unwrap().parse::<u64>().unwrap() <= 61);

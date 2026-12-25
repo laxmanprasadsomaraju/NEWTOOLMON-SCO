@@ -59,6 +59,33 @@
   ]
  },
  {
+  "id": "one-page",
+  "group": "Getting started",
+  "title": "Keep everything you need on one page",
+  "who": "everyone",
+  "result": "Pages stay open as tabs or side by side, so you never lose your place.",
+  "minutes": 2,
+  "steps": [
+   {
+    "text": "Open pages from the sidebar. Each one gets a tab on top and keeps its place while you look elsewhere.",
+    "href": "/my-work",
+    "shot": "one-page-1.webp"
+   },
+   {
+    "text": "Open a second page beside the first with this button. Holding Shift while you click any link does the same.",
+    "shot": "one-page-2.webp"
+   },
+   {
+    "text": "Click an item. It opens next to the list, so you can go from one to the next without going back.",
+    "shot": "one-page-3.webp"
+   },
+   {
+    "text": "Right-click a board in the sidebar to rename, move, copy, archive or open it beside what you are doing.",
+    "shot": "one-page-4.webp"
+   }
+  ]
+ },
+ {
   "id": "access",
   "group": "Getting started",
   "title": "Give people exactly the access their job needs",
@@ -453,6 +480,42 @@
    {
     "text": "Check the draft. The hours in it are reserved, so nobody else can bill them.",
     "shot": "bill-work-2.webp"
+   },
+   {
+    "text": "“Preview” shows the page your client gets. Pick another design there if you like.",
+    "shot": "bill-work-3.webp"
+   },
+   {
+    "text": "Send it. The email is already written, and the PDF is attached.",
+    "shot": "bill-work-4.webp"
+   }
+  ]
+ },
+ {
+  "id": "invoice-design",
+  "group": "Money",
+  "title": "Give invoices and quotes your own look",
+  "who": "owners and finance",
+  "needs": "finance",
+  "result": "Every document that leaves the company looks and reads the way you want.",
+  "minutes": 5,
+  "steps": [
+   {
+    "text": "Open Invoices, then Designs. Six are ready to use; “New design” starts your own.",
+    "href": "/invoices?tab=designs",
+    "shot": "invoice-design-1.webp"
+   },
+   {
+    "text": "Choose a layout, a colour and a language. The page beside it is the real file.",
+    "shot": "invoice-design-2.webp"
+   },
+   {
+    "text": "Add your own text, pictures or tables, or paste HTML you already have.",
+    "shot": "invoice-design-3.webp"
+   },
+   {
+    "text": "Write the email that goes with it. Names in brackets are filled in for each client.",
+    "shot": "invoice-design-4.webp"
    }
   ]
  },
@@ -532,8 +595,8 @@
   "minutes": 4,
   "steps": [
    {
-    "text": "Start a dashboard. The delivery, sales and finance ones come with their charts.",
-    "href": "/dashboards",
+    "text": "Pick a ready-made dashboard for your area or your role. You see it with your own data before you use it.",
+    "href": "/dashboards/gallery",
     "shot": "management-overview-1.webp"
    },
    {

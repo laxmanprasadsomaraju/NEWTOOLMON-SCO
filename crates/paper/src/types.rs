@@ -295,3 +295,54 @@ pub struct CertificateInfo {
     /// these words into a certificate of their own.
     pub declares: Option<crate::Level>,
 }
+
+/// How an invoice, quote or other business document is laid out.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Layout { #[default] Classic, Modern, Compact, Letter }
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Party { pub label: String, pub name: String, pub lines: Vec<String> }
+/// `end` columns hold figures and sit on the right; `wide` ones share the space that is left.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Column { pub label: String, pub end: bool, pub wide: bool }
+/// A `section` row is a heading: its first cell is the name, its last one the sum.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct TableRow { pub section: bool, pub cells: Vec<String>, pub note: Option<String>, pub muted: bool }
+/// At least two columns; every row has a cell for each.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Table { pub title: Option<String>, pub columns: Vec<Column>, pub rows: Vec<TableRow> }
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Sum { pub label: String, pub value: String, pub strong: bool }
+
+/// An invoice, quote or other business document with every amount and label already written out.
+/// The same value gives the PDF, the Word file and the web page, so they can't say different things.
+#[derive(Debug, Clone, Default)]
+pub struct Bill {
+    pub layout: Layout,
+    pub language: String,
+    pub paper: Paper,
+    /// Body size in points, 8 to 13.
+    pub size: f64,
+    pub show_logo: bool,
+    /// "Invoice INV-0012".
+    pub heading: String,
+    /// "Draft", "Void".
+    pub state: Option<String>,
+    pub from: Party,
+    pub to: Party,
+    pub facts: Vec<(String, String)>,
+    pub title: Option<String>,
+    pub intro: Option<String>,
+    /// The editor's documents, shown above and below the lines.
+    pub before: serde_json::Value,
+    pub after: serde_json::Value,
+    pub lines: Table,
+    pub sums: Vec<Sum>,
+    /// Headed texts under the total, such as terms and payment details.
+    pub notes: Vec<(String, String)>,
+    /// Tables on pages of their own at the end, such as the hours behind the invoice.
+    pub annexes: Vec<Table>,
+    pub images: BTreeMap<String, Vec<u8>>,
+    pub watermark: Option<String>,
+    pub footer: Option<String>,
+}

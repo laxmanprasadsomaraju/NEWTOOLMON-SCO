@@ -55,7 +55,7 @@ fn decode(b: &[u8]) -> String {
 }
 
 /// The separator that splits the first lines into the most columns consistently.
-fn delimiter(s: &str) -> u8 {
+pub fn delimiter(s: &str) -> u8 {
     let sample: String = s.lines().take(50).collect::<Vec<_>>().join("\n");
     b",;\t|".iter().copied().max_by_key(|d| {
         let mut widths: Vec<usize> = csv::ReaderBuilder::new().delimiter(*d).flexible(true).has_headers(false).from_reader(sample.as_bytes()).records().take(20).filter_map(|r| r.ok().map(|r| r.len())).collect();
@@ -156,6 +156,17 @@ fn unlink(s: &str) -> String {
     out + rest
 }
 
+/// A spreadsheet cell as a value; empty ones are `None`.
+pub fn cell_of(c: &DataRef) -> Option<Value> {
+    let v = match c {
+        DataRef::Empty | DataRef::Error(_) => return None,
+        DataRef::String(x) => x.trim().into(), DataRef::SharedString(x) => x.trim().into(), DataRef::DateTimeIso(x) | DataRef::DurationIso(x) => x.as_str().into(),
+        DataRef::Int(i) => json!(i), DataRef::Bool(b) => json!(b),
+        DataRef::Float(f) => if f.fract() == 0.0 && f.abs() < 9e15 { json!(*f as i64) } else { json!(f) },
+        DataRef::DateTime(d) => match d.as_datetime() { Some(x) => json!(if x.time() == chrono::NaiveTime::MIN { x.format("%Y-%m-%d").to_string() } else { x.format("%Y-%m-%d %H:%M").to_string() }), None => json!(d.as_f64()) },
+    };
+    (v != "").then_some(v)
+}
 fn workbook(name: &str, source: &str, b: &[u8]) -> Result<Parsed> {
     let no = |_| Error::Bad("This isn't a readable .xlsx file".into());
     let mut z = zip::ZipArchive::new(Cursor::new(b)).map_err(no)?;
@@ -171,14 +182,8 @@ fn workbook(name: &str, source: &str, b: &[u8]) -> Result<Parsed> {
         let mut grid: Vec<Vec<Value>> = vec![];
         while let Some(c) = rd.next_cell().map_err(|e| Error::Bad(format!("Sheet “{s}” can't be read: {e}")))? {
             let (r, k) = (c.get_position().0 as usize, c.get_position().1 as usize);
-            let v = match c.get_value() {
-                DataRef::Empty | DataRef::Error(_) => continue,
-                DataRef::String(x) => x.trim().into(), DataRef::SharedString(x) => x.trim().into(), DataRef::DateTimeIso(x) | DataRef::DurationIso(x) => x.as_str().into(),
-                DataRef::Int(i) => json!(i), DataRef::Bool(b) => json!(b),
-                DataRef::Float(f) => if f.fract() == 0.0 && f.abs() < 9e15 { json!(*f as i64) } else { json!(f) },
-                DataRef::DateTime(d) => match d.as_datetime() { Some(x) => json!(if x.time() == chrono::NaiveTime::MIN { x.format("%Y-%m-%d").to_string() } else { x.format("%Y-%m-%d %H:%M").to_string() }), None => json!(d.as_f64()) },
-            };
-            if let Value::String(x) = &v { if x.is_empty() { continue; } text += x.len(); if text > MAX_TEXT { return bad("This workbook has too much text to import at once"); } }
+            let Some(v) = cell_of(c.get_value()) else { continue };
+            if let Value::String(x) = &v { text += x.len(); if text > MAX_TEXT { return bad("This workbook has too much text to import at once"); } }
             if r > MAX_ROWS + 20 { return bad(format!("Sheets can have at most {MAX_ROWS} rows")); }
             if k >= MAX_COLUMNS { continue; }
             if grid.len() <= r { grid.resize_with(r + 1, Vec::new); }

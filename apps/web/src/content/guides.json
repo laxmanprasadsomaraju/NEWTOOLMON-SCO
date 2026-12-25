@@ -16,13 +16,18 @@
     "at": "shell.new"
    },
    {
+    "text": "Pages you open become tabs up here. This button puts a second page beside the first; Shift and click does it for any link.",
+    "at": "shell.beside.add"
+   },
+   {
     "text": "Choose which blocks you see.",
     "at": "home.customise"
    }
   ],
   "cases": [
    "first-day",
-   "daily-work"
+   "daily-work",
+   "one-page"
   ]
  },
  "/inbox": {
@@ -89,6 +94,10 @@
   "what": "One set of items, seen in as many ways as you need. Changes show for everyone at once.",
   "steps": [
    {
+    "text": "Add something. It opens at once, ready for its name; the arrow adds a group or a file of items.",
+    "at": "boards.new-item"
+   },
+   {
     "text": "Switch between views: table, kanban, calendar, Gantt and more. The plus adds one.",
     "at": "boards.view-tabs.open-name"
    },
@@ -101,8 +110,18 @@
     "at": "boards.toolbar.group"
    },
    {
-    "text": "Hide columns you don't need.",
+    "text": "Hide columns you don't need. A column's own menu keeps it in view, folds it, or sets what new items start with.",
     "at": "boards.toolbar.columns"
+   },
+   {
+    "text": "For tables made in the designer: tables that belong together are tabs along the bottom. The plus adds a table or brings one in."
+   },
+   {
+    "text": "For tables made in the designer: see every table of the database at once, with its fields and links, and change them right there."
+   },
+   {
+    "text": "Choose what a column adds up to, in the line under the items.",
+    "at": "boards.group-row.total"
    },
    {
     "text": "Let routine steps happen by themselves.",
@@ -171,7 +190,7 @@
   "what": "Figures and charts from your real records, side by side.",
   "steps": [
    {
-    "text": "Start a dashboard.",
+    "text": "Start from a ready-made one, or an empty one.",
     "at": "dashboards.list.new-dashboard"
    }
   ],
@@ -181,15 +200,53 @@
  },
  "/dashboards/[id]": {
   "title": "Dashboard",
-  "what": "Drag widgets to arrange them. Each person sees figures from the records they may open.",
+  "what": "Click any figure to see the records behind it, or to filter the page by it. Each person sees figures from the records they may open.",
   "steps": [
+   {
+    "text": "Choose a period and people. Each widget says which filters reach it.",
+    "at": "dashboards.filters.period"
+   },
+   {
+    "text": "Keep the filters you use often, and start with them.",
+    "at": "dashboards.filter-sets.open"
+   },
    {
     "text": "Add a chart, number, list or report.",
     "at": "dashboards.dashboard-page.add-widget"
    },
    {
-    "text": "Share it, also on a screen in the office.",
+    "text": "Decide who may look or change, and see who opened it.",
     "at": "dashboards.share"
+   }
+  ],
+  "cases": [
+   "management-overview"
+  ]
+ },
+ "/dashboards/gallery": {
+  "title": "Ready-made dashboards",
+  "what": "Dashboards for each area and role, shown with your own data.",
+  "steps": [
+   {
+    "text": "Search for what you want to follow.",
+    "at": "dashboards.gallery.search"
+   },
+   {
+    "text": "Or choose who it is for.",
+    "at": "dashboards.gallery.persona"
+   }
+  ],
+  "cases": [
+   "management-overview"
+  ]
+ },
+ "/dashboards/gallery/[key]": {
+  "title": "Ready-made dashboard",
+  "what": "A preview with your own data. Nothing is saved until you use it.",
+  "steps": [
+   {
+    "text": "Make it yours, then change what you like.",
+    "at": "dashboards.gallery.use"
    }
   ],
   "cases": [
@@ -305,8 +362,12 @@
   "what": "What you billed, what was paid and what is late.",
   "steps": [
    {
-    "text": "Turn tracked time and expenses into an invoice.",
+    "text": "Turn the hours and costs of a project into an invoice.",
     "at": "finance.invoices-page.invoice-from-work"
+   },
+   {
+    "text": "Choose how invoices look, and what the email says, under Designs.",
+    "at": "finance.invoices-page.tabs.designs"
    },
    {
     "text": "Write one by hand.",
@@ -319,6 +380,7 @@
   ],
   "cases": [
    "bill-work",
+   "invoice-design",
    "get-paid"
   ]
  },
@@ -327,8 +389,12 @@
   "what": "Draft it, send it, and follow what happens to it. Costs and margin are only for your team.",
   "steps": [
    {
-    "text": "Print it or save it as a PDF.",
-    "at": "finance.document-page.print-or-save-as-pdf"
+    "text": "See exactly what the client gets, and pick another design.",
+    "at": "finance.document-page.preview"
+   },
+   {
+    "text": "Download it as a PDF, a Word file or a web page.",
+    "at": "finance.document-page.download"
    },
    {
     "text": "Send a link your client can open without an account.",
@@ -343,6 +409,27 @@
    "quote-to-project",
    "bill-work",
    "get-paid"
+  ]
+ },
+ "/designs/[id]": {
+  "title": "Design",
+  "what": "How an invoice, a quote or another document looks, and the email that goes with it. The page beside it is the real file and follows every change.",
+  "steps": [
+   {
+    "text": "Pick a layout and a colour.",
+    "at": "finance.design-editor.layout"
+   },
+   {
+    "text": "Move between looks, contents, your own texts and the email.",
+    "at": "finance.design-editor.tabs.look"
+   },
+   {
+    "text": "See it with one of your own documents.",
+    "at": "finance.design-editor.shown-with"
+   }
+  ],
+  "cases": [
+   "invoice-design"
   ]
  },
  "/purchasing": {
@@ -468,6 +555,43 @@
    "retainer"
   ]
  },
+ "/calendar": {
+  "title": "Calendar",
+  "what": "Meetings, bookings, tasks, logged time, days off and your other calendars, all in one place.",
+  "steps": [
+   {
+    "text": "Connect the calendars you already use. Nobody sees more than “Busy” unless you want them to.",
+    "at": "calendar.calendar-page.calendars"
+   },
+   {
+    "text": "Beside the week: what comes next, which calendars to show, and your open tasks. Drag a task onto a time, or press Plan, to plan time for it or change when it is due.",
+    "at": "calendar.calendar-page.tasks"
+   },
+   {
+    "text": "Drag over an empty stretch to log or plan time, or start here.",
+    "at": "calendar.calendar-page.new"
+   },
+   {
+    "text": "Check what happened and log it all at once.",
+    "at": "calendar.calendar-page.log"
+   },
+   {
+    "text": "Find a time that suits several colleagues at once.",
+    "at": "calendar.calendar-page.find-time"
+   },
+   {
+    "text": "Make a page on which clients pick a free time themselves.",
+    "at": "calendar.booking-links.new"
+   },
+   {
+    "text": "Choose what is shown, and add a second time zone.",
+    "at": "calendar.calendar-page.show"
+   }
+  ],
+  "cases": [
+   "log-time"
+  ]
+ },
  "/time": {
   "title": "Time",
   "what": "Log hours by week or by day, or let a timer count.",
@@ -477,8 +601,12 @@
     "at": "time.week-grid.add-row"
    },
    {
-    "text": "Send the week for approval.",
+    "text": "Send your time for approval. What doesn’t add up can be settled right there.",
     "at": "time.week-grid.submit-week"
+   },
+   {
+    "text": "Team shows who has submitted, Figures what the hours add up to, and Rules what an entry needs.",
+    "at": "time.time-page.tabs-2.day"
    }
   ],
   "cases": [
@@ -518,7 +646,7 @@
  },
  "/reports/[name]": {
   "title": "Business report",
-  "what": "Change the period and grouping. Click a row to see what is behind it.",
+  "what": "Change the period and grouping. Click any figure to see the records behind it.",
   "steps": [
    {
     "text": "Group by client, project, person and more.",
@@ -531,6 +659,27 @@
    {
     "text": "Take the figures to a spreadsheet.",
     "at": "reports.report-page.download-csv"
+   }
+  ],
+  "cases": [
+   "watch-margin"
+  ]
+ },
+ "/reports/drill": {
+  "title": "Records behind a figure",
+  "what": "The records a figure was made of. Together they add up to it.",
+  "steps": [
+   {
+    "text": "Split them, then open a group to go one level deeper.",
+    "at": "reports.drill.split-by"
+   },
+   {
+    "text": "Choose the columns you need.",
+    "at": "reports.drill.columns"
+   },
+   {
+    "text": "Take them to a spreadsheet.",
+    "at": "dashboards.drill.export-csv"
    }
   ],
   "cases": [
@@ -671,11 +820,18 @@
  },
  "/ontology": {
   "title": "Ontology",
-  "what": "The map of your record types and how they connect. Add your own types and links.",
+  "what": "The map of your record types and how they connect. Design your own tables, link them to clients and projects, and look values up across the links.",
   "steps": [
    {
-    "text": "Add a record type.",
+    "text": "Add a table or record type.",
     "at": "ontology.new-object-type"
+   },
+   {
+    "text": "Open the Designer to draw your tables: add fields, drag one table onto another to connect them, and look values up across the link.",
+    "at": "ontology.tabs.design"
+   },
+   {
+    "text": "In the Designer, “Model” starts from a ready-made set of tables, imports one from a file, and shows what was changed and by whom."
    }
   ],
   "cases": [

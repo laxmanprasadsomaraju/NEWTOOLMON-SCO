@@ -38,8 +38,7 @@ export function SignDocument({ r, src, fields, answers, current, onPick, onSeen,
   return <article lang={lang} dir={dir} className="light-paper rounded-lg border border-line bg-white px-5 py-7 text-[15px] text-[#17211d] shadow-1 sm:px-12 sm:py-12"><RichText value={r.agreement.content} render={(n, kids, key) => {
     if (n.type === 'field') { const id = String(n.attrs?.id ?? ''), f = fields.find((x) => x.node_id === id), o = r.others?.find((x) => x.node_id === id); return f ? chip(f) : o ? <span key={key} className="mx-0.5 inline-flex max-h-14 max-w-full items-center align-middle [&_img]:max-h-14">{theirs(o)}</span> : <span key={key} className="mx-0.5 inline-block min-w-24 border-b border-dotted border-[#777]">&nbsp;</span> }
     if (n.type === 'quote_table') return r.document ? <QuotePrint key={key} q={r.document} words={words} money={money} /> : null; if (n.type === 'clause') return <section key={key}>{kids}</section>; if (n.type === 'page_break') return <hr key={key} className="my-6 border-dashed" />
-    // Pictures are files behind a sign-in; the PDF has them.
-    if (n.type === 'image') return <p key={key} className="rounded border border-dashed border-[#bbb] p-3 text-sm">{String(n.attrs?.alt || t('document'))}. <a data-action="sign.document.link" className="underline" href={`${src}?download=1`}>{t('download')}</a></p>
+    if (n.type === 'image') { const f = String(n.attrs?.src ?? '').match(/\/files\/([0-9a-f-]{36})\//)?.[1], at = n.attrs?.textAlign; return f ? <img key={key} src={src.replace(/\/[^/]*$/, `/pictures/${f}`)} alt={String(n.attrs?.alt ?? '')} loading="lazy" className={cn('my-3 block h-auto max-w-full', at === 'center' ? 'mx-auto' : at === 'right' && 'ms-auto')} style={{ width: Number(n.attrs?.width) || undefined }} /> : null }
     return undefined
   }} /></article>
 }

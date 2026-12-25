@@ -8,11 +8,11 @@ import { RichEditor } from '@/components/editor'
 import { Button, Checkbox, Dialog, FormField, Input, PageFrame } from '@/components/ui'
 import { RecordTable } from '@/components/records'
 import { Gate, useManages } from '@/components/business'
-import { CRUMB } from './templates-page'
+import { PaperTabs } from './hub'
 
 function List() {
   const can = useCan()('agreements', true), [edit, setEdit] = useState<Row | 'new' | null>(null)
-  return <PageFrame title="Clauses" icon={Pilcrow} crumbs={[CRUMB]}><RecordTable resource="clauses" noun="clause" canCreate={can} onCreate={() => setEdit('new')} onOpen={setEdit} sort="category,name" columns={[{ key: 'name', render: (r) => <span className="flex min-w-0 items-center gap-1.5">{r.locked && <Lock className="size-3.5 shrink-0 text-ink-3" aria-label="Locked" />}<span className="truncate">{r.name}</span></span> }, 'category', { key: 'content_text', label: 'Text' }]} empty={{ title: 'No clauses yet', body: 'Keep wording you use often here, and insert it into any agreement or template.' }} />{edit && <Clause c={edit === 'new' ? null : edit} onClose={() => setEdit(null)} />}</PageFrame>
+  return <PageFrame title="Clauses" icon={Pilcrow} tabs={<PaperTabs />}><RecordTable resource="clauses" noun="clause" canCreate={can} onCreate={() => setEdit('new')} onOpen={setEdit} sort="category,name" columns={[{ key: 'name', render: (r) => <span className="flex min-w-0 items-center gap-1.5">{r.locked && <Lock className="size-3.5 shrink-0 text-ink-3" aria-label="Locked" />}<span className="truncate">{r.name}</span></span> }, 'category', { key: 'content_text', label: 'Text' }]} empty={{ title: 'No clauses yet', body: 'Keep wording you use often here, and insert it into any agreement or template.' }} />{edit && <Clause c={edit === 'new' ? null : edit} onClose={() => setEdit(null)} />}</PageFrame>
 }
 function Clause({ c, onClose }: { c: Row | null; onClose: () => void }) {
   const can = useCan()('agreements', true), manages = useManages(), ok = can && (!c?.locked || manages), save = useSave('clauses', true), del = useRemove('clauses'), [name, setName] = useState(c?.name ?? ''), [category, setCategory] = useState(c?.category ?? ''), [content, setContent] = useState<JSONContent | null>(c?.content ?? null), [locked, setLocked] = useState(!!c?.locked)

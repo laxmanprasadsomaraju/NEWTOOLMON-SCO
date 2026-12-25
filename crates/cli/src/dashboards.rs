@@ -1,0 +1,71 @@
+//! `keystead dashboards …`
+use crate::{Fail, Res, client::Client, json_arg, list, show};
+use clap::Subcommand;
+use keystead_core::tools::encode;
+use reqwest::Method;
+use serde_json::{Map, Value, json};
+
+#[derive(Subcommand)] pub enum Dashboards {
+    /// Dashboards you can open
+    List,
+    /// Ready-made ones, per area and per kind of person
+    Templates { /// Words to look for
+        q: Option<String> },
+    /// Widget types, settings, sources and reports a dashboard can hold; with a source, its fields
+    Catalog { source: Option<String> },
+    /// What each widget shows now: `keystead dashboards read <id> --set period=last_month --set client=<id>`
+    Read { id: String, #[arg(long = "set", value_name = "FILTER=VALUE")] set: Vec<String> },
+    /// The whole dashboard as JSON, to change and send back or to copy elsewhere
+    Export { id: String },
+    /// Say what is wrong with a definition, without making anything: `keystead dashboards check @board.json`
+    Check { definition: String },
+    /// Make one: `--template executive`, or a definition as JSON, @file or - for standard input
+    Create { definition: Option<String>, #[arg(long)] template: Option<String>, #[arg(long)] name: Option<String>, /// Only for you
+        #[arg(long)] private: bool },
+    /// Replace one with a new definition
+    Replace { id: String, definition: String },
+    /// Who may open it. Change it with `--everyone view`, `--private`, `--person <id>=edit`, `--team <id>=view`
+    Access { id: String, #[arg(long, value_parser = ["view", "edit"])] everyone: Option<String>, #[arg(long)] private: bool, #[arg(long, value_name = "ID=LEVEL")] person: Vec<String>, #[arg(long, value_name = "ID=LEVEL")] team: Vec<String> },
+    /// Who opened it, how often and when last
+    Opens { id: String },
+}
+
+fn pair(s: &str) -> Res<(&str, &str)> { s.split_once('=').ok_or_else(|| Fail::Usage(format!("`{s}` isn't name=value"))) }
+fn print(v: &Value, f: &[String]) { show::any(v, f) }
+async fn put(c: &Client, path: &str, b: &Value) -> Res<Value> { c.send(c.request(Method::PUT, path).json(b)).await }
+pub async fn run(c: &Client, cmd: Dashboards, raw: bool) -> Res<()> {
+    let at = |id: &str, p: &str| format!("/dashboards/{}{p}", encode(id));
+    match cmd {
+        Dashboards::List => if raw { show::json(&c.get("/r/dashboards?limit=200").await?) } else { print(&c.get("/r/dashboards?limit=200").await?, &["name", "description", "visibility", "id"].map(String::from)) },
+        Dashboards::Templates { q } => { let v = c.get(&format!("/dashboards/gallery{}", q.map(|q| format!("?q={}", encode(&q))).unwrap_or_default())).await?; if raw { show::json(&v); } else { print(&v["dashboards"], &["key", "name", "about", "for"].map(String::from)); } }
+        Dashboards::Catalog { source } => { let v = c.get(&format!("/dashboards/catalog{}", source.as_ref().map(|s| format!("?source={}", encode(s))).unwrap_or_default())).await?; if raw || source.is_none() { show::json(&v); } else { print(&v["fields"], &["key", "label", "kind", "of"].map(String::from)); } }
+        Dashboards::Read { id, set } => {
+            let mut f = Map::new(); for s in &set { let (k, v) = pair(s)?; f.insert(k.into(), if k == "period" { json!(v) } else { json!(v.split(',').collect::<Vec<_>>()) }); }
+            let v = c.post(&at(&id, "/figures"), &if f.is_empty() { json!({}) } else { json!({"filters": f}) }).await?; if raw { show::json(&v); return Ok(()); }
+            for w in list(&v["widgets"]) {
+                show::out(&format!("\n{}", show::cell(&w["title"]))); if let Some(e) = w["error"].as_str() { show::out(&show::clean(e)); continue; }
+                let rows = list(&w["data"]["rows"]); if rows.is_empty() { show::out(if w["data"].is_null() { "Shown in the app." } else { "Nothing to show." }); continue; }
+                let cols: Vec<String> = list(&w["data"]["columns"]).iter().filter_map(|c| c["key"].as_str().map(String::from)).collect();
+                show::table(&cols, &rows.iter().take(20).map(|r| cols.iter().map(|k| { let l = &r[format!("{k}_label")]; show::cell(if l.is_null() { &r[k] } else { l }) }).collect()).collect::<Vec<_>>());
+            }
+        }
+        Dashboards::Export { id } => show::json(&c.get(&at(&id, "/definition")).await?),
+        Dashboards::Check { definition } => { let v = c.post("/dashboards/check", &json_arg(&definition)?).await?; if raw { show::json(&v); } else if v["ok"] == true { show::out("Nothing wrong with it."); } else { for p in list(&v["problems"]) { show::out(&format!("{}: {}", show::cell(&p["at"]), show::cell(&p["message"]))); } return Err(Fail::Usage("Nothing was made.".into())); } }
+        Dashboards::Create { definition, template, name, private } => {
+            let mut b = match definition { Some(d) => json_arg(&d)?, None if template.is_some() => json!({}), None => return Err(Fail::Usage("Give a definition or --template. See `keystead dashboards templates`.".into())) }; if !b.is_object() { return Err(Fail::Usage("A definition is a JSON object.".into())); }
+            if let Some(t) = template { b["template"] = json!(t); }
+            if let Some(n) = name { b["name"] = json!(n); }
+            if private { b["visibility"] = json!("private"); }
+            let v = c.post("/dashboards/build", &b).await?; if raw { show::json(&v); } else { show::out(&format!("Made. {}", show::cell(&v["url"]))); }
+        }
+        Dashboards::Replace { id, definition } => { let v = put(c, &at(&id, "/definition"), &json_arg(&definition)?).await?; if raw { show::json(&v); } else { show::out("Replaced."); } }
+        Dashboards::Access { id, everyone, private, person, team } => {
+            let mut b = Map::new(); if let Some(e) = everyone { b.insert("everyone".into(), json!(e)); b.insert("visibility".into(), json!("main")); }
+            if private { b.insert("visibility".into(), json!("private")); }
+            if !person.is_empty() || !team.is_empty() { let mut l = vec![]; for (k, all) in [("user_id", &person), ("team_id", &team)] { for p in all { let (i, lv) = pair(p)?; l.push(json!({k: i, "level": lv})); } } b.insert("people".into(), json!(l)); }
+            let v = if b.is_empty() { c.get(&at(&id, "/access")).await? } else { put(c, &at(&id, "/access"), &Value::Object(b)).await? }; show::json(&v);
+        }
+        Dashboards::Opens { id } => { let v = c.get(&at(&id, "/opens")).await?; if raw { show::json(&v); } else { print(&v["people"], &["name", "times", "last_at"].map(String::from)); } }
+    }
+    Ok(())
+}

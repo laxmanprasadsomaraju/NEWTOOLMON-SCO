@@ -10,7 +10,7 @@ pub enum Start { Go(Claim), Replay(Box<Response>) }
 pub async fn start(app: &App, key: String, req: Request) -> Result<(Start, Request)> {
     if key.is_empty() || key.len() > 255 { return field("Idempotency-Key", "An Idempotency-Key has 1 to 255 characters, best a random UUID"); }
     // A stream can be larger than memory, and its offset already makes repeating it harmless.
-    if req.uri().path().ends_with("/data") { return field("Idempotency-Key", "Uploads don't take an Idempotency-Key: send `offset` instead"); }
+    if req.uri().path().ends_with("/data") || req.uri().path().ends_with("/bulk/import") { return field("Idempotency-Key", "Files don't take an Idempotency-Key. Make a job with POST /bulk/jobs, which does, and send the file with an `offset`"); }
     let (mut parts, body) = req.into_parts();
     let ctx = Ctx::from_request_parts(&mut parts, app).await?;
     let bytes = to_bytes(body, MAX_BODY).await.map_err(|_| Error::Bad("The request body is too large".into()))?;

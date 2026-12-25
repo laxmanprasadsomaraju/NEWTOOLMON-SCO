@@ -10,7 +10,7 @@ import { RefPicker } from '@/components/records'
 import { RowLink, Rows, Section } from './section'
 
 type Buckets = Record<'overdue' | 'today' | 'this_week' | 'next_week' | 'later' | 'no_date', Row[]>
-export const useMyWork = () => useQuery({ queryKey: ['my-work'], queryFn: () => api.get<{ buckets: Buckets }>('/my-work').then((r) => r.buckets) })
+export const useMyWork = () => useQuery({ queryKey: ['my-work'], queryFn: () => api.get<{ buckets: Buckets }>('/my-work'), select: (d) => d.buckets })
 const dueOf = (r: Row): string | undefined => r.due ?? r.due_date ?? r.date ?? undefined
 function Work({ row, late }: { row: Row; late?: boolean }) {
   const where = boardName(row); return <li><RowLink href={`/items/${row.id}`}><span className="min-w-0 flex-1 truncate font-medium">{row.name}</span>{where && <span className="hidden max-w-40 truncate text-xs text-ink-3 sm:inline">{where}</span>}{dueOf(row) && <span className={cn('shrink-0 text-xs', late ? 'font-medium text-danger' : 'text-ink-2')}>{late ? `Due ${shortDate(dueOf(row))}` : shortDate(dueOf(row))}</span>}</RowLink></li>

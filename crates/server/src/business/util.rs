@@ -37,10 +37,12 @@ pub fn in_order(b: &Body, old: Option<&Value>, from: &str, to: &str) -> Result<(
     Ok(())
 }
 
-pub struct Org { pub base: String, pub week_start: i32, pub locked_until: Option<NaiveDate>, pub today: NaiveDate, pub name: String }
+#[derive(Clone)] pub struct Org { pub base: String, pub week_start: i32, pub locked_until: Option<NaiveDate>, pub today: NaiveDate, pub name: String }
 pub async fn org(tx: &mut Tx) -> Result<Org> {
-    let (base, week_start, locked_until, today, name) = sqlx::query_as("select base_currency, week_start, time_locked_until, org_today(), name from orgs where id = cur_org()").fetch_one(&mut *tx.c).await?;
-    Ok(Org { base, week_start, locked_until, today, name })
+    crate::wire::memo::once(|| "org".into(), async {
+        let (base, week_start, locked_until, today, name) = sqlx::query_as("select base_currency, week_start, time_locked_until, org_today(), name from orgs where id = cur_org()").fetch_one(&mut *tx.c).await?;
+        Ok(Org { base, week_start, locked_until, today, name })
+    }).await
 }
 /// First day of the week containing `d`. `week_start` is an ISO weekday (Monday = 1); 0 also means Sunday.
 pub fn week_of(d: NaiveDate, week_start: i32) -> NaiveDate {
@@ -78,12 +80,6 @@ pub async fn system_update(tx: &mut Tx, resource: &str, row: Uuid, values: Value
 /// Tells a colleague something needs them. Never notifies people about their own actions.
 pub async fn notify(tx: &mut Tx, user: Uuid, kind: &str, title: &str, body: Option<&str>, (object_type, object_id): (&str, Uuid), url: &str) -> Result<()> {
     crate::platform::notify::notify_at(tx, &[user], crate::platform::notify::Notice { kind, title, body, object_type, object_id }, Some(url)).await.map(|_| ())
-}
-pub async fn email(tx: &mut Tx, to: &str, subject: &str, body: &str, related: (&str, Uuid)) -> Result<()> {
-    if !crate::auth::valid_email(to) { return field("to", "Enter a valid email address"); }
-    use crate::platform::mail::{Mail, Purpose, store};
-    store(tx, &Mail { to, related: Some(related), purpose: Purpose::Transactional, ..Default::default() }, &subject.replace(['\r', '\n'], " "), body, None).await?;
-    Ok(())
 }
 
 #[cfg(test)]

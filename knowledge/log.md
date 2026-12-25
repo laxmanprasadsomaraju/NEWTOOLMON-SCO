@@ -179,3 +179,51 @@ The interface has no hue of its own: black is the action and the place you are, 
 
 ## [2026-12-24] tokens | A backup token does one thing
 Ordinary tokens still can't take everything at once. An owner can make one that downloads the full export and opens nothing else, so a scheduled backup doesn't hold a key to the data.
+
+## [2026-12-24] data-model | A property and its columns are matched by key and only differences travel
+Boards keep their own copy of each definition, so everything that reads columns works unchanged. A change is passed on as what differs, never as the whole definition, so a table keeps its widths, order and colours of its own.
+
+## [2026-12-24] data-model | A preview is the real thing, rolled back
+Imports and column changes run in full inside a transaction that is never committed, and the history rows they wrote are the answer. There is no second code path that could disagree about what will happen.
+
+## [2026-12-24] lookups | Computed values enter SQL as one typed object
+Formulas and lookups exist only in Rust. For questions they are worked out for the whole board with the reader's rights, put in a transaction setting and read once by the query, so grouping and filtering use the same SQL as stored columns and nothing stored can go stale.
+
+## [2026-12-24] engine | Postgres doesn't compile our statements
+The connections of the engine run with `jit` off. The counting statement behind the ontology has some 70 branches, and once a few tables were large its estimate crossed the threshold: Postgres spent 15 seconds compiling what ran in a third of a second.
+
+## [2026-12-24] ontology | The designer writes the same steps an agent would
+Every gesture in the designer is one step of `POST /model`, previewed first when values are already there. Where a card sits is kept in the browser: it is how one person likes to look at the model, and says nothing about it.
+## [2026-12-24] reports | A figure and its records come from one statement
+The records behind a report figure are read from the same rows the report adds up, not from a second query that is meant to agree. A test opens every figure of every report and adds the records up.
+
+## [2026-12-24] dashboards | One description for people, agents and links
+A dashboard is one piece of JSON. The gallery, the editor, the API, MCP and the CLI all read and write it, and the engine works out which filter reaches which widget, so all of them show the same figures. Viewing, changing and sharing are separate rights; the default stays "everyone in the organisation may change it", and the web app asks when a dashboard is made.
+## [2026-12-24] time | A suggestion isn't stored
+What could be logged is worked out from meetings, connected calendars, bookings and plans each time somebody looks, and becomes an entry only when they confirm it. The entry keeps its origin, unique per person, so two clicks or two agents can't log the same meeting twice. A stored "suggested" entry would have had to be kept in step with every calendar and left out of every sum.
+
+## [2026-12-24] time | An answer covers what it was given for
+Each conflict has a key made from the entries and minutes it is about. When those change the key changes, and an earlier "both were real" no longer counts.
+
+## [2026-12-24] time | Holidays come from a data file
+The holidays of 246 countries and their regions are computed ahead from an openly licensed library (`tools/make-holidays.py`) and shipped with the engine, so nobody's country is asked of an outside service. Each organisation gets its own editable copy, extended every year without bringing back what was removed.
+## [2026-12-24] bundles | Rights are worked out from inside the organisation
+A trigger that recalculated rights ran while an invitation was being accepted, before the transaction belonged to the organisation. Row security hid the bundles, so everyone's rights and limits were emptied. `refresh_access` now sets the organisation itself. A trigger that reads other tables must never rely on its caller's scope.
+
+## [2026-12-24] projects | Own statuses count as a built-in one
+`project_statuses` holds an organisation's own names and colours; each counts as planned, active, on hold, completed or cancelled. `projects.status` stays the built-in one and is kept in step in the database, so reports, alerts and capacity need no change. Managers add and change custom fields; removing one stays with admins.
+
+## [2026-12-24] outside-people | Part of a board, enforced in the database
+A guest's seat has a scope. `assigned` works out the visible items once per transaction (`enter_outside`) and restrictive policies on items, comments, files and events do the rest, so no endpoint can forget it. Tagging a guest on an item shows it to them. Asking for access always answers the same, so it can't reveal what exists.
+
+## [2026-12-24] tabs | Side pages are the real pages
+A page beside another is the same component with its own address, not a frame or a special preview. `usePlace()` gives a page its own address and keys; reading `location` or listening on `window` without it breaks as soon as two pages are open. Breakpoints follow the width of the pane. Every new page is listed in `components/shell/routes.tsx`, and a test compares that list with the files.
+
+## [2026-12-25] designs | What was sent stays as it was sent
+A design is data: settings, two rich texts and the words of the mail. One description of the page (`Bill`) feeds the PDF, the Word file and the web page, so they can't drift apart. Issuing a document copies its design onto it; editing or deleting the design later never changes what a client received. The editor's preview is the real PDF from the server, not an imitation in HTML.
+## [2026-12-25] boards | A database is a folder of tables
+Tables that belong together were already folders of boards with an object type, so the tabs under a table and the Schema canvas read that. There is no second store, no second set of rights, and moving a table in the sidebar moves it between databases. How a column is totalled stays with the board: two tables of one type may want different answers.
+## [2026-12-25] reports | Own project statuses are names, not new maths
+Grouping by project status shows an organisation's own statuses with their colours. A filter on a built-in status still finds everything that counts as it, so existing reports and dashboards keep their figures.
+## [2026-12-24] booking | A public page works with its owner's rights
+A booking link reads what is taken as the system, so it is right even for an owner who can't see everything, and hands out starting times only. It writes the meeting and the contact as the owner, so it ends when they leave or lose access. The time stands on the meeting alone: moved or deleted anywhere, the visitor is told. Bookings for one owner wait for each other, so a time can't be given away twice.

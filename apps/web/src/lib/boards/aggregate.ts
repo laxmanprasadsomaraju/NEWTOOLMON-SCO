@@ -3,9 +3,11 @@ import { asList, asPeople, bucketsFor, groupKeys, isDateLike, isEmpty, isNumeric
 import { bucket, dayNum } from './dates'
 import type { ChartSettings, Column, Footer, Item, Names, PersonRef } from './types'
 
+/** A list adds up when something in it is a number; a list of names has no sum. */
+const listed = (v: unknown[]) => { const l = v.map((x) => typeof x === 'object' && x && 'value' in x ? x.value : x).filter((x) => x !== null && x !== '').map(Number).filter((n) => !Number.isNaN(n)); return l.length ? l.reduce((a, b) => a + b, 0) : NaN }
 export function numberOf(v: unknown): number | null {
   if (isEmpty(v)) return null
-  const n = typeof v === 'object' && v && 'minutes' in v ? Number(v.minutes) : Array.isArray(v) ? v.reduce((a: number, x) => a + (Number(typeof x === 'object' && x ? x.value : x) || 0), 0) : Number(v); return Number.isNaN(n) ? null : n
+  const n = typeof v === 'object' && v && 'minutes' in v ? Number(v.minutes) : Array.isArray(v) ? listed(v) : Number(v); return Number.isNaN(n) ? null : n
 }
 export function reduce(values: number[], how: Footer): number | null {
   if (how === 'none') return null
@@ -18,6 +20,16 @@ export function reduce(values: number[], how: Footer): number | null {
   if (how === 'max') return values.reduce((a, b) => Math.max(a, b))
   const s = [...values].sort((a, b) => a - b), m = s.length >> 1; return s.length % 2 ? s[m]! : (s[m - 1]! + s[m]!) / 2
 }
+const COUNTS = new Set<Footer>(['filled', 'empty', 'unique', 'percent_filled'])
+/** The ways a column can be totalled. What it shows on its own comes first for columns that aren't numbers. */
+export function totalsOf(c: Column): [Footer | null, string][] {
+  const count: [Footer | null, string][] = [['filled', 'How many are filled in'], ['empty', 'How many are empty'], ['unique', 'How many different values'], ['percent_filled', 'Share filled in']]
+  if (c.type === 'button') return []
+  if (isNumeric(c) && c.type !== 'auto_number') return [['sum', 'Sum'], ['avg', 'Average'], ['median', 'Median'], ['min', 'Smallest'], ['max', 'Largest'], ...count, ['none', 'Nothing']]
+  return [...(['status', 'dropdown', 'people', 'checkbox', 'vote', 'file'].includes(c.type) || isDateLike(c) ? [[null, 'Overview'] as [null, string]] : []), ...count, ['none', 'Nothing']]
+}
+/** How it is totalled now; null means its own overview. */
+export const footerOf = (c: Column): Footer | null => c.settings.footer ?? (isNumeric(c) && c.type !== 'auto_number' ? (c.type === 'rating' || c.type === 'progress' ? 'avg' : 'sum') : null)
 export type Summary =
   | { kind: 'battery'; parts: { id: string; label: string; color: string; count: number }[]; total: number }
   | { kind: 'number'; how: Footer; value: number | null }
@@ -26,6 +38,8 @@ export type Summary =
   | { kind: 'ratio'; done: number; total: number }
 export function summarize(c: Column, items: Item[]): Summary | null {
   if (!items.length) return null
+  const total = c.settings.footer; if (total === 'none') return null
+  if (total && COUNTS.has(total)) { const full = items.map((i) => valueOf(i, c)).filter((v) => !isEmpty(v)); return { kind: 'number', how: total, value: total === 'filled' ? full.length : total === 'empty' ? items.length - full.length : total === 'unique' ? new Set(full.map((v) => JSON.stringify(v))).size : Math.round((full.length / items.length) * 100) } }
   if (c.type === 'status' || c.type === 'dropdown') {
     const counts = new Map<string, number>(); for (const i of items) for (const k of groupKeys(c, i)) counts.set(k, (counts.get(k) ?? 0) + 1)
     const parts = options(c).filter((o) => counts.has(o.id)).map((o) => ({ id: o.id, label: o.label, color: o.color, count: counts.get(o.id)! })); if (!parts.length) return null
@@ -33,7 +47,7 @@ export function summarize(c: Column, items: Item[]): Summary | null {
     return { kind: 'battery', parts, total: parts.reduce((n, p) => n + p.count, 0) }
   }
   if (isNumeric(c) && c.type !== 'auto_number') {
-    const how = c.settings.footer ?? (c.type === 'rating' || c.type === 'progress' ? 'avg' : 'sum'); if (how === 'none') return null
+    const how = footerOf(c)!
     const values = items.map((i) => numberOf(valueOf(i, c))).filter((n): n is number => n !== null); return values.length ? { kind: 'number', how, value: reduce(values, how) } : null
   }
   if (isDateLike(c)) {

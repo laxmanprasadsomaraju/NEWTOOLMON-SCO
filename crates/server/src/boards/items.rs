@@ -1,6 +1,6 @@
 //! Items: the one place cells are checked, written, linked and announced.
 use super::{compute::{self, Item}, links, model::*, schedule};
-use crate::{ctx::{Ctx, Tx}, error::{Error, Result, bad, field, not_found}, events::{self, Ev}};
+use crate::{ctx::{Ctx, Tx}, error::{Error, Result, bad, field, not_found}, events::{self, Ev}, wire::memo};
 use axum::{Json, extract::Path, http::StatusCode};
 use keystead_core::{columns::{self, ColumnType as T}, registry, schedule as plan};
 use serde_json::{Map, Value, json};
@@ -22,18 +22,20 @@ pub async fn emit(tx: &mut Tx, b: &Board, verb: &str, row: &Row, mut data: Value
 }
 
 pub async fn next_seq(tx: &mut Tx, board: Uuid) -> Result<i64> { Ok(sqlx::query_scalar("insert into counters (key, value) values ($1, 1) on conflict (org_id, key) do update set value = counters.value + 1 returning value").bind(format!("board:{board}")).fetch_one(&mut *tx.c).await?) }
-pub async fn group_in(tx: &mut Tx, board: Uuid, id: Uuid) -> Result<()> { if sqlx::query_scalar("select exists(select 1 from groups where id = $1 and board_id = $2 and deleted_at is null)").bind(id).bind(board).fetch_one(&mut *tx.c).await? { Ok(()) } else { field("group_id", "That group isn't on this board") } }
+pub async fn group_in(tx: &mut Tx, board: Uuid, id: Uuid) -> Result<()> { memo::once(|| format!("group_in:{id}"), async { if sqlx::query_scalar("select exists(select 1 from groups where id = $1 and board_id = $2 and deleted_at is null)").bind(id).bind(board).fetch_one(&mut *tx.c).await? { Ok(()) } else { field("group_id", "That group isn't on this board") } }).await }
 pub async fn first_group(tx: &mut Tx, board: Uuid) -> Result<Option<Uuid>> { Ok(sqlx::query_scalar("select id from groups where board_id = $1 and deleted_at is null and archived_at is null order by position, created_at limit 1").bind(board).fetch_optional(&mut *tx.c).await?) }
 
 /// Checks given cells against the board and returns those that change, in stored form.
-async fn clean(tx: &mut Tx, b: &mut Board, sub: bool, given: &Map<String, Value>, old: &Map<String, Value>, item: Option<Uuid>) -> Result<Vec<(String, Value)>> {
+pub(crate) async fn clean(tx: &mut Tx, b: &mut Board, sub: bool, given: &Map<String, Value>, old: &Map<String, Value>, item: Option<Uuid>) -> Result<Vec<(String, Value)>> {
     let mut out = vec![];
     for (k, v) in given {
         // Scripts often know a column by its name; keys win when both match.
         let Some(c) = b.col(sub, k).or_else(|| b.scope(sub).find(|c| c.name.eq_ignore_ascii_case(k))).or_else(|| { let mut m = b.scope(sub).filter(|c| crate::wire::accept::norm(&c.name) == crate::wire::accept::norm(k)); m.next().filter(|_| m.next().is_none()) }).filter(|c| c.visible).cloned() else { return field(k, format!("This board has no column `{}`", k.chars().take(60).collect::<String>())) };
         let was = old.get(&c.key).unwrap_or(&Value::Null);
         if v == was { continue; }
-        let read = crate::wire::accept::cell(tx, &c, v).await?; let v = read.as_ref().unwrap_or(v);
+        // What a name leads to is the same for every row of a load.
+        let looked = links::linked(c.ty) || matches!(c.ty, T::People | T::Doc);
+        let read = if looked { memo::once(|| format!("cell:{}:{v}", c.id), crate::wire::accept::cell(tx, &c, v)).await? } else { crate::wire::accept::cell(tx, &c, v).await? }; let v = read.as_ref().unwrap_or(v);
         let mut settings = c.settings.clone();
         if c.ty == T::Tags && !v.is_null() {
             let labels: Vec<String> = match v { Value::Array(a) => a.iter().filter_map(|x| x.as_str().map(Into::into)).collect(), Value::String(s) => vec![s.clone()], _ => vec![] };
@@ -50,11 +52,15 @@ async fn clean(tx: &mut Tx, b: &mut Board, sub: bool, given: &Map<String, Value>
         if v == *was { continue; }
         if c.locked && b.level != Level::Owner { return Err(Error::Forbidden(format!("{} is locked. Only board owners can change it.", c.name))); }
         if c.required && v.is_null() { return field(&c.key, format!("{} is required", c.name)); }
-        check_refs(tx, b, &c, was, &v, item).await?;
-        if c.uniq && !v.is_null() {
-            sqlx::query("select pg_advisory_xact_lock(hashtextextended($1::text, 0))").bind(c.id).execute(&mut *tx.c).await?;
+        if c.ty == T::Dependency { check_refs(tx, b, &c, was, &v, item).await?; } else { memo::once(|| format!("refs:{}:{v}:{was}", c.id), check_refs(tx, b, &c, was, &v, item)).await?; }
+        // A load looks for its unique values all at once.
+        if c.uniq && !memo::active() && !v.is_null() {
+            sqlx::query("select pg_advisory_xact_lock(hashtextextended(coalesce((select object_type_id from boards where id = $1), $1)::text || $2, 0))").bind(b.id).bind(&c.key).execute(&mut *tx.c).await?;
             let taken: Option<String> = sqlx::query_scalar("select name from items where board_id = $1 and deleted_at is null and (parent_id is not null) = $2 and id is distinct from $3 and cells->$4 = $5 limit 1").bind(b.id).bind(sub).bind(item).bind(&c.key).bind(&v).fetch_optional(&mut *tx.c).await?;
             if let Some(n) = taken { return field(&c.key, format!("{} must be unique; “{n}” already uses this value", c.name)); }
+            // Records of one type are unique wherever they are kept.
+            let far: bool = !sub && sqlx::query_scalar("select exists(select 1 from boards me join boards b on b.object_type_id = me.object_type_id and b.id <> me.id and b.deleted_at is null join columns k on k.board_id = b.id and k.key = $3 and k.uniq and k.deleted_at is null and k.scope = 'item' join items i on i.board_id = b.id and i.deleted_at is null and i.parent_id is null and i.id is distinct from $2 and i.cells->$3 = $4 where me.id = $1)").bind(b.id).bind(item).bind(&c.key).bind(&v).fetch_one(&mut *tx.c).await?;
+            if far { return field(&c.key, format!("{} must be unique; a record in another table already uses this value", c.name)); }
         }
         out.push((c.key, v));
     }
@@ -119,8 +125,8 @@ pub async fn insert(tx: &mut Tx, b: &mut Board, body: Value) -> Result<Row> {
     for c in b.scope(sub) { if !c.settings["default"].is_null() && !c.ty.readonly() && !cells.iter().any(|x| x.0 == c.key) { cells.push((c.key.clone(), c.settings["default"].clone())); } }
     let seq = next_seq(tx, b.id).await?;
     let position = match num_of(&body, "position")? { Some(p) => p, None => sqlx::query_scalar("select coalesce(max(position), 0) + 1 from items where board_id = $1 and group_id is not distinct from $2 and parent_id is not distinct from $3").bind(b.id).bind(group).bind(parent).fetch_one(&mut *tx.c).await? };
-    let row: Row = sqlx::query_as(&format!("insert into items as t (board_id, group_id, parent_id, name, seq, cells, position, description, updated_by) values ($1,$2,$3,$4,$5,$6,$7,$8,cur_user()) returning {ROW_FULL}"))
-        .bind(b.id).bind(group).bind(parent).bind(name).bind(seq).bind(Value::Object(cells.iter().cloned().collect())).bind(position).bind(body.get("description").filter(|d| !d.is_null())).fetch_one(&mut *tx.c).await?;
+    let row: Row = sqlx::query_as(&format!("insert into items as t (board_id, group_id, parent_id, name, seq, cells, position, description, updated_by, id) values ($1,$2,$3,$4,$5,$6,$7,$8,cur_user(),coalesce($9, gen_random_uuid())) returning {ROW_FULL}"))
+        .bind(b.id).bind(group).bind(parent).bind(name).bind(seq).bind(Value::Object(cells.iter().cloned().collect())).bind(position).bind(body.get("description").filter(|d| !d.is_null())).bind(memo::next_id()).fetch_one(&mut *tx.c).await?;
     emit(tx, b, "created", &row, json!({})).await?;
     after_cells(tx, b, &row, &cells, &Map::new()).await?;
     Ok(row)
@@ -128,7 +134,7 @@ pub async fn insert(tx: &mut Tx, b: &mut Board, body: Value) -> Result<Row> {
 async fn depth(tx: &mut Tx, id: Uuid) -> Result<i64> { Ok(sqlx::query_scalar("with recursive up as (select parent_id, 1 as n from items where id = $1 union all select i.parent_id, n + 1 from items i join up on i.id = up.parent_id where n < 50) select max(n)::bigint from up").bind(id).fetch_one(&mut *tx.c).await?) }
 
 /// Links, two-way partners and dependent dates that follow from changed cells.
-async fn after_cells(tx: &mut Tx, b: &Board, row: &Row, cells: &[(String, Value)], old: &Map<String, Value>) -> Result<()> {
+pub(crate) async fn after_cells(tx: &mut Tx, b: &Board, row: &Row, cells: &[(String, Value)], old: &Map<String, Value>) -> Result<()> {
     let sub = row.parent_id.is_some();
     for (k, v) in cells { if let Some(c) = b.col(sub, k).filter(|c| links::linked(c.ty)) { links::write(tx, c, row.id, v).await?; links::mirror(tx, b, c, row.id, old.get(k).unwrap_or(&Value::Null), v).await?; } }
     schedule::follow(tx, b, row, cells).await
@@ -190,6 +196,7 @@ pub async fn update(tx: &mut Tx, id: Uuid, body: Value) -> Result<Value> { let m
 pub async fn delete(tx: &mut Tx, id: Uuid) -> Result<()> { let b = board_for(tx, id).await?; remove(tx, &b, id).await }
 pub async fn remove(tx: &mut Tx, b: &Board, id: Uuid) -> Result<()> {
     let row = Row::find(tx, id, true).await?; b.need_item(tx, &row).await?;
+    let all: Vec<Uuid> = sqlx::query_scalar("with recursive d as (select id from items where id = $1 union select i.id from items i join d on i.parent_id = d.id) select id from d").bind(id).fetch_all(&mut *tx.c).await?; links::leaving(tx, &all).await?;
     sqlx::query("with recursive d as (select id from items where id = $1 union select i.id from items i join d on i.parent_id = d.id) update items set deleted_at = now() where id in (select id from d) and deleted_at is null").bind(id).execute(&mut *tx.c).await?;
     events::emit(tx, Ev { verb: "deleted", object_type: "item", object_id: id, board_id: Some(b.id), title: Some(&row.name), data: json!({"before": row.public_json(b)}) }).await?;
     Ok(())
@@ -203,7 +210,7 @@ pub async fn fetch_many(tx: &mut Tx, want: &[Uuid]) -> Result<Vec<Value>> {
     let mut out: HashMap<Uuid, Value> = HashMap::new();
     for (bid, b) in &boards {
         let mut items: Vec<Item> = rows.iter().filter(|r| r.board_id == *bid).cloned().map(Item::from).collect();
-        compute::compute(tx, b, &mut items, None, &clock, 3).await?; compute::counts(tx, &mut items, b).await?;
+        compute::compute(tx, b, &mut items, None, &clock, super::lookup::DEPTH).await?; compute::counts(tx, &mut items, b).await?;
         let labels = compute::labels(tx, b, &items.iter().collect::<Vec<_>>()).await?;
         for it in &items {
             let mut v = it.json(b); v["description"] = it.row.description.clone().unwrap_or(Value::Null); v["board_name"] = b.name.clone().into();

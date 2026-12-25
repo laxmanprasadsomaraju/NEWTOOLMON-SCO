@@ -2,7 +2,7 @@
 
 Auth: `Authorization: Bearer ks_pat_…`, or the `ks_session` cookie (cookie writes also need header `x-keystead: 1`).
 Errors: `{"error":{"code","message","field"}}`; `message` says what to do, `field` which value is meant. Codes: `bad_request` 400, `unauthorized` 401, `forbidden restricted sso_required` 403, `not_found` 404, `conflict in_use in_progress unsettled` 409, `version_mismatch` 412, `invalid_field` 422, `rate_limited` 429, `internal` 500. Dates `YYYY-MM-DD`, timestamps RFC 3339, money as JSON numbers. Lists: `{data,total}`.
-Filter AST: `{"and":[{"field","op","value"},{"or":[…]}]}`; ops `eq ne gt gte lt lte contains not_contains starts_with in not_in empty not_empty between within`.
+Filter AST: `{"and":[{"field","op","value"},{"or":[…]}]}`; ops `eq ne gt gte lt lte contains not_contains starts_with in not_in empty not_empty between within`. A list alone means all of them.
 
 ## Generic resources
 `GET /schema` → `{resources:[{key,singular,label,module,icon,title,fields:[{name,type,of?,required,readonly}],can_write}],modules}`
@@ -22,7 +22,7 @@ Every route speaks JSON; everything below is there on top, for all of them alike
 **Bodies.** Records and items are taken as JSON, as a form (`name=Acme&custom[size]=3`), and many at once as a JSON array, CSV or NDJSON sent to the same address (up to 1000; `?mode=create|update|upsert&source=&match_on=&partial=true`). Names of fields may be `snake_case`, `camelCase` or the label people see. Values are read the way people write them, and a value with two meanings is an error, never a guess:
 - numbers and money `1234.5`, `"1.234,50"`, `"€ 1,234.50"`; `"1.234"` alone needs `?decimal=.` or `?decimal=,`. Yes and no in words; an empty text clears a field.
 - dates `2026-01-31`, `31.01.2026`, `31 Jan 2026`; `01/02/2026` needs `?date_order=dmy` or `mdy`. A time without a zone is in the organisation's time zone.
-- choices by label or id, people by email, full name or `"me"`, records by id, exact name, number, email, key (`WEB-12`) or `{"external_id":"C-9","source":"erp"}`. Several of the same name: the error lists their ids. A dependency means the item on its own board.
+- choices by label or id, people by email, full name or `"me"`, records by id, exact name, number, email, key (`WEB-12`) or `{"external_id":"C-9","source":"erp"}`. Capitals only matter when names differ in nothing else. Several of the same name: the error lists their ids. A dependency means the item on its own board.
 
 **Pages.** Lists answer `{data,total,next_cursor}`. Send `cursor` with the last `next_cursor` until it is null: rows added or removed meanwhile neither repeat nor hide others. `offset` still works.
 
@@ -78,7 +78,7 @@ res, err := http.DefaultClient.Do(req) // one JSON object per line; res.Header.G
 ```
 ```java
 // Java: change a record only if nobody else did
-var req = HttpRequest.newBuilder(URI.create(ks + "/api/v1/r/deals/" + id)).header("Authorization", "Bearer " + token)
+var req = HttpRequest.newBuilder(URI.create(ks + "/api/v1/r/deals/" + id)).version(HttpClient.Version.HTTP_1_1).header("Authorization", "Bearer " + token)
     .header("If-Match", etag).header("Content-Type", "application/json").method("PATCH", BodyPublishers.ofString("{\"value\": 12000}")).build();
 ```
 ```php

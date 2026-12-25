@@ -50,7 +50,8 @@ async fn serve(app: App, req: Request, next: Next) -> Result<Response> {
     let query = req.uri().query().unwrap_or_default().to_string(); let method = req.method().clone();
     let asked = param(&query, "format"); let format = match &asked { Some(f) => Format::named(f), None => Some(Format::accepted(req.headers())) };
     // Routes with a format of their own (exports, backups) may know more than this layer does.
-    let format = match format { Some(f) => f, None => Format::Json };
+    let own = path == "/context/export"; // answers with the text of a file, whose `format` may be csv too
+    let format = match format { Some(f) if !own => f, _ => Format::Json };
     let mut hints = Hints { reading: reading_of(param(&query, "date_order").as_deref(), param(&query, "decimal").as_deref())?, flat: false, format };
     let (mut parts, body) = req.into_parts();
     // A list as a file is an export, whichever way it is asked for.
@@ -64,7 +65,7 @@ async fn serve(app: App, req: Request, next: Next) -> Result<Response> {
     // A caller who hangs up is the one who will ask again, so the work and its note are finished without them.
     let res = match key { Some(once::Start::Go(k)) => tokio::spawn(async move { let r = run.await; once::finish(&app, k, r).await }).await.map_err(anyhow::Error::from)?, _ => run.await };
     // Said after the fact for reads only: a write that happened must not read as refused.
-    if method == Method::GET && res.status().is_success() && is_json(res.headers()) && !res.headers().contains_key(header::CONTENT_DISPOSITION) && let Some(f) = &asked && Format::named(f).is_none() {
+    if method == Method::GET && !own && res.status().is_success() && is_json(res.headers()) && !res.headers().contains_key(header::CONTENT_DISPOSITION) && let Some(f) = &asked && Format::named(f).is_none() {
         return crate::error::field("format", format!("`format` is json, csv, ndjson, xml or xlsx, not `{}`", f.chars().take(20).collect::<String>()));
     }
     deliver(res, &method, format, stale).await

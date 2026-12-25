@@ -59,7 +59,9 @@ async fn records_are_read_the_way_people_have_them() {
     assert_eq!(t.post("/r/projects?date_order=mdy", json!({"name": "X", "start_date": "03/04/2026"})).await["start_date"], "2026-03-04");
     assert_eq!(t.post("/r/companies?decimal=,", json!({"name": "Y", "credit_limit": "1.234"})).await["credit_limit"].as_f64(), Some(1234.0));
     t.post("/r/companies", json!({"name": "acme"})).await;
-    refused(&t, "/r/projects", json!({"name": "X", "company": "Acme"}), "company_id", "could be").await;
+    // Written exactly the same settles it; written like neither does not.
+    assert_eq!(t.post("/r/projects", json!({"name": "X", "company": "Acme"})).await["company_id"], acme["id"]);
+    refused(&t, "/r/projects", json!({"name": "X", "company": "ACME"}), "company_id", "could be").await;
     refused(&t, "/r/projects", json!({"name": "X", "company": "Nobody Ltd"}), "company_id", "the exact name").await;
     refused(&t, "/r/companies", json!({"name": "X", "owner": "a", "owner_id": t.user}), "owner", "same field").await;
     refused(&t, "/r/companies", json!({"name": "X", "kind": "friend"}), "kind", "must be one of").await;

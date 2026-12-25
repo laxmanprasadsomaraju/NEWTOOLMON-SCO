@@ -154,7 +154,7 @@ fn build() -> Value {
         for q in &o.query { query(&mut op, q, json!({"type": "string"}), asked(q)); }
         let body = match (&o.body, shape.get("body")) {
             // What was sent, filled up with the names the contract has beyond that.
-            (Some(b), Some(s)) => { let mut s = s.clone(); if let (Some(p), Some(Value::Object(n))) = (s["properties"].as_object_mut(), noted(b).map(|n| n["properties"].clone())) { for (k, v) in n { p.entry(k).or_insert(v); } } s["description"] = b.as_str().into(); Some(s) }
+            (Some(b), Some(s)) => { let mut s = s.clone(); if let (Some(p), Some(Value::Object(n))) = (s.get_mut("properties").and_then(Value::as_object_mut), noted(b).map(|n| n["properties"].clone())) { for (k, v) in n { p.entry(k).or_insert(v); } } s["description"] = b.as_str().into(); Some(s) }
             (Some(b), None) => Some(noted(b).unwrap_or_else(|| json!({"description": b}))), (None, Some(s)) if o.method != "GET" => Some(s.clone()), _ => None,
         };
         if let Some(b) = body { accepts(&mut op, b); if o.method == "DELETE" || o.body.is_none() { op["requestBody"]["required"] = false.into(); }
@@ -211,6 +211,14 @@ mod tests {
         }
         assert!(all.len() > 450, "{}", all.len());
         let missing: Vec<String> = all.iter().filter(|(m, p)| if p.starts_with("/r/{resource}") { !said.contains(&(m.clone(), plain(&p.replace("{resource}", "companies")))) } else { !said.contains(&(m.clone(), plain(p))) }).map(|(m, p)| format!("{m} {p}")).collect(); assert!(missing.is_empty(), "docs/API.md doesn't mention {missing:#?}");
+    }
+    /// A `properties` that isn't an object passes a validator and stops every client generator.
+    #[test]
+    fn properties_are_objects() {
+        fn walk(v: &Value, at: &str) { match v {
+            Value::Object(o) => { assert!(!o.contains_key("properties") || o["properties"].is_object(), "{at}"); for (k, v) in o { walk(v, &format!("{at}/{k}")); } }
+            Value::Array(l) => for v in l { walk(v, at); }, _ => {} } }
+        walk(&DOC["paths"], ""); walk(&DOC["components"], "components");
     }
     #[test]
     fn operation_ids_are_unique() { let mut ids = std::collections::HashSet::new(); for (p, o) in DOC["paths"].as_object().unwrap() { for (m, op) in o.as_object().unwrap() { assert!(ids.insert(op["operationId"].as_str().unwrap().to_string()), "{m} {p}"); } } }

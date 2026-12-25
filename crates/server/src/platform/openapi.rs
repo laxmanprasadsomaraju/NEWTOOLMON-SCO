@@ -138,7 +138,8 @@ fn build() -> Value {
         texts(&mut op); ok(&mut op, "200", json!({"$ref": "#/components/schemas/BulkResult"})); put(&mut paths, &format!("{base}/bulk"), "POST", op);
         let ext = format!("{base}/external/{{source}}/{{external_id}}");
         for (m, about) in [("GET", "Get one by your own id"), ("PUT", "Create it, or change it, by your own id"), ("DELETE", "Move to trash by your own id")] {
-            let mut op = operation(m, &ext, tag, about); if m != "GET" { compared(&mut op); repeats(&mut op); } if m == "PUT" { accepts(&mut op, input.clone()); op["requestBody"]["content"]["application/json"]["example"] = sample(r, true); ok(&mut op, "201", one.clone()); }
+            let mut op = operation(m, &ext, tag, about); if m != "GET" { compared(&mut op); repeats(&mut op); }
+            if m == "PUT" { accepts(&mut op, input.clone()); op["requestBody"]["content"]["application/json"]["example"] = sample(r, true); ok(&mut op, "201", one.clone()); }
             if m == "DELETE" { ok(&mut op, "204", Value::Null); } else { ok(&mut op, "200", one.clone()); } put(&mut paths, &ext, m, op);
         }
         let mut op = operation("GET", &format!("{base}/export"), tag, &format!("All {} as a file", r.label.to_lowercase())); for n in ["filter", "q", "sort", "updated_since", "include_deleted"] { query(&mut op, n, text.clone(), asked(n)); } formats(&mut op);
@@ -156,7 +157,8 @@ fn build() -> Value {
             (Some(b), Some(s)) => { let mut s = s.clone(); if let (Some(p), Some(Value::Object(n))) = (s["properties"].as_object_mut(), noted(b).map(|n| n["properties"].clone())) { for (k, v) in n { p.entry(k).or_insert(v); } } s["description"] = b.as_str().into(); Some(s) }
             (Some(b), None) => Some(noted(b).unwrap_or_else(|| json!({"description": b}))), (None, Some(s)) if o.method != "GET" => Some(s.clone()), _ => None,
         };
-        if let Some(b) = body { accepts(&mut op, b); if o.method == "DELETE" || o.body.is_none() { op["requestBody"]["required"] = false.into(); } if let Some(e) = shape.get("sent") { op["requestBody"]["content"]["application/json"]["example"] = e.clone(); } }
+        if let Some(b) = body { accepts(&mut op, b); if o.method == "DELETE" || o.body.is_none() { op["requestBody"]["required"] = false.into(); }
+        if let Some(e) = shape.get("sent") { op["requestBody"]["content"]["application/json"]["example"] = e.clone(); } }
         if let Some((_, parts)) = FILES.iter().find(|f| f.0 == o.path && o.method == "POST") { op["requestBody"] = json!({"required": true, "content": {"multipart/form-data": {"schema": {"type": "object", "required": ["file"], "properties": Value::Object(parts.iter().map(|p| (p.to_string(), if *p == "file" { json!({"type": "string", "format": "binary"}) } else { json!({"type": "string"}) })).collect())}}}}); }
         if o.path.starts_with("/bulk/") && (o.path.ends_with("/data") || o.path.ends_with("/import")) { op["requestBody"] = json!({"required": true, "content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}, "text/csv": {"schema": {"type": "string"}, "example": "name,email\nAcme,hello@acme.example\n"}}}); }
         match shape.get("answers").and_then(Value::as_object).filter(|a| !a.is_empty()) {

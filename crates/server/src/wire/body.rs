@@ -65,7 +65,7 @@ fn form(b: &[u8]) -> Map<String, Value> {
 }
 /// Rows by header. An empty cell says nothing, so it is left out. A dot in the name of a board's column is just a dot.
 fn csv(s: &str, nested: bool) -> Result<Vec<Value>> {
-    let first = s.lines().next().unwrap_or_default(); let sep = [b'\t', b';', b','].into_iter().max_by_key(|c| first.bytes().filter(|b| b == c).count()).unwrap_or(b',');
+    let first = s.lines().next().unwrap_or_default(); let sep = b"\t;,".iter().copied().max_by_key(|c| first.bytes().filter(|b| b == c).count()).unwrap_or(b',');
     let mut r = ::csv::ReaderBuilder::new().delimiter(sep).flexible(true).from_reader(s.as_bytes());
     let head: Vec<String> = r.headers().map_err(|e| Error::Bad(format!("The CSV can't be read: {e}")))?.iter().map(|h| h.trim().to_string()).collect();
     if head.iter().all(String::is_empty) { return bad("The first line of a CSV body names the fields"); }

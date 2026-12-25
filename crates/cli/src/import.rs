@@ -63,7 +63,8 @@ pub async fn load(c: &Client, o: Load, js: bool) -> Res<()> {
     let mut b = json!({"name": path.file_name().map(|n| n.to_string_lossy()), "operation": if o.upsert { "upsert" } else if o.update { "update" } else { "create" }, "create_missing": o.create_missing});
     match (&o.into, &o.board) { (_, Some(x)) => b["board_id"] = board(c, x).await?.into(), (Some(t), None) => b["target"] = t.as_str().into(), _ => return usage("Say where the rows go: --into companies, or --board \"Roadmap\". For a suggested mapping, use `keystead import file`.") }
     for (k, v) in [("source", &o.source), ("date_order", &o.date_order), ("decimal", &o.decimal), ("sheet", &o.sheet)] { if let Some(v) = v { b[k] = v.as_str().into(); } }
-    if !o.match_on.is_empty() { b["match_on"] = json!(o.match_on); } if o.no_history { b["history"] = false.into(); }
+    if !o.match_on.is_empty() { b["match_on"] = json!(o.match_on); }
+    if o.no_history { b["history"] = false.into(); }
     if !o.map.is_empty() { let mut m = serde_json::Map::new(); for x in &o.map { let Some((k, v)) = x.rsplit_once('=') else { return usage(format!("--map is COLUMN=FIELD, not `{x}`")) }; m.insert(k.trim().into(), v.trim().into()); } b["mapping"] = m.into(); }
     let j = c.post("/bulk/jobs", &b).await?; let id = j["id"].as_str().unwrap_or_default().to_string();
     if let Err(e) = send(c, &id, f, 0).await { eprintln!("The file isn't all there yet. Go on with: keystead import job {id} --resume {}", path.display()); return Err(e); }

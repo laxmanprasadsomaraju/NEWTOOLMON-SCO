@@ -14,7 +14,7 @@ create table bulk_jobs (target text not null, board_id uuid references boards on
   seen bigint not null default 0,                -- rows read and dealt with; a restart goes on after them
   created int not null default 0, updated int not null default 0, unchanged int not null default 0, rejected int not null default 0,
   seed bigint not null default 0,                -- the first half of the ids of the records it makes, by which undoing finds them
-  message text, claimed_at timestamptz, started_at timestamptz, finished_at timestamptz, seconds double precision not null default 0);
+  message text, started_at timestamptz, finished_at timestamptz, seconds double precision not null default 0);
 select std('bulk_jobs'); create index on bulk_jobs (status) where status in ('queued', 'running', 'undoing');
 
 -- Rows that weren't taken, as they came, to correct and send again.

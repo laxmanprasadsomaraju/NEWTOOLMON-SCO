@@ -243,7 +243,7 @@
   sheet({
     if look == "modern" {
       block(width: 100%, fill: accent, radius: 4pt, inset: 16pt, grid(columns: (1fr, auto), align: (start + horizon, end + horizon), column-gutter: 16pt,
-        { set text(fill: white); title(text(size: 2.1em, weight: "bold", b.heading)); if b.state != none { v(4pt); b.state } },
+        { set text(fill: white); title(text(size: 1.7em, weight: "bold", b.heading)); if b.state != none { v(4pt); b.state } },
         if mark != none { box(fill: white, radius: 3pt, inset: 6pt, mark) } else { text(fill: white, weight: "bold", size: 1.2em, d.brand) }))
       v(12pt)
       grid(columns: (1fr, 1fr, auto), column-gutter: 18pt, party(b.to), party(b.from), block(fill: accent.lighten(93%), radius: 4pt, inset: 10pt, facts))

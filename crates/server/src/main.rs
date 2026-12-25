@@ -1,7 +1,11 @@
 use keystead_server::{config::Config, connect, router, spawn_workers};
 
-#[tokio::main]
-async fn main() -> anyhow::Result<()> {
+/// Room for each thread. A workflow that sets off others goes deep, and builds without optimisation need about 1 MB of it. Tests get the same in `.cargo/config.toml`.
+const STACK: usize = 8 << 20;
+
+fn main() -> anyhow::Result<()> { tokio::runtime::Builder::new_multi_thread().enable_all().thread_stack_size(STACK).build()?.block_on(serve()) }
+
+async fn serve() -> anyhow::Result<()> {
     let log = tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info,sqlx=warn".into()));
     if std::env::var("LOG_FORMAT").is_ok_and(|f| f == "json") { log.json().init() } else { log.init() }
     let cfg = Config::from_env()?;

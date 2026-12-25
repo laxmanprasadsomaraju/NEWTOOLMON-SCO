@@ -96,7 +96,8 @@ async fn store(ctx: &Ctx, id: Uuid, offset: u64, body: Body) -> Result<()> {
     let f = std::fs::OpenOptions::new().create(true).append(true).open(&to).map_err(io)?; if f.try_lock().is_err() { return Err(Error::Conflict("This file is still being received on another connection".into())); }
     let mut n = f.metadata().map_err(io)?.len(); if n != offset { return Err(Error::Conflict(format!("{n} bytes are here. Go on with offset={n}"))); }
     let mut f = tokio::fs::File::from_std(f); let mut body = body.into_data_stream(); let mut end = Ok(());
-    while let Some(c) = body.next().await { let c = match c { Ok(c) => c, Err(_) => { end = bad("The connection broke. Ask the job how much arrived and go on from there"); break; } }; n += c.len() as u64; if n > LARGEST { end = bad("A file can have at most 5 GB. Split it, or send it as a zip."); break; } if let Err(e) = f.write_all(&c).await { end = Err(io(e)); break; } }
+    while let Some(c) = body.next().await { let c = match c { Ok(c) => c, Err(_) => { end = bad("The connection broke. Ask the job how much arrived and go on from there"); break; } }; n += c.len() as u64; if n > LARGEST { end = bad("A file can have at most 5 GB. Split it, or send it as a zip."); break; }
+    if let Err(e) = f.write_all(&c).await { end = Err(io(e)); break; } }
     f.flush().await.map_err(io)?; let n = f.metadata().await.map_err(io)?.len();
     let mut tx = ctx.tx().await?; sqlx::query("update bulk_jobs set bytes = $2 where id = $1").bind(id).bind(n as i64).execute(&mut *tx.c).await?; tx.commit().await?; end
 }
@@ -112,7 +113,7 @@ async fn start(ctx: &Ctx, id: Uuid) -> Result<Value> {
     let head = std::sync::Arc::new(std::sync::OnceLock::new()); let mut rx = read::open(read::Source { path: file, format: j.format.clone(), sheet: j.text("sheet"), nested: j.board_id.is_none(), skip: 0, read: Default::default(), head: head.clone() });
     let Some(first) = rx.recv().await.transpose()?.filter(|b| !b.is_empty()) else { return bad("There are no rows in this file") }; drop(rx);
     let (target, _) = target_of(&j, &first[0].part)?; let cols = load::headings(&mut tx, &j, &target, &first[0]).await?;
-    sqlx::query("update bulk_jobs set status = 'queued', claimed_at = null, format = $2, message = null, finished_at = null, options = options || jsonb_build_object('head', $3::text[]) where id = $1").bind(id).bind(&j.format).bind(head.get().cloned().unwrap_or_default()).execute(&mut *tx.c).await?;
+    sqlx::query("update bulk_jobs set status = 'queued', format = $2, message = null, finished_at = null, options = options || jsonb_build_object('head', $3::text[]) where id = $1").bind(id).bind(&j.format).bind(head.get().cloned().unwrap_or_default()).execute(&mut *tx.c).await?;
     tx.commit().await?; Ok(cols.into())
 }
 /// Everything in one request, for files a line can carry in one go: the options in the address, the file as the body.
@@ -139,7 +140,7 @@ async fn cancel_h(ctx: Ctx, Path(id): Path<Uuid>) -> Result<Json<Value>> {
 async fn undo_h(ctx: Ctx, Path(id): Path<Uuid>) -> Result<(StatusCode, Json<Value>)> {
     let mut tx = ctx.tx().await?; let j = load(&mut tx, id, true).await?; load::may(&ctx.who, &j.target)?;
     if !matches!(j.status.as_str(), "done" | "failed" | "cancelled") { return Err(Error::Conflict(if j.status.starts_with("undo") { "This job was undone already" } else { "Wait for the job to end, or cancel it" }.into())); }
-    sqlx::query("update bulk_jobs set status = 'undoing', claimed_at = null, message = null where id = $1").bind(id).execute(&mut *tx.c).await?; tx.commit().await?; Ok((StatusCode::ACCEPTED, Json(one(&ctx, id).await?)))
+    sqlx::query("update bulk_jobs set status = 'undoing', message = null where id = $1").bind(id).execute(&mut *tx.c).await?; tx.commit().await?; Ok((StatusCode::ACCEPTED, Json(one(&ctx, id).await?)))
 }
 #[derive(Deserialize)] struct RejQ { #[serde(default)] after: i64, limit: Option<i64> }
 /// As JSON: each row, its number, and what was wrong. As a table: the rows as they came with the reason beside them, to correct and send again.
@@ -167,8 +168,15 @@ async fn rejected_h(ctx: Ctx, Path(id): Path<Uuid>, Query(q): Query<RejQ>) -> Re
 /// Takes one job that is waiting, or was left behind by a server that stopped, and sees it through. `false` when there is none.
 pub async fn work(app: &App) -> Result<bool> {
     let mut c = Tx::all_orgs(&app.pool).await?;
-    let j: Option<(Uuid, Uuid, String)> = sqlx::query_as("update bulk_jobs j set status = case when status = 'undoing' then status else 'running' end, started_at = coalesce(started_at, now()), claimed_at = now() where id = (select id from bulk_jobs where status in ('queued', 'running', 'undoing') and (claimed_at is null or updated_at < now() - interval '5 minutes') order by created_at for update skip locked limit 1) returning id, org_id, status").fetch_optional(&mut *c).await?;
-    c.commit().await?; let Some((id, org, status)) = j else { return Ok(false) };
+    let open: Vec<(Uuid, Uuid)> = sqlx::query_as("select id, org_id from bulk_jobs where status in ('queued', 'running', 'undoing') order by created_at limit 100").fetch_all(&mut *c).await?; c.commit().await?;
+    if open.is_empty() { return Ok(false); }
+    // Whoever works on a job holds its lock on a connection of its own. When a server stops, however suddenly, the lock is gone and the next one goes on at once.
+    let mut hold = app.pool.acquire().await?.detach(); let mut mine = None;
+    for (id, org) in open { if sqlx::query_scalar::<_, bool>("select pg_try_advisory_lock(hashtextextended('bulk:' || $1::text, 0))").bind(id).fetch_one(&mut hold).await? { mine = Some((id, org)); break; } }
+    let Some((id, org)) = mine else { return Ok(false) };
+    let mut tx = Tx::begin(&app.pool, Who::system(org, "import")).await?;
+    let status: Option<String> = sqlx::query_scalar("update bulk_jobs set status = case when status = 'undoing' then status else 'running' end, started_at = coalesce(started_at, now()) where id = $1 and status in ('queued', 'running', 'undoing') returning status").bind(id).fetch_optional(&mut *tx.c).await?;
+    tx.commit().await?; let Some(status) = status else { return Ok(true) };
     let mut tx = Tx::begin(&app.pool, Who::system(org, "import")).await?;
     let job: Job = sqlx::query_as(&format!("select {JOB} from bulk_jobs where id = $1")).bind(id).fetch_one(&mut *tx.c).await?;
     let who = match job.created_by { Some(u) => platform::member(&mut tx, u).await?, None => None }; drop(tx);
@@ -183,7 +191,7 @@ pub async fn work(app: &App) -> Result<bool> {
     }
     let mut tx = Tx::begin(&app.pool, Who::system(org, "import")).await?; let s: String = sqlx::query_scalar("select status from bulk_jobs where id = $1").bind(id).fetch_one(&mut *tx.c).await?;
     if matches!(s.as_str(), "done" | "undone") { let _ = tokio::fs::remove_file(path(app, id)).await; }
-    Ok(true)
+    drop(hold); Ok(true)
 }
 /// Files and rejected rows aren't kept for ever: a week for files nobody ran, a month for rows to correct.
 async fn tidy(app: &App) -> Result<()> {

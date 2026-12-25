@@ -1,7 +1,7 @@
 //! Reports people keep: opened by anyone they are shared with, and mailed on a schedule. Always computed with the reader's rights.
 use super::query::{self, Query};
-use crate::{business::{reports, util::{Body, dec, org, week_of}}, crud, ctx::{App, Ctx, Tx, Who}, error::{Error, Result, bad, field, not_found}, platform::{self, mail}};
-use axum::{Json, Router, extract::Path, routing::{get, post}};
+use crate::{business::{reports, util::{Body, dec, org, week_of}}, context::evidence, crud, ctx::{App, Ctx, Tx, Who}, error::{Error, Result, bad, field, not_found}, platform::{self, mail}};
+use axum::{Json, Router, extract::{Path, Query as Params}, routing::{get, post}};
 use chrono::{Datelike, Days, Duration, Months, NaiveDate};
 use keystead_core::registry;
 use rust_decimal::Decimal;
@@ -42,42 +42,55 @@ pub fn span(f: &Value, today: NaiveDate, week_start: i32) -> Option<(NaiveDate, 
         "custom" => (f["from"].as_str()?.parse().ok()?, f["to"].as_str()?.parse().ok()?), _ => return None,
     })
 }
+/// The people and project chosen for a report, with "me" filled in, its period, and what they add to its own filter.
+fn chosen(s: &Value, me: Option<Uuid>, today: NaiveDate, week_start: i32) -> (Value, Option<(NaiveDate, NaiveDate)>, Vec<Value>) {
+    let f = if s["filters"].is_object() { super::dashboards::mine(&s["filters"], me) } else { Value::Null }; let span = span(&f, today, week_start); let source = s["query"]["source"].as_str().or(s["source"].as_str()).unwrap_or_default(); let mut with = vec![];
+    if let (Some((a, z)), Some(k)) = (span, s["date_field"].as_str()) { let z = if k.ends_with("_at") { json!(format!("{z}T23:59:59Z")) } else { json!(z) }; with.push(json!({"field": k, "op": "between", "value": [a, z]})); }
+    if let (Some(u), Some(k)) = (f["users"].as_array().filter(|u| !u.is_empty()), s["person_field"].as_str()) { with.push(json!({"field": k, "op": "in", "value": u})); }
+    if let Some(p) = f["project_id"].as_str() { with.push(json!({"field": if source == "projects" { "id" } else { "project_id" }, "op": "eq", "value": p})); }
+    (f, span, with)
+}
+fn all(with: &[Value], own: &Value) -> Value { let mut l = with.to_vec(); if own.as_object().is_some_and(|m| !m.is_empty()) { l.push(own.clone()); }
+                if l.is_empty() { json!({}) } else { json!({"and": l}) } }
+/// The question a saved report asks. One that lists records counts them.
+async fn asked(tx: &mut Tx, r: &Value) -> Result<Query> {
+    let (s, o) = (&r["settings"], org(tx).await?); let (_, _, with) = chosen(s, tx.who.user, o.today, o.week_start); let lists = s["query"].is_null();
+    let mut q = if lists { json!({"source": s["source"], "measure": {"agg": "count"}}) } else { s["query"].clone() }; q["filter"] = all(&with, if lists { &s["filter"] } else { &s["query"]["filter"] }); serde_json::from_value(q).map_err(|e| Error::Bad(e.to_string()))
+}
 /// The report as a plain table: `{columns, rows, from, to, currency}`.
 async fn compute(tx: &mut Tx, r: &Value) -> Result<Value> {
-    let (s, o) = (&r["settings"], org(tx).await?); let f = &if s["filters"].is_object() { super::dashboards::mine(&s["filters"], tx.who.user) } else { Value::Null }; let id = |v: &Value| v.as_str().and_then(|x| x.parse().ok()); let span = span(f, o.today, o.week_start); let users = f["users"].as_array().filter(|u| !u.is_empty());
-    let source = s["query"]["source"].as_str().or(s["source"].as_str()).unwrap_or_default();
-    let mut with = vec![];
-    if let (Some((a, z)), Some(k)) = (span, s["date_field"].as_str()) { let z = if k.ends_with("_at") { json!(format!("{z}T23:59:59Z")) } else { json!(z) }; with.push(json!({"field": k, "op": "between", "value": [a, z]})); }
-    if let (Some(u), Some(k)) = (users, s["person_field"].as_str()) { with.push(json!({"field": k, "op": "in", "value": u})); }
-    if let Some(p) = f["project_id"].as_str() { with.push(json!({"field": if source == "projects" { "id" } else { "project_id" }, "op": "eq", "value": p})); }
-    let only = reports::Only { user: users.filter(|u| u.len() == 1).and_then(|u| id(&u[0])), project: id(&f["project_id"]), company: None };
+    let s = &r["settings"]; let o = org(tx).await?; let (f, span, with) = chosen(s, tx.who.user, o.today, o.week_start); let id = |v: &Value| v.as_str().and_then(|x| x.parse().ok());
+    let only = reports::Only { user: f["users"].as_array().filter(|u| u.len() == 1).and_then(|u| id(&u[0])), project: id(&f["project_id"]), company: None };
     table(tx, s, with, span, &only).await
 }
 /// What a report or widget shows, narrowed by `with`. Built-in reports take a period and `only` instead.
 pub async fn table(tx: &mut Tx, s: &Value, with: Vec<Value>, span: Option<(NaiveDate, NaiveDate)>, only: &reports::Only) -> Result<Value> {
     let o = org(tx).await?; let source = s["query"]["source"].as_str().or(s["source"].as_str()).unwrap_or_default();
-    let all = |own: &Value| { let mut l = with.clone(); if own.as_object().is_some_and(|m| !m.is_empty()) { l.push(own.clone()); }
-        if l.is_empty() { json!({}) } else { json!({"and": l}) } };
     let mut out = if let Some(name) = s["report"]["name"].as_str() {
         reports::build(tx, name, reports::Q::of(span, s["report"]["group_by"].as_str(), only)).await?
     } else if !s["query"].is_null() {
-        let mut q = s["query"].clone(); q["filter"] = all(&s["query"]["filter"]); query::run(tx, &serde_json::from_value(q).map_err(|e| Error::Bad(e.to_string()))?).await?
+        let mut q = s["query"].clone(); q["filter"] = all(&with, &s["query"]["filter"]); query::run(tx, &serde_json::from_value(q).map_err(|e| Error::Bad(e.to_string()))?).await?
     } else if let Some(res) = registry::get(source) {
-        let q = crud::ListQ { filter: Some(all(&s["filter"]).to_string()), sort: s["sort"].as_str().map(Into::into), limit: Some(s["limit"].as_i64().unwrap_or(200).clamp(1, 500)), ..Default::default() };
+        let q = crud::ListQ { filter: Some(all(&with, &s["filter"]).to_string()), sort: s["sort"].as_str().map(Into::into), limit: Some(s["limit"].as_i64().unwrap_or(200).clamp(1, 500)), ..Default::default() };
         let found = crud::list(tx, res, &q).await?; let mut keys: Vec<&str> = vec![res.title];
         keys.extend(s["columns"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|k| *k != res.title)); if keys.len() == 1 { keys.extend(res.fields.iter().map(|f| f.name).filter(|k| *k != res.title).take(5)); }
         let rows: Vec<Value> = found["data"].as_array().into_iter().flatten().map(|x| Value::Object(keys.iter().map(|k| (k.to_string(), if x["_labels"][*k].is_null() { x[*k].clone() } else { x["_labels"][*k].clone() })).collect::<Map<_, _>>())).collect();
         json!({"columns": keys.iter().map(|k| json!({"key": k, "label": super::fields::humanise(k)})).collect::<Vec<_>>(), "rows": rows})
     } else if !source.is_empty() {
         // Tasks and boards: the same rows a figure opens to, with names in place of ids.
-        let q: query::Query = serde_json::from_value(json!({"source": source, "measure": {"agg": "count"}, "filter": all(&s["filter"])})).map_err(|e| Error::Bad(e.to_string()))?; let mut columns: Vec<String> = s["columns"].as_array().into_iter().flatten().filter_map(|c| c.as_str().map(String::from)).collect(); if !columns.is_empty() && !columns.iter().any(|c| c == "name") { columns.insert(0, "name".into()); }
+        let q: query::Query = serde_json::from_value(json!({"source": source, "measure": {"agg": "count"}, "filter": all(&with, &s["filter"])})).map_err(|e| Error::Bad(e.to_string()))?; let mut columns: Vec<String> = s["columns"].as_array().into_iter().flatten().filter_map(|c| c.as_str().map(String::from)).collect(); if !columns.is_empty() && !columns.iter().any(|c| c == "name") { columns.insert(0, "name".into()); }
         let d = super::drill::query_drill(tx, &q, &super::drill::Ask { columns, sort: s["sort"].as_str().map(Into::into), limit: Some(s["limit"].as_i64().unwrap_or(200).clamp(1, 500)), ..Default::default() }).await?; json!({"columns": d["columns"], "rows": d["rows"]})
     } else { return bad("Open this report in Keystead to see it"); };
     if let Some((a, z)) = span { out["from"] = json!(a); out["to"] = json!(z); }
     out["currency"] = json!(o.base); Ok(out)
 }
 async fn load(tx: &mut Tx, id: Uuid) -> Result<Value> { crud::fetch(tx, crud::resource("saved_reports")?, id).await }
-async fn run_h(ctx: Ctx, Path(id): Path<Uuid>) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; let r = load(&mut tx, id).await?; Ok(Json(compute(&mut tx, &r).await?)) }
+#[derive(serde::Deserialize)] struct RunQ { #[serde(default)] evidence: bool }
+async fn run_h(ctx: Ctx, Path(id): Path<Uuid>, Params(p): Params<RunQ>) -> Result<Json<Value>> {
+    let mut tx = ctx.tx().await?; let r = load(&mut tx, id).await?; let mut v = compute(&mut tx, &r).await?; if !p.evidence { return Ok(Json(v)); }
+    let about = evidence::About { kind: "report", title: r["name"].as_str().unwrap_or_default().into(), metric: None, again: ("GET", format!("/saved_reports/{id}/run?evidence=true"), Value::Null) };
+    v["evidence"] = match r["settings"]["report"]["name"].as_str() { Some(n) => evidence::of_report(&mut tx, n, &super::fields::humanise(&n.replace('-', "_")), &v, about).await?, None => { let q = asked(&mut tx, &r).await?; evidence::of_query(&mut tx, &q, &v, about).await? } }; Ok(Json(v))
+}
 
 fn grouped(d: Decimal, places: usize) -> String {
     let s = format!("{:.places$}", d.abs().round_dp(places as u32)); let (a, b) = s.split_once('.').unwrap_or((&s, "")); let n = a.len();

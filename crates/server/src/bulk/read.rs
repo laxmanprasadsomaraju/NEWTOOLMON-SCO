@@ -84,7 +84,8 @@ fn csv(mut r: impl Read, nested: bool, part: &Arc<str>, out: &mut Out) -> Result
     let sep = sep.unwrap_or_else(|| files::delimiter(&text(&start)));
     let mut rd = ::csv::ReaderBuilder::new().delimiter(sep).flexible(true).has_headers(false).buffer_capacity(1 << 16).from_reader(Cursor::new(start).chain(r));
     let mut rec = ::csv::ByteRecord::new(); let wrong = |e: ::csv::Error| Error::Bad(format!("The CSV can't be read: {e}"));
-    let head: Vec<String> = loop { if !rd.read_byte_record(&mut rec).map_err(wrong)? { return Ok(true); } if rec.iter().any(|c| !c.is_empty()) { break rec.iter().map(|h| unguard(text(h).trim()).to_string()).collect(); } };
+    let head: Vec<String> = loop { if !rd.read_byte_record(&mut rec).map_err(wrong)? { return Ok(true); }
+    if rec.iter().any(|c| !c.is_empty()) { break rec.iter().map(|h| unguard(text(h).trim()).to_string()).collect(); } };
     headings(&head)?; let _ = out.head.set(head.clone());
     while rd.read_byte_record(&mut rec).map_err(wrong)? {
         if rec.iter().all(|c| c.iter().all(u8::is_ascii_whitespace)) { continue; }

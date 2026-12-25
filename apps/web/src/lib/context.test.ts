@@ -1,0 +1,10 @@
+import { describe, expect, it } from 'vitest'
+import { columns, search, undo, type Change, type CTable, type Lineage } from './context'
+const l: Lineage = { ref: 'b', name: 'B', nodes: ['form', 'a', 'b', 'm', 'r', 'lost'].map((id) => ({ id, kind: 'field', name: id })), edges: [{ from: 'form', to: 'a', how: '' }, { from: 'a', to: 'b', how: '' }, { from: 'b', to: 'm', how: '' }, { from: 'm', to: 'r', how: '' }] }
+const t = (name: string, about = ''): CTable => ({ ref: name, kind: 'board', name, row: 'Item', url: '', weight: 0, about })
+describe('context', () => {
+  it('puts what comes before on the left and after on the right', () => { const c = Object.fromEntries(columns(l).map((x) => [x.n.id, x.col])); expect(c.b).toBe(0); expect(c.a).toBe(-1); expect(c.form).toBe(-2); expect(c.m).toBe(1); expect(c.lost).toBeUndefined() })
+  it('ends when things go in a circle', () => { expect(columns({ ...l, edges: [...l.edges, { from: 'r', to: 'a', how: '' }] }).length).toBe(5) })
+  it('finds by name before description', () => { const l = [t('Orders', 'deals we won'), t('Deals'), t('Old deals')]; expect(search(l, 'deals').map((x) => x.name)).toEqual(['Deals', 'Old deals', 'Orders']); expect(search(l, 'nothing')).toEqual([]); expect(search(l, ' ')).toBe(l) })
+  it('takes back a first text only while it is there', () => { const h = (action: string, before: Change['before'] = null) => ({ note_id: 'n', action, before }) as Change; const a = h('added'), b = h('changed', { body: 'x' }); expect(undo([b, a], a)).toBe('remove'); expect(undo([b, a], b)).toBe('restore'); expect(undo([h('removed', { body: 'x' }), a], a)).toBeNull(); expect(undo([], h('certified'))).toBeNull() })
+})

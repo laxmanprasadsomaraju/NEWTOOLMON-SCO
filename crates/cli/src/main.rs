@@ -1,5 +1,5 @@
 //! `keystead`: the API from a terminal, a script or an agent.
-mod agreements; mod automate; mod client; mod dashboards; mod duplicates; mod import; mod mcp; mod show;
+mod agreements; mod automate; mod catalogue; mod client; mod dashboards; mod duplicates; mod graph; mod import; mod mcp; mod show;
 use clap::{Args, CommandFactory, Parser, Subcommand};
 use client::{Client, Fail, Res, Saved, usage};
 use keystead_core::tools::{self, Effect, TOOLS, encode};
@@ -50,6 +50,10 @@ enum Cmd {
     Duplicates { #[command(subcommand)] cmd: duplicates::Duplicates },
     /// Everything connected to a record: `keystead context company <id>`
     Context { r#type: String, id: String },
+    /// What the organisation's data is and means: tables, fields, metrics, words
+    Catalogue { #[command(subcommand)] cmd: catalogue::Catalogue },
+    /// Records and what connects them
+    Graph { #[command(subcommand)] cmd: graph::Graph },
     /// Track time
     Time { #[command(subcommand)] cmd: Time },
     /// Find anything by name or content
@@ -263,6 +267,8 @@ async fn run(cli: Cli) -> Res<()> {
                 print(&c.send(c.request(Method::PATCH, &path).json(&body)).await?, &[]);
             }
         },
+        Cmd::Catalogue { cmd } => catalogue::run(&c, cmd, cli.json).await?,
+        Cmd::Graph { cmd } => graph::run(&c, cmd, cli.json).await?,
         Cmd::Dashboards { cmd } => dashboards::run(&c, cmd, cli.json).await?,
         Cmd::Duplicates { cmd } => duplicates::run(&c, cmd, cli.json).await?,
         Cmd::Agreements { cmd } => agreements::run(&c, cmd, cli.json).await?,
@@ -299,7 +305,8 @@ async fn run(cli: Cli) -> Res<()> {
         Cmd::Export { resource, board: b, format, filter, sort, output } => {
             let format = format.or_else(|| { let e = output.as_ref()?.extension()?.to_str()?.to_lowercase(); ["json", "csv", "ndjson", "xml", "xlsx", "zip"].contains(&e.as_str()).then_some(e) }).unwrap_or_else(|| "json".into());
             let mut path = match (&resource, b) { (None, None) if format == "json" || format == "zip" => format!("/org/export?format={format}"), (None, None) => return usage("The whole organisation exports as json or zip. Name a record type or a --board for the other formats."), _ if format == "zip" => return usage("zip is for the whole organisation"), (Some(r), _) => format!("/r/{}/export?format={format}", encode(r)), (None, Some(b)) => format!("/boards/{}/export?format={format}", board(&c, &b).await?) };
-            if let Some(f) = filter { path += &format!("&filter={}", encode(&json_arg(&f)?.to_string())); } if let Some(s) = sort { path += &format!("&sort={}", encode(&s)); }
+            if let Some(f) = filter { path += &format!("&filter={}", encode(&json_arg(&f)?.to_string())); }
+            if let Some(s) = sort { path += &format!("&sort={}", encode(&s)); }
             if output.is_none() && (format == "xlsx" || format == "zip") && std::io::stdout().is_terminal() { return usage(format!("Say where to save it, such as -o file.{format}")); }
             let n = import::save(&c, &path, output.as_deref()).await?; if let Some(p) = output { eprintln!("Saved {} ({})", p.display(), import::size(n)); }
         }

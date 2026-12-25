@@ -63,10 +63,11 @@ async fn a_board_comes_back_as_it_left() {
     assert_eq!((&at("A")["cells"]["status"], &at("A")["cells"]["owner"][0]["id"], &at("A")["cells"]["points"], &at("A")["cells"]["due"]["date"], &at("A")["group_id"]), (&json!("done"), &json!(sam.user), &json!(2.5), &json!("2026-01-31"), &json!(c.g2))); assert_eq!(at("Under")["parent_id"], at("A")["id"]); assert_eq!(at("B")["cells"]["deps"][0]["id"], at("A")["id"]);
     // Everything from the file, choices and groups included, when asked for; nothing invented when not.
     let more = "Name,Group,Status\nN,Later,Waiting\n"; let j = import(&t, &format!("board_id={}", c.id), more).await; assert_eq!(counts(&j), [0, 0, 0, 1]);
-    let j = import(&t, &format!("board_id={}&create_missing=true", c.id), more).await; assert_eq!(counts(&j), [1, 0, 0, 0], "{j}"); let v = t.get(&format!("{}?sort=-seq&limit=1&format=json", format!("/boards/{}/items", c.id))).await; assert_eq!(v["data"][0]["cells"]["status"], "waiting");
+    let j = import(&t, &format!("board_id={}&create_missing=true", c.id), more).await; assert_eq!(counts(&j), [1, 0, 0, 0], "{j}"); let v = t.get(&format!("/boards/{}/items?sort=-seq&limit=1&format=json", c.id)).await; assert_eq!(v["data"][0]["cells"]["status"], "waiting");
     // New items by hand go on after the last number and place.
     let n = t.post(&format!("/boards/{}/items", c.id), json!({"name": "Next"})).await; assert_eq!(n["seq"], 5);
-    for f in ["xlsx", "ndjson", "xml", "json"] { let (s, b) = call(&t, Method::GET, &format!("/boards/{}/export?format={f}", c.id), "", "").await; assert!(s == S::OK && b.len() > 100, "{f}"); if f == "json" { assert_eq!(js(&b)["items"].as_array().unwrap().len(), 5); } if f == "xlsx" { let d = kit::board(&t, "main").await; let j = import(&t, &format!("board_id={}&create_missing=true", d.id), b).await; assert_eq!((j["format"].as_str(), counts(&j)), (Some("xlsx"), [5, 0, 0, 0]), "{j} {}", t.get(&format!("/bulk/jobs/{}/rejected", j["id"].as_str().unwrap())).await); } }
+    for f in ["xlsx", "ndjson", "xml", "json"] { let (s, b) = call(&t, Method::GET, &format!("/boards/{}/export?format={f}", c.id), "", "").await; assert!(s == S::OK && b.len() > 100, "{f}"); if f == "json" { assert_eq!(js(&b)["items"].as_array().unwrap().len(), 5); }
+    if f == "xlsx" { let d = kit::board(&t, "main").await; let j = import(&t, &format!("board_id={}&create_missing=true", d.id), b).await; assert_eq!((j["format"].as_str(), counts(&j)), (Some("xlsx"), [5, 0, 0, 0]), "{j} {}", t.get(&format!("/bulk/jobs/{}/rejected", j["id"].as_str().unwrap())).await); } }
 }
 
 #[tokio::test]

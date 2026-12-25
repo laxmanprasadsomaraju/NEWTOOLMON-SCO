@@ -167,7 +167,9 @@ impl Run {
     }
     async fn set_type(&mut self, tx: &mut Tx, t: &Value, patch: bool, all: bool) -> Result<()> {
         let key = s(t, "key"); let have = find(tx, key).await?; let mut b = json!({});
-        for (from, to) in [("key", "key"), ("name", "name"), ("plural", "plural"), ("description", "description"), ("icon", "icon"), ("color", "color"), ("parent", "parent_key"), ("synonyms", "synonyms"), ("certified", "certified")] { if t.as_object().is_some_and(|o| o.contains_key(from)) { b[to] = t[from].clone(); } }
+        // A program that brings tables in leaves it to people to certify them.
+        let by_program = tx.who.source == "api";
+        for (from, to) in [("key", "key"), ("name", "name"), ("plural", "plural"), ("description", "description"), ("icon", "icon"), ("color", "color"), ("parent", "parent_key"), ("synonyms", "synonyms"), ("certified", "certified")] { if from == "certified" && by_program && t[from] == true { continue; } if t.as_object().is_some_and(|o| o.contains_key(from)) { b[to] = t[from].clone(); } }
         if have.is_none() && s(t, "name").is_empty() { return field(key, "Give this type a name"); }
         if let Some(l) = t.get("fields").filter(|l| !l.is_null()) {
             let Some(given) = l.as_array() else { return field(key, "`fields` must be a list") }; let mut out = have.as_ref().map(|h| h.1.clone()).unwrap_or_default();

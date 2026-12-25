@@ -18,6 +18,8 @@ const SHORT: &[&str] = &["companies", "contacts", "products", "time_entries"];
 const MOST_REJECTS: i64 = 100_000;
 type Body = Map<String, Value>;
 
+/// Record, title, when and by whom, for its event.
+type Said = (Uuid, String, Option<DateTime<Utc>>, Option<Uuid>);
 #[derive(Default)] struct Tally { created: i32, updated: i32, unchanged: i32, rejects: Vec<(i64, Option<String>, String, Value)>, left_out: HashSet<String> }
 impl Tally { fn reject(&mut self, r: &New, e: &Error) { let (_, _, message, at) = e.parts(); self.rejects.push((r.no, at, message, r.shown.clone())); } }
 /// A row on its way in.
@@ -204,9 +206,9 @@ async fn alone<R>(tx: &mut Tx, f: impl AsyncFnOnce(&mut Tx) -> Result<R>) -> Res
         Err(e) => { sqlx::query("rollback to savepoint one").execute(&mut *tx.c).await?; tx.who = who; Ok(Err(e)) }
     }
 }
-fn history_event(id: Uuid, title: &str, at: Option<DateTime<Utc>>, by: Option<Uuid>) -> (Uuid, String, Option<DateTime<Utc>>, Option<Uuid>) { (id, title.chars().take(500).collect(), at, by) }
+fn history_event(id: Uuid, title: &str, at: Option<DateTime<Utc>>, by: Option<Uuid>) -> Said { (id, title.chars().take(500).collect(), at, by) }
 /// Every record gets its first line of history, dated when it was made. Marked as dealt with: rules and webhooks are for what happens now.
-async fn announce(tx: &mut Tx, job: Option<Uuid>, kind: &str, board: Option<Uuid>, l: Vec<(Uuid, String, Option<DateTime<Utc>>, Option<Uuid>)>) -> Result<()> {
+async fn announce(tx: &mut Tx, job: Option<Uuid>, kind: &str, board: Option<Uuid>, l: Vec<Said>) -> Result<()> {
     if l.is_empty() { return Ok(()); }
     sqlx::query("insert into events (verb, object_type, object_id, board_id, title, data, source, actor_id, created_at, processed_at) select 'created', $1, i, $2, t, $3, 'import', coalesce(b, cur_user()), coalesce(a, now()), now() from unnest($4::uuid[], $5::text[], $6::timestamptz[], $7::uuid[]) x(i, t, a, b)")
         .bind(kind).bind(board).bind(json!({"bulk_job_id": job})).bind(l.iter().map(|x| x.0).collect::<Vec<_>>()).bind(l.iter().map(|x| x.1.replace('\0', "")).collect::<Vec<_>>()).bind(l.iter().map(|x| x.2).collect::<Vec<_>>()).bind(l.iter().map(|x| x.3).collect::<Vec<_>>()).execute(&mut *tx.c).await?; Ok(())
@@ -255,7 +257,8 @@ async fn records_in(tx: &mut Tx, r: &'static Resource, rows: Vec<New>, short: bo
     let mut events = vec![]; let mut bodies = vec![];
     for (n, _) in ready {
         let title = n.body.get(r.title).map(plain).unwrap_or_default(); events.push(history_event(n.id, &title, n.at, n.by));
-        let mut b = n.body; b.insert("id".into(), json!(n.id)); if let Some(a) = n.at { b.insert("created_at".into(), json!(a)); } if let Some(u) = n.by { b.insert("created_by".into(), json!(u)); }
+        let mut b = n.body; b.insert("id".into(), json!(n.id)); if let Some(a) = n.at { b.insert("created_at".into(), json!(a)); }
+        if let Some(u) = n.by { b.insert("created_by".into(), json!(u)); }
         made.push((n.id, n.ext)); bodies.push(b);
     }
     crud::write_many(tx, r, &bodies).await?;
@@ -414,7 +417,8 @@ pub async fn headings(tx: &mut Tx, job: &Job, target: &str, first: &Raw) -> Resu
     }
     Ok(out)
 }
-pub fn may(who: &Who, job_target: &str) -> Result<()> { if job_target == "all" { return who.admin(); } if job_target == "items" { return who.need(Module::Work, Access::Write); } crud::may_write(who, crud::resource(job_target)?) }
+pub fn may(who: &Who, job_target: &str) -> Result<()> { if job_target == "all" { return who.admin(); }
+if job_target == "items" { return who.need(Module::Work, Access::Write); } crud::may_write(who, crud::resource(job_target)?) }
 #[cfg(test)]
 mod tests {
     #[test] fn ids_count_up_from_the_seed() { let a = super::id_of(-7, 1); assert_eq!((a.get_version_num(), a.get_variant()), (8, uuid::Variant::RFC4122)); assert!(super::id_of(5, 9) < super::id_of(5, 10) && super::id_of(5, 0) < a.max(super::id_of(5, 1))); }

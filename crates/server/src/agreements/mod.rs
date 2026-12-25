@@ -2,7 +2,7 @@
 #![allow(clippy::possible_missing_else, clippy::type_complexity)] // guards read best one per phrase, on one line
 pub mod access;
 mod bulk;
-mod content;
+pub mod content;
 mod context;
 pub mod evidence;
 mod fields;
@@ -87,6 +87,7 @@ pub fn routes() -> Router<App> {
         .route("/public/sign/{token}/withdraw-consent", post(public::withdraw_h))
         .route("/public/sign/{token}/another-way", post(public::another_way_h))
         .route("/public/sign/{token}/delegate", post(public::delegate_h))
+        .route("/public/sign/{token}/pictures/{id}", get(public::picture_h))
         .route("/public/sign/{token}/file.pdf", get(public::file_h))
         .route("/public/sign/{token}/signed.pdf", get(public::signed_h))
         .route("/public/sign/{token}/certificate.pdf", get(public::certificate_h))

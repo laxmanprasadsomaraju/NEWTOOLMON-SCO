@@ -1,5 +1,6 @@
 //! The text of an agreement: which blocks it may contain, locked clauses, and variables such as `{{company.name}}`.
 use super::access::Agreement;
+use keystead_core::caps::{Access, Module};
 use crate::{business::util::id, ctx::Tx, error::Result, platform::richtext};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -93,6 +94,11 @@ fn address(m: &Map<String, Value>) -> String {
 
 /// The file a picture in the text points to.
 pub fn picture(src: &str) -> Option<Uuid> { src.split_once("/files/")?.1.split('/').next()?.parse().ok() }
+/// Whether a text the caller may read shows this picture. The tables' own rules decide who may read what.
+pub async fn shows_picture(tx: &mut Tx, f: Uuid) -> Result<bool> {
+    if !tx.who.can(Module::Agreements, Access::Read) { return Ok(false); }
+    Ok(sqlx::query_scalar("select exists (select 1 from agreements where deleted_at is null and content::text like $1 union all select 1 from agreement_templates where deleted_at is null and content::text like $1 union all select 1 from clauses where deleted_at is null and content::text like $1)").bind(format!("%/files/{f}/%")).fetch_one(&mut *tx.c).await?)
+}
 /// Putting a picture in a text shows it to everyone who sees the text, so whoever writes it must be able to open it, or
 /// must have it in front of them already in another text.
 pub async fn check_pictures(tx: &mut Tx, v: &Value) -> Result<()> {

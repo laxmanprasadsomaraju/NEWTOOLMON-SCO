@@ -12,12 +12,13 @@ import { recordUrl } from '@/lib/record-url'
 import { Button, Checkbox, Confirm, Dialog, Empty, ErrorState, FormField, IconButton, Input, Menu, PageFrame, Select, Skeleton, StatusPill, Textarea } from '@/components/ui'
 import { RecordTable, RefPicker } from '@/components/records'
 import { Gate, Rows, Section, Stats, upload } from '@/components/business'
+import { PaperTabs } from './hub'
 import { InlineFields } from '@/components/inline-fields'
 import { CopyField } from '@/components/settings/invite-dialog'
 
 function List() {
   const router = useRouter(), can = useCan()('agreements', true)
-  return <PageFrame title="Rooms" icon={DoorOpen}><RecordTable resource="rooms" noun="room" canCreate={can} formFields={['name', 'company_id', 'deal_id', 'welcome']} onOpen={(r) => router.push(`/rooms/${r.id}`)} columns={['name', { key: 'company_id', label: 'Client' }, { key: 'deal_id', label: 'Deal' }, 'status', { key: 'owner_id', label: 'Owner' }, { key: 'expires_at', label: 'Open until' }]} empty={{ title: 'No rooms yet', body: 'A room is one page for a client, with the proposal, files and next steps behind a single link.' }} /></PageFrame>
+  return <PageFrame title="Rooms" icon={DoorOpen} tabs={<PaperTabs />}><RecordTable resource="rooms" noun="room" canCreate={can} formFields={['name', 'company_id', 'deal_id', 'welcome']} onOpen={(r) => router.push(`/rooms/${r.id}`)} columns={['name', { key: 'company_id', label: 'Client' }, { key: 'deal_id', label: 'Deal' }, 'status', { key: 'owner_id', label: 'Owner' }, { key: 'expires_at', label: 'Open until' }]} empty={{ title: 'No rooms yet', body: 'A room is one page for a client, with the proposal, files and next steps behind a single link.' }} /></PageFrame>
 }
 type Activity = { share: { has_password: boolean; expires_at?: string | null; created_at: string; locked: boolean } | null; summary: { opened: number; last_at?: string | null; comments: number; visitors: number }; events: { id: string; kind: string; entry_id?: string | null; entry_title?: string | null; name?: string | null; body?: string | null; ms?: number | null; at: string }[] }
 const KINDS = { agreement: 'Agreement', document: 'Quote or invoice', file: 'File', link: 'Link', note: 'Note', milestone: 'Step in the plan' } as const, VERB: Record<string, string> = { opened: 'opened the room', viewed: 'looked at', downloaded: 'downloaded', commented: 'wrote' }

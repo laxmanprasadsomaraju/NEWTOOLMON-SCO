@@ -102,6 +102,25 @@ fn sample(r: &keystead_core::registry::Resource, all: bool) -> Value {
     })).collect())
 }
 
+/// What a generated client needs said out loud: an answer may gain fields without breaking it. `has_access_code` beside
+/// `access_code`, and `content_hash_ok` beside `content_hash`, fold into one method in Go and stop the whole client from
+/// compiling, so they are described in words.
+fn for_clients(v: &mut Value) {
+    match v {
+        Value::Object(o) => {
+            for (_, x) in o.iter_mut().filter(|(k, _)| !matches!(k.as_str(), "example" | "examples")) { for_clients(x); }
+            if !o.get("type").is_some_and(|t| t.is_string() || t.is_array()) { return; }
+            let Some(p) = o.get_mut("properties").and_then(Value::as_object_mut) else { return };
+            let twins: Vec<String> = p.keys().filter(|k| k.strip_prefix("has_").or(k.strip_suffix("_ok")).is_some_and(|of| p.contains_key(of))).cloned().collect();
+            for k in &twins { p.remove(k); }
+            if !twins.is_empty() { o.insert("description".into(), format!("Also {} (true or false)", twins.iter().map(|k| format!("`{k}`")).collect::<Vec<_>>().join(", ")).into()); }
+            o.entry("additionalProperties").or_insert(Value::Bool(true));
+        }
+        Value::Array(l) => l.iter_mut().for_each(for_clients),
+        _ => {}
+    }
+}
+
 fn build() -> Value {
     let (mut paths, mut schemas) = (Map::new(), Map::new());
     let mut tags: Vec<String> = vec![];
@@ -112,6 +131,7 @@ fn build() -> Value {
         for f in &r.fields { row.insert(f.name.into(), field_schema(&f.kind)); if !f.readonly { write.insert(f.name.into(), field_schema(&f.kind)); } }
         for m in [&mut row, &mut write] { m.insert("custom".into(), json!({"type": "object", "description": "Custom field values by key"})); }
         for t in ["created_at", "updated_at"] { row.insert(t.into(), json!({"type": "string", "format": "date-time"})); }
+        row.insert("created_by".into(), json!({"type": ["string", "null"], "format": "uuid"})); row.insert("deleted_at".into(), json!({"type": ["string", "null"], "format": "date-time"}));
         row.insert("_labels".into(), json!({"type": "object", "additionalProperties": {"type": "string"}, "description": "Display names of referenced rows"}));
         let required: Vec<&str> = r.fields.iter().filter(|f| f.required && !f.readonly).map(|f| f.name).collect();
         schemas.insert(name.clone(), json!({"type": "object", "properties": row}));
@@ -120,7 +140,7 @@ fn build() -> Value {
         let (base, tag) = (format!("/r/{}", r.key), r.label);
         tags.push(tag.into());
         let mut op = operation("GET", &base, tag, &format!("List {}", r.label.to_lowercase()));
-        query(&mut op, "filter", json!({"type": "string"}), "JSON filter AST"); query(&mut op, "q", json!({"type": "string"}), "Text search"); query(&mut op, "sort", json!({"type": "string"}), "Comma-separated fields, - for descending");
+        query(&mut op, "filter", json!({"type": "string"}), "Which rows, such as {\"field\":\"status\",\"op\":\"eq\",\"value\":\"active\"}"); query(&mut op, "q", json!({"type": "string"}), "Text search"); query(&mut op, "sort", json!({"type": "string"}), "Comma-separated fields, - for descending");
         query(&mut op, "limit", json!({"type": "integer", "maximum": 1000, "default": 100}), "Page size"); for (n, t) in [("cursor", "string"), ("offset", "integer"), ("updated_since", "string"), ("include_deleted", "boolean")] { query(&mut op, n, json!({"type": t}), asked(n)); }
         query(&mut op, "trashed", json!({"type": "boolean"}), "List deleted rows instead"); query(&mut op, "fields", json!({"type": "string"}), "Only these fields, comma-separated"); formats(&mut op);
         ok(&mut op, "200", json!({"type": "object", "required": ["data", "total"], "properties": {"data": {"type": "array", "items": one}, "total": {"type": "integer"}, "next_cursor": {"type": ["string", "null"], "description": "Send it as `cursor` for the next page"}, "synced_until": {"type": ["string", "null"], "format": "date-time", "description": "With updated_since: send it as the next one"}}})); put(&mut paths, &base, "GET", op);
@@ -174,7 +194,7 @@ fn build() -> Value {
         if !tags.contains(&o.tag) { tags.push(o.tag.clone()); }
         put(&mut paths, &o.path, &o.method, op);
     }
-    json!({
+    let mut doc = json!({
         "openapi": "3.1.0",
         "info": {"title": "Keystead API", "version": env!("CARGO_PKG_VERSION"), "license": {"name": "Apache-2.0", "identifier": "Apache-2.0"}, "description": "Work management, CRM, projects, time and finance on one data model."},
         "servers": [{"url": "/api/v1"}], "security": [{"bearer": []}, {"session": []}],
@@ -184,7 +204,9 @@ fn build() -> Value {
             "responses": {"Error": {"description": "Something was wrong", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "object", "required": ["code", "message"], "properties": {"code": {"type": "string"}, "message": {"type": "string"}, "field": {"type": ["string", "null"]}}}}}, "example": {"error": {"code": "invalid_field", "message": "`owner_id`: nothing here is called “Ana”. Send an id, an email address, the full name, or “me”", "field": "owner_id"}}}}}},
             "securitySchemes": {"bearer": {"type": "http", "scheme": "bearer"}, "session": {"type": "apiKey", "in": "cookie", "name": "ks_session", "description": "Writes also need the header x-keystead: 1"}}
         }
-    })
+    });
+    for_clients(&mut doc["paths"]); for_clients(&mut doc["components"]);
+    doc
 }
 
 #[cfg(test)]
@@ -216,7 +238,7 @@ mod tests {
     #[test]
     fn properties_are_objects() {
         fn walk(v: &Value, at: &str) { match v {
-            Value::Object(o) => { assert!(!o.contains_key("properties") || o["properties"].is_object(), "{at}"); for (k, v) in o { walk(v, &format!("{at}/{k}")); } }
+            Value::Object(o) => { if o.contains_key("type") && !o["type"].is_object() { assert!(o.get("properties").is_none_or(Value::is_object), "{at}"); } for (k, v) in o.iter().filter(|(k, _)| *k != "example") { walk(v, &format!("{at}/{k}")); } }
             Value::Array(l) => for v in l { walk(v, at); }, _ => {} } }
         walk(&DOC["paths"], ""); walk(&DOC["components"], "components");
     }

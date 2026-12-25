@@ -102,7 +102,14 @@ async fn store(ctx: &Ctx, id: Uuid, offset: u64, body: Body) -> Result<()> {
     let mut tx = ctx.tx().await?; sqlx::query("update bulk_jobs set bytes = $2 where id = $1").bind(id).bind(n as i64).execute(&mut *tx.c).await?; tx.commit().await?; end
 }
 
-async fn run_h(ctx: Ctx, Path(id): Path<Uuid>) -> Result<(StatusCode, Json<Value>)> { let cols = start(&ctx, id).await?; let mut v = one(&ctx, id).await?; v["columns"] = cols; Ok((StatusCode::ACCEPTED, Json(v))) }
+/// `mapping` here settles what a refused heading asked, without sending the file again.
+#[derive(Deserialize, Default)] struct Run { mapping: Option<Map<String, Value>> }
+async fn run_h(ctx: Ctx, Path(id): Path<Uuid>, body: Option<Json<Run>>) -> Result<(StatusCode, Json<Value>)> {
+    if let Some(m) = body.and_then(|b| b.0.mapping) {
+        let mut tx = ctx.tx().await?; let j = load(&mut tx, id, true).await?; if j.seen > 0 || matches!(j.status.as_str(), "queued" | "running") { return Err(Error::Conflict("This job has begun with the mapping it has. Make a new one to change it.".into())); }
+        sqlx::query("update bulk_jobs set options = options || jsonb_build_object('mapping', coalesce(nullif(options->'mapping', 'null'), '{}') || $2) where id = $1").bind(id).bind(Value::Object(m)).execute(&mut *tx.c).await?; tx.commit().await?;
+    }
+    let cols = start(&ctx, id).await?; let mut v = one(&ctx, id).await?; v["columns"] = cols; Ok((StatusCode::ACCEPTED, Json(v))) }
 /// Looks at the heading before anything starts, so a wrong column is reported while someone is still there to read it.
 async fn start(ctx: &Ctx, id: Uuid) -> Result<Value> {
     let mut tx = ctx.tx().await?; let mut j = load(&mut tx, id, true).await?; load::may(&ctx.who, &j.target)?;

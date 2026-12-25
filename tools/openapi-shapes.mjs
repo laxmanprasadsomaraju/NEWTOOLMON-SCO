@@ -14,8 +14,10 @@ const files = (d) => readdirSync(d).flatMap((f) => { const p = join(d, f); retur
 const routes = [...new Set(files(src).flatMap((f) => [...readFileSync(f, 'utf8').matchAll(/\.route\(\s*"([^"]+)"/g)].map((m) => m[1])))].map((r) => ({ r, parts: r.split('/'), fixed: r.split('/').filter((x) => !x.startsWith('{')).length })).sort((a, b) => b.fixed - a.fixed)
 const route = (p) => { const q = p.split('?')[0].split('/'); return routes.find((r) => r.parts.length === q.length && r.parts.every((x, i) => x.startsWith('{') ? q[i] !== '' : x === q[i]))?.r }
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-/, KEYED = new Set(['_labels', 'labels', 'custom', 'cells', 'computed', 'values', 'data', 'settings', 'detail', 'days']), WHOLE = /^(total|count|limit|offset|version|seq|rows|bytes|size|created|updated|unchanged|rejected|failed|deleted|index|row|status|.*_count)$/
-const keyed = (k, o) => KEYED.has(k) || Object.keys(o).length > 40 || Object.keys(o).some((x) => UUID.test(x) || /^\d{4}-\d\d/.test(x) || /[^\w-]/.test(x))
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-/, KEYED = new Set(['_labels', 'labels', 'custom', 'cells', 'computed', 'values', 'data', 'settings', 'detail', 'days', 'counts', 'columns', 'tables', 'decisions', 'pages', 'places', 'members']), WHOLE = /^(total|count|limit|offset|version|seq|rows|bytes|size|created|updated|unchanged|rejected|failed|deleted|index|row|status|.*_count)$/
+// A key someone chose (a column's name, a date, an id) is data; a client can't have a property for each.
+const data = (x) => !/^[a-z_][A-Za-z0-9_-]*$/.test(x) || UUID.test(x)
+const keyed = (k, o) => KEYED.has(k) || Object.keys(o).length > 40 || Object.keys(o).some(data)
 // A sample is folded into what is known: {t: types seen, p: properties, i: items, map: keys are data}.
 const FREE = new Set(['filter', 'value', 'default', 'before', 'after', 'content'])
 function learn(k, v, s = { t: new Set() }, depth = 0) {
@@ -23,7 +25,7 @@ function learn(k, v, s = { t: new Set() }, depth = 0) {
   if (v === null || v === undefined) return s.t.add('null'), s
   if (depth > 5) return s
   if (Array.isArray(v)) { s.t.add('array'); for (const x of v.slice(0, 20)) s.i = learn('', x, s.i, depth + 1); return s }
-  if (typeof v === 'object') { s.t.add('object'); if (keyed(k, v)) s.map = true; s.p ??= {}; if (!s.map) for (const [n, x] of Object.entries(v)) s.p[n] = learn(n, x, s.p[n], depth + 1); return s }
+  if (typeof v === 'object') { s.t.add('object'); if (depth ? keyed(k, v) : Object.keys(v).some(data)) s[depth ? 'map' : 'open'] = true; s.p ??= {}; if (!s.map) for (const [n, x] of Object.entries(v)) if (!data(n)) s.p[n] = learn(n, x, s.p[n], depth + 1); return s }
   s.t.add(typeof v); if (typeof v === 'number' && !Number.isInteger(v)) s.part = true; if (typeof v === 'string' && !/^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(v)) s.words = true
   return s
 }
@@ -34,7 +36,7 @@ function schema(k, s) {
   const type = t[0], kind = type === 'number' && !s.part && WHOLE.test(k) ? 'integer' : type, out = { type: [kind, 'null'] }
   if (type === 'string' && !s.words && k.endsWith('_at')) out.format = 'date-time'
   if (type === 'array') out.items = schema('', s.i)
-  if (type === 'object') { if (s.map) out.additionalProperties = true; else out.properties = Object.fromEntries(Object.entries(s.p).sort(([a], [b]) => a.localeCompare(b)).map(([n, x]) => [n, schema(n, x)])) }
+  if (type === 'object') { if (s.map) out.additionalProperties = true; else out.properties = Object.fromEntries(Object.entries(s.p).sort(([a], [b]) => a.localeCompare(b)).map(([n, x]) => [n, schema(n, x)])); if (s.open) out.additionalProperties = true }
   return out
 }
 // Examples stay small and hold nothing that looks like a key.

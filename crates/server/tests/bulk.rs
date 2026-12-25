@@ -90,6 +90,17 @@ async fn a_zip_of_lists_in_the_order_they_need() {
 }
 
 #[tokio::test]
+async fn a_heading_nobody_knows_is_settled_without_sending_the_file_again() {
+    let t = boot().await; let id = t.post("/bulk/jobs", json!({"target": "companies", "name": "c.csv", "mapping": {"Who": "name"}})).await["id"].as_str().unwrap().to_string(); let run = format!("/bulk/jobs/{id}/run");
+    call(&t, Method::PUT, &format!("/bulk/jobs/{id}/data"), "text/csv", "Who,Pays after,Old code\nAcme,45,X\n".to_string()).await;
+    let (s, v) = t.req(Method::POST, &run, json!({})).await; assert_eq!((s, &v["error"]["field"]), (S::UNPROCESSABLE_ENTITY, &json!("Pays after")));
+    let (s, v) = t.req(Method::POST, &run, json!({"mapping": {"Pays after": "payment_terms_days"}})).await; assert_eq!((s, &v["error"]["field"]), (S::UNPROCESSABLE_ENTITY, &json!("Old code")));
+    let v = t.post(&run, json!({"mapping": {"Old code": "skip"}})).await; assert_eq!(v["columns"], json!([{"column": "Who", "field": "name"}, {"column": "Pays after", "field": "payment_terms_days"}, {"column": "Old code", "field": "skip"}]));
+    assert_eq!(t.req(Method::POST, &run, json!({"mapping": {"Who": "notes"}})).await.0, S::CONFLICT); settle(&t).await;
+    let c = &t.get("/r/companies").await["data"][0]; assert_eq!((&c["name"], &c["payment_terms_days"]), (&json!("Acme"), &json!(45)));
+}
+
+#[tokio::test]
 async fn a_job_in_pieces_goes_on_where_it_stopped() {
     let t = boot().await; let j = t.post("/bulk/jobs", json!({"target": "contacts", "name": "people.csv"})).await; let id = j["id"].as_str().unwrap().to_string(); let data = format!("/bulk/jobs/{id}/data");
     let mut csv = String::from("first_name,email\n"); for i in 0..5000 { csv += &format!("P{i},p{i}@example.com\n"); } let (a, b) = csv.split_at(30_000);

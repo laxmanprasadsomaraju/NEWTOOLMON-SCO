@@ -1998,6 +1998,7 @@
 {"id":"import.check.undecided","kind":"choice","label":"Rows without a decision","pages":["/import"]},
 {"id":"import.created","kind":"button","label":", created","pages":["/import"]},
 {"id":"import.large.cancel","kind":"button","label":"Cancel","pages":["/import"]},
+{"id":"import.large.column","kind":"choice","label":"“ ” is","pages":["/import"]},
 {"id":"import.large.create-missing","kind":"switch","label":"Add groups and choices the board doesn't have","pages":["/import"]},
 {"id":"import.large.date-order","kind":"choice","label":"03/04/2026 means","pages":["/import"]},
 {"id":"import.large.decimal","kind":"choice","label":"1.234 means","pages":["/import"]},

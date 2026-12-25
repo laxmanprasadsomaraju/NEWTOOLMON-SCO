@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { asked, back, begin, clean, contrast, faint, forth, linesOf, painter, PALETTES, PAPER, places, step, visible, written } from './look'
+import { around, asked, back, begin, clean, contrast, faint, forth, linesOf, painter, PALETTES, PAPER, places, step, ticks, visible, written } from './look'
 
 describe('look', () => {
   it('has the palettes the engine knows', () => { const rs = readFileSync(join(process.cwd(), '../../crates/server/src/insight/look.rs'), 'utf8'); for (const [k, p] of Object.entries(PALETTES)) expect(rs).toContain(`("${k}", "${p.label}", "${p.about}")`) })
@@ -21,5 +21,10 @@ describe('look', () => {
 describe('columns and series', () => {
   it('names, moves and hides columns without losing the others', async () => { const { withColumn, moved } = await import('@/components/data-table'), cols = [{ key: 'a' }, { key: 'b' }, { key: 'c' }]; const l = withColumn(undefined, cols, 'b', { label: 'Client' }); expect(l.columns).toEqual([{ key: 'a' }, { key: 'b', label: 'Client' }, { key: 'c' }]); const m = moved(l, cols, 'b', -1); expect(m.columns!.map((c) => c.key)).toEqual(['b', 'a', 'c']); expect(moved(m, cols, 'b', -1).columns).toEqual(m.columns); expect(withColumn(m, cols, 'b', { label: '' }).columns![0]).toEqual({ key: 'b' }) })
   it('never uses a colour twice', async () => { const { seats } = await import('./look'); for (const dark of [false, true]) { const s = seats({ most_series: 12 }, dark); expect(new Set(s).size).toBe(12) } expect(seats({ palette: 'own', own: ['#112233'] }, false)).toHaveLength(6) })
-  it('makes round steps for an axis', async () => { const { ticks } = await import('@/components/charts-more'); expect(ticks(0, 900)).toEqual([0, 200, 400, 600, 800]); expect(ticks(-1, 1, 4)).toEqual([-1, -0.5, 0, 0.5, 1]) })
+  it('makes round steps for an axis', async () => { expect(ticks(0, 900)).toEqual([0, 200, 400, 600, 800]); expect(ticks(-1, 1, 4)).toEqual([-1, -0.5, 0, 0.5, 1]) })
+})
+
+describe('steps along an axis', () => {
+  it('counts time in whole hours', () => { expect(ticks(0, 2200, 4, 'minutes')).toEqual([0, 600, 1200, 1800]); expect(around(0, 2200, 4, 'minutes')).toEqual([0, 600, 1200, 1800, 2400]); expect(ticks(0, 50000, 5, 'minutes').every((x) => x % 60 === 0)).toBe(true) })
+  it('counts everything else in ones, twos and fives', () => { expect(ticks(0, 9, 4)).toEqual([0, 2.5, 5, 7.5]); expect(around(-3, 12, 5)).toEqual([-5, 0, 5, 10, 15]) })
 })

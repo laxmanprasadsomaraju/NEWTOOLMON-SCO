@@ -87,7 +87,7 @@ pub async fn run(tx: &mut Tx, q: &Query) -> Result<Value> {
         m.insert("value".into(), r[0].take()); Value::Object(m)
     }).collect();
     let mut columns: Vec<Value> = groups.iter().map(|g| { let mut c = json!({"key": g.0, "label": g.1.name}); if let Some(f) = g.1.format { c["format"] = f.into(); } c }).collect();
-    let (label, format) = match (&field, q.measure.agg) { (None, _) => ("Count".to_string(), "number"), (Some(f), Agg::CountDistinct) => (format!("Distinct {}", f.name.to_lowercase()), "number"), (Some(f), a) => (format!("{} {}", match a { Agg::Sum => "Total", Agg::Avg => "Average", Agg::Min => "Lowest", Agg::Max => "Highest", _ => "Median" }, f.name.to_lowercase()), f.format.unwrap_or("number")) };
+    let (label, format) = match (&field, q.measure.agg) { (None, _) => ("Count".to_string(), "number"), (Some(f), Agg::CountDistinct) => (format!("Distinct {}", f.name.to_lowercase()), "number"), (Some(f), a) => (format!("{} {}", match a { Agg::Sum => "Total", Agg::Avg => "Average", Agg::Min => "Lowest", Agg::Max => "Highest", _ => "Median" }, if f.format == Some("minutes") { "time".to_string() } else { f.name.to_lowercase() }), f.format.unwrap_or("number")) };
     columns.push(json!({"key": "value", "label": label, "format": format}));
     Ok(json!({"columns": columns, "rows": rows}))
 }

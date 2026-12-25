@@ -57,6 +57,8 @@ impl Widget {
     pub fn name_of(&self, k: &str) -> String { let s = &self.settings[k]; s["label"].as_str().filter(|l| !l.is_empty()).map(String::from).unwrap_or_else(|| human(s["measure"]["field"].as_str().or(s["measure"]["agg"].as_str()).unwrap_or(k))) }
     /// What a second or third figure is written as. A count is a plain number.
     pub fn also_format(&self, k: &str) -> Option<String> { self.data[format!("{k}_format")].as_str().map(String::from) }
+    /// Search, filters, order and grouping of the table: as the reader has it, else as it was kept.
+    pub fn table_view(&self) -> &Value { if self.view.is_object() { &self.view } else { &self.settings["look"]["table"] } }
     pub fn first_name(&self) -> String { self.settings["label"].as_str().filter(|l| !l.is_empty()).map(String::from).unwrap_or_else(|| self.head(&measure_key(&self.data))) }
     /// Rows with what they were before; groups that are gone now have changed too.
     pub fn with_before(&self) -> Vec<Value> {
@@ -120,14 +122,20 @@ impl Table {
 fn col(key: &str, label: impl Into<String>, format: Option<&str>) -> Col { Col { key: key.into(), label: label.into(), format: format.map(String::from), numeric: is_num(format), ..Default::default() } }
 /// Order, names, formats, totals and absence of columns as the look says.
 fn finish(w: &Widget, cols: Vec<Col>, rows: Vec<Map<String, Value>>, totals: Option<&Value>, note: Option<String>) -> Table {
+    // What the reader did with the table comes before names and formats; the period behind a written one stands under `~key`.
+    let t = w.table_view(); let keys: Vec<(&str, bool)> = cols.iter().map(|c| (c.key.as_str(), c.numeric)).collect(); let words = Table { cols: cols.clone(), currency: w.currency.clone(), ..Default::default() };
+    let parts = arrange(&keys, rows.len(), &|k, i| rows[i].get(&format!("~{k}")).or(rows[i].get(k)).cloned().unwrap_or_default(), &|k, i| { let c = cols.iter().position(|c| c.key == k).unwrap_or(0); if cols[c].numeric { rows[i].get(k).map(key_of).unwrap_or_default() } else { words.text(c, rows[i].get(k).unwrap_or(&Value::Null)) } }, t);
+    let said = arrange::in_words(t, &|k| { let own = w.settings["look"]["columns"].as_array().into_iter().flatten().find(|c| c["key"] == k).and_then(|c| c["label"].as_str()).filter(|l| !l.is_empty()).map(String::from); own.or_else(|| cols.iter().find(|c| c.key == k).map(|c| c.label.clone())) }); let note = if said.is_empty() { note } else { Some([note.unwrap_or_default(), said.join(" ")].join(" ").trim().to_string()) }; let totals = if arrange::narrows(t) { None } else { totals };
+    let grouped = parts.iter().any(|p| p.title.is_some()); let mut heads: Vec<(usize, String, usize)> = vec![]; let mut at = 0; for p in &parts { if let Some(n) = &p.title { heads.push((at, n.clone(), p.rows.len())); } at += p.rows.len(); } let mut rows: Vec<Option<Map<String, Value>>> = rows.into_iter().map(Some).collect(); let rows: Vec<Map<String, Value>> = parts.iter().flat_map(|p| p.rows.iter()).filter_map(|i| rows[*i].take()).collect();
     let l = &w.settings["look"]; let want = l["columns"].as_array().cloned().unwrap_or_default(); let find = |k: &str| want.iter().find(|c| c["key"] == k);
     let mut out: Vec<Col> = want.iter().flat_map(|x| cols.iter().filter(move |c| x["key"] == c.key.as_str()).cloned()).collect(); out.extend(cols.iter().filter(|c| find(&c.key).is_none()).cloned());
-    out.retain(|c| find(&c.key).is_none_or(|l| l["hide"] != true));
+    let away = t["hide"].as_array().cloned().unwrap_or_default(); out.retain(|c| find(&c.key).is_none_or(|l| l["hide"] != true) && !away.iter().any(|h| *h == c.key.as_str())); if out.is_empty() { out = cols.clone(); }
     for c in &mut out { if let Some(l) = find(&c.key) { if let Some(n) = l["label"].as_str().filter(|n| !n.trim().is_empty()) { c.label = n.into(); }
     if let Some(f) = l["format"].as_str() { c.format = Some(f.into()); if f != "text" { c.numeric = true; } } c.align = l["align"].as_str().map(String::from); c.width = l["width"].as_f64(); c.decimals = l["decimals"].as_u64(); c.rules = l["rules"].clone(); c.bars = l["bars"] == true; c.total = l["total"].as_str().map(String::from); } }
-    let foot: Vec<Value> = out.iter().map(|c| { if !c.numeric { return Value::Null; } let v: Vec<f64> = rows.iter().filter_map(|r| r.get(&c.key)).filter(|v| !v.is_null() && *v != "").map(num).collect(); let sum: f64 = v.iter().sum();
-        match c.total.as_deref().unwrap_or("auto") { "none" => Value::Null, "auto" => match totals { Some(t) => t[&c.key].clone(), None if c.adds => json!(sum), None => Value::Null }, _ if v.is_empty() => Value::Null, "sum" => json!(sum), "avg" => json!(sum / v.len() as f64), "min" => json!(v.iter().copied().fold(f64::INFINITY, f64::min)), _ => json!(v.iter().copied().fold(f64::NEG_INFINITY, f64::max)) } }).collect();
-    let kinds = vec![PLAIN; rows.len()]; let rows = rows.into_iter().map(|mut r| out.iter().map(|c| r.remove(&c.key).unwrap_or(Value::Null)).collect()).collect();
+    let under = |rows: &[Map<String, Value>], totals: Option<&Value>| -> Vec<Value> { out.iter().map(|c| { if !c.numeric { return Value::Null; } let v: Vec<f64> = rows.iter().filter_map(|r| r.get(&c.key)).filter(|v| !v.is_null() && *v != "").map(num).collect(); let sum: f64 = v.iter().sum();
+        match c.total.as_deref().unwrap_or("auto") { "none" => Value::Null, "auto" => match totals { Some(t) => t[&c.key].clone(), None if c.adds => json!(sum), None => Value::Null }, _ if v.is_empty() => Value::Null, "sum" => json!(sum), "avg" => json!(sum / v.len() as f64), "min" => json!(v.iter().copied().fold(f64::INFINITY, f64::min)), _ => json!(v.iter().copied().fold(f64::NEG_INFINITY, f64::max)) } }).collect() };
+    let foot = under(&rows, totals); let mut cut: Vec<(usize, Vec<Value>)> = heads.into_iter().map(|(a, name, n)| { let mut u = under(&rows[a..a + n], None); if let Some(f) = u.first_mut() { *f = if f.is_null() { json!(name) } else { f.clone() }; } (a, u) }).collect();
+    let mut kinds = vec![]; let mut lines: Vec<Vec<Value>> = vec![]; cut.reverse(); for (i, mut r) in rows.into_iter().enumerate() { while cut.last().is_some_and(|c| c.0 == i) { lines.push(cut.pop().unwrap().1); kinds.push(LEVEL); } lines.push(out.iter().map(|c| r.remove(&c.key).unwrap_or(Value::Null)).collect()); kinds.push(if grouped { UNDER } else { PLAIN }); } let rows = lines;
     Table { foot: foot.iter().any(|v| !v.is_null()).then_some(foot), cols: out, rows, kinds, note, number: l["number"].clone(), currency: w.currency.clone() }
 }
 /// The words a drill row or record shows for a field.
@@ -157,7 +165,7 @@ pub fn table(w: &Widget) -> Option<Table> {
     if two.is_some() { cols.push(col("second", w.name_of("second"), Some(w.also_format("second").as_deref().unwrap_or("number")))); }
     if three.is_some() { cols.push(col("third", w.name_of("third"), Some(w.also_format("third").as_deref().unwrap_or("number")))); }
     if change { for (k, l) in [("before", "Before"), ("change", "Change")] { cols.push(Col { adds, ..col(k, l, Some(&f)) }); } }
-    let list = both.iter().map(|r| { let mut m = Map::new(); for g in &groups { m.insert(g.clone(), match r[g].as_str() { Some(s) if day(s).is_some() && s.len() == 10 && matches!(w.bucket_of(g), Some("day" | "week")) => json!(s), _ => json!(w.label(g, r)) }); } m.insert(v0.clone(), json!(num(&r[&v0]))); let k = key_of(&r[&groups[0]]);
+    let list = both.iter().map(|r| { let mut m = Map::new(); for g in &groups { m.insert(g.clone(), match r[g].as_str() { Some(s) if day(s).is_some() && s.len() == 10 && matches!(w.bucket_of(g), Some("day" | "week")) => json!(s), _ => json!(w.label(g, r)) }); } for g in &groups { if let Some(s) = r[g].as_str().filter(|_| w.bucket_of(g).is_some()) { m.insert(format!("~{g}"), json!(s)); } } m.insert(v0.clone(), json!(num(&r[&v0]))); let k = key_of(&r[&groups[0]]);
         if let Some(x) = &two { m.insert("second".into(), json!(x.get(&k).copied().unwrap_or(0.0))); }
         if let Some(x) = &three { m.insert("third".into(), json!(x.get(&k).copied().unwrap_or(0.0))); }
         if change { m.insert("before".into(), r["before"].clone()); m.insert("change".into(), json!(num(&r[&v0]) - num(&r["before"]))); } m }).collect();

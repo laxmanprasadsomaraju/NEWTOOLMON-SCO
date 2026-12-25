@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 pub fn routes() -> Router<App> {
     Router::new().route("/share-links", get(list).post(create)).route("/share-links/{id}", delete(revoke))
-        .route("/public/share/{token}", post(open)).route("/public/share/{token}/file", post(file_h)).route("/public/share/{token}/decision", post(decide))
+        .route("/public/share/{token}", post(open)).route("/public/share/{token}/frame", get(frame_h)).route("/public/share/{token}/file", post(file_h)).route("/public/share/{token}/decision", post(decide))
 }
 fn url(app: &App, token: &str) -> String { format!("{}/s/{token}", app.cfg.public_url.trim_end_matches('/')) }
 
@@ -24,9 +24,15 @@ async fn list(ctx: Ctx, Query(q): Query<ListQ>) -> Result<Json<Value>> {
         .bind(&q.object_type).bind(q.object_id).bind(url(&ctx.app, "")).fetch_all(&mut *tx.c).await?;
     Ok(Json(json!({"total": rows.len(), "data": rows})))
 }
-#[derive(Deserialize)] struct NewLink { object_type: String, object_id: Uuid, #[serde(default)] access: Option<String>, #[serde(default)] password: Option<String>, #[serde(default)] expires_at: Option<DateTime<Utc>>, #[serde(default)] view_id: Option<Uuid> }
+#[derive(Deserialize)] struct NewLink { object_type: String, object_id: Uuid, #[serde(default)] access: Option<String>, #[serde(default)] password: Option<String>, #[serde(default)] expires_at: Option<DateTime<Utc>>, #[serde(default)] view_id: Option<Uuid>, /** The part people can read, before the random one. */ #[serde(default)] name: Option<String>, /** Websites whose pages may show it. */ #[serde(default)] embed: Vec<String> }
+/// `https://example.com` or `https://*.example.com`, as a browser compares it. Nothing else gets into the header.
+fn site(s: &str) -> Option<String> {
+    let s = s.trim().to_lowercase(); let h = s.strip_prefix("https://").unwrap_or(&s); let h = h.strip_suffix('/').unwrap_or(h); let (host, port) = h.split_once(':').map_or((h, None), |(a, b)| (a, Some(b))); if port.is_some_and(|p| p.parse::<u16>().is_err()) { return None; }
+    let bare = host.strip_prefix("*.").unwrap_or(host); let good = bare.len() <= 200 && bare.contains('.') && bare.split('.').all(|l| !l.is_empty() && l.len() <= 63 && !l.starts_with('-') && !l.ends_with('-') && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')) && !bare.chars().all(|c| c.is_ascii_digit() || c == '.') && (host == bare || bare.contains('.'));
+    good.then(|| format!("https://{h}"))
+}
 async fn create(ctx: Ctx, Json(b): Json<NewLink>) -> Result<(StatusCode, Json<Value>)> {
-    if !matches!(b.object_type.as_str(), "document" | "doc" | "dashboard" | "board") { return field("object_type", "Only documents, docs, dashboards and boards can be shared"); }
+    if !matches!(b.object_type.as_str(), "document" | "doc" | "dashboard" | "board" | "saved_report") { return field("object_type", "Only documents, docs, dashboards, saved reports and boards can be shared"); }
     if ctx.who.role == "guest" { return Err(Error::Forbidden("Guests can't create public links".into())); }
     ctx.may("links")?;
     let access = b.access.unwrap_or_else(|| "view".into());
@@ -34,19 +40,24 @@ async fn create(ctx: Ctx, Json(b): Json<NewLink>) -> Result<(StatusCode, Json<Va
     if b.expires_at.is_some_and(|t| t <= Utc::now()) { return field("expires_at", "Pick a time in the future"); }
     let password = b.password.filter(|p| !p.is_empty());
     if password.as_ref().is_some_and(|p| p.chars().count() < 4 || p.len() > 256) { return field("password", "Use 4 characters or more"); }
+    if !b.embed.is_empty() && !matches!(b.object_type.as_str(), "dashboard" | "saved_report") { return field("embed", "Only dashboards and reports can be shown inside other websites"); } if b.embed.len() > 20 { return field("embed", "Name at most 20 websites"); }
+    let mut embed = vec![]; for s in &b.embed { match site(s) { Some(x) => if !embed.contains(&x) { embed.push(x) }, None => return field("embed", &format!("“{}” isn’t a website. Write it like https://www.example.com", s.trim())) } }
+    let name = crate::insight::addresses::readable(b.name.as_deref().unwrap_or_default());
     let mut tx = ctx.tx().await?;
     super::can_edit(&mut tx, &b.object_type, b.object_id).await?;
+    // Only those who decide who sees a dashboard may show it to the world.
+    if b.object_type == "dashboard" { crate::insight::dashboards::need(&mut tx, b.object_id, "share").await?; }
     if let Some(v) = b.view_id {
         let ok: bool = sqlx::query_scalar("select exists(select 1 from views where id = $1 and board_id = $2 and deleted_at is null)").bind(v).bind(b.object_id).fetch_one(&mut *tx.c).await?;
         if !ok { return field("view_id", "That view isn't on this board"); }
     }
     let hash = match password { Some(p) => Some(auth::hash_secret(p).await?), None => None };
-    let token = new_token("");
-    let id: Uuid = sqlx::query_scalar("insert into share_links (object_type, object_id, token, password_hash, access, expires_at, view_id) values ($1,$2,$3,$4,$5,$6,$7) returning id")
-        .bind(&b.object_type).bind(b.object_id).bind(&token).bind(hash).bind(&access).bind(b.expires_at).bind(b.view_id).fetch_one(&mut *tx.c).await?;
-    log(&mut tx, "shared", &b.object_type, b.object_id, json!({"link_id": id, "access": access})).await?;
+    let token = new_token(&if name.is_empty() { String::new() } else { format!("{name}-") });
+    let id: Uuid = sqlx::query_scalar("insert into share_links (object_type, object_id, token, password_hash, access, expires_at, view_id, embed) values ($1,$2,$3,$4,$5,$6,$7,$8) returning id")
+        .bind(&b.object_type).bind(b.object_id).bind(&token).bind(hash).bind(&access).bind(b.expires_at).bind(b.view_id).bind(&embed).fetch_one(&mut *tx.c).await?;
+    log(&mut tx, "shared", &b.object_type, b.object_id, json!({"link_id": id, "access": access, "embed": embed})).await?;
     tx.commit().await?;
-    Ok((StatusCode::CREATED, Json(json!({"id": id, "url": url(&ctx.app, &token), "token": token, "access": access}))))
+    Ok((StatusCode::CREATED, Json(json!({"id": id, "url": url(&ctx.app, &token), "token": token, "access": access, "embed": embed}))))
 }
 async fn revoke(ctx: Ctx, Path(id): Path<Uuid>) -> Result<StatusCode> {
     let mut tx = ctx.tx().await?;
@@ -85,14 +96,21 @@ async fn resolve(app: &App, client: &Client, token: &str, password: Option<Strin
     Ok((tx, Link { id, kind, object, access, view, decided }))
 }
 
-#[derive(Deserialize, Default)] struct Open { #[serde(default)] password: Option<String> }
+#[derive(Deserialize, Default)] struct Open { #[serde(default)] password: Option<String>, /** Shown inside another website. */ #[serde(default)] embedded: bool }
+/// Which websites may show this link's page. The web app puts them in that page's header; no link and no website look the same.
+async fn frame_h(State(app): State<App>, Path(token): Path<String>) -> Result<Json<Value>> {
+    let mut c = Tx::all_orgs(&app.pool).await?; let l: Option<Vec<String>> = sqlx::query_scalar("select embed from share_links where token = $1 and deleted_at is null and object_type in ('dashboard', 'saved_report') and org_gate(org_id, null)->>'links' <> 'nobody' and (expires_at is null or expires_at > now())").bind(token).fetch_optional(&mut *c).await?;
+    Ok(Json(json!({"sites": l.unwrap_or_default()})))
+}
 async fn open(State(app): State<App>, client: Client, Path(token): Path<String>, body: Option<Json<Open>>) -> Result<Json<Value>> {
-    let (mut tx, link) = resolve(&app, &client, &token, body.map(|b| b.0).unwrap_or_default().password).await?;
+    let b = body.map(|b| b.0).unwrap_or_default(); let (mut tx, link) = resolve(&app, &client, &token, b.password).await?;
+    if matches!(link.kind.as_str(), "dashboard" | "saved_report") { crate::insight::opens::by_link(&mut tx, &link.kind, link.object, link.id, b.embedded).await?; }
     sqlx::query("update share_links set views = views + 1 where id = $1").bind(link.id).execute(&mut *tx.c).await?;
     let object = match link.kind.as_str() {
         "document" => { business::documents::mark_viewed(&mut tx, link.object).await?; document(&mut tx, link.object).await? }
         "doc" => sqlx::query_scalar("select jsonb_build_object('title', title, 'icon', icon, 'cover', cover, 'kind', kind, 'content', content, 'updated_at', updated_at) from docs where id = $1").bind(link.object).fetch_one(&mut *tx.c).await?,
         "dashboard" => shared_dashboard(&mut tx, link.id, link.object).await?,
+        "saved_report" => shared_report(&mut tx, link.id, link.object).await?,
         _ => board(&mut tx, link.object, link.view).await?,
     };
     let org: Value = sqlx::query_scalar("select jsonb_build_object('name', name, 'logo', settings->'branding'->'logo', 'color', settings->'branding'->'color') from orgs where id = cur_org()").fetch_one(&mut *tx.c).await?;
@@ -120,6 +138,20 @@ async fn shared_dashboard(tx: &mut Tx, link: Uuid, id: Uuid) -> Result<Value> {
     only_shown(&mut out);
     Ok(out)
 }
+/// A saved report as a page with one widget.
+async fn shared_report(tx: &mut Tx, link: Uuid, id: Uuid) -> Result<Value> {
+    let r: Value = sqlx::query_scalar("select jsonb_build_object('name', name, 'description', description, 'type', type, 'settings', settings, 'currency', (select base_currency from orgs where id = org_id)) from saved_reports where id = $1").bind(id).fetch_one(&mut *tx.c).await?;
+    let mut w = json!({"id": id, "type": r["type"], "title": r["name"], "settings": r["settings"], "x": 0, "y": 0, "w": 12, "h": 7}); let by: Option<Uuid> = sqlx::query_scalar("select created_by from share_links where id = $1").bind(link).fetch_one(&mut *tx.c).await?;
+    let who = match by { Some(u) => super::member(tx, u).await?, None => None }; if let Some(who) = who {
+        let me = super::become_who(tx, who).await?; sqlx::query("savepoint shared_figures").execute(&mut *tx.c).await?; let seen = super::visible(tx, "saved_report", id).await?;
+        let got = if seen { crate::insight::dashboards::preview(tx, crate::insight::dashboards::Preview { kind: r["type"].as_str().unwrap_or_default().into(), settings: r["settings"].clone(), filters: r["settings"]["filters"].clone(), controls: Value::Null, within: Value::Null }).await } else { Ok(json!({})) };
+        if got.is_err() { sqlx::query("rollback to savepoint shared_figures").execute(&mut *tx.c).await?; } super::become_who(tx, me).await?;
+        match got { Ok(a) => { for k in ["data", "before", "trend", "slots"] { w[k] = a[k].clone(); } for r in w["data"]["rows"].as_array_mut().into_iter().flatten().filter_map(Value::as_object_mut) { r.remove("_record"); } } Err(e) if e.parts().0.is_server_error() => return Err(e), Err(_) => {} }
+    }
+    let mut out = json!({"dashboard": {"id": id, "name": r["name"], "description": r["description"], "currency": r["currency"], "look": null}, "widgets": [w]}); only_shown(&mut out); Ok(out)
+}
+/// What a figure is narrowed to stays inside: it can name clients and people a visitor never sees.
+fn without_filters(v: &mut Value) { match v { Value::Object(m) => { for k in ["filter", "filters", "reach", "controls", "second_filter"] { m.remove(k); } m.iter_mut().filter(|(k, _)| *k != "look").for_each(|(_, x)| without_filters(x)); } Value::Array(l) => l.iter_mut().for_each(without_filters), _ => {} } }
 /// Every text in the figures a visitor gets.
 fn texts(v: &Value, out: &mut std::collections::HashSet<String>) {
     match v {
@@ -134,7 +166,7 @@ fn texts(v: &Value, out: &mut std::collections::HashSet<String>) {
 fn only_shown(out: &mut Value) {
     let mut all = std::collections::HashSet::new();
     for w in out["widgets"].as_array_mut().into_iter().flatten() {
-        let mut seen = std::collections::HashSet::new(); for k in ["data", "before", "trend"] { texts(&w[k], &mut seen); }
+        without_filters(&mut w["settings"]); let mut seen = std::collections::HashSet::new(); for k in ["data", "before", "trend"] { texts(&w[k], &mut seen); }
         for (i, v) in w["slots"].as_array_mut().into_iter().flatten().enumerate() { let known = match &*v { Value::Null => true, Value::String(s) => seen.contains(s), o => seen.contains(&o.to_string()) }; if !known { *v = Value::String(format!("hidden {i}")); } }
         for k in ["values", "series"] { if let Some(m) = w.pointer_mut(&format!("/settings/look/{k}")).and_then(Value::as_object_mut) { m.retain(|k, _| seen.contains(k)); } }
         all.extend(seen);
@@ -201,3 +233,9 @@ async fn decide(State(app): State<App>, client: Client, Path(token): Path<String
     Ok(Json(json!({"decision": b.decision, "object": v})))
 }
 
+#[cfg(test)]
+mod tests {
+    #[test] fn websites_for_embedding() {
+        for (a, b) in [("https://Www.Example.com/", Some("https://www.example.com")), ("example.com", Some("https://example.com")), ("*.example.com", Some("https://*.example.com")), ("https://example.com:8443", Some("https://example.com:8443")), ("*", None), ("https://*", None), ("*.com", None), ("http://example.com", None), ("https://example.com/page", None), ("example.com; script-src *", None), ("https://a.com 'self'", None), ("10.0.0.1", None), ("localhost", None)] { assert_eq!(super::site(a).as_deref(), b, "{a}"); }
+    }
+}

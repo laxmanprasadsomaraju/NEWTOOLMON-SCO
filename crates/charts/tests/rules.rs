@@ -1,5 +1,5 @@
 //! The rules both sides follow. The web app answers the same cases in `apps/web/src/lib/rules.test.ts`.
-use keystead_charts::{figures::*, look::*, svg};
+use keystead_charts::{arrange, figures::*, look::*, svg};
 use serde_json::{Value, json};
 
 fn near(a: &Value, b: &Value) -> bool {
@@ -18,7 +18,8 @@ fn answers_every_case_the_way_the_web_app_does() {
             "paint" => { let m = &i[4]; json!(Painter::new(i[0].clone(), i[1].clone(), b(2), b(3)).paint(&Mark { raw: key_of(&m["raw"]), value: m["value"].as_f64(), own: m["own"].as_str(), place: m["place"].as_u64().map(|p| p as usize), series: m["series"] == true })) }
             "chart" => { let g: Vec<String> = i[1].as_array().unwrap().iter().map(key_of).collect(); let label = |g: &str, r: &Value| match (&r[format!("{g}_label")], &r[g]) { (Value::String(l), _) => l.clone(), (_, Value::Null) => "None".into(), (_, v) => key_of(v) }; let (rows, series) = to_chart(&i[0], &g, &label, f(2) as usize);
                 json!({"rows": rows.iter().map(|r| { let mut v = json!({"label": r.label, "raw": r.raw, "vals": r.vals}); if let Some(o) = r.other { v["other"] = json!(o); } v }).collect::<Vec<_>>(), "series": series.iter().map(|s| { let mut v = json!({"key": s.key, "label": s.label}); if let Some(c) = &s.color { v["color"] = json!(c); } v }).collect::<Vec<_>>()}) }
-            "fill" => json!(fill_time(i[0].as_array().unwrap().iter().map(|k| Row { raw: k.clone(), ..Default::default() }).collect(), s(1).unwrap(), &[]).into_iter().map(|r| r.raw).collect::<Vec<_>>()), r => panic!("no rule {r}"),
+            "arrange" => { let cols: Vec<(&str, bool)> = i[0].as_array().unwrap().iter().map(|c| (c["key"].as_str().unwrap(), c["numeric"] == true)).collect(); let rows = i[1].as_array().unwrap(); arrange::arrange(&cols, rows.len(), &|k, n| rows[n][k].clone(), &|k, n| match &rows[n][k] { Value::Null => String::new(), Value::String(s) => s.clone(), v => v.to_string() }, &i[2]).into_iter().map(|p| json!([p.title, p.rows])).collect() }
+            "by_name" => json!(arrange::by_name(s(0).unwrap(), s(1).unwrap()) as i8), "fill" => json!(fill_time(i[0].as_array().unwrap().iter().map(|k| Row { raw: k.clone(), ..Default::default() }).collect(), s(1).unwrap(), &[]).into_iter().map(|r| r.raw).collect::<Vec<_>>()), r => panic!("no rule {r}"),
         };
         if !near(&got, &c["out"]) { wrong.push(format!("{} {} gave {got}, not {}", c["rule"], c["in"], c["out"])); }
     }

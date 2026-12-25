@@ -3095,6 +3095,7 @@ dependencies = [
  "hmac 0.12.1",
  "ipnet",
  "jsonwebtoken",
+ "keystead-charts",
  "keystead-core",
  "keystead-paper",
  "lettre",

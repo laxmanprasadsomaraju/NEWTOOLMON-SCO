@@ -113,9 +113,14 @@ fn sane(b: &Body) -> Result<()> {
     Ok(())
 }
 
-struct Checked { head: Map<String, Value>, widgets: Vec<Value>, problems: Vec<Problem> }
+pub struct Checked { pub head: Map<String, Value>, pub widgets: Vec<Value>, pub problems: Vec<Problem> }
+/// Drops the settings a kind of widget has no use for, and groupings it can't show.
+pub fn fitting(to: &str, s: &mut Value) {
+    let Some(k) = kind(to) else { return }; if let Some(m) = s.as_object_mut() { m.retain(|n, _| matches!(n.as_str(), "reach" | "color" | "unit" | "filters") || SETTINGS.iter().any(|x| x.0 == n && x.3.contains(&k.shape))); }
+    if let Some(g) = s.pointer_mut("/query/group_by").and_then(Value::as_array_mut) { g.truncate(k.groups.1); }
+}
 /// Reads a definition, fills in what may be left out (sizes, places, titles) and tries every widget as the reader.
-async fn check(tx: &mut Tx, spec: &Value) -> Result<Checked> {
+pub async fn check(tx: &mut Tx, spec: &Value) -> Result<Checked> {
     let mut r = Notes::default(); let Some(spec) = spec.as_object() else { return field("definition", "Send the dashboard as an object: {name, filters, widgets}") };
     const HEAD: &[&str] = &["name", "description", "workspace_id", "visibility", "everyone", "filters", "start_with", "widgets", "template", "icon", "refresh", "look"];
     for k in spec.keys().filter(|k| !HEAD.contains(&k.as_str())) { r.pick(k.as_str(), k, "setting", HEAD); }
@@ -260,7 +265,7 @@ fn twin(x: &Field, src: &str, fields: &[(String, Field)]) -> Option<String> {
     }
 }
 /// What was chosen for a filter, from the shape the web app keeps in the address.
-fn chosen<'a>(c: &Value, f: &'a Value) -> Option<&'a Value> {
+pub fn chosen<'a>(c: &Value, f: &'a Value) -> Option<&'a Value> {
     let key = c["key"].as_str()?; let v = match key { "period" => return f["period"].is_string().then_some(f), "people" => &f["users"], "project" if f["project_id"].is_string() => &f["project_id"], _ => &f["more"][key] };
     (!v.is_null() && v.as_array().is_none_or(|a| !a.is_empty()) && v.as_str().is_none_or(|s| !s.is_empty())).then_some(v)
 }
@@ -323,7 +328,7 @@ pub async fn answer(tx: &mut Tx, k: &Kind, s: &Map<String, Value>, f: &Value, co
     if k.key == "funnel" && settings["look"]["sort"].as_str().is_none_or(|x| x == "auto") && settings["look"]["order"].is_null() && settings["query"]["group_by"][0]["field"] == "stage_id" && let Some(rows) = data["rows"].as_array_mut() {
         let order: Vec<String> = sqlx::query_scalar("select id::text from deal_stages order by pipeline_id, position").fetch_all(&mut *tx.c).await?; rows.sort_by_key(|r| r["stage_id"].as_str().and_then(|s| order.iter().position(|o| o == s)).unwrap_or(usize::MAX));
     }
-    for x in ["second", "third"] { if let Some(m) = s.get(x) { let mut t = settings.clone(); t["query"]["measure"] = m["measure"].clone(); if m["filter"].is_object() { t["query"]["filter"] = super::drill::both(&t["query"]["filter"], &m["filter"]); } data[x] = saved::table(tx, &t, with.clone(), span, &who).await?["rows"].take(); } }
+    for x in ["second", "third"] { if let Some(m) = s.get(x) { let mut t = settings.clone(); t["query"]["measure"] = m["measure"].clone(); if m["filter"].is_object() { t["query"]["filter"] = super::drill::both(&t["query"]["filter"], &m["filter"]); } let mut got = saved::table(tx, &t, with.clone(), span, &who).await?; data[x] = got["rows"].take(); data[format!("{x}_format")] = got["columns"].as_array().into_iter().flatten().find(|c| c["key"] == "value").map_or(Value::Null, |c| c["format"].clone()); } }
     let mut out = json!({"filters": used, "left_out": left}); let narrowed = !with.is_empty() || settings["query"]["path"].is_array(); if !trying { let slots = super::look::slots(tx, k.key, &settings, &data, narrowed).await?; if !slots.is_null() { out["slots"] = slots; } }
     let yes = |x: &str| !trying && (s.get(x) == Some(&json!(true)) || (x == "compare" && k.key == "change"));
     // The same number of days just before, for "compared with".
@@ -380,10 +385,21 @@ async fn check_h(ctx: Ctx, Json(b): Json<Value>) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?; let c = check(&mut tx, &b).await?;
     Ok(Json(json!({"ok": c.problems.is_empty(), "problems": c.problems.iter().map(Problem::json).collect::<Vec<_>>(), "definition": c.widgets.iter().fold({ let mut h = Value::Object(c.head); h["widgets"] = json!([]); h }, |mut h, w| { h["widgets"].as_array_mut().unwrap().push(w.clone()); h })})))
 }
+/// Widgets that were there stay the same ones: by their id, or by kind and title when none is given.
+async fn refill(tx: &mut Tx, id: Uuid, widgets: Vec<Value>, given: &Value) -> Result<()> {
+    let r = crud::resource("widgets")?; let (_, mut old) = load(tx, id).await?; let mut taken: Vec<Option<Uuid>> = vec![None; widgets.len()]; let uid = |o: &Value| o["id"].as_str().and_then(|i| i.parse().ok());
+    for (i, t) in taken.iter_mut().enumerate() { if let Some(g) = given["widgets"][i]["id"].as_str() && let Some(k) = old.iter().position(|o| o["id"] == g) { *t = uid(&old.remove(k)); } }
+    for (w, t) in widgets.iter().zip(taken.iter_mut()).filter(|x| x.1.is_none()) { if let Some(k) = old.iter().position(|o| o["type"] == w["type"] && o["title"].as_str().unwrap_or_default() == w["title"].as_str().unwrap_or_default()) { *t = uid(&old.remove(k)); } }
+    for o in &old { if let Some(i) = uid(o) { sqlx::query("update widgets set deleted_at = now() where id = $1").bind(i).execute(&mut *tx.c).await?; } }
+    for (mut w, t) in widgets.into_iter().zip(taken) { match t { Some(i) => { for k in ["title", "settings"] { if w.get(k).is_none() { w[k] = if k == "title" { Value::Null } else { json!({}) }; } } crud::update(tx, r, i, w).await?; } None => { w["dashboard_id"] = json!(id); crud::insert(tx, r, w).await?; } } }
+    super::versions::touch(tx, "dashboard", id); Ok(())
+}
 async fn fill(tx: &mut Tx, id: Uuid, widgets: Vec<Value>) -> Result<()> {
     let r = crud::resource("widgets")?; for mut w in widgets { w["dashboard_id"] = json!(id); crud::insert(tx, r, w).await?; } Ok(())
 }
-fn refuse(problems: &[Problem]) -> Result<()> { match problems { [] => Ok(()), [p, rest @ ..] => field(&p.at, if rest.is_empty() { p.said() } else { format!("{} (and {} more: {})", p.said(), rest.len(), rest.iter().take(8).map(Problem::said).collect::<Vec<_>>().join("; ")) }) } }
+fn refuse(problems: &[Problem]) -> Result<()> { refuse_as(problems, str::to_string) }
+/// The same, with places named the way the caller sent them.
+pub fn refuse_as(problems: &[Problem], named: impl Fn(&str) -> String) -> Result<()> { let problems: Vec<Problem> = problems.iter().map(|p| Problem { at: named(&p.at), message: p.message.clone(), choices: p.choices.clone() }).collect(); let problems = &problems[..]; match problems { [] => Ok(()), [p, rest @ ..] => field(&p.at, if rest.is_empty() { p.said() } else { format!("{} (and {} more: {})", p.said(), rest.len(), rest.iter().take(8).map(Problem::said).collect::<Vec<_>>().join("; ")) }) } }
 /// Makes a dashboard with its filters and widgets, or nothing at all.
 async fn build_h(ctx: Ctx, Json(mut b): Json<Value>) -> Result<(StatusCode, Json<Value>)> {
     let mut tx = ctx.tx().await?; tx.who.need(Module::Work, Access::Write)?;
@@ -393,21 +409,21 @@ async fn build_h(ctx: Ctx, Json(mut b): Json<Value>) -> Result<(StatusCode, Json
     let out = definition(&mut tx, id).await?; tx.commit().await?;
     Ok((StatusCode::CREATED, Json(json!({"id": id, "url": platform::mail::absolute(&platform::path_of("dashboard", id, None)), "definition": out}))))
 }
-async fn load(tx: &mut Tx, id: Uuid) -> Result<(Value, Vec<Value>)> {
+pub async fn load(tx: &mut Tx, id: Uuid) -> Result<(Value, Vec<Value>)> {
     let d = crud::fetch(tx, crud::resource("dashboards")?, id).await?;
     Ok((d, sqlx::query_scalar("select jsonb_build_object('id', id, 'type', type, 'title', title, 'settings', settings, 'x', x, 'y', y, 'w', w, 'h', h) from widgets where dashboard_id = $1 and deleted_at is null order by y, x").bind(id).fetch_all(&mut *tx.c).await?))
 }
-async fn definition(tx: &mut Tx, id: Uuid) -> Result<Value> {
+pub async fn definition(tx: &mut Tx, id: Uuid) -> Result<Value> {
     let (d, widgets) = load(tx, id).await?; let mut out = json!({"name": d["name"], "description": d["description"], "workspace_id": d["workspace_id"], "visibility": d["visibility"], "everyone": d["everyone"], "filters": controls(&d), "start_with": d["settings"]["filters"]}); for k in ["icon", "refresh", "look"] { if !d["settings"][k].is_null() { out[k] = d["settings"][k].clone(); } }
     out["widgets"] = widgets.into_iter().map(|mut w| { if let Some(s) = w["settings"].as_object_mut() && let Some(r) = s.remove("reach") { w["filters"] = r; } w }).collect(); Ok(out)
 }
-fn controls(d: &Value) -> Value { let c = &d["settings"]["controls"]; if c.is_array() { c.clone() } else { usual() } }
+pub fn controls(d: &Value) -> Value { let c = &d["settings"]["controls"]; if c.is_array() { c.clone() } else { usual() } }
 async fn definition_h(ctx: Ctx, Path(id): Path<Uuid>) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; Ok(Json(definition(&mut tx, id).await?)) }
 /// Replaces the whole dashboard with a new definition. Its address, access and history stay.
 async fn redefine_h(ctx: Ctx, Path(id): Path<Uuid>, Json(b): Json<Value>) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?; load(&mut tx, id).await?; need(&mut tx, id, "edit").await?; let mut c = check(&mut tx, &b).await?; refuse(&c.problems)?;
     let old = crud::fetch(&mut tx, crud::resource("dashboards")?, id).await?; for k in ["visibility", "everyone", "workspace_id"] { if c.head.get(k) == Some(&old[k]) { c.head.remove(k); } }
-    crud::update(&mut tx, crud::resource("dashboards")?, id, Value::Object(c.head)).await?; sqlx::query("update widgets set deleted_at = now() where dashboard_id = $1 and deleted_at is null").bind(id).execute(&mut *tx.c).await?; fill(&mut tx, id, c.widgets).await?;
+    crud::update(&mut tx, crud::resource("dashboards")?, id, Value::Object(c.head)).await?; refill(&mut tx, id, c.widgets, &b).await?;
     let out = definition(&mut tx, id).await?; tx.commit().await?; Ok(Json(json!({"id": id, "definition": out})))
 }
 /// A filter can also be given by its key, the way a definition names it.
@@ -486,17 +502,10 @@ async fn set_access_h(ctx: Ctx, Path(id): Path<Uuid>, Json(b): Json<AccessIn>) -
 }
 /// Counts one opening per person at most every few minutes, so going back and forth isn't a crowd.
 async fn opened_h(ctx: Ctx, Path(id): Path<Uuid>) -> Result<StatusCode> {
-    let mut tx = ctx.tx().await?; need(&mut tx, id, "view").await?;
-    sqlx::query("insert into dashboard_opens as o (dashboard_id, user_id) values ($1, $2) on conflict (dashboard_id, user_id, day) do update set times = o.times + 1, last_at = now() where o.last_at < now() - interval '5 minutes'").bind(id).bind(ctx.user).execute(&mut *tx.c).await?;
+    let mut tx = ctx.tx().await?; need(&mut tx, id, "view").await?; super::opens::add(&mut tx, "dashboard", id).await?;
     tx.commit().await?; Ok(StatusCode::NO_CONTENT)
 }
-async fn opens_h(ctx: Ctx, Path(id): Path<Uuid>) -> Result<Json<Value>> {
-    let mut tx = ctx.tx().await?; need(&mut tx, id, "edit").await?;
-    let people: Vec<Value> = sqlx::query_scalar("select jsonb_build_object('user_id', o.user_id, 'name', (select name from users u where u.id = o.user_id), 'times', sum(o.times), 'days', count(*), 'last_at', max(o.last_at)) from dashboard_opens o where o.dashboard_id = $1 group by o.user_id order by max(o.last_at) desc limit 200").bind(id).fetch_all(&mut *tx.c).await?;
-    let days: Vec<Value> = sqlx::query_scalar("select jsonb_build_object('day', d::date, 'people', count(o.user_id), 'times', coalesce(sum(o.times), 0)) from generate_series(org_today() - 29, org_today(), interval '1 day') d left join dashboard_opens o on o.day = d::date and o.dashboard_id = $1 group by d order by d").bind(id).fetch_all(&mut *tx.c).await?;
-    let outside: i64 = sqlx::query_scalar("select coalesce(sum(views), 0)::bigint from share_links where object_type = 'dashboard' and object_id = $1").bind(id).fetch_one(&mut *tx.c).await?;
-    Ok(Json(json!({"people": people, "days": days, "by_public_link": outside})))
-}
+async fn opens_h(ctx: Ctx, Path(id): Path<Uuid>) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; need(&mut tx, id, "edit").await?; Ok(Json(super::opens::of(&mut tx, "dashboard", id).await?)) }
 
 // ── filters people keep ──
 

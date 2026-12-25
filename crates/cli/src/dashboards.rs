@@ -17,6 +17,8 @@ use serde_json::{Map, Value, json};
     Read { id: String, #[arg(long = "set", value_name = "FILTER=VALUE")] set: Vec<String> },
     /// The whole dashboard as JSON, to change and send back or to copy elsewhere
     Export { id: String },
+    /// The dashboard as a file: `keystead dashboards save <id> --format xlsx --set period=last_month`
+    Save { id: String, #[command(flatten)] how: Paper, #[arg(long = "set", value_name = "FILTER=VALUE")] set: Vec<String> },
     /// Say what is wrong with a definition, without making anything: `keystead dashboards check @board.json`
     Check { definition: String },
     /// Make one: `--template executive`, or a definition as JSON, @file or - for standard input
@@ -30,6 +32,18 @@ use serde_json::{Map, Value, json};
     Opens { id: String },
 }
 
+/// What kind of file, and where it goes.
+#[derive(clap::Args)] pub struct Paper { #[arg(long, default_value = "pdf", value_parser = ["pdf", "xlsx", "csv", "png", "svg"])] format: String, #[arg(long, value_parser = ["auto", "portrait", "landscape"])] orientation: Option<String>, #[arg(long, value_parser = ["a4", "letter"])] paper: Option<String>, #[arg(long, value_parser = ["light", "dark"])] theme: Option<String>, /// File to write; its own name in this folder if left out
+    #[arg(long, short)] output: Option<std::path::PathBuf> }
+/// Has the server make the file and writes it down.
+pub async fn save(c: &Client, mut b: Value, how: Paper, raw: bool) -> Res<()> {
+    b["format"] = json!(how.format); for (k, v) in [("orientation", how.orientation), ("paper", how.paper), ("theme", how.theme)] { if let Some(v) = v { b[k] = json!(v); } }
+    let zip = how.format == "csv" && b["what"] == "dashboard"; let bytes = c.bytes(c.request(Method::POST, "/exports").json(&b)).await?; let path = how.output.unwrap_or_else(|| format!("{}-{}.{}", b["what"].as_str().unwrap_or("export"), b["id"].as_str().unwrap_or("draft").chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect::<String>(), if zip { "zip" } else { &how.format }).into());
+    std::fs::write(&path, &bytes).map_err(|e| Fail::Usage(format!("Can't write {}: {e}", path.display())))?; if raw { show::json(&json!({"file": path, "size": bytes.len()})); } else { show::out(&format!("Saved {} ({} KB).", path.display(), bytes.len().div_ceil(1024))); } Ok(())
+}
+/// Filters given as `name=value,value`.
+pub fn choices(set: &[String]) -> Res<Map<String, Value>> { let mut f = Map::new(); for s in set { let (k, v) = pair(s)?; f.insert(k.into(), if k == "period" { json!(v) } else { json!(v.split(',').collect::<Vec<_>>()) }); } Ok(f) }
+
 fn pair(s: &str) -> Res<(&str, &str)> { s.split_once('=').ok_or_else(|| Fail::Usage(format!("`{s}` isn't name=value"))) }
 fn print(v: &Value, f: &[String]) { show::any(v, f) }
 async fn put(c: &Client, path: &str, b: &Value) -> Res<Value> { c.send(c.request(Method::PUT, path).json(b)).await }
@@ -40,7 +54,7 @@ pub async fn run(c: &Client, cmd: Dashboards, raw: bool) -> Res<()> {
         Dashboards::Templates { q } => { let v = c.get(&format!("/dashboards/gallery{}", q.map(|q| format!("?q={}", encode(&q))).unwrap_or_default())).await?; if raw { show::json(&v); } else { print(&v["dashboards"], &["key", "name", "about", "for"].map(String::from)); } }
         Dashboards::Catalog { source } => { let v = c.get(&format!("/dashboards/catalog{}", source.as_ref().map(|s| format!("?source={}", encode(s))).unwrap_or_default())).await?; if raw || source.is_none() { show::json(&v); } else { print(&v["fields"], &["key", "label", "kind", "of"].map(String::from)); } }
         Dashboards::Read { id, set } => {
-            let mut f = Map::new(); for s in &set { let (k, v) = pair(s)?; f.insert(k.into(), if k == "period" { json!(v) } else { json!(v.split(',').collect::<Vec<_>>()) }); }
+            let f = choices(&set)?;
             let v = c.post(&at(&id, "/figures"), &if f.is_empty() { json!({}) } else { json!({"filters": f}) }).await?; if raw { show::json(&v); return Ok(()); }
             for w in list(&v["widgets"]) {
                 show::out(&format!("\n{}", show::cell(&w["title"]))); if let Some(e) = w["error"].as_str() { show::out(&show::clean(e)); continue; }
@@ -50,6 +64,7 @@ pub async fn run(c: &Client, cmd: Dashboards, raw: bool) -> Res<()> {
             }
         }
         Dashboards::Export { id } => show::json(&c.get(&at(&id, "/definition")).await?),
+        Dashboards::Save { id, how, set } => { let f = choices(&set)?; let mut b = json!({"what": "dashboard", "id": id}); if !f.is_empty() { b["filters"] = json!(f); } save(c, b, how, raw).await?; }
         Dashboards::Check { definition } => { let v = c.post("/dashboards/check", &json_arg(&definition)?).await?; if raw { show::json(&v); } else if v["ok"] == true { show::out("Nothing wrong with it."); } else { for p in list(&v["problems"]) { show::out(&format!("{}: {}", show::cell(&p["at"]), show::cell(&p["message"]))); } return Err(Fail::Usage("Nothing was made.".into())); } }
         Dashboards::Create { definition, template, name, private } => {
             let mut b = match definition { Some(d) => json_arg(&d)?, None if template.is_some() => json!({}), None => return Err(Fail::Usage("Give a definition or --template. See `keystead dashboards templates`.".into())) }; if !b.is_object() { return Err(Fail::Usage("A definition is a JSON object.".into())); }

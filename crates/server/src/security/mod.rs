@@ -32,7 +32,7 @@ pub async fn run_due(app: &App) -> Result<()> { log::stream(app).await?; log::pr
 /// Sign-ins nobody finished and sessions that ran out.
 async fn sweep(app: &App) -> Result<()> {
     let mut c = Tx::all_orgs(&app.pool).await?;
-    sqlx::query("delete from auth_ceremonies where expires_at < now()").execute(&mut *c).await?;
+    sqlx::query("delete from auth_ceremonies where expires_at < now()").execute(&mut *c).await?; crate::insight::export::sweep(&mut c).await?;
     sqlx::query("delete from sessions where expires_at < now()").execute(&mut *c).await?;
     Ok(c.commit().await?)
 }
@@ -40,13 +40,18 @@ async fn sweep(app: &App) -> Result<()> {
 // ── where a request comes from ──
 /// Kept beside the request, so the security log knows it wherever an entry is written.
 #[derive(Debug, Clone)] pub struct Origin { pub ip: String, pub agent: Option<String>, pub token: Option<String> }
-tokio::task_local! { static ORIGIN: OnceLock<Origin>; static PEER: Option<ConnectInfo<SocketAddr>>; }
+tokio::task_local! { static ORIGIN: OnceLock<Origin>; static PEER: Option<ConnectInfo<SocketAddr>>; static AGENT: bool; }
+/// Marks a request the tool server makes for an agent.
+#[derive(Clone, Copy)] pub struct Agent;
 pub async fn origin(r: Request, next: Next) -> Response {
     let peer = r.extensions().get::<ConnectInfo<SocketAddr>>().copied();
-    ORIGIN.scope(OnceLock::new(), PEER.scope(peer, next.run(r))).await
+    let agent = r.extensions().get::<Agent>().is_some();
+    AGENT.scope(agent, ORIGIN.scope(OnceLock::new(), PEER.scope(peer, next.run(r)))).await
 }
 pub fn peer() -> Option<ConnectInfo<SocketAddr>> { PEER.try_with(|p| *p).ok().flatten() }
 pub fn remember(c: &Client, token: Option<&str>) { let _ = ORIGIN.try_with(|o| o.set(Origin { ip: c.ip.clone(), agent: c.agent.clone(), token: token.map(Into::into) })); }
+/// The token a request came with, and whether an agent used it.
+pub fn through() -> (Option<String>, bool) { (here().and_then(|o| o.token), AGENT.try_with(|a| *a).unwrap_or(false)) }
 fn here() -> Option<Origin> { ORIGIN.try_with(|o| o.get().cloned()).ok().flatten() }
 
 // ── policy ──

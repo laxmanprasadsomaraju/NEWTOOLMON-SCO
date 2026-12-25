@@ -3,6 +3,8 @@
 pub mod draw;
 pub mod figures;
 pub mod look;
+pub mod arrange;
+pub mod page;
 pub mod plot;
 pub mod svg;
 pub use draw::{Drawn, draw};

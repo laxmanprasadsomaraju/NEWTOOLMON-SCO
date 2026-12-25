@@ -7,6 +7,7 @@ license.workspace = true
 [dependencies]
 keystead-core.workspace = true
 keystead-paper.workspace = true
+keystead-charts.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 chrono.workspace = true

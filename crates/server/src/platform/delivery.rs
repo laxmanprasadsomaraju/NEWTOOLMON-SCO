@@ -273,16 +273,18 @@ async fn set_kind(tx: &mut Tx, user: Uuid, key: &str, to: Value) -> Result<()> {
 }
 
 /// What an unsubscribe link stands for. It only ever makes things quieter, and only for the person it was sent to.
-#[derive(Serialize, Deserialize)] struct Out { o: Uuid, u: Uuid, #[serde(default, skip_serializing_if = "Option::is_none")] k: Option<String>, #[serde(default, skip_serializing_if = "Option::is_none")] s: Option<(String, Uuid)> }
+#[derive(Serialize, Deserialize)] struct Out { o: Uuid, u: Uuid, #[serde(default, skip_serializing_if = "Option::is_none")] k: Option<String>, #[serde(default, skip_serializing_if = "Option::is_none")] s: Option<(String, Uuid)>, /** A schedule and the address outside that it goes to. */ #[serde(default, skip_serializing_if = "Option::is_none")] x: Option<(Uuid, String)> }
 fn sign(body: &str) -> String {
     let key = mail::KEY.get().copied().unwrap_or_default();
     let mut m = match Hmac::<Sha256>::new_from_slice(&key) { Ok(m) => m, Err(_) => unreachable!("any length is a key") };
     m.update(b"unsubscribe:"); m.update(body.as_bytes()); URL_SAFE_NO_PAD.encode(m.finalize().into_bytes())
 }
 fn way_out(org: Uuid, user: Uuid, kind: Option<&str>, source: Option<(&str, Uuid)>) -> String {
-    let body = URL_SAFE_NO_PAD.encode(json!(Out { o: org, u: user, k: kind.map(Into::into), s: source.map(|(k, i)| (k.into(), i)) }).to_string());
+    let body = URL_SAFE_NO_PAD.encode(json!(Out { o: org, u: user, k: kind.map(Into::into), s: source.map(|(k, i)| (k.into(), i)), x: None }).to_string());
     format!("{body}.{}", sign(&body))
 }
+/// For someone without an account who gets a dashboard regularly.
+pub fn outside_way_out(org: Uuid, schedule: Uuid, address: &str) -> String { let body = URL_SAFE_NO_PAD.encode(json!(Out { o: org, u: Uuid::nil(), k: None, s: None, x: Some((schedule, address.into())) }).to_string()); format!("{body}.{}", sign(&body)) }
 fn read(token: &str) -> Result<Out> {
     let bad = || not_found("That link");
     let (body, sig) = token.split_once('.').ok_or_else(bad)?;
@@ -293,6 +295,7 @@ fn hidden(email: &str) -> String { let (a, b) = email.split_once('@').unwrap_or(
 async fn unsubscribe_info(axum::extract::State(app): axum::extract::State<App>, client: super::limits::Client, Path(token): Path<String>) -> Result<Json<Value>> {
     app.limits.take("unsubscribe", &client.ip, 60, 60)?;
     let out = read(&token)?; let mut tx = Tx::begin(&app.pool, Who::system(out.o, "system")).await?;
+    if let Some((s, a)) = &out.x { let name: Option<String> = sqlx::query_scalar("select d.name from dashboard_schedules s join dashboards d on d.id = s.dashboard_id where s.id = $1 and $2 = any(s.outside)").bind(s).bind(a).fetch_optional(&mut *tx.c).await?; return Ok(Json(json!({"email": hidden(a), "kind": null, "kind_label": null, "outside": true, "source": name}))); }
     let email: String = sqlx::query_scalar("select email from users where id = $1").bind(out.u).fetch_optional(&mut *tx.c).await?.ok_or_else(|| not_found("That link"))?;
     let source = out.s.as_ref().map(|(k, i)| (k.as_str(), *i));
     Ok(Json(json!({"email": hidden(&email), "kind": out.k, "kind_label": out.k.as_deref().and_then(kind).map(|k| k.label), "source": source_name(&mut tx, source).await?})))
@@ -303,6 +306,7 @@ async fn unsubscribe(axum::extract::State(app): axum::extract::State<App>, clien
     app.limits.take("unsubscribe", &client.ip, 60, 60)?;
     let out = read(&token)?; let b: How = serde_json::from_slice(&body).unwrap_or_default();
     let mut tx = Tx::begin(&app.pool, Who::system(out.o, "system")).await?;
+    if let Some((s, a)) = &out.x { crate::insight::schedules::leave(&mut tx, *s, a).await?; tx.commit().await?; return Ok(Json(json!({"stopped": "all"}))); }
     if super::member(&mut tx, out.u).await?.is_none() { return Err(not_found("That link")); }
     let done = match (b.what.as_deref(), &out.k, &out.s) {
         (Some("source"), _, Some((k, i))) => { notify::mute(&mut tx, out.u, k, *i).await?; "source" }

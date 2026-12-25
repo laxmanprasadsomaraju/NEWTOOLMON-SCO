@@ -95,7 +95,7 @@ pub async fn run_due(app: &App) -> Result<usize> {
             let result = match async { build(&app.cfg.mail_from, &to, &cc, &bcc, subject, body, body_html, stop, load(app, &files).await?) }.await { Ok(m) => smtp.send(m).await.map(|_| ()).map_err(|e| (e.is_permanent(), e.to_string())), Err(e) => Err((true, e.to_string())) };
             let mut c = Tx::all_orgs(&app.pool).await?;
             match result {
-                Ok(()) => { sent += 1; sqlx::query("update email_outbox set status = 'sent', sent_at = now(), error = null, body_text = case when $2 then '' else body_text end, body_html = case when $2 then null else body_html end where id = $1").bind(id).bind(sensitive).execute(&mut *c).await?; sqlx::query("delete from email_outbox where id = $1 and forget").bind(id).execute(&mut *c).await?; }
+                Ok(()) => { sent += 1; sqlx::query("update email_outbox set status = 'sent', sent_at = now(), error = null, body_text = case when $2 then '' else body_text end, body_html = case when $2 then null else body_html end where id = $1").bind(id).bind(sensitive).execute(&mut *c).await?; sqlx::query("delete from export_files e where e.id = any($1) and not exists (select 1 from email_outbox o where e.id = any(o.file_ids) and o.status = 'queued')").bind(&files).execute(&mut *c).await?; sqlx::query("delete from email_outbox where id = $1 and forget").bind(id).execute(&mut *c).await?; }
                 Err((permanent, e)) => { sqlx::query("update email_outbox set status = case when $2 then 'failed' else 'queued' end, error = $3, next_attempt_at = now() + make_interval(secs => $4) where id = $1").bind(id).bind(permanent || attempts >= MAX_ATTEMPTS).bind(e).bind(backoff(attempts)).execute(&mut *c).await?; }
             }
             c.commit().await?;
@@ -108,9 +108,9 @@ pub fn backoff(attempts: i32) -> f64 { 30.0 * 2f64.powi(attempts.clamp(1, 12) - 
 async fn load(app: &App, ids: &[Uuid]) -> anyhow::Result<Vec<(String, String, Vec<u8>)>> {
     if ids.is_empty() { return Ok(vec![]); }
     let mut c = Tx::all_orgs(&app.pool).await.map_err(|e| anyhow::anyhow!("{e}"))?;
-    let rows: Vec<(String, String, String)> = sqlx::query_as("select f.name, f.mime, f.storage_key from unnest($1::uuid[]) with ordinality x(id, n) join files f on f.id = x.id order by x.n").bind(ids).fetch_all(&mut *c).await?;
+    let rows: Vec<(String, String, Option<String>, Option<Vec<u8>>)> = sqlx::query_as("select coalesce(f.name, e.name), coalesce(f.mime, e.mime), f.storage_key, e.body from unnest($1::uuid[]) with ordinality x(id, n) left join files f on f.id = x.id left join export_files e on e.id = x.id where f.id is not null or e.id is not null order by x.n").bind(ids).fetch_all(&mut *c).await?;
     if rows.len() != ids.len() { anyhow::bail!("An attached file is gone"); }
-    let mut out = vec![]; for (name, mime, key) in rows { out.push((name, mime, tokio::fs::read(std::path::Path::new(&app.cfg.data_dir).join("files").join(key)).await?)); }
+    let mut out = vec![]; for (name, mime, key, body) in rows { let body = match (body, key) { (Some(b), _) => b, (None, Some(k)) => tokio::fs::read(std::path::Path::new(&app.cfg.data_dir).join("files").join(k)).await?, _ => anyhow::bail!("An attached file is gone") }; out.push((name, mime, body)); }
     Ok(out)
 }
 #[allow(clippy::too_many_arguments)]

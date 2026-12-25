@@ -68,6 +68,8 @@ pub static MAP: LazyLock<Vec<Table>> = LazyLock::new(|| { use Rows::*; vec![
     t("memberships", "Membership", Delete, "user_id:who role grants bundle_grants reach reach_companies:computed reach_projects:computed"),
     t("sessions", "Sign-ins", Delete, "token_hash:secret user_id:who method user_agent:own ip:own"),
     t("calendar_sources", "Connected calendars", Delete, "user_id:who provider name:own color address:secret host:own share emails:own enabled etag:secret modified read_at synced_at next_sync_at failures last_error"),
+    t("booking_links", "Booking links", Delete, "user_id:who token:secret name:own about:own place:own enabled minutes before_minutes after_minutes notice_minutes days_ahead hours"),
+    t("booked_meetings", "Meetings booked by link", Clear("name = 'Removed person', email = null, note = null"), "user_id:user token:secret title:text place:text name:own email:email note:own timezone cancelled_at"),
     t("calendar_events", "Events of connected calendars", Delete, "user_id:who key:secret title:own starts_at ends_at all_day start_date end_date location:own url:own organizer:own attendees:own answer free private"),
     t("time_rules", "Own rules for logging time", Delete, "user_id:who name:own match:own skip billable note:own enabled position"),
     t("time_answers", "Answers about conflicts in time", Delete, "user_id:who key date action reason:own"),

@@ -199,3 +199,6 @@ A guest's seat has a scope. `assigned` works out the visible items once per tran
 
 ## [2026-12-24] tabs | Side pages are the real pages
 A page beside another is the same component with its own address, not a frame or a special preview. `usePlace()` gives a page its own address and keys; reading `location` or listening on `window` without it breaks as soon as two pages are open. Breakpoints follow the width of the pane. Every new page is listed in `components/shell/routes.tsx`, and a test compares that list with the files.
+
+## [2026-12-24] booking | A public page works with its owner's rights
+A booking link reads what is taken as the system, so it is right even for an owner who can't see everything, and hands out starting times only. It writes the meeting and the contact as the owner, so it ends when they leave or lose access. The time stands on the meeting alone: moved or deleted anywhere, the visitor is told. Bookings for one owner wait for each other, so a time can't be given away twice.

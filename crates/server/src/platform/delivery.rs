@@ -24,7 +24,7 @@ pub const KINDS: &[Kind] = &[
     k("mention", "Mentions", "Someone writes @you", "now"), k("assigned", "Assignments", "You become responsible for something", "now"), k("comment_assigned", "Assigned comments", "A comment is handed to you", "now"),
     k("comment", "Comments", "New comments on what you follow", "off"), k("approval", "Approvals", "Someone needs your yes or no, or answered yours", "now"), k("automation", "Automations", "What automations and workflows tell you", "now"),
     k("alert", "Alerts", "Alerts you or a manager set up", "now"), k("document", "Invoices and documents", "Overdue invoices, new recurring documents", "off"), k("decision", "Client decisions", "A client accepts, declines or signs", "off"),
-    k("timesheet", "Timesheets", "Weeks submitted, approved or sent back", "off"), k("time_off", "Time off", "Requests and their answers", "off"), k("client_message", "Client messages", "A client writes in their portal", "off"), k("privacy", "Privacy requests", "Someone asks about their data", "off"),
+    k("booking", "Bookings", "Somebody books, moves or cancels a meeting on one of your booking links", "now"), k("timesheet", "Timesheets", "Weeks submitted, approved or sent back", "off"), k("time_off", "Time off", "Requests and their answers", "off"), k("client_message", "Client messages", "A client writes in their portal", "off"), k("privacy", "Privacy requests", "Someone asks about their data", "off"),
 ];
 fn kind(key: &str) -> Option<&'static Kind> { KINDS.iter().find(|k| k.key == key) }
 

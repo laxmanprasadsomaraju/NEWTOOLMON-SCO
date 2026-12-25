@@ -27,6 +27,8 @@ fn rows(v: &Value) -> &Vec<Value> { v["data"].as_array().unwrap() }
 fn kinds(v: &Value) -> Vec<&str> { v["issues"].as_array().unwrap().iter().map(|i| i["kind"].as_str().unwrap()).collect() }
 async fn quiet(t: &T) { t.put("/time/policy", json!({"settings": {"gaps": "off"}})).await; }
 
+async fn count(t: &T, q: &str) -> i64 { let mut tx = t.system().await; sqlx::query_scalar(q).fetch_one(&mut *tx.c).await.unwrap() }
+
 #[tokio::test]
 async fn a_connected_calendar_stays_private_and_up_to_date() {
     let t = boot().await; let m = t.member("mia", "member", &[]).await; let mon = monday(&t).await;
@@ -268,4 +270,39 @@ async fn a_time_everybody_can_make() {
     t.sql(&format!("insert into time_off (user_id, start_date, end_date, status, half_day) values ('{}', '{mon}', '{mon}', 'approved', true)", b.user)).await; assert!(starts(&a.get(&ask("")).await).is_empty()); let tue = mon + Days::new(1); let day = format!("/calendar/free?from={tue}&to={tue}"); assert!(!starts(&a.get(&day).await).is_empty()); t.post("/r/holidays", json!({"name": "Day", "date": tue})).await; assert!(starts(&a.get(&day).await).is_empty());
     // Nothing in the past, nobody from outside, and nobody from outside asking.
     a.fails(Method::GET, &format!("/calendar/free?from={}&to={}", mon - Days::new(60), mon - Days::new(59)), Value::Null, 422).await; a.fails(Method::GET, &format!("/calendar/free?user_ids={}", g.user), Value::Null, 422).await; g.fails(Method::GET, "/calendar/free", Value::Null, 403).await;
+}
+
+#[tokio::test]
+async fn a_client_books_moves_and_cancels() {
+    let t = boot().await; let (m, k) = (t.member("mia", "member", &[]).await, t.member("kai", "member", &[]).await); let mon = monday(&t).await + Days::new(21); let tue = mon + Days::new(1);
+    let hours = json!({"mon": [["09:00", "12:00"]], "tue": [["09:00", "10:00"]], "sat": [["10:00", "11:00"]]});
+    for bad in [json!({"name": " "}), json!({"name": "X", "minutes": 2}), json!({"name": "X", "hours": {"mon": [["12:00", "09:00"]]}}), json!({"name": "X", "hours": {"moon": []}}), json!({"name": "X", "hours": {"mon": []}})] { m.fails(Method::POST, "/calendar/booking-links", bad, 422).await; }
+    let l = m.post("/calendar/booking-links", json!({"name": "First call", "place": "https://call.example/mia", "minutes": 30, "before_minutes": 15, "after_minutes": 15, "days_ahead": 60, "hours": hours})).await; let token = l["url"].as_str().unwrap().rsplit('/').next().unwrap().to_string();
+    let path = format!("/public/booking/{token}"); let day = |d: NaiveDate| format!("{path}?from={d}&to={d}&timezone=UTC"); let mut anyone = t.fork(); anyone.cookie = Default::default();
+    let slots = |v: &Value| v["slots"].as_array().unwrap().iter().map(|s| s.as_str().unwrap()[11..16].to_string()).collect::<Vec<_>>();
+    assert_eq!(slots(&anyone.get(&day(mon)).await), ["09:00", "09:30", "10:00", "10:30", "11:00", "11:30"]);
+    // What fills the time stays secret; a quarter of an hour is kept free on both sides.
+    m.post("/r/activities", json!({"kind": "meeting", "subject": "Secret merger", "starts_at": at(mon, 10, 0), "ends_at": at(mon, 10, 30)})).await; let v = anyone.get(&day(mon)).await; assert_eq!(slots(&v), ["09:00", "11:00", "11:30"]); assert!(!v.to_string().contains("merger") && v["place"].is_null() && v["email"].is_null());
+    // Their own time zone: Monday nine o'clock in London is still Sunday in Honolulu.
+    let v = anyone.get(&format!("{path}?from={0}&to={0}&timezone=Pacific/Honolulu", mon - Days::new(1))).await; assert_eq!(slots(&v), ["09:00"]);
+    let co = t.post("/r/companies", json!({"name": "Bakery", "email": "hello@bakery.example"})).await; let fill = |s: DateTime<Utc>, e: &str| json!({"start": s, "name": "Rosa Klein", "email": e, "note": "About the oven", "timezone": "Europe/Berlin"});
+    anyone.fails(Method::POST, &path, fill(at(mon, 10, 0), "rosa@bakery.example"), 409).await; anyone.fails(Method::POST, &path, fill(at(mon, 9, 10), "rosa@bakery.example"), 409).await; anyone.fails(Method::POST, &path, fill(at(mon, 9, 0), "rosa"), 422).await;
+    // Two people want the same time at the same moment: one gets it.
+    let (x, y) = tokio::join!(anyone.req(Method::POST, &path, fill(at(mon, 11, 0), "rosa@bakery.example")), anyone.req(Method::POST, &path, fill(at(mon, 11, 0), "ben@bakery.example"))); let mut codes = [x.0.as_u16(), y.0.as_u16()]; codes.sort(); assert_eq!(codes, [201, 409]); let b = if x.0 == StatusCode::CREATED { x.1 } else { y.1 };
+    assert_eq!(slots(&anyone.get(&day(mon)).await), ["09:00"]); let own = format!("/public/booked/{}", b["token"].as_str().unwrap()); assert_eq!((b["status"].as_str(), b["place"].as_str()), (Some("booked"), Some("https://call.example/mia")));
+    let a = rows(&m.get("/r/activities?q=First").await)[0].clone(); assert_eq!(a["company_id"], co["id"]); assert!(a["contact_id"].is_string()); assert_eq!(a["owner_id"], json!(m.user)); let c = m.get(&format!("/r/contacts/{}", a["contact_id"].as_str().unwrap())).await; assert_eq!((c["name"].as_str(), c["company_id"].clone()), (Some("Rosa Klein"), co["id"].clone()));
+    let inbox = m.get("/notifications").await.to_string(); assert!(inbox.contains("Rosa Klein booked") && inbox.contains("About the oven")); let mails = |w: &'static str| format!("select count(*) from email_outbox where subject like '{w}%'"); assert_eq!(count(&t, &mails("Booked: First call with mia")).await, 1);
+    // Moving: its own time counts as free, the old one opens up again, and both sides hear of it.
+    let v = anyone.get(&format!("{own}?from={mon}&to={tue}&timezone=UTC")).await; assert_eq!(slots(&v), ["09:00", "11:00", "11:30", "09:00", "09:30"]);
+    anyone.fails(Method::POST, &format!("{own}/move"), json!({"start": at(mon, 10, 0)}), 409).await; let v = anyone.post(&format!("{own}/move"), json!({"start": at(tue, 9, 30)})).await; assert!(v["start"].as_str().unwrap().starts_with(&tue.to_string())); assert_eq!(slots(&anyone.get(&day(mon)).await), ["09:00", "11:00", "11:30"]);
+    assert_eq!(count(&t, &mails("New time:")).await, 1); m.patch(&format!("/r/activities/{}", id(&a["id"])), json!({"body": "Notes"})).await; assert_eq!(count(&t, &mails("New time:")).await, 1); m.patch(&format!("/r/activities/{}", id(&a["id"])), json!({"starts_at": at(tue, 9, 0), "ends_at": at(tue, 9, 30)})).await; assert_eq!(count(&t, &mails("New time:")).await, 2);
+    // Switched off: no page and no moving, but cancelling still works. Then it is over for good.
+    let link = format!("/calendar/booking-links/{}", id(&l["id"])); m.patch(&link, json!({"enabled": false})).await; anyone.fails(Method::GET, &path, Value::Null, 404).await; anyone.fails(Method::POST, &path, fill(at(mon, 9, 0), "a@b.example"), 404).await; let v = anyone.get(&own).await; assert_eq!((v["can_move"].as_bool(), v["can_cancel"].as_bool()), (Some(false), Some(true)));
+    let v = anyone.post(&format!("{own}/cancel"), json!({"reason": "Oven works"})).await; assert_eq!(v["status"], "cancelled"); anyone.fails(Method::POST, &format!("{own}/cancel"), json!({}), 409).await; assert!(m.get("/notifications").await.to_string().contains("Oven works")); assert_eq!(count(&t, &mails("Cancelled:")).await, 1); m.fails(Method::GET, &format!("/r/activities/{}", id(&a["id"])), Value::Null, 404).await;
+    // A known address becomes no second contact.
+    m.patch(&link, json!({"enabled": true})).await; anyone.post(&path, fill(at(mon, 9, 0), c["email"].as_str().unwrap())).await; assert_eq!(count(&t, "select count(*) from contacts where last_name = 'Klein'").await, 1);
+    // Somebody else's link is none of a colleague's business, guests have none, and a holiday or leaving closes it.
+    k.fails(Method::PATCH, &link, json!({"enabled": false}), 404).await; assert!(rows(&k.get("/calendar/booking-links").await).is_empty()); let g = t.member("gil", "guest", &[]).await; g.fails(Method::GET, "/calendar/booking-links", Value::Null, 403).await;
+    t.post("/r/holidays", json!({"name": "Day", "date": tue})).await; assert!(slots(&anyone.get(&day(tue)).await).is_empty()); t.sql(&format!("update memberships set active = false where user_id = '{}'", m.user)).await; anyone.fails(Method::GET, &path, Value::Null, 404).await;
+    for _ in 0..40 { let _ = anyone.req(Method::GET, "/public/booking/bk_guess", Value::Null).await; } anyone.fails(Method::GET, "/public/booking/bk_guess", Value::Null, 429).await;
 }

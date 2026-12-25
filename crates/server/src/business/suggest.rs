@@ -120,7 +120,7 @@ async fn matching(tx: &mut Tx, user: Uuid, found: &mut [Found]) -> Result<bool> 
     Ok(any)
 }
 /// Addresses at these say nothing about who somebody works for.
-const FREE: &[&str] = &["gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com", "msn.com", "yahoo.com", "icloud.com", "me.com", "mac.com", "aol.com", "proton.me", "protonmail.com", "gmx.de", "gmx.net", "web.de", "t-online.de", "group.calendar.google.com", "resource.calendar.google.com"];
+pub(super) const FREE: &[&str] = &["gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com", "msn.com", "yahoo.com", "icloud.com", "me.com", "mac.com", "aol.com", "proton.me", "protonmail.com", "gmx.de", "gmx.net", "web.de", "t-online.de", "group.calendar.google.com", "resource.calendar.google.com"];
 
 #[derive(Deserialize)] pub struct Range { pub from: Option<NaiveDate>, pub to: Option<NaiveDate> }
 impl Range {

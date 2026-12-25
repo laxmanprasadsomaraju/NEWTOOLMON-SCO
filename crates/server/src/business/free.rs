@@ -18,12 +18,12 @@ pub async fn workdays(tx: &mut Tx, user: Uuid, from: NaiveDate, to: NaiveDate) -
     // More than six hours have an hour's break in them, as the calendar shades them.
     Ok(days.into_iter().filter_map(|(d, h, s)| { let a = ical::local(tz, d.and_time(NaiveTime::parse_from_str(&s, "%H:%M").ok()?)); Some((d, (a, a + TimeDelta::minutes((h * 60.0).round() as i64 + if h > 6.0 { 60 } else { 0 })))) }).collect())
 }
-/// Everything that fills somebody's time: meetings, connected events that aren't marked free or declined, planned work, blocked hours.
-pub async fn taken(tx: &mut Tx, user: Uuid, a: DateTime<Utc>, z: DateTime<Utc>) -> Result<Vec<Span>> {
+/// Everything that fills somebody's time but the meeting `but`: meetings, connected events that aren't marked free or declined, planned work, blocked hours.
+pub async fn taken(tx: &mut Tx, user: Uuid, a: DateTime<Utc>, z: DateTime<Utc>, but: Option<Uuid>) -> Result<Vec<Span>> {
     let tz = rules::zone(tx, user).await?; let (otz, _) = crate::platform::local_day(tx).await?;
-    let mut l: Vec<Span> = sqlx::query_as("select starts_at, greatest(ends_at, starts_at + interval '30 minutes') from activities where deleted_at is null and kind in ('call','meeting','task') and (owner_id = $1 or $1 = any(attendee_ids)) and starts_at < $3 and greatest(ends_at, starts_at + interval '30 minutes') > $2
+    let mut l: Vec<Span> = sqlx::query_as("select starts_at, greatest(ends_at, starts_at + interval '30 minutes') from activities where deleted_at is null and id is distinct from $4 and kind in ('call','meeting','task') and (owner_id = $1 or $1 = any(attendee_ids)) and starts_at < $3 and greatest(ends_at, starts_at + interval '30 minutes') > $2
         union all select started_at, ended_at from time_entries where user_id = $1 and deleted_at is null and status = 'planned' and started_at < $3 and ended_at > $2
-        union all select e.starts_at, e.ends_at from calendar_events e join calendar_sources s on s.id = e.source_id and s.enabled and s.deleted_at is null where e.user_id = $1 and not e.all_day and not e.free and e.answer <> 'declined' and e.starts_at < $3 and e.ends_at > $2").bind(user).bind(a).bind(z).fetch_all(&mut *tx.c).await?;
+        union all select e.starts_at, e.ends_at from calendar_events e join calendar_sources s on s.id = e.source_id and s.enabled and s.deleted_at is null where e.user_id = $1 and not e.all_day and not e.free and e.answer <> 'declined' and e.starts_at < $3 and e.ends_at > $2").bind(user).bind(a).bind(z).bind(but).fetch_all(&mut *tx.c).await?;
     let (from, to) = ((a - TimeDelta::days(1)).date_naive(), (z + TimeDelta::days(1)).date_naive());
     let whole: Vec<(NaiveDate, NaiveDate)> = sqlx::query_as("select e.start_date, coalesce(e.end_date, e.start_date) from calendar_events e join calendar_sources s on s.id = e.source_id and s.enabled and s.deleted_at is null where e.user_id = $1 and e.all_day and not e.free and e.answer <> 'declined' and e.start_date <= $3 and coalesce(e.end_date, e.start_date) >= $2
         union all select start_date, end_date from time_off where user_id = $1 and deleted_at is null and status = 'approved' and start_date <= $3 and end_date >= $2
@@ -40,7 +40,7 @@ async fn together(tx: &mut Tx, users: &[Uuid], from: NaiveDate, to: NaiveDate) -
         // A day more on both sides: somebody else's Monday can begin on this one's Sunday.
         let own = slots::merged(workdays(tx, *u, from - Days::new(1), to + Days::new(1)).await?.into_iter().map(|d| d.1).collect());
         let base = match left { Some(l) => slots::both(&l, &own), None => own }; let (Some(a), Some(z)) = (base.first().map(|s| s.0), base.last().map(|s| s.1)) else { return Ok(vec![]) };
-        let busy = taken(tx, *u, a, z).await?; left = Some(slots::without(&base, &busy));
+        let busy = taken(tx, *u, a, z, None).await?; left = Some(slots::without(&base, &busy));
     }
     Ok(left.unwrap_or_default())
 }

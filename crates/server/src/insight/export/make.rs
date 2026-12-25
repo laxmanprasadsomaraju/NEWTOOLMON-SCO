@@ -24,9 +24,10 @@ pub fn file(s: &Sheet, m: &Made) -> Result<File> {
     let base: String = s.name.chars().map(|c| if c.is_alphanumeric() || " -_".contains(c) { c } else { ' ' }).collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ").chars().take(80).collect(); let base = format!("{} {}", if base.is_empty() { "Export" } else { &base }, s.today);
     let (bytes, mime, ext) = match m.format {
         Format::Pdf => (pdf(s, m)?, "application/pdf", "pdf"), Format::Xlsx => (xlsx(s).map_err(|e| Error::Internal(e.into()))?, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "xlsx"),
-        Format::Csv => { let mut l = sheets(s); if l.is_empty() { return bad("There are no figures here to put in a CSV"); } if s.single { (csv(&l.remove(0).1).into_bytes(), "text/csv; charset=utf-8", "csv") } else { let mut files: Vec<(String, Vec<u8>)> = l.iter().map(|(n, t)| (format!("{n}.csv"), csv(t).into_bytes())).collect(); files.push(("Filters.csv".into(), about(s).iter().map(|(k, v)| format!("{},{}\r\n", quote(&safe(k)), quote(&safe(v)))).collect::<String>().into_bytes())); (zipped(files)?, "application/zip", "zip") } }
+        Format::Csv => { let mut l = sheets(s); if l.is_empty() { return bad("There are no figures here to put in a CSV"); }
+        if s.single { (csv(&l.remove(0).1).into_bytes(), "text/csv; charset=utf-8", "csv") } else { let mut files: Vec<(String, Vec<u8>)> = l.iter().map(|(n, t)| (format!("{n}.csv"), csv(t).into_bytes())).collect(); files.push(("Filters.csv".into(), about(s).iter().map(|(k, v)| format!("{},{}\r\n", quote(&safe(k)), quote(&safe(v)))).collect::<String>().into_bytes())); (zipped(files)?, "application/zip", "zip") } }
         Format::Svg => (picture(s, m.dark).0.into_bytes(), "image/svg+xml", "svg"),
-        Format::Png => { let (svg, w, h) = picture(s, m.dark); let scale = (24_000_000.0 / (w * h)).sqrt().min(12_000.0 / h).min(2.0); (lib::png(&svg, scale as f32).map_err(wrong)?, "image/png", "png") }
+        Format::Png => { let (svg, w, h) = picture(s, m.dark); let scale = (24_000_000.0 / (w * h)).sqrt().min(12_000.0 / h).min(2.0); (lib::to_png(&svg, scale as f32).map_err(wrong)?, "image/png", "png") }
     };
     Ok(File { name: format!("{base}.{ext}"), mime, bytes })
 }
@@ -45,7 +46,9 @@ fn sheets(s: &Sheet) -> Vec<(String, Table)> {
         let cut = |n: usize| name.chars().take(n).collect::<String>().trim_end().to_string(); let mut full = cut(31); let mut i = 2; while !seen.insert(full.to_lowercase()) { full = format!("{} {i}", cut(27)); i += 1; } out.push((full, t)); }
     out
 }
-fn about(s: &Sheet) -> Vec<(String, String)> { let mut l = vec![("Name".to_string(), s.name.clone())]; if !s.about.is_empty() { l.push(("Description".into(), s.about.clone())); } l.push(("Date".into(), s.today.to_string())); if !s.by.is_empty() { l.push(("Made by".into(), s.by.clone())); } if !s.currency.is_empty() { l.push(("Currency".into(), s.currency.clone())); } if s.filters.is_empty() { l.push(("Filters".into(), "None".into())); } l.extend(s.filters.iter().map(|(k, v)| (format!("Filter: {k}"), v.clone())));
+fn about(s: &Sheet) -> Vec<(String, String)> { let mut l = vec![("Name".to_string(), s.name.clone())]; if !s.about.is_empty() { l.push(("Description".into(), s.about.clone())); } l.push(("Date".into(), s.today.to_string())); if !s.by.is_empty() { l.push(("Made by".into(), s.by.clone())); }
+if !s.currency.is_empty() { l.push(("Currency".into(), s.currency.clone())); }
+if s.filters.is_empty() { l.push(("Filters".into(), "None".into())); } l.extend(s.filters.iter().map(|(k, v)| (format!("Filter: {k}"), v.clone())));
     for p in &s.parts { for n in p.said.iter().chain(if let Content::Said(n) = &p.content { Some(n) } else { None }) { l.push((if p.title.is_empty() { "Widget".into() } else { p.title.clone() }, n.clone())); } } l }
 fn csv(t: &Table) -> String {
     let raw = |c: usize, v: &Value| match v { Value::Number(n) => n.to_string(), Value::String(x) if t.cols[c].numeric && x.parse::<f64>().is_ok() => x.clone(), v => safe(&t.text(c, v)) };
@@ -62,7 +65,9 @@ fn xlsx(s: &Sheet) -> std::result::Result<Vec<u8>, XlsxError> {
     let mut w = Workbook::new(); w.set_properties(&rust_xlsxwriter::DocProperties::new().set_title(&s.name).set_author(&s.by).set_company(&s.org)); let cut = |t: &str| t.chars().take(32_000).collect::<String>(); // a cell holds at most 32,767 characters
     let rule = |c: &str| u32::from_str_radix(c.trim_start_matches('#'), 16).map(Color::RGB).unwrap_or(Color::White);
     let write = |sh: &mut Worksheet, y: u32, x: u16, t: &Table, v: &Value, bold: bool, top: bool| -> std::result::Result<(), XlsxError> {
-        let c = &t.cols[x as usize]; let (mut f, by) = if c.numeric { excel(c, &t.currency) } else { (Cell::new(), 1.0) }; if bold { f = f.set_bold(); } if top { f = f.set_border_top(rust_xlsxwriter::FormatBorder::Thin); } if let Some((fill, ink)) = tint(t, x as usize, v) { f = f.set_background_color(rule(&fill)).set_font_color(rule(&ink)); }
+        let c = &t.cols[x as usize]; let (mut f, by) = if c.numeric { excel(c, &t.currency) } else { (Cell::new(), 1.0) }; if bold { f = f.set_bold(); }
+        if top { f = f.set_border_top(rust_xlsxwriter::FormatBorder::Thin); }
+        if let Some((fill, ink)) = tint(t, x as usize, v) { f = f.set_background_color(rule(&fill)).set_font_color(rule(&ink)); }
         let number = v.as_f64().or_else(|| c.numeric.then(|| v.as_str()?.parse().ok()).flatten());
         match (v, number) { (Value::Null, _) => { if top { sh.write_blank(y, x, &f)?; } } (_, Some(n)) if c.numeric => { sh.write_number_with_format(y, x, n / by, &f)?; } (Value::String(d), _) if c.format.as_deref() == Some("date") && d.len() >= 10 && let Ok(d) = ExcelDateTime::parse_from_str(&d[..10]) => { sh.write_datetime_with_format(y, x, &d, &f.set_num_format("yyyy-mm-dd").set_align(FormatAlign::Left))?; } (_, Some(n)) => { sh.write_number_with_format(y, x, n, &f)?; } _ => { sh.write_string_with_format(y, x, cut(&t.text(x as usize, v)), &f)?; } } Ok(())
     };
@@ -110,7 +115,8 @@ fn card(p: &Part, w: f64, h: f64, s: &Sheet) -> Made1 {
         Content::Figures(f) => {
             if let Some(svg) = drawn(f, (w - 16.0) / PX, left(&said) / PX, false, &mut said) { c.svg = Some(svg); c.alt = format!("{title}. {}", s.name); }
             else if let Some(t) = table(f) {
-                if !matches!(f.kind.as_str(), "table" | "pivot" | "list" | "goal" | "report") && !keystead_charts::draw::TABLES.contains(&f.kind.as_str()) { said.push("Shown as a table.".into()); } if let Some(n) = &t.note { said.push(n.clone()); }
+                if !matches!(f.kind.as_str(), "table" | "pivot" | "list" | "goal" | "report") && !keystead_charts::draw::TABLES.contains(&f.kind.as_str()) { said.push("Shown as a table.".into()); }
+                if let Some(n) = &t.note { said.push(n.clone()); }
                 let g = grid(&t); let letters: f64 = (0..g.columns.len()).map(|i| g.rows.iter().take(200).map(|r| r[i].0.chars().count()).max().unwrap_or(0).max(g.columns[i].0.chars().count()).min(24) as f64 * 0.56 + 1.15).sum(); let size = (w - 17.0) / letters.max(1.0);
                 // Small letters or many rows: over the whole width, and over as many pages as it needs.
                 if size < 6.0 || (g.rows.len() + 1 + g.foot.is_some() as usize) as f64 * size.min(8.5) * 2.1 > left(&said) { return Made1::Long(Block::Table { title, subtitle, grid: g, said }); } c.table = Some(g);
@@ -135,7 +141,8 @@ fn pdf(s: &Sheet, m: &Made) -> Result<Vec<u8>> {
     let flow = |l: &[(&Part, f64)], blocks: &mut Vec<Block>, long: &mut Vec<Block>| {
         let mut i = 0; while i < l.len() { let mut n = i; let mut sum = 0.0; while n < l.len() && (n == i || sum + l[n].1 <= 12.0) { sum += l[n].1; n += 1; } let k = if sum >= 6.0 { 12.0 / sum } else { 1.0 }; let h = l[i..n].iter().map(|p| tall(p.0.h)).fold(0.0, f64::max);
             let mut x = 0.0; let mut cards = vec![]; for (p, w) in &l[i..n] { let w = (rw + gap) * w * k / 12.0 - gap; match card(p, w, h, s) { Made1::Card(mut c) => { c.x = x; cards.push(*c); x += w + gap; } Made1::Long(b) => long.push(b) } }
-            if !cards.is_empty() { let short = cards.len() < n - i; if short { let sum: f64 = cards.iter().map(|c| c.w).sum(); let k = (rw - gap * (cards.len() - 1) as f64) / sum; if k > 1.0 && sum > rw * 0.3 { let kept: Vec<&(&Part, f64)> = l[i..n].iter().filter(|(p, w)| matches!(card(p, (rw + gap) * w / 12.0 - gap, h, s), Made1::Card(_))).collect(); let mut x = 0.0; let mut again = vec![]; if kept.len() == cards.len() { for ((p, _), c) in kept.iter().zip(&cards) { if let Made1::Card(mut n) = card(p, c.w * k, h, s) { n.x = x; x += c.w * k + gap; again.push(*n); } } } if again.len() == cards.len() { cards = again; } } } blocks.push(Block::Row { h, cards }); }
+            if !cards.is_empty() { let short = cards.len() < n - i; if short { let sum: f64 = cards.iter().map(|c| c.w).sum(); let k = (rw - gap * (cards.len() - 1) as f64) / sum; if k > 1.0 && sum > rw * 0.3 { let kept: Vec<&(&Part, f64)> = l[i..n].iter().filter(|(p, w)| matches!(card(p, (rw + gap) * w / 12.0 - gap, h, s), Made1::Card(_))).collect(); let mut x = 0.0; let mut again = vec![]; if kept.len() == cards.len() { for ((p, _), c) in kept.iter().zip(&cards) { if let Made1::Card(mut n) = card(p, c.w * k, h, s) { n.x = x; x += c.w * k + gap; again.push(*n); } } }
+            if again.len() == cards.len() { cards = again; } } } blocks.push(Block::Row { h, cards }); }
             blocks.append(long); i = n; }
     };
     if s.single { for p in &s.parts { match card(p, rw, (rw * 0.62).min(rh - 70.0), s) { Made1::Card(c) => blocks.push(Block::Row { h: c.h, cards: vec![*c] }), Made1::Long(b) => blocks.push(b) }

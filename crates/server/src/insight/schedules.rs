@@ -25,11 +25,19 @@ async fn list_h(ctx: Ctx, Path(id): Path<Uuid>) -> Result<Json<Value>> { let mut
 
 async fn sane(ctx: &Ctx, tx: &mut Tx, dash: Uuid, p: &mut Plan) -> Result<()> {
     ctx.may("exports")?; dashboards::need(tx, dash, "view").await?; if ctx.who.role == "guest" { return Err(Error::Forbidden("Guests can’t set up emails".into())); }
-    if !["day", "week", "month"].contains(&p.every.as_str()) { return field("every", "Choose day, week or month"); } if p.format.is_empty() { p.format = "pdf".into(); } if !["pdf", "xlsx"].contains(&p.format.as_str()) { return field("format", "Choose pdf or xlsx"); }
-    if !(0..=6).contains(&p.weekday.unwrap_or(1)) { return field("weekday", "0 is Sunday, 6 is Saturday"); } if !(1..=28).contains(&p.month_day.unwrap_or(1)) { return field("month_day", "Choose a day from 1 to 28, which every month has"); } if !(0..=23).contains(&p.hour.unwrap_or(7)) { return field("hour", "Choose an hour from 0 to 23"); }
-    if !(p.filters.is_null() || p.filters.is_object()) || p.filters.to_string().len() > 20_000 { return field("filters", "Send the filters as an object"); } if let Some(m) = p.filters.as_object_mut() { m.remove("cross"); } if p.note.as_ref().is_some_and(|n| n.chars().count() > 1000) { return field("note", "Keep the note under 1,000 characters"); }
+    if !["day", "week", "month"].contains(&p.every.as_str()) { return field("every", "Choose day, week or month"); }
+    if p.format.is_empty() { p.format = "pdf".into(); }
+    if !["pdf", "xlsx"].contains(&p.format.as_str()) { return field("format", "Choose pdf or xlsx"); }
+    if !(0..=6).contains(&p.weekday.unwrap_or(1)) { return field("weekday", "0 is Sunday, 6 is Saturday"); }
+    if !(1..=28).contains(&p.month_day.unwrap_or(1)) { return field("month_day", "Choose a day from 1 to 28, which every month has"); }
+    if !(0..=23).contains(&p.hour.unwrap_or(7)) { return field("hour", "Choose an hour from 0 to 23"); }
+    if !(p.filters.is_null() || p.filters.is_object()) || p.filters.to_string().len() > 20_000 { return field("filters", "Send the filters as an object"); }
+    if let Some(m) = p.filters.as_object_mut() { m.remove("cross"); }
+    if p.note.as_ref().is_some_and(|n| n.chars().count() > 1000) { return field("note", "Keep the note under 1,000 characters"); }
     p.recipients.sort(); p.recipients.dedup(); for a in &mut p.outside { *a = a.trim().to_lowercase(); } p.outside.sort(); p.outside.dedup(); p.outside.retain(|a| !a.is_empty());
-    if p.recipients.is_empty() && p.outside.is_empty() { return field("recipients", "Choose who gets it"); } if p.recipients.len() > 100 { return field("recipients", "Send it to at most 100 people"); } if p.outside.len() > 20 { return field("outside", "Send it to at most 20 addresses outside"); }
+    if p.recipients.is_empty() && p.outside.is_empty() { return field("recipients", "Choose who gets it"); }
+    if p.recipients.len() > 100 { return field("recipients", "Send it to at most 100 people"); }
+    if p.outside.len() > 20 { return field("outside", "Send it to at most 20 addresses outside"); }
     let known: i64 = sqlx::query_scalar("select count(*) from memberships where org_id = cur_org() and active and role <> 'guest' and user_id = any($1)").bind(&p.recipients).fetch_one(&mut *tx.c).await?; if known != p.recipients.len() as i64 { return field("recipients", "Everyone here must be in your team. Put other people’s addresses under `outside`"); }
     if !p.outside.is_empty() {
         ctx.may("links")?; if dashboards::level(tx, dash).await? != "share" { return Err(Error::Forbidden("Only people who may share this dashboard can send it outside the organisation".into())); }

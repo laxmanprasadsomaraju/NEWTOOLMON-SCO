@@ -3,7 +3,9 @@ use crate::{Brand, Error, Paper, Result, render::{Files, base, compile, words}};
 use serde_json::{Value, json};
 
 /// Figures already in words. `fill` and `ink` colour a cell a rule applies to.
-#[derive(Debug, Clone, Default)] pub struct Grid { pub columns: Vec<(String, bool)>, pub rows: Vec<Vec<(String, Option<(String, String)>)>>, /** 1 is the head of a level, 2 a row under it. */ pub kinds: Vec<u8>, pub foot: Option<Vec<String>> }
+/// Words, and the colours of the ground and the letters where a rule sets them.
+pub type Cell = (String, Option<(String, String)>);
+#[derive(Debug, Clone, Default)] pub struct Grid { pub columns: Vec<(String, bool)>, pub rows: Vec<Vec<Cell>>, /** 1 is the head of a level, 2 a row under it. */ pub kinds: Vec<u8>, pub foot: Option<Vec<String>> }
 /// Part of a row. Places and sizes in points, from the row's top left corner.
 #[derive(Debug, Clone, Default)] pub struct Card { pub x: f64, pub y: f64, pub w: f64, pub h: f64, pub title: String, pub subtitle: String, pub center: bool, pub frame: bool, pub svg: Option<String>, /** What the picture shows, for those who can't see it. */ pub alt: String, pub table: Option<Grid>, /** A rich text as the editor keeps it. */ pub words: Option<Value>, pub big: String, pub said: Vec<String> }
 #[derive(Debug, Clone)] pub enum Block { Row { h: f64, cards: Vec<Card> }, Table { title: String, subtitle: String, grid: Grid, said: Vec<String> }, Words { title: String, content: Value } }

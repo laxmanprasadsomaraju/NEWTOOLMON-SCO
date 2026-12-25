@@ -4,7 +4,7 @@ use resvg::{tiny_skia, usvg};
 use std::sync::Arc;
 
 /// Draws an SVG `scale` times its size as a PNG.
-pub fn png(svg: &str, scale: f32) -> Result<Vec<u8>> {
+pub fn to_png(svg: &str, scale: f32) -> Result<Vec<u8>> {
     let say = |e: String| Error::Render(e); let fonts = current(); let mut db = usvg::fontdb::Database::new();
     for f in &fonts.fonts { if f.index() == 0 { db.load_font_source(usvg::fontdb::Source::Binary(Arc::new(f.data().clone()))); } }
     let options = usvg::Options { fontdb: Arc::new(db), font_family: "Noto Sans".into(), resources_dir: None, image_href_resolver: usvg::ImageHrefResolver { resolve_data: Box::new(|_, _, _| None), resolve_string: Box::new(|_, _| None) }, ..Default::default() };

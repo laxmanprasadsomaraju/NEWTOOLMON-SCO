@@ -32,7 +32,8 @@ pub fn page(title: &str, facts: &str, width: f64, places: &[Place], dark: bool) 
         let mut y = 12.0; if !p.title.is_empty() { let l = short(&p.title, p.w - 24.0, 13.0); if p.center { s.bold(p.w / 2.0, 18.0, &l, 13.0, t.ink, At::Middle); } else { s.bold(12.0, 18.0, &l, 13.0, t.ink, At::Start); } y = 36.0; }
         let left = p.h - y - 12.0 - 15.0 * p.said.len() as f64;
         if let Some(d) = &p.picture { s.raw(&d.replacen("<svg ", &format!(r#"<svg x="12" y="{y}" "#), 1)); } else if let Some(g) = &p.table { s.within(12.0, y, |s| table(s, t, g, p.w - 24.0, left)); }
-        for (l, head) in &p.words { let size = if *head { 18.0 } else { 13.0 }; for l in wrapped(l, p.w - 24.0, size) { if y + size * 1.5 > p.h - 4.0 { break; } if *head { s.bold(12.0, y + size * 0.75, &l, size, t.ink, At::Start); } else { s.text(12.0, y + size * 0.75, &l, size, t.ink, At::Start); } y += size * 1.5; } }
+        for (l, head) in &p.words { let size = if *head { 18.0 } else { 13.0 }; for l in wrapped(l, p.w - 24.0, size) { if y + size * 1.5 > p.h - 4.0 { break; }
+        if *head { s.bold(12.0, y + size * 0.75, &l, size, t.ink, At::Start); } else { s.text(12.0, y + size * 0.75, &l, size, t.ink, At::Start); } y += size * 1.5; } }
         for (i, n) in p.said.iter().enumerate() { s.text(12.0, p.h - 12.0 - 15.0 * (p.said.len() - 1 - i) as f64, &short(n, p.w - 24.0, 11.0), 11.0, t.ink3, At::Start); }
     }); }
     (s.close(width, height, Some(t.surface)), height)

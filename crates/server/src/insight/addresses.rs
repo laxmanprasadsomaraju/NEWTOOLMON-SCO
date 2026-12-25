@@ -30,7 +30,9 @@ async fn find_h(ctx: Ctx, Path(name): Path<String>) -> Result<Json<Value>> {
 async fn set_h(ctx: Ctx, Json(b): Json<Set>) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?; let k = known(&b.object_type)?; platform::can_edit(&mut tx, k, b.object_id).await?;
     let name = b.name.map(|n| n.trim().to_lowercase()).filter(|n| !n.is_empty());
-    if let Some(n) = &name { let good = readable(n); if good.len() < 2 { return field("name", "Use at least two letters or digits"); } if *n != good { return field("name", &format!("Use small letters, digits and single dashes, such as {good}")); } if n.parse::<Uuid>().is_ok() { return field("name", "Choose a name people can read"); } }
+    if let Some(n) = &name { let good = readable(n); if good.len() < 2 { return field("name", "Use at least two letters or digits"); }
+    if *n != good { return field("name", &format!("Use small letters, digits and single dashes, such as {good}")); }
+    if n.parse::<Uuid>().is_ok() { return field("name", "Choose a name people can read"); } }
     sqlx::query("update addresses set current = false where object_type = $1 and object_id = $2 and current").bind(k).bind(b.object_id).execute(&mut *tx.c).await?;
     if let Some(n) = &name {
         // A name is free again once the page it led to is gone, or uses another one itself.

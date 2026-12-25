@@ -17,7 +17,8 @@ fn number(v: &Value) -> Option<f64> { v.as_f64().or_else(|| v.as_str().and_then(
 fn word(v: &Value) -> String { match v { Value::String(s) => s.clone(), Value::Null => String::new(), v => v.to_string() } }
 fn fits(f: &Value, v: &Value, text: &str, numeric: bool) -> bool {
     if let Some(l) = f["any"].as_array().filter(|l| !l.is_empty()) && !l.iter().any(|x| if x.is_null() { empty(v) } else { let x = word(x); !empty(v) && (x == text || x == word(v)) }) { return false; }
-    let (from, to) = (&f["from"], &f["to"]); if empty(from) && empty(to) { return true; } if empty(v) { return false; }
+    let (from, to) = (&f["from"], &f["to"]); if empty(from) && empty(to) { return true; }
+    if empty(v) { return false; }
     if numeric { let Some(n) = number(v) else { return false }; return number(from).is_none_or(|a| n >= a) && number(to).is_none_or(|z| n <= z); }
     // Periods and days compare as far as both are written: March 2026 lies within 1 March to 31 March.
     let s = word(v); let cut = |x: &Value| { let x = word(x); let n = x.len().min(s.len()); (s.get(..n).unwrap_or(&s).to_string(), x.get(..n).unwrap_or(&x).to_string()) }; (empty(from) || { let (a, b) = cut(from); a >= b }) && (empty(to) || { let (a, b) = cut(to); a <= b })

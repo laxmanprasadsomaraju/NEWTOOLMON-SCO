@@ -97,7 +97,8 @@ pub fn check_brands(v: &Value) -> Result<()> {
     let wrong = |m: String| Err(Error::Field { field: "brand_palettes".into(), message: m }); if v.is_null() { return Ok(()); } let Some(l) = v.as_array().filter(|l| l.len() <= 12) else { return wrong("Send a list of up to 12 palettes: [{key, name, colors}]".into()) }; let mut keys = std::collections::HashSet::new();
     for (i, p) in l.iter().enumerate() { let n = i + 1; let name = p["name"].as_str().unwrap_or_default().trim(); if name.is_empty() || name.chars().count() > 60 { return wrong(format!("Give palette {n} a name of up to 60 characters")); }
         if !p["key"].as_str().is_some_and(|k| brand_key(k) && keys.insert(k.to_string())) { return wrong(format!("Give “{name}” a key of its own, of small letters, digits and -")); }
-        if !p["colors"].as_array().is_some_and(|c| (1..=12).contains(&c.len()) && c.iter().all(hex)) { return wrong(format!("Give “{name}” 1 to 12 colours as #rrggbb")); } if p.as_object().is_some_and(|m| m.keys().any(|k| !matches!(k.as_str(), "key" | "name" | "colors"))) { return wrong(format!("“{name}” takes only key, name and colors")); } }
+        if !p["colors"].as_array().is_some_and(|c| (1..=12).contains(&c.len()) && c.iter().all(hex)) { return wrong(format!("Give “{name}” 1 to 12 colours as #rrggbb")); }
+        if p.as_object().is_some_and(|m| m.keys().any(|k| !matches!(k.as_str(), "key" | "name" | "colors"))) { return wrong(format!("“{name}” takes only key, name and colors")); } }
     Ok(())
 }
 pub async fn brands(tx: &mut Tx) -> Result<Value> { Ok(sqlx::query_scalar::<_, Option<Value>>("select settings->'brand_palettes' from orgs where id = cur_org()").fetch_optional(&mut *tx.c).await?.flatten().unwrap_or(Value::Null)) }

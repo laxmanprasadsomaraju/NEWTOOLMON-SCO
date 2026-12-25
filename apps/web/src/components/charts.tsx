@@ -13,7 +13,7 @@ export const Page = createContext<PageLook>({})
 export const useDark = () => useTheme().resolvedTheme === 'dark'
 export const useSeries = () => { useBrands(); const dark = useDark(), page = useContext(Page); return paletteOf(page, dark) }
 /** Makes the organisation's own palettes known by their name. */
-export function useBrands() { const l = useMe().data?.org.settings.brand_palettes as Brand[] | undefined; setBrands(l); return l ?? [] }
+export function useBrands() { const l = useMe().data?.org?.settings?.brand_palettes as Brand[] | undefined; setBrands(l); return l ?? [] }
 /** Everything a picture needs to follow a look: the colours, what a value gets, and how figures are written. */
 export function useLook(own?: Look, byGroup = false) { useBrands(); const dark = useDark(), page = useContext(Page), look = under(page, own); return { look, dark, pal: seats(look, dark), paint: painter(look, page, dark, byGroup), fmt: useFormat(look.number) } }
 export type Fmt = 'number' | 'money' | 'percent' | 'hours' | 'minutes' | 'text' | 'date'

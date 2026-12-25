@@ -32,12 +32,16 @@ async fn parts_h(ctx: Ctx, Path(id): Path<Uuid>, Json(b): Json<Parts>) -> Result
         let mut n = full["widgets"].as_array().into_iter().flatten().find(|x| x["id"] == at).cloned().unwrap_or_else(|| w.clone()); let kind = c["type"].as_str().filter(|t| *t != w["type"]);
         for (k, v) in c.as_object().into_iter().flatten() { if k == "settings" { n["settings"] = settings(&n["settings"], v); } else if k == "filters" { let mut f = n["filters"].clone(); over(&mut f, v); n["filters"] = f; } else { n[k] = v.clone(); } }
         // Another kind of widget takes other settings; those it can't use would only be refused.
-        if let Some(t) = kind { dashboards::fitting(t, &mut n["settings"]); } if n["filters"].is_null() { n.as_object_mut().unwrap().remove("filters"); } spec["widgets"].as_array_mut().unwrap().push(n);
+        if let Some(t) = kind { dashboards::fitting(t, &mut n["settings"]); }
+        if n["filters"].is_null() { n.as_object_mut().unwrap().remove("filters"); } spec["widgets"].as_array_mut().unwrap().push(n);
     }
     let changes = b.change.len(); spec["widgets"].as_array_mut().unwrap().extend(b.add.iter().cloned().map(|mut w| { if let Some(m) = w.as_object_mut() { m.remove("id"); } w }));
-    if now.len() + b.add.len() > 60 + b.remove.len() { return field("add", "Use at most 60 widgets on one dashboard"); } if let Some(r) = b.remove.iter().find(|r| known(&r.to_string()).is_none()) { return field("remove", format!("There is no widget `{r}` here. There are {}", listed())); } if b.remove.iter().any(|r| ids.contains(&r.to_string().as_str())) { return field("remove", "A widget can be changed or removed, not both"); }
+    if now.len() + b.add.len() > 60 + b.remove.len() { return field("add", "Use at most 60 widgets on one dashboard"); }
+    if let Some(r) = b.remove.iter().find(|r| known(&r.to_string()).is_none()) { return field("remove", format!("There is no widget `{r}` here. There are {}", listed())); }
+    if b.remove.iter().any(|r| ids.contains(&r.to_string().as_str())) { return field("remove", "A widget can be changed or removed, not both"); }
     let c = dashboards::check(&mut tx, &spec).await?; dashboards::refuse_as(&c.problems, |at| match at.strip_prefix("widgets[").and_then(|r| r.split_once(']')) { Some((n, rest)) => { let n: usize = n.parse().unwrap_or_default(); if n < changes { format!("change[{n}]{rest}") } else { format!("add[{}]{rest}", n - changes) } } None => at.to_string() })?;
-    let mut head = Map::new(); if let Some(n) = b.name { head.insert("name".into(), n.into()); } if !b.description.is_null() { head.insert("description".into(), b.description); }
+    let mut head = Map::new(); if let Some(n) = b.name { head.insert("name".into(), n.into()); }
+    if !b.description.is_null() { head.insert("description".into(), b.description); }
     let mut set = d["settings"].clone(); if !set.is_object() { set = json!({}); } for (given, key) in [(&b.filters, "controls"), (&b.start_with, "filters"), (&b.look, "look"), (&b.refresh, "refresh"), (&b.icon, "icon")] { if !given.is_null() { set[key] = c.head["settings"][key].clone(); } } if set != d["settings"] { head.insert("settings".into(), set); }
     if !head.is_empty() { crud::update(&mut tx, crud::resource("dashboards")?, id, Value::Object(head)).await?; }
     let r = crud::resource("widgets")?; for i in &b.remove { crud::delete(&mut tx, r, *i).await?; }

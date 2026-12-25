@@ -25,7 +25,8 @@ pub struct Ask {
     /** As on the page: what the person sees now. Left out: what it opens with. */ pub filters: Value, /** Only these widgets of a dashboard. */ pub widgets: Vec<Uuid>,
     pub format: String, pub paper: String, pub orientation: String, pub theme: String, /** file, link or base64. */ #[serde(rename = "as")] pub how: String,
 }
-fn one<'a>(name: &str, v: &'a str, of: &[&'a str]) -> Result<&'a str> { if v.is_empty() { return Ok(of[0]); } if of.contains(&v) { Ok(v) } else { Err(Error::Field { field: name.into(), message: format!("Choose one of {}", of.join(", ")) }) } }
+fn one<'a>(name: &str, v: &'a str, of: &[&'a str]) -> Result<&'a str> { if v.is_empty() { return Ok(of[0]); }
+if of.contains(&v) { Ok(v) } else { Err(Error::Field { field: name.into(), message: format!("Choose one of {}", of.join(", ")) }) } }
 
 async fn export_h(ctx: Ctx, Json(b): Json<Ask>) -> Result<Response> {
     ctx.may("exports")?; let how = one("as", &b.how, &["file", "link", "base64"])?.to_string(); let made = options(&b)?;
@@ -81,14 +82,16 @@ pub async fn gather(tx: &mut Tx, b: &Ask) -> Result<Sheet> {
         }
         "report" => { let r = crud::fetch(tx, crud::resource("saved_reports")?, id()?).await?; controls = dashboards::usual(); filters = if b.filters.is_object() { b.filters.clone() } else { r["settings"]["filters"].clone() }; s.name = text(&r["name"]); s.about = text(&r["description"]); s.path = format!("/reports/saved/{}", id()?); s.single = true; list = vec![json!({"type": r["type"], "title": r["name"], "settings": r["settings"], "x": 0, "y": 0, "w": 12, "h": 6})]; }
         "draft" => {
-            if dashboards::kind(&b.kind).is_none() { return field("type", "Send the widget type, one of those describe_dashboards lists"); } if !b.settings.is_object() || b.settings.to_string().len() > 60_000 { return field("settings", "Send the settings as an object of up to 60,000 characters"); }
+            if dashboards::kind(&b.kind).is_none() { return field("type", "Send the widget type, one of those describe_dashboards lists"); }
+            if !b.settings.is_object() || b.settings.to_string().len() > 60_000 { return field("settings", "Send the settings as an object of up to 60,000 characters"); }
             super::look::must("settings.look", &b.settings["look"], super::look::LOOK)?; controls = dashboards::usual(); filters = if b.filters.is_object() { b.filters.clone() } else { b.settings["filters"].clone() }; s.name = Some(b.name.trim().chars().take(200).collect::<String>()).filter(|n| !n.is_empty()).unwrap_or_else(|| "Report".into()); s.single = true;
             list = vec![json!({"type": b.kind, "title": s.name, "settings": b.settings, "x": 0, "y": 0, "w": 12, "h": 6})];
         }
         _ => return field("what", "Choose dashboard, report or draft"),
     }
     let brands = super::look::brands(tx).await?; super::look::with_brand(&mut s.look, &brands);
-    if list.is_empty() { return bad("There is nothing on this dashboard yet, so there is nothing to export"); } if list.len() > 200 { return bad("Export at most 200 widgets at once. Name the ones you need in `widgets`"); }
+    if list.is_empty() { return bad("There is nothing on this dashboard yet, so there is nothing to export"); }
+    if list.len() > 200 { return bad("Export at most 200 widgets at once. Name the ones you need in `widgets`"); }
     if let Some(w) = super::look::views("filters.tables", &filters["tables"]).into_iter().next() { return field("filters", format!("{}: {}", w.at, if w.message.is_empty() { format!("Choose from {}", w.from.join(", ")) } else { w.message })); }
     dashboards::by_key(&mut filters, &controls); s.filters = in_words(tx, &filters, &controls, &o).await?;
     for mut w in list { super::look::with_brand(&mut w["settings"]["look"], &brands); s.parts.push(part(tx, &w, &filters, &controls, &s).await?); }

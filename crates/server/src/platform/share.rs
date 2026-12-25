@@ -40,7 +40,8 @@ async fn create(ctx: Ctx, Json(b): Json<NewLink>) -> Result<(StatusCode, Json<Va
     if b.expires_at.is_some_and(|t| t <= Utc::now()) { return field("expires_at", "Pick a time in the future"); }
     let password = b.password.filter(|p| !p.is_empty());
     if password.as_ref().is_some_and(|p| p.chars().count() < 4 || p.len() > 256) { return field("password", "Use 4 characters or more"); }
-    if !b.embed.is_empty() && !matches!(b.object_type.as_str(), "dashboard" | "saved_report") { return field("embed", "Only dashboards and reports can be shown inside other websites"); } if b.embed.len() > 20 { return field("embed", "Name at most 20 websites"); }
+    if !b.embed.is_empty() && !matches!(b.object_type.as_str(), "dashboard" | "saved_report") { return field("embed", "Only dashboards and reports can be shown inside other websites"); }
+    if b.embed.len() > 20 { return field("embed", "Name at most 20 websites"); }
     let mut embed = vec![]; for s in &b.embed { match site(s) { Some(x) => if !embed.contains(&x) { embed.push(x) }, None => return field("embed", &format!("“{}” isn’t a website. Write it like https://www.example.com", s.trim())) } }
     let name = crate::insight::addresses::readable(b.name.as_deref().unwrap_or_default());
     let mut tx = ctx.tx().await?;

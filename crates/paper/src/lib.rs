@@ -26,7 +26,7 @@ pub use image::image_info;
 pub use labels::label;
 pub use office::{bill_html, bill_word};
 pub use pdf::{inspect, merge};
-pub use picture::png;
+pub use picture::to_png;
 pub use report::{Block, Card, Grid, Report, report};
 pub use render::{bill, certificate, render};
 pub use seal::{Prepared, finish, prepare, seal};

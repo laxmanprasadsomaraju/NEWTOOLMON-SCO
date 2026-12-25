@@ -42,12 +42,17 @@ fn parts(a: &Value, b: &Value) -> Vec<&'static str> {
 }
 /// What is different, in words, and whether it is only where things stand.
 fn said(a: &Value, b: &Value) -> (Vec<String>, bool) {
-    let mut out = vec![]; if a["name"] != b["name"] { out.push(format!("Renamed from “{}” to “{}”", a["name"].as_str().unwrap_or_default(), b["name"].as_str().unwrap_or_default())); } if a["description"].as_str().unwrap_or_default() != b["description"].as_str().unwrap_or_default() { out.push("Changed the description".into()); }
+    let mut out = vec![]; if a["name"] != b["name"] { out.push(format!("Renamed from “{}” to “{}”", a["name"].as_str().unwrap_or_default(), b["name"].as_str().unwrap_or_default())); }
+    if a["description"].as_str().unwrap_or_default() != b["description"].as_str().unwrap_or_default() { out.push("Changed the description".into()); }
     if a["type"] != b["type"] { out.push(format!("Shown as {} instead of {}", b["type"].as_str().unwrap_or_default().replace('_', " "), a["type"].as_str().unwrap_or_default().replace('_', " "))); } let p = parts(&a["settings"], &b["settings"]); if !p.is_empty() { out.push(format!("Changed {}", p.join(", "))); }
     let by = |v: &Value| -> BTreeMap<String, Value> { v["widgets"].as_array().into_iter().flatten().map(|w| (w["id"].as_str().unwrap_or_default().to_string(), w.clone())).collect() }; let (old, new) = (by(a), by(b)); let mut moved = 0;
-    for (k, w) in &new { match old.get(k) { None => out.push(format!("Added {}", title(w))), Some(o) => { let mut what = parts(&o["settings"], &w["settings"]); if o["type"] != w["type"] { what.insert(0, "kind"); } if o["title"] != w["title"] { what.insert(0, "title"); } if !what.is_empty() { out.push(format!("Changed {}: {}", title(w), what.join(", "))); } if ["x", "y", "w", "h"].iter().any(|k| o[k] != w[k]) { moved += 1; } } } }
+    for (k, w) in &new { match old.get(k) { None => out.push(format!("Added {}", title(w))), Some(o) => { let mut what = parts(&o["settings"], &w["settings"]); if o["type"] != w["type"] { what.insert(0, "kind"); }
+    if o["title"] != w["title"] { what.insert(0, "title"); }
+    if !what.is_empty() { out.push(format!("Changed {}: {}", title(w), what.join(", "))); }
+    if ["x", "y", "w", "h"].iter().any(|k| o[k] != w[k]) { moved += 1; } } } }
     for (k, w) in &old { if !new.contains_key(k) { out.push(format!("Removed {}", title(w))); } }
-    let only = out.is_empty() && moved > 0; if moved > 0 { out.push(if moved == 1 { "Moved or resized one widget".into() } else { format!("Moved or resized {moved} widgets") }); } if out.len() > 12 { let n = out.len() - 12; out.truncate(12); out.push(format!("and {n} more")); } (out, only)
+    let only = out.is_empty() && moved > 0; if moved > 0 { out.push(if moved == 1 { "Moved or resized one widget".into() } else { format!("Moved or resized {moved} widgets") }); }
+    if out.len() > 12 { let n = out.len() - 12; out.truncate(12); out.push(format!("and {n} more")); } (out, only)
 }
 
 /// History shows what was taken out again, so it is for people who may change the page.

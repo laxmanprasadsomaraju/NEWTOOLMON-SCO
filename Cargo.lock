@@ -3059,6 +3059,7 @@ dependencies = [
  "typst-pdf",
  "url",
  "x509-parser",
+ "zip",
 ]
 
 [[package]]

@@ -1,6 +1,6 @@
 //! The business side: finance documents, time, planning, retainers and reports.
 //! CRUD rules for these resources are dispatched from here; each arm calls the module that owns them.
-pub mod actions; pub mod billing; pub mod convert; pub mod crm; pub mod documents; pub mod expenses; pub mod financials; pub mod jobs; pub mod kickoff; pub mod lines; pub mod payments; pub mod people;
+pub mod actions; pub mod billing; pub mod convert; pub mod crm; pub mod designs; pub mod documents; pub mod expenses; pub mod financials; pub mod jobs; pub mod kickoff; pub mod lines; pub mod payments; pub mod people;
 pub mod planner; pub mod rates; pub mod recur; pub mod recurring; pub mod reports; pub mod retainers; pub mod time; pub mod timesheets; pub mod util;
 use crate::{ctx::{App, Tx}, error::Result};
 use axum::Router;
@@ -10,7 +10,7 @@ use util::Body;
 use uuid::Uuid;
 
 pub fn routes() -> Router<App> {
-    Router::new().merge(actions::routes()).merge(convert::routes()).merge(kickoff::routes()).merge(billing::routes()).merge(financials::routes()).merge(time::routes()).merge(timesheets::routes())
+    Router::new().merge(actions::routes()).merge(convert::routes()).merge(kickoff::routes()).merge(designs::routes()).merge(billing::routes()).merge(financials::routes()).merge(time::routes()).merge(timesheets::routes())
         .merge(planner::routes()).merge(people::routes()).merge(retainers::routes()).merge(reports::routes())
 }
 
@@ -18,6 +18,7 @@ pub async fn before_write(tx: &mut Tx, r: &Resource, b: &mut Body, old: Option<&
     match r.key {
         "documents" => documents::before_write(tx, b, old).await,
         "document_lines" => lines::before_write(tx, b, old).await,
+        "document_designs" => designs::before_write(tx, b).await,
         "payments" => payments::before_write(tx, b, old).await,
         "expenses" => expenses::before_write(tx, b, old).await,
         "time_entries" => time::before_write(tx, b, old).await,
@@ -48,7 +49,7 @@ pub async fn after_write(tx: &mut Tx, r: &Resource, id: Uuid, old: Option<&Value
         "document_lines" => lines::after_write(tx, id).await,
         "payments" => payments::after_write(tx, id).await,
         "time_entries" if restored => time::restored(tx, id).await,
-        "rate_cards" | "taxes" | "pipelines" => rates::single_default(tx, r.key, id).await,
+        "rate_cards" | "taxes" | "pipelines" | "document_designs" => rates::single_default(tx, r.key, id).await,
         "exchange_rates" => crm::revalue(tx, id).await,
         "retainers" => retainers::after_write(tx, id).await,
         _ => Ok(()),

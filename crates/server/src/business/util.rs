@@ -79,12 +79,6 @@ pub async fn system_update(tx: &mut Tx, resource: &str, row: Uuid, values: Value
 pub async fn notify(tx: &mut Tx, user: Uuid, kind: &str, title: &str, body: Option<&str>, (object_type, object_id): (&str, Uuid), url: &str) -> Result<()> {
     crate::platform::notify::notify_at(tx, &[user], crate::platform::notify::Notice { kind, title, body, object_type, object_id }, Some(url)).await.map(|_| ())
 }
-pub async fn email(tx: &mut Tx, to: &str, subject: &str, body: &str, related: (&str, Uuid)) -> Result<()> {
-    if !crate::auth::valid_email(to) { return field("to", "Enter a valid email address"); }
-    use crate::platform::mail::{Mail, Purpose, store};
-    store(tx, &Mail { to, related: Some(related), purpose: Purpose::Transactional, ..Default::default() }, &subject.replace(['\r', '\n'], " "), body, None).await?;
-    Ok(())
-}
 
 #[cfg(test)]
 mod tests {

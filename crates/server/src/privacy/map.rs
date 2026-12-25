@@ -132,7 +132,8 @@ pub static MAP: LazyLock<Vec<Table>> = LazyLock::new(|| { use Rows::*; vec![
     t("rates", "Rates", Scrub, "user_id:user"),
     t("budget_targets", "Targets", Scrub, "scope user_id:user metric"),
     // ── money ──
-    t("documents", "Quotes, invoices and other financial documents", Scrub, "kind number title:text status contact_id:contact currency intro:text terms:text reference:text owner_id:user approved_by:user accepted_by_name:text kept_contact:text kept_company:json"),
+    t("documents", "Quotes, invoices and other financial documents", Scrub, "kind number title:text status contact_id:contact currency intro:text terms:text reference:text owner_id:user approved_by:user accepted_by_name:text kept_contact:text kept_company:json kept_design:json"),
+    t("document_designs", "Document designs", Scrub, "name:text description:text kinds settings:json before:json after:json email_subject:text email_message:text reminder_subject:text reminder_message:text"),
     t("document_lines", "Document lines", Scrub, "section:text name:text description:text unit"),
     t("payments", "Payments", Scrub, "method reference:text"),
     t("expenses", "Expenses", Clear("note = null"), "name:text user_id:who currency category status note:own"),
@@ -176,7 +177,7 @@ pub static MAP: LazyLock<Vec<Table>> = LazyLock::new(|| { use Rows::*; vec![
     // ── machinery ──
     t("orgs", "Organisation settings", Scrub, "name slug base_currency timezone settings:json default_reach"),
     t("events", "Activity log", Scrub, "actor_id:user source verb object_type title:text data:json"),
-    t("email_outbox", "Sent and waiting email", Delete, "to_email:email subject:text body_text:text body_html:text status error:text related_type purpose unsubscribe:secret"),
+    t("email_outbox", "Sent and waiting email", Delete, "to_email:email cc:texts bcc:texts file_ids subject:text body_text:text body_html:text status error:text related_type purpose unsubscribe:secret"),
     t("automations", "Automations", Scrub, "name:text description:text trigger:json conditions:json actions:json last_error:text run_as:user state:json hook_hash:secret kind folder:text flow:json triggers:json draft:json settings:json"),
     t("automation_versions", "Workflow versions", Scrub, "triggers:json conditions:json flow:json settings:json note:text published_by:user"),
     t("automation_runs", "Automation runs", Scrub, "dedupe_key status detail:json object_type title:text state:json wait_for:json error:text"),

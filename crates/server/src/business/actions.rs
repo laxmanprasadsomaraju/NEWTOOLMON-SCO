@@ -62,24 +62,39 @@ async fn full_h(ctx: Ctx, Path(id): Path<Uuid>) -> Result<Json<Value>> { let mut
 // ───────────── sending ─────────────
 
 #[derive(Default, Deserialize)] #[serde(default)]
-struct Send { to: Option<String>, message: Option<String>, subject: Option<String>, share_url: Option<String>, /** Marks it sent without emailing anyone. */ silent: bool }
+struct Send {
+    to: Option<String>, cc: Vec<String>, bcc: Vec<String>, message: Option<String>, subject: Option<String>, share_url: Option<String>,
+    /// The message goes out as written, without the total and due date added below it.
+    exact: bool,
+    /// Files to send along: pdf, docx or html. A PDF unless something else is asked for.
+    attach: Option<Vec<super::designs::Format>>,
+    /** Marks it sent without emailing anyone. */ silent: bool,
+}
 
 async fn recipient(tx: &mut Tx, d: &Doc, given: Option<&str>) -> Result<Option<String>> {
     if let Some(t) = given.map(str::trim).filter(|t| !t.is_empty()) { return Ok(Some(t.into())); }
     Ok(sqlx::query_scalar("select coalesce((select nullif(email, '') from contacts where id = $1), (select nullif(email, '') from companies where id = $2))").bind(d.contact_id).bind(d.company_id).fetch_one(&mut *tx.c).await?)
 }
-async fn letter(tx: &mut Tx, d: &Doc, s: &Send, to: &str, reminder: bool) -> Result<()> {
+async fn letter(tx: &mut Tx, app: Option<&App>, d: &Doc, s: &Send, to: &str, reminder: bool) -> Result<()> {
     if s.share_url.as_ref().is_some_and(|u| !u.starts_with(&crate::platform::mail::absolute("/"))) { return field("share_url", "The link must point to this workspace"); }
-    let from = org(tx).await?.name;
-    let (what, name) = (noun(&d.kind), d.name());
-    let given = |s: &Option<String>| s.clone().filter(|m| !m.trim().is_empty());
-    let subject = given(&s.subject).unwrap_or_else(|| format!("{}{}{} {name} from {from}", if reminder { "Reminder: " } else { "" }, what[..1].to_uppercase(), &what[1..]));
-    let mut body = given(&s.message).unwrap_or_else(|| if reminder { format!("This is a reminder that {what} {name} has not been settled yet.") } else { format!("Please find {what} {name} from {from}.") });
-    body += &format!("\n\nTotal: {} {}", d.total, d.currency);
-    if reminder { body += &format!("\nOutstanding: {} {}", d.balance, d.currency); }
-    if let Some(due) = d.due_date.filter(|_| d.kind.ends_with("invoice")) { body += &format!("\nDue: {due}"); }
-    if let Some(u) = &s.share_url { body += &format!("\n\nView it online: {u}"); }
-    email(tx, to, &subject, &body, ("document", d.id)).await
+    if !crate::auth::valid_email(to) { return field("to", "Enter a valid email address"); }
+    let clean = |v: &[String]| v.iter().map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect::<Vec<_>>(); let (cc, bcc) = (clean(&s.cc), clean(&s.bcc));
+    for (k, v) in [("cc", &cc), ("bcc", &bcc)] { if v.len() > 20 { return field(k, "Up to 20 addresses fit here"); } if let Some(x) = v.iter().find(|x| !crate::auth::valid_email(x)) { return field(k, format!("{x} isn't a valid email address")); } }
+    let from = org(tx).await?.name; let (what, name) = (noun(&d.kind), d.name());
+    let given = |s: &Option<String>| s.clone().filter(|m| !m.trim().is_empty()); let ready = super::designs::letter(tx, d, reminder).await?;
+    let subject = given(&s.subject).or_else(|| ready.as_ref().map(|r| r.subject.clone())).unwrap_or_else(|| format!("{}{}{} {name} from {from}", if reminder { "Reminder: " } else { "" }, what[..1].to_uppercase(), &what[1..]));
+    let own = given(&s.message); let exact = s.exact || (own.is_none() && ready.is_some());
+    let mut body = own.or_else(|| ready.map(|r| r.message)).unwrap_or_else(|| if reminder { format!("This is a reminder that {what} {name} has not been settled yet.") } else { format!("Please find {what} {name} from {from}.") });
+    if !exact {
+        body += &format!("\n\nTotal: {} {}", d.total, d.currency);
+        if reminder { body += &format!("\nOutstanding: {} {}", d.balance, d.currency); }
+        if let Some(due) = d.due_date.filter(|_| d.kind.ends_with("invoice")) { body += &format!("\nDue: {due}"); }
+    }
+    let mut files = vec![];
+    if let Some(app) = app { let mut formats = s.attach.clone().unwrap_or_else(|| vec![super::designs::Format::Pdf]); formats.dedup(); for f in formats.into_iter().take(3) { files.push(super::designs::attach(tx, app, d, f).await?); } }
+    let button = s.share_url.as_deref().map(|u| ("View it online", u));
+    crate::platform::mail::queue(tx, crate::platform::mail::Mail { to, subject: &subject, heading: &subject, body: &body, button, related: Some(("document", d.id)), purpose: crate::platform::mail::Purpose::Transactional, cc: &cc, bcc: &bcc, files: &files, ..Default::default() }).await?;
+    Ok(())
 }
 async fn send_h(ctx: Ctx, Path(id): Path<Uuid>, Maybe(s): Maybe<Send>) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?; tx.who.need(Module::Finance, Access::Write)?;
@@ -87,26 +102,26 @@ async fn send_h(ctx: Ctx, Path(id): Path<Uuid>, Maybe(s): Maybe<Send>) -> Result
     if !matches!(load(&mut tx, id).await?.status.as_str(), "sent" | "viewed" | "overdue" | "partially_paid") { set(&mut tx, id, "sent").await?; }
     let d = load(&mut tx, id).await?;
     let to = if s.silent { None } else { recipient(&mut tx, &d, s.to.as_deref()).await? };
-    if let Some(to) = &to { letter(&mut tx, &d, &s, to, false).await?; }
+    if let Some(to) = &to { letter(&mut tx, Some(&ctx.app), &d, &s, to, false).await?; }
     let mut v = crud::fetch(&mut tx, docs()?, id).await?; v["emailed_to"] = json!(to);
     tx.commit().await?; Ok(Json(v))
 }
 /// A reminder a workflow sends, by the same rules as the button. Returns the address.
-pub async fn remind(tx: &mut Tx, id: Uuid, subject: &str, message: &str) -> Result<String> {
+pub async fn remind(tx: &mut Tx, app: Option<&App>, id: Uuid, subject: &str, message: &str) -> Result<String> {
     tx.who.need(Module::Finance, Access::Write)?;
-    chase(tx, id, &Send { subject: Some(subject.into()), message: Some(message.into()), ..Default::default() }).await
+    chase(tx, app, id, &Send { subject: Some(subject.into()), message: Some(message.into()), ..Default::default() }).await
 }
-async fn chase(tx: &mut Tx, id: Uuid, s: &Send) -> Result<String> {
+async fn chase(tx: &mut Tx, app: Option<&App>, id: Uuid, s: &Send) -> Result<String> {
     let d = load(tx, id).await?;
     if !d.kind.ends_with("invoice") || !matches!(d.status.as_str(), "sent" | "viewed" | "overdue" | "partially_paid") || d.balance <= Decimal::ZERO { return Err(Error::Conflict("Only unpaid invoices can be chased".into())); }
     let Some(to) = recipient(tx, &d, s.to.as_deref()).await? else { return field("to", "The client has no email address. Enter one.") };
-    letter(tx, &d, s, &to, true).await?;
+    letter(tx, app, &d, s, &to, true).await?;
     system_update(tx, "documents", id, json!({"last_reminded_at": Utc::now()})).await?;
     Ok(to)
 }
 async fn remind_h(ctx: Ctx, Path(id): Path<Uuid>, Maybe(s): Maybe<Send>) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?; tx.who.need(Module::Finance, Access::Write)?;
-    let to = chase(&mut tx, id, &s).await?;
+    let to = chase(&mut tx, Some(&ctx.app), id, &s).await?;
     let mut v = crud::fetch(&mut tx, docs()?, id).await?; v["emailed_to"] = json!(to);
     tx.commit().await?; Ok(Json(v))
 }

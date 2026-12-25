@@ -108,7 +108,7 @@ pub async fn pdf(tx: &mut Tx, app: &App, a: &Agreement, d: &Draft, watermark: Op
     paper::render(paper::Doc { title: a.title.clone(), subtitle: a.number.clone(), language: a.language.clone(), content: paper::nodes(&d.content, &fs), quote: d.quote.as_ref().map(quote_on_paper), images, watermark: watermark.map(str::to_string), footer: Some([a.number.clone().unwrap_or_default(), brand.name.clone()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ")), ..Default::default() }, brand).await
 }
 /// Pictures in the text are files of ours; nothing is fetched from elsewhere. Who may use them was checked when they were put in.
-async fn images(tx: &mut Tx, app: &App, v: &Value) -> Result<std::collections::BTreeMap<String, Vec<u8>>> {
+pub async fn images(tx: &mut Tx, app: &App, v: &Value) -> Result<std::collections::BTreeMap<String, Vec<u8>>> {
     let mut out = std::collections::BTreeMap::new();
     for n in content::nodes(v, "image") {
         let Some(src) = n["attrs"]["src"].as_str() else { continue };

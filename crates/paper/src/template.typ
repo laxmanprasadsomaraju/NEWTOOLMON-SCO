@@ -202,4 +202,78 @@
   page(width: p.w * 1pt, height: p.h * 1pt, margin: 0pt, fill: none, { for m in p.marks { put(m) } })
 }
 
-#if d.mode == "agreement" { agreement() } else if d.mode == "certificate" { evidence() } else { overlay() }
+// --- Invoices and quotes ------------------------------------------------------------------------------------------------
+#let plain-lines(s) = s.split("\n").join(linebreak())
+#let party(p, tone: muted) = {
+  if p.label != "" { text(size: .85em, fill: muted, p.label); linebreak() }
+  text(size: 1.08em, weight: "bold", p.name)
+  for l in p.lines { linebreak(); text(fill: tone, l) }
+}
+#let bill-table(t, look) = {
+  let n = t.columns.len()
+  let cells = ()
+  for r in t.rows {
+    let tone = if r.muted { muted } else { ink }
+    if r.section {
+      let pad = (x: 6pt, top: 10pt, bottom: 5pt)
+      cells.push(table.cell(colspan: n - 1, inset: pad, strong(r.cells.first())))
+      cells.push(table.cell(inset: pad, strong(r.cells.last())))
+    } else {
+      for (i, c) in r.cells.enumerate() { cells.push(text(fill: tone, { if i == 0 and r.note != none { strong(plain-lines(c)) } else { plain-lines(c) }; if i == 0 and r.note != none { linebreak(); text(size: .88em, fill: muted, plain-lines(r.note)) } })) }
+    }
+  }
+  let filled = look == "modern"
+  table(
+    columns: t.columns.map(c => if c.wide { 1fr } else { auto }),
+    align: (x, _) => if t.columns.at(x).end { end } else { start },
+    inset: if look == "compact" { (x: 5pt, y: 4pt) } else { (x: 6pt, y: 7pt) },
+    fill: (_, y) => if filled and y == 0 { accent } else if look == "compact" and y > 0 and calc.even(y) { luma(247) },
+    stroke: (_, y) => if look == "compact" { if y == 0 { (bottom: 0.7pt + ink) } } else { (bottom: if y == 0 { (if look == "letter" { 0.7pt } else { 1.1pt }) + (if look == "letter" { ink } else { accent }) } else { 0.5pt + line-color }) },
+    table.header(..t.columns.map(c => text(size: .88em, weight: "bold", fill: if filled { white } else { muted }, c.label))),
+    ..cells)
+}
+#let bill() = {
+  let b = d.bill
+  let look = b.layout
+  set text(size: b.size * 1pt)
+  let title-tone = if look == "letter" { ink } else { accent }
+  let mark = if b.show_logo { logo(if look == "compact" { 26pt } else { 40pt }) }
+  let facts = grid(columns: (auto, auto), align: (start, end), column-gutter: 14pt, row-gutter: 6pt, ..b.facts.map(f => (text(fill: muted, f.at(0)), f.at(1))).flatten())
+  let state = if b.state != none { text(weight: "bold", fill: rgb("#8a6a00"), b.state) }
+  sheet({
+    if look == "modern" {
+      block(width: 100%, fill: accent, radius: 4pt, inset: 16pt, grid(columns: (1fr, auto), align: (start + horizon, end + horizon), column-gutter: 16pt,
+        { set text(fill: white); title(text(size: 2.1em, weight: "bold", b.heading)); if b.state != none { v(4pt); b.state } },
+        if mark != none { box(fill: white, radius: 3pt, inset: 6pt, mark) } else { text(fill: white, weight: "bold", size: 1.2em, d.brand) }))
+      v(12pt)
+      grid(columns: (1fr, 1fr, auto), column-gutter: 18pt, party(b.to), party(b.from), block(fill: accent.lighten(93%), radius: 4pt, inset: 10pt, facts))
+    } else if look == "letter" {
+      grid(columns: (1fr, auto), align: (start + bottom, end), column-gutter: 16pt, text(size: .8em, fill: muted, ((b.from.name,) + b.from.lines).join(" · ")), mark)
+      v(16pt)
+      // Tall enough that the address shows through the window of an envelope and what follows never moves.
+      grid(columns: (1fr, auto), column-gutter: 16pt, block(height: auto, party((label: "", name: b.to.name, lines: b.to.lines), tone: ink)), facts)
+      v(26pt)
+      title(text(size: 1.5em, weight: "bold", b.heading)); state
+    } else {
+      let small = look == "compact"
+      grid(columns: (1fr, auto), align: (start, end), column-gutter: 16pt,
+        { if mark != none { mark; v(4pt) }; party(b.from) },
+        { title(text(size: if small { 1.5em } else { 2.1em }, weight: "bold", fill: title-tone, b.heading)); if state != none { v(3pt); state }; v(6pt); facts })
+      v(if small { 8pt } else { 20pt })
+      party(b.to)
+    }
+    v(if look == "compact" { 6pt } else { 12pt })
+    if b.title != none { block(below: .7em, text(size: 1.3em, weight: "bold", b.title)) }
+    if b.intro != none { par(plain-lines(b.intro)) }
+    blocks(b.before)
+    block(width: 100%, above: 1.2em, below: 1em, bill-table(b.lines, look))
+    align(end, block(breakable: false, width: 48%, grid(columns: (1fr, auto), align: (start, end), column-gutter: 20pt, inset: (x: 6pt, y: 4pt),
+      stroke: (_, y) => if b.sums.at(y).strong { (top: 1pt + title-tone) },
+      ..b.sums.map(s => if s.strong { (text(size: 1.15em, weight: "bold", s.label), text(size: 1.15em, weight: "bold", fill: title-tone, s.value)) } else { (text(fill: muted, s.label), s.value) }).flatten())))
+    blocks(b.after)
+    for n in b.notes { block(above: 1.4em, below: 0pt, breakable: false, { strong(n.at(0)); linebreak(); text(fill: muted, plain-lines(n.at(1))) }) }
+    for a in b.annexes { pagebreak(weak: true); if a.title != none { heading(level: 1, a.title) }; bill-table(a, look) }
+  })
+}
+
+#if d.mode == "bill" { bill() } else if d.mode == "agreement" { agreement() } else if d.mode == "certificate" { evidence() } else { overlay() }

@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 pub fn routes() -> Router<App> {
     Router::new().route("/share-links", get(list).post(create)).route("/share-links/{id}", delete(revoke))
-        .route("/public/share/{token}", post(open)).route("/public/share/{token}/decision", post(decide))
+        .route("/public/share/{token}", post(open)).route("/public/share/{token}/file", post(file_h)).route("/public/share/{token}/decision", post(decide))
 }
 fn url(app: &App, token: &str) -> String { format!("{}/s/{token}", app.cfg.public_url.trim_end_matches('/')) }
 
@@ -98,6 +98,15 @@ async fn open(State(app): State<App>, client: Client, Path(token): Path<String>,
     let org: Value = sqlx::query_scalar("select jsonb_build_object('name', name, 'logo', settings->'branding'->'logo', 'color', settings->'branding'->'color') from orgs where id = cur_org()").fetch_one(&mut *tx.c).await?;
     tx.commit().await?;
     Ok(Json(json!({"object_type": link.kind, "access": link.access, "decided": link.decided, "org": org, "object": object})))
+}
+
+/// The document as a PDF, for whoever has the link.
+async fn file_h(State(app): State<App>, client: Client, Path(token): Path<String>, body: Option<Json<Open>>) -> Result<axum::response::Response> {
+    app.limits.take("share-file", &client.ip, 30, 60)?;
+    let (mut tx, link) = resolve(&app, &client, &token, body.map(|b| b.0).unwrap_or_default().password).await?;
+    if link.kind != "document" { return Err(not_found("file")); }
+    let d = business::documents::load(&mut tx, link.object).await?; let x = business::designs::design_of(&mut tx, &d, None).await?;
+    business::designs::respond(business::designs::make(&mut tx, &app, &d, &x, business::designs::Format::Pdf).await?, true)
 }
 
 /// The customer's copy of a quote or invoice: no unit costs, margins, hours, owners or internal references.

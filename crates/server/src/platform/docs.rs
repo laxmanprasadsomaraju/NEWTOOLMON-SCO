@@ -11,7 +11,7 @@ pub fn routes() -> Router<App> { Router::new().route("/docs/{id}/versions", get(
 /// The row stays locked until this save is done, so two editors can't both pass.
 pub async fn if_match(tx: &mut Tx, id: Uuid, headers: &HeaderMap) -> Result<()> {
     let Some(h) = headers.get(header::IF_MATCH) else { return Ok(()) };
-    let want = h.to_str().ok().and_then(|s| s.trim().trim_start_matches("W/").trim_matches('"').parse::<i32>().ok());
+    let want = h.to_str().ok().and_then(|s| s.trim().trim_start_matches("W/").trim_matches('"').split('.').next()?.parse::<i32>().ok());
     let now: Option<i32> = sqlx::query_scalar("select version from docs where id = $1 for update").bind(id).fetch_optional(&mut *tx.c).await?;
     if now.is_some() && now != want { return Err(Error::Conflict("Someone else changed this doc. Reload to see their version.".into())); }
     Ok(())

@@ -928,6 +928,10 @@
    {
     "text": "Choose a file.",
     "at": "import.source.choose-a-file"
+   },
+   {
+    "text": "For hundreds of thousands of rows, load a large file instead.",
+    "at": "import.large.load-a-large-file"
    }
   ],
   "cases": [
@@ -1014,6 +1018,27 @@
    }
   ],
   "cases": []
+ },
+ "/settings/try-api": {
+  "title": "Try the API",
+  "what": "Every call other programs can make here, in your language and with your own records in it.",
+  "steps": [
+   {
+    "text": "Choose what the call is about, then the call.",
+    "at": "settings.try-api.call"
+   },
+   {
+    "text": "Copy it in the language you write in.",
+    "at": "settings.try-api.language.curl"
+   },
+   {
+    "text": "Send it as yourself and read the answer.",
+    "at": "settings.try-api.send"
+   }
+  ],
+  "cases": [
+   "connect-agents"
+  ]
  },
  "/settings/protection": {
   "title": "Security",

@@ -23,6 +23,7 @@ pub mod sealed;
 pub mod security;
 pub mod seed;
 pub mod sqlfilter;
+pub mod bulk; pub mod wire;
 
 use anyhow::{Context, Result, bail};
 use axum::{Json, Router, extract::DefaultBodyLimit, http::{HeaderValue, header}, routing::get};
@@ -73,7 +74,7 @@ pub fn spawn_workers(app: &App) {
     agreements::spawn(app);
     duplicates::scan::spawn(app);
     security::spawn(app);
-    tokio::spawn(business::jobs::run(app.clone()));
+    tokio::spawn(business::jobs::run(app.clone())); bulk::spawn(app);
 }
 
 pub fn router(app: App) -> Router {
@@ -87,6 +88,7 @@ pub fn router(app: App) -> Router {
         .merge(platform::routes())
         .merge(automation::routes())
         .merge(crud::routes())
+        .merge(bulk::routes())
         .merge(migrate::routes())
         .merge(duplicates::routes())
         .merge(business::routes())
@@ -96,8 +98,10 @@ pub fn router(app: App) -> Router {
         .merge(security::routes());
     let api = api.layer(axum::middleware::map_response(plain_refusal));
     // Last: MCP tools call back into every route merged above.
-    let api = mcp::attach(app.clone(), api.with_state(app)).layer(axum::middleware::from_fn(security::origin));
-    Router::new().nest("/api/v1", api)
+    let api = mcp::attach(app.clone(), api.with_state(app.clone())).layer(axum::middleware::from_fn(security::origin));
+    // Around the router rather than on it: a body with many rows is led to another route than the one it was sent to.
+    let api = tower::ServiceBuilder::new().layer(axum::middleware::from_fn_with_state(app, wire::layer)).service(api);
+    Router::new().nest_service("/api/v1", api)
         .layer(DefaultBodyLimit::max(10 * 1024 * 1024))
         .layer(SetResponseHeaderLayer::if_not_present(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff")))
         .layer(SetResponseHeaderLayer::if_not_present(header::CACHE_CONTROL, HeaderValue::from_static("no-store")))

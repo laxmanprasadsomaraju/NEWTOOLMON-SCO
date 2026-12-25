@@ -3,7 +3,7 @@
 //! Stored columns are filtered in SQL. Columns that exist only once computed (formulas, mirrors,
 //! rollups, time, files) are filtered and sorted in memory by the same rules.
 use super::{compute::*, model::*};
-use crate::{ctx::{Ctx, Tx}, error::{Error, Result, bad, field}, sqlfilter::{self, Target, Ty}};
+use crate::{crud::paging, ctx::{Ctx, Tx}, error::{Error, Result, bad, field}, sqlfilter::{self, Target, Ty}};
 use axum::{Json, extract::{Path, Query as Qs}};
 use keystead_core::{columns::{self, ColumnType as T, Shape}, filter::Filter, matching, value::{Val, aggregate, num}};
 use serde::Deserialize;
@@ -16,6 +16,10 @@ use uuid::Uuid;
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct Q { pub filter: Value, pub sort: Vec<Sort>, pub group_id: Option<Uuid>, pub parent_id: Option<Uuid>, pub q: Option<String>, pub limit: Option<i64>, pub offset: Option<i64>, pub include_subitems: bool, pub archived: bool,
+    /// Pages that go on after an item instead of after a count; `""` starts. Sorted by `seq`, `created_at` or `updated_at`.
+    pub cursor: Option<String>,
+    /// Only what changed at or after this moment, archived items and all.
+    pub updated_since: Option<String>, pub include_deleted: bool,
     /// Internal: top-level items and subitems alike.
     #[serde(skip)] pub everything: bool }
 
@@ -69,10 +73,16 @@ pub async fn find(tx: &mut Tx, b: &Board, q: &Q, clock: &Clock) -> Result<(Vec<I
     for f in &fields { if target(b, sub, f).is_none() && !is_late(b, sub, f) { return bad(format!("Unknown field `{}`", f.chars().take(60).collect::<String>())); } }
     let slow = fields.iter().any(|f| is_late(b, sub, f));
     let (limit, offset) = (q.limit.unwrap_or(500).clamp(1, 10_000), q.offset.unwrap_or(0).max(0));
+    let since = q.updated_since.as_deref().filter(|s| !s.is_empty()).map(crate::crud::moment).transpose()?;
+    let (keys, sorted) = if q.paged() { page_keys(q)? } else { (vec![], String::new()) };
+    let from = q.cursor.as_deref().filter(|c| !c.is_empty()).map(paging::open).transpose()?;
+    if slow && q.paged() { return bad("Pages by cursor can't be filtered by calculated columns. Use `offset`, or filter on your side"); }
     clock.pin(tx).await?;
     let base = |s: &mut QueryBuilder<'_, Postgres>| -> Result<()> {
-        s.push(" from items t left join groups g on g.id = t.group_id where t.deleted_at is null and t.board_id = "); s.push_bind(b.id);
-        s.push(if q.archived { " and t.archived_at is not null" } else { " and t.archived_at is null" });
+        s.push(" from items t left join groups g on g.id = t.group_id where t.board_id = "); s.push_bind(b.id);
+        if !q.include_deleted { s.push(" and t.deleted_at is null"); }
+        // Archiving is a change like any other to someone keeping a copy.
+        match since { Some(m) => { s.push(" and t.updated_at >= ").push_bind(m); } None => { s.push(if q.archived { " and t.archived_at is not null" } else { " and t.archived_at is null" }); } }
         match q.parent_id { Some(p) => { s.push(" and t.parent_id = "); s.push_bind(p); } None if !q.everything => { s.push(" and t.parent_id is null"); } None => {} }
         if let Some(g) = q.group_id { s.push(" and t.group_id = "); s.push_bind(g); }
         if let Some(w) = q.q.as_deref().map(str::trim).filter(|w| !w.is_empty()) {
@@ -85,8 +95,10 @@ pub async fn find(tx: &mut Tx, b: &Board, q: &Q, clock: &Clock) -> Result<(Vec<I
         Ok(())
     };
     let mut s = QueryBuilder::new(format!("select {ROW}")); base(&mut s)?;
+    if let Some(c) = &from { paging::after(&mut s, &keys, c, &sorted)?; }
     s.push(" order by ");
-    if !slow { for x in &q.sort {
+    if q.paged() { for k in &keys { s.push(format!("{} {}, ", k.target.expr, if k.desc { "desc" } else { "asc" })); } s.push("t.id"); }
+    if !slow && !q.paged() { for x in &q.sort {
         let Some(t) = target(b, sub, &x.field) else { continue };
         match b.col(sub, &x.field).filter(|c| c.ty.has_options()) {
             Some(c) => { s.push("array_position("); s.push_bind(option_order(&c.settings)); s.push(match t.ty { Ty::List => format!(", {}->>0)", t.expr), _ => format!(", {})", t.expr) }); }
@@ -94,7 +106,7 @@ pub async fn find(tx: &mut Tx, b: &Board, q: &Q, clock: &Clock) -> Result<(Vec<I
         }
         s.push(if x.desc { " desc nulls last, " } else { " asc nulls last, " });
     } }
-    s.push("g.position nulls last, t.group_id, t.position, t.seq, t.id");
+    if !q.paged() { s.push("g.position nulls last, t.group_id, t.position, t.seq, t.id"); }
     if !slow { s.push(" limit "); s.push_bind(limit); s.push(" offset "); s.push_bind(offset); }
     let rows: Vec<Row> = s.build_query_as().fetch_all(&mut *tx.c).await?;
     let mut items: Vec<Item> = rows.into_iter().map(Item::from).collect();
@@ -115,16 +127,68 @@ pub async fn find(tx: &mut Tx, b: &Board, q: &Q, clock: &Clock) -> Result<(Vec<I
         let mut c = QueryBuilder::new("select count(*)"); base(&mut c)?;
         total = c.build_query_scalar().fetch_one(&mut *tx.c).await?;
     }
-    if q.include_subitems && !items.is_empty() {
+    if q.include_subitems && !q.paged() && !items.is_empty() {
         let ids: Vec<Uuid> = items.iter().map(|i| i.row.id).collect();
         items.extend(descendants(tx, &ids).await?.into_iter().map(Item::from));
     }
     compute(tx, b, &mut items, None, clock, super::lookup::DEPTH).await?;
     Ok((items, total))
 }
+impl Q { pub fn paged(&self) -> bool { self.cursor.is_some() || self.updated_since.as_deref().is_some_and(|s| !s.is_empty()) } }
+fn page_keys(q: &Q) -> Result<(Vec<paging::Key>, String)> {
+    let (f, desc) = match &q.sort[..] { [] => (if q.updated_since.is_some() { "updated_at" } else { "seq" }, false), [s] if matches!(s.field.as_str(), "seq" | "created_at" | "updated_at") => (s.field.as_str(), s.desc), _ => return field("sort", "Pages by cursor are sorted by seq, created_at or updated_at. Use `offset` for any other order") };
+    let ty = if f == "seq" { Ty::Num } else { Ty::Datetime };
+    Ok((vec![paging::Key { target: Target { expr: format!("t.{f}"), ty }, desc }], format!("{}{f}", if desc { "-" } else { "" })))
+}
+/// One page as the API answers it.
+pub async fn page(tx: &mut Tx, b: &Board, mut q: Q) -> Result<Value> {
+    let clock = Clock::load(tx).await?; let paged = q.paged(); let limit = q.limit.unwrap_or(500).clamp(1, 10_000);
+    let until = if q.updated_since.is_some() { Some(crate::crud::settled(tx).await?) } else { None };
+    if paged { q.limit = Some(limit.min(9_999) + 1); q.everything = q.include_subitems; }
+    let (mut items, total) = find(tx, b, &q, &clock).await?; let mut next = None;
+    if paged && items.len() as i64 > limit.min(9_999) {
+        items.pop(); let (_, sort) = page_keys(&q)?;
+        next = items.last().map(|i| { let r = &i.row; let k = match sort.trim_start_matches('-') { "seq" => r.seq.to_string(), "created_at" => r.created_at.to_rfc3339(), _ => r.updated_at.to_rfc3339() }; paging::seal(&sort, &[Some(k)], &r.id.to_string()) });
+    }
+    counts(tx, &mut items, b).await?;
+    let labels = labels(tx, b, &items.iter().collect::<Vec<_>>()).await?;
+    let mut data: Vec<Value> = if crate::wire::hints().format == crate::wire::format::Format::Json { items.iter().map(|i| i.json(b)).collect() } else { super::export::readable(tx, b, &items, &labels).await? };
+    if q.include_deleted && !items.is_empty() {
+        let gone: HashMap<Uuid, chrono::DateTime<chrono::Utc>> = sqlx::query_as("select id, deleted_at from items where id = any($1) and deleted_at is not null").bind(items.iter().map(|i| i.row.id).collect::<Vec<_>>()).fetch_all(&mut *tx.c).await?.into_iter().collect();
+        for (v, i) in data.iter_mut().zip(&items) { v["deleted_at"] = json!(gone.get(&i.row.id)); }
+    }
+    let mut out = json!({"data": data, "total": if q.cursor.as_deref().is_some_and(|c| !c.is_empty()) { Value::Null } else { total.into() }, "labels": labels});
+    if paged { out["next_cursor"] = json!(next); }
+    if let Some(u) = until { out["synced_until"] = json!(u); }
+    Ok(out)
+}
+#[derive(Deserialize)] pub struct ListQ { filter: Option<String>, sort: Option<String>, q: Option<String>, group_id: Option<Uuid>, parent_id: Option<Uuid>, limit: Option<i64>, offset: Option<i64>, cursor: Option<String>, updated_since: Option<String>, #[serde(default)] include_deleted: bool, #[serde(default)] include_subitems: bool, #[serde(default)] archived: bool }
+/// The same as a query with a body, for whoever can only send an address. Pages by cursor unless `offset` or another order is asked for.
+pub async fn list_h(ctx: Ctx, Path(id): Path<Uuid>, Qs(l): Qs<ListQ>) -> Result<Json<Value>> {
+    let sort: Vec<Sort> = l.sort.as_deref().unwrap_or_default().split(',').map(str::trim).filter(|s| !s.is_empty()).map(|s| match s.strip_prefix('-') { Some(f) => Sort { field: f.into(), desc: true }, None => Sort { field: s.into(), desc: false } }).collect();
+    let plain = l.offset.is_none() && l.parent_id.is_none() && sort.iter().all(|s| matches!(s.field.as_str(), "seq" | "created_at" | "updated_at")) && sort.len() < 2;
+    let mut tx = ctx.tx().await?; let b = Board::load(&mut tx, id).await?;
+    let q = Q { filter: l.filter.map(Value::from).unwrap_or(Value::Null), sort, q: l.q, group_id: l.group_id, parent_id: l.parent_id, limit: Some(l.limit.unwrap_or(100).clamp(1, 1000)), offset: l.offset, cursor: l.cursor.or(plain.then(String::new)), updated_since: l.updated_since, include_deleted: l.include_deleted, include_subitems: l.include_subitems, archived: l.archived, everything: false };
+    Ok(Json(page(&mut tx, &b, q).await?))
+}
 /// Every live subitem below `ids`, at any depth.
 pub async fn descendants(tx: &mut Tx, ids: &[Uuid]) -> Result<Vec<Row>> {
     Ok(sqlx::query_as(&format!("with recursive d as (select id from items where parent_id = any($1) and deleted_at is null and archived_at is null union select i.id from items i join d on i.parent_id = d.id where i.deleted_at is null and i.archived_at is null) select {ROW} from items t join d on d.id = t.id order by t.position, t.seq")).bind(ids).fetch_all(&mut *tx.c).await?)
+}
+/// The ids of all top-level items a list would show, in its order.
+pub async fn all_ids(tx: &mut Tx, b: &Board, q: &Q, clock: &Clock) -> Result<Vec<Uuid>> {
+    let filter = personalise(tx, b, false, parse_filter(&q.filter)?);
+    if !q.sort.is_empty() || matching::fields(&filter).iter().any(|f| is_late(b, false, f)) { return Ok(find_all(tx, b, Q { include_subitems: false, ..q.clone() }, clock).await?.iter().map(|i| i.row.id).collect()); }
+    if let Some(f) = matching::fields(&filter).into_iter().find(|f| target(b, false, f).is_none()) { return bad(format!("Unknown field `{}`", f.chars().take(60).collect::<String>())); }
+    clock.pin(tx).await?;
+    let mut s = QueryBuilder::new("select t.id from items t left join groups g on g.id = t.group_id where t.deleted_at is null and t.archived_at is null and t.parent_id is null and t.board_id = "); s.push_bind(b.id); s.push(" and ");
+    sqlfilter::push(&mut s, &filter, &|f| target(b, false, f))?; s.push(" order by g.position nulls last, t.group_id, t.position, t.seq, t.id"); Ok(s.build_query_scalar().fetch_all(&mut *tx.c).await?)
+}
+/// These items in this order, each with its subitems after it, computed cells filled in.
+pub async fn with_ids(tx: &mut Tx, b: &Board, ids: &[Uuid], subitems: bool, clock: &Clock) -> Result<Vec<Item>> {
+    let place: HashMap<Uuid, usize> = ids.iter().enumerate().map(|(n, i)| (*i, n)).collect(); let mut rows = Row::find_many(tx, ids).await?; rows.sort_by_key(|r| place.get(&r.id).copied().unwrap_or(usize::MAX));
+    if subitems { rows.extend(descendants(tx, ids).await?); }
+    let mut items: Vec<Item> = rows.into_iter().map(Item::from).collect(); compute(tx, b, &mut items, None, clock, super::lookup::DEPTH).await?; Ok(items)
 }
 /// Every item of a board matching `filter`, for exports and reports.
 pub async fn find_all(tx: &mut Tx, b: &Board, mut q: Q, clock: &Clock) -> Result<Vec<Item>> {
@@ -148,11 +212,8 @@ fn sort_key(b: &Board, it: &Item, f: &str) -> Val {
 
 pub async fn query_h(ctx: Ctx, Path(id): Path<Uuid>, Json(q): Json<Q>) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?;
-    let b = Board::load(&mut tx, id).await?; let clock = Clock::load(&mut tx).await?;
-    let (mut items, total) = find(&mut tx, &b, &q, &clock).await?;
-    counts(&mut tx, &mut items, &b).await?;
-    let labels = labels(&mut tx, &b, &items.iter().collect::<Vec<_>>()).await?;
-    Ok(Json(json!({"data": items.iter().map(|i| i.json(&b)).collect::<Vec<_>>(), "total": total, "labels": labels})))
+    let b = Board::load(&mut tx, id).await?;
+    Ok(Json(page(&mut tx, &b, q).await?))
 }
 
 #[derive(Deserialize)] pub struct SummaryQ { group_by: Option<String>, filter: Option<String> }

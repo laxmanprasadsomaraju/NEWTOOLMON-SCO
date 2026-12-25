@@ -9,8 +9,11 @@ use uuid::Uuid;
 pub struct Work { pub user: Uuid, pub project: Option<Uuid>, pub company: Option<Uuid>, pub work_type: Option<Uuid>, pub on: NaiveDate }
 
 /// (bill, cost) per hour in the organisation's currency. The bill rate is unrounded, so it converts back to what was agreed.
-pub async fn resolve(tx: &mut Tx, w: &Work) -> Result<(Decimal, Decimal)> {
-    Ok(sqlx::query_as("select bill, cost from work_rates($1, null, $2, $3, $4, $5)").bind(w.user).bind(w.project).bind(w.company).bind(w.work_type).bind(w.on).fetch_one(&mut *tx.c).await?)
+pub async fn resolve(tx: &mut Tx, w: &Work) -> Result<(Decimal, Decimal)> { Ok(resolve_many(tx, std::slice::from_ref(w)).await?.pop().unwrap_or_default()) }
+/// The rates of many pieces of work, in their order.
+pub async fn resolve_many(tx: &mut Tx, w: &[Work]) -> Result<Vec<(Decimal, Decimal)>> {
+    Ok(sqlx::query_as("select z.bill, z.cost from unnest($1::uuid[], $2::uuid[], $3::uuid[], $4::uuid[], $5::date[]) with ordinality as w(user_id, project_id, company_id, work_type_id, day, n) cross join lateral work_rates(w.user_id, null, w.project_id, w.company_id, w.work_type_id, w.day) z order by w.n")
+        .bind(w.iter().map(|w| w.user).collect::<Vec<_>>()).bind(w.iter().map(|w| w.project).collect::<Vec<_>>()).bind(w.iter().map(|w| w.company).collect::<Vec<_>>()).bind(w.iter().map(|w| w.work_type).collect::<Vec<_>>()).bind(w.iter().map(|w| w.on).collect::<Vec<_>>()).fetch_all(&mut *tx.c).await?)
 }
 
 pub async fn exchange_rate(tx: &mut Tx, b: &mut Body) -> Result<()> {

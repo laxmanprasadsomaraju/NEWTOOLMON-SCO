@@ -51,7 +51,7 @@ static HITS: LazyLock<Mutex<HashMap<String, (Instant, u32)>>> = LazyLock::new(De
 fn limit(key: String, max: u32, per: Duration) -> Result<()> {
     let mut m = HITS.lock().unwrap_or_else(|e| e.into_inner()); let now = Instant::now();
     if m.len() > 50_000 { m.retain(|_, v| now.duration_since(v.0) < per); }
-    let e = m.entry(key).or_insert((now, 0)); if now.duration_since(e.0) >= per { *e = (now, 0); } e.1 += 1; if e.1 > max { Err(Error::TooMany) } else { Ok(()) }
+    let e = m.entry(key).or_insert((now, 0)); if now.duration_since(e.0) >= per { *e = (now, 0); } e.1 += 1; if e.1 > max { Err(Error::TooMany(per.as_secs())) } else { Ok(()) }
 }
 /// The visitor's address, believed only when our own web server vouches for it.
 fn visitor(app: &App, h: &HeaderMap) -> Option<String> { let ok = app.cfg.proxy_secret.as_deref().zip(h.get("x-proxy-secret").map(|v| v.as_bytes())).is_some_and(|(a, b)| a.as_bytes().ct_eq(b).into()); if !ok { return None; } h.get("x-forwarded-for")?.to_str().ok()?.rsplit(',').next().map(|s| s.trim().to_string()) }

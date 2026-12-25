@@ -1,10 +1,11 @@
 //! Generic REST for every registry resource. Domain rules plug in through [`crate::hooks`].
-use crate::{boards::lookup, ctx::{App, Ctx, Tx, Who}, error::{Error, Result, bad, field, not_found}, events::{self, Ev}, hooks, insight::late, sqlfilter::{self, Target, Ty}};
+use crate::{boards::lookup, ctx::{App, Ctx, Tx, Who}, error::{Error, Result, bad, field, not_found}, events::{self, Ev}, hooks, insight::late, sqlfilter::{self, Target, Ty}, wire::{batch, memo}};
 use axum::{Json, Router, extract::{Path, Query}, http::StatusCode, routing::{get, post}};
 use keystead_core::{caps::{Access, Module}, filter::Filter, registry::{self, Kind, REGISTRY, Resource}};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use sqlx::{Postgres, QueryBuilder};
+use std::collections::HashMap;
 use uuid::Uuid;
 
 pub fn routes() -> Router<App> {
@@ -12,7 +13,9 @@ pub fn routes() -> Router<App> {
         .route("/r/{resource}", get(list_h).post(create_h))
         .route("/r/{resource}/{id}", get(get_h).patch(update_h).delete(delete_h))
         .route("/r/{resource}/{id}/restore", post(restore_h))
-        .route("/r/{resource}/bulk", post(bulk_h))
+        .route("/r/{resource}/export", get(crate::bulk::dump::export_h))
+        .route("/r/{resource}/bulk", post(batch::records_h))
+        .route("/r/{resource}/external/{source}/{external_id}", get(batch::get_h).put(batch::put_h).delete(batch::delete_h))
 }
 
 pub fn resource(key: &str) -> Result<&'static Resource> { registry::get(key).ok_or_else(|| not_found(&format!("Resource `{key}`"))) }
@@ -22,6 +25,10 @@ pub struct ListQ {
     /// JSON filter AST.
     pub filter: Option<String>, pub q: Option<String>, pub sort: Option<String>,
     pub limit: Option<i64>, pub offset: Option<i64>, #[serde(default)] pub trashed: bool,
+    /// Where the last page ended. Pages stay right while others add and remove rows; `offset` pages shift.
+    pub cursor: Option<String>,
+    /// Only what changed at or after this moment, oldest change first unless `sort` says otherwise.
+    pub updated_since: Option<String>, /** Deleted rows too, with their `deleted_at`. */ #[serde(default)] pub include_deleted: bool,
     /// Comma-separated subset of fields to return, so trees and pickers needn't load rich-text bodies.
     pub fields: Option<String>,
 }
@@ -106,6 +113,10 @@ const COMPUTED: &[(&str, &[&str])] = &[("agreements", &["lifecycle", "renewal_da
 /// Row visibility beyond tenancy: own-rows, private docs, and rows hanging off a board the caller can't open.
 pub(crate) fn push_visible(q: &mut QueryBuilder<'_, Postgres>, tx: &Tx, r: &Resource) {
     if let Some((_, p, c)) = PARENTS.iter().find(|p| p.0 == r.key) { q.push(format!(" and exists (select 1 from {p} p where p.id = t.{c} and p.deleted_at is null)")); }
+    push_allowed(q, tx, r);
+}
+/// [`push_visible`] without asking whether the parent still exists: what someone keeping a copy has to hear about.
+fn push_allowed(q: &mut QueryBuilder<'_, Postgres>, tx: &Tx, r: &Resource) {
     if tx.who.system { return; }
     let finance = tx.who.can(Module::Finance, Access::Read);
     if let (Some(o), true) = (r.owner, r.private_rows) && (r.key == "favorites" || !(tx.who.manages() || matches!(r.key, "time_entries" | "expenses") && finance)) {
@@ -131,37 +142,107 @@ pub(crate) fn push_visible(q: &mut QueryBuilder<'_, Postgres>, tx: &Tx, r: &Reso
     if r.key == "sprints" { q.push(" and board_access(t.board_id) <> 'none'"); }
 }
 
+/// `from … where` of a list: what is asked for, among what the caller may see.
+fn conditions(q: &mut QueryBuilder<'_, Postgres>, tx: &Tx, r: &Resource, lq: &ListQ, filter: &Filter, since: Option<chrono::DateTime<chrono::Utc>>, reach: &dyn Fn(&Who, &str) -> Option<Target>) -> Result<()> {
+    q.push(format!(" from {} t where ", r.key)).push(if lq.include_deleted { "true" } else if lq.trashed { "t.deleted_at is not null" } else { "t.deleted_at is null" });
+    if lq.include_deleted { push_allowed(q, tx, r); } else { push_visible(q, tx, r); }
+    if let Some(s) = since { q.push(" and t.updated_at >= ").push_bind(s); }
+    q.push(" and "); sqlfilter::push(q, filter, &|n| reach(&tx.who, n))?;
+    if let Some(s) = lq.q.as_deref().filter(|s| !s.trim().is_empty()) {
+        let s = format!("%{}%", s.trim().replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
+        q.push(" and (false");
+        for f in r.fields.iter().filter(|f| matches!(f.kind, Kind::Text | Kind::Long)) { q.push(format!(" or t.{}::text ilike ", f.name)); q.push_bind(s.clone()); }
+        q.push(")");
+}
+    Ok(())
+}
+
+/// The ids of everything a list would show over all its pages, in its order: sixteen bytes a row, however many there are.
+pub async fn ids(tx: &mut Tx, r: &Resource, lq: &ListQ) -> Result<Vec<Uuid>> {
+    may_read(&tx.who, r)?; let filter = parsed(lq)?; let since = lq.updated_since.as_deref().filter(|s| !s.is_empty()).map(moment).transpose()?;
+    let sort = lq.sort.as_deref().filter(|s| !s.is_empty()).unwrap_or(r.sort);
+    let found = late_fields(tx, r, &filter, sort).await?; let reach = |who: &Who, n: &str| found.get(n).cloned().or_else(|| visible_target(who, r, n));
+    let mut q = QueryBuilder::new("select t.id"); conditions(&mut q, tx, r, lq, &filter, since, &reach)?; q.push(" order by ");
+    for s in sort.split(',') { let (n, desc) = s.strip_prefix('-').map(|n| (n, true)).unwrap_or((s, false)); let t = reach(&tx.who, n).ok_or_else(|| Error::Bad(format!("Unknown sort field `{n}`")))?; q.push(format!("{} {} nulls last, ", t.expr, if desc { "desc" } else { "asc" })); }
+    q.push("t.id"); Ok(q.build_query_scalar().fetch_all(&mut *tx.c).await?)
+}
+/// These rows as [`list`] shows them, in this order. The ids come from [`ids`] in the same transaction.
+pub async fn by_ids(tx: &mut Tx, r: &'static Resource, ids: &[Uuid]) -> Result<Vec<Value>> {
+    let mut rows: Vec<Value> = sqlx::query_scalar(&format!("select {} from unnest($1::uuid[]) with ordinality o(id, n) join {} t on t.id = o.id order by o.n", select_sql(r, &tx.who), r.key)).bind(ids).fetch_all(&mut *tx.c).await?;
+    lookup::fill(tx, r, &mut rows).await?; Ok(rows)
+}
+fn parsed(lq: &ListQ) -> Result<Filter> { Ok(match &lq.filter { Some(s) => Filter::parse(&serde_json::from_str(s).map_err(|e| Error::Bad(format!("filter is not JSON: {e}")))?).map_err(Error::Bad)?, None => Filter::ALL }) }
+async fn late_fields(tx: &mut Tx, r: &Resource, filter: &Filter, sort: &str) -> Result<HashMap<String, Target>> {
+    let asked: Vec<&str> = keystead_core::matching::fields(filter).into_iter().chain(sort.split(',').map(|s| s.strip_prefix('-').unwrap_or(s))).filter_map(|n| n.strip_prefix("custom.")).collect();
+    if asked.is_empty() { Ok(Default::default()) } else { late::record_fields(tx, r.key, &asked).await }
+}
+
 pub async fn list(tx: &mut Tx, r: &Resource, lq: &ListQ) -> Result<Value> {
     may_read(&tx.who, r)?;
-    let filter = match &lq.filter { Some(s) => Filter::parse(&serde_json::from_str(s).map_err(|e| Error::Bad(format!("filter is not JSON: {e}")))?).map_err(Error::Bad)?, None => Filter::ALL };
-    let sort = lq.sort.as_deref().filter(|s| !s.is_empty()).unwrap_or(r.sort);
-    let asked: Vec<&str> = keystead_core::matching::fields(&filter).into_iter().chain(sort.split(',').map(|s| s.strip_prefix('-').unwrap_or(s))).filter_map(|n| n.strip_prefix("custom.")).collect();
-    let found = if asked.is_empty() { Default::default() } else { late::record_fields(tx, r.key, &asked).await? };
+    let filter = parsed(lq)?;
+    let since = lq.updated_since.as_deref().filter(|s| !s.is_empty()).map(moment).transpose()?;
+    let sort = lq.sort.as_deref().filter(|s| !s.is_empty()).unwrap_or(if since.is_some() { "updated_at" } else { r.sort });
+    let found = late_fields(tx, r, &filter, sort).await?;
     let reach = |who: &Who, n: &str| found.get(n).cloned().or_else(|| visible_target(who, r, n));
-    let build = |q: &mut QueryBuilder<'_, Postgres>, tx: &Tx| -> Result<()> {
-        q.push(format!(" from {} t where t.deleted_at is {}", r.key, if lq.trashed { "not null" } else { "null" }));
-        push_visible(q, tx, r);
-        q.push(" and "); sqlfilter::push(q, &filter, &|n| reach(&tx.who, n))?;
-        if let Some(s) = lq.q.as_deref().filter(|s| !s.trim().is_empty()) {
-            let s = format!("%{}%", s.trim().replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
-            q.push(" and (false");
-            for f in r.fields.iter().filter(|f| matches!(f.kind, Kind::Text | Kind::Long)) { q.push(format!(" or t.{}::text ilike ", f.name)); q.push_bind(s.clone()); }
-            q.push(")");
-        }
-        Ok(())
-    };
-    let mut cq = QueryBuilder::new("select count(*)"); build(&mut cq, tx)?;
-    let total: i64 = cq.build_query_scalar().fetch_one(&mut *tx.c).await?;
-    let mut q = QueryBuilder::new(format!("select {}", projection(r, &tx.who, lq.fields.as_deref())?)); build(&mut q, tx)?;
-    q.push(" order by ");
+    let build = |q: &mut QueryBuilder<'_, Postgres>, tx: &Tx| conditions(q, tx, r, lq, &filter, since, &reach);
+    // The first page counts; the ones after it would only count the same rows again.
+    let from = lq.cursor.as_deref().filter(|c| !c.is_empty()).map(paging::open).transpose()?;
+    let total: Option<i64> = if from.is_some() { None } else { let mut cq = QueryBuilder::new("select count(*)"); build(&mut cq, tx)?; Some(cq.build_query_scalar().fetch_one(&mut *tx.c).await?) };
+    let mut keys = vec![];
     for s in sort.split(',') {
         let (n, desc) = s.strip_prefix('-').map(|n| (n, true)).unwrap_or((s, false));
         let t = reach(&tx.who, n).ok_or_else(|| Error::Bad(format!("Unknown sort field `{n}`")))?;
-        q.push(format!("{} {} nulls last, ", t.expr, if desc { "desc" } else { "asc" }));
+        keys.push(paging::Key { target: t, desc });
     }
-    q.push("t.id limit "); q.push_bind(lq.limit.unwrap_or(100).clamp(1, 1000)); q.push(" offset "); q.push_bind(lq.offset.unwrap_or(0).max(0));
-    let mut data: Vec<Value> = q.build_query_scalar().fetch_all(&mut *tx.c).await?; if let Some(r) = registry::get(r.key) { lookup::fill(tx, r, &mut data).await?; }
-    Ok(json!({"data": data, "total": total}))
+    let until: Option<chrono::DateTime<chrono::Utc>> = if since.is_some() { Some(settled(tx).await?) } else { None };
+    let limit = lq.limit.unwrap_or(100).clamp(1, 1000);
+    let mut q = QueryBuilder::new(format!("select {}{}, {}", projection(r, &tx.who, lq.fields.as_deref())?, if lq.include_deleted { " || jsonb_build_object('deleted_at', t.deleted_at)" } else { "" }, paging::select(&keys))); build(&mut q, tx)?;
+    if let Some(c) = &from { paging::after(&mut q, &keys, c, sort)?; }
+    q.push(" order by "); for k in &keys { q.push(format!("{} {} nulls last, ", k.target.expr, if k.desc { "desc" } else { "asc" })); }
+    q.push("t.id limit "); q.push_bind(limit + 1); q.push(" offset "); q.push_bind(if from.is_some() { 0 } else { lq.offset.unwrap_or(0).max(0) });
+    let mut rows: Vec<(Value, Vec<Option<String>>)> = q.build_query_as().fetch_all(&mut *tx.c).await?;
+    let more = rows.len() as i64 > limit; rows.truncate(limit as usize);
+    let next = if more { rows.last().map(|(v, k)| paging::seal(sort, k, v["id"].as_str().unwrap_or_default())) } else { None };
+    let mut data: Vec<Value> = rows.into_iter().map(|r| r.0).collect(); if let Some(r) = registry::get(r.key) { lookup::fill(tx, r, &mut data).await?; }
+    let mut out = json!({"data": data, "total": total, "next_cursor": next});
+    if let Some(u) = until { out["synced_until"] = json!(u); }
+    Ok(out)
+}
+pub fn moment(s: &str) -> Result<chrono::DateTime<chrono::Utc>> {
+    // `+` in an address is a space unless it was escaped, and hardly anyone escapes it.
+    let s = s.trim().replace(' ', "+");
+    chrono::DateTime::parse_from_rfc3339(&s).map(|d| d.to_utc()).ok().or_else(|| s.parse::<chrono::NaiveDate>().ok().and_then(|d| d.and_hms_opt(0, 0, 0)).map(|d| d.and_utc())).ok_or_else(|| Error::Field { field: "updated_since".into(), message: "`updated_since` is a moment such as 2026-01-31T09:00:00Z, or a date".into() })
+}
+/// Up to when everything written can already be seen. Changes carry the time their transaction began, so one that is still
+/// running may yet add rows from before now; asking again from this moment misses none of them.
+pub async fn settled(tx: &mut Tx) -> Result<chrono::DateTime<chrono::Utc>> { Ok(sqlx::query_scalar("select least(now(), coalesce(min(xact_start), now())) from pg_stat_activity where datname = current_database() and xact_start is not null and backend_xid is not null").fetch_one(&mut *tx.c).await?) }
+
+/// Pages that go on after a row rather than after a count of rows.
+pub mod paging {
+    use super::*; use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
+    pub struct Key { pub target: Target, pub desc: bool }
+    pub struct Cursor { sort: String, keys: Vec<Option<String>>, id: Uuid }
+    /// The sort values of a row, exactly as the database compares them.
+    pub fn select(keys: &[Key]) -> String { format!("array[{}]::text[]", keys.iter().map(|k| format!("({})::text", k.target.expr)).collect::<Vec<_>>().join(", ")) }
+    pub fn seal(sort: &str, keys: &[Option<String>], id: &str) -> String { B64.encode(json!([sort, keys, id]).to_string()) }
+    pub fn open(s: &str) -> Result<Cursor> {
+        let v: Option<(String, Vec<Option<String>>, Uuid)> = B64.decode(s).ok().and_then(|b| serde_json::from_slice(&b).ok());
+        v.map(|(sort, keys, id)| Cursor { sort, keys, id }).ok_or_else(|| Error::Field { field: "cursor".into(), message: "That isn't a cursor from here. Send `next_cursor` exactly as you got it, or leave it out to start over".into() })
+    }
+    pub fn after(q: &mut QueryBuilder<'_, Postgres>, keys: &[Key], c: &Cursor, sort: &str) -> Result<()> {
+        if c.sort != sort || c.keys.len() != keys.len() { return field("cursor", "This cursor belongs to a list sorted differently. Keep `sort` the same from page to page"); }
+        // Greater in the first field, or the same there and greater in the second, and so on; empty values come last.
+        q.push(" and (");
+        for (i, k) in keys.iter().enumerate() {
+            q.push("("); for (p, v) in keys[..i].iter().zip(&c.keys) { same(q, p, v); q.push(" and "); }
+            match &c.keys[i] { Some(v) => { q.push(format!("({0} {1} ", k.target.expr, if k.desc { "<" } else { ">" })); q.push_bind(v.clone()); q.push(format!("::{} or {} is null)", cast(&k.target.ty), k.target.expr)); } None => { q.push("false"); } }
+            q.push(") or ");
+        }
+        q.push("("); for (p, v) in keys.iter().zip(&c.keys) { same(q, p, v); q.push(" and "); }
+        q.push("t.id > ").push_bind(c.id).push("))"); Ok(())
+    }
+    fn same(q: &mut QueryBuilder<'_, Postgres>, k: &Key, v: &Option<String>) { match v { Some(v) => { q.push(format!("{} = ", k.target.expr)).push_bind(v.clone()).push(format!("::{}", cast(&k.target.ty))); } None => { q.push(format!("{} is null", k.target.expr)); } } }
+    fn cast(t: &Ty) -> &'static str { match t { Ty::Num => "numeric", Ty::Date => "date", Ty::Datetime => "timestamptz", Ty::Bool => "boolean", Ty::Uuid => "uuid", Ty::List => "jsonb", Ty::Text => "text" } }
 }
 
 pub async fn fetch(tx: &mut Tx, r: &Resource, id: Uuid) -> Result<Value> {
@@ -179,19 +260,20 @@ pub async fn check_ref(tx: &mut Tx, to: &str, id: Uuid) -> Result<bool> {
         else if to == "items" { "select exists(select 1 from items where id = $1 and board_access(board_id) <> 'none')".into() }
         else if to == "workspaces" && !tx.who.system { "select exists(select 1 from workspaces where id = $1 and sees_workspace(id))".into() }
         else { registry::title_of(to).ok_or_else(|| Error::Bad(format!("Unknown reference {to}")))?; format!("select exists(select 1 from {to} where id = $1)") };
-    Ok(sqlx::query_scalar(&sql).bind(id).fetch_one(&mut *tx.c).await?)
+    memo::once(|| format!("ref:{to}:{id}"), async { Ok(sqlx::query_scalar(&sql).bind(id).fetch_one(&mut *tx.c).await?) }).await
 }
 
 /// Where the id of a merged record leads now.
-pub(crate) async fn merged(tx: &mut Tx, to: &str, id: Uuid) -> Result<Option<Uuid>> { if !crate::duplicates::covers(to) { return Ok(None); } Ok(sqlx::query_scalar("select merged_into($1)").bind(id).fetch_one(&mut *tx.c).await?) }
+pub(crate) async fn merged(tx: &mut Tx, to: &str, id: Uuid) -> Result<Option<Uuid>> { if !crate::duplicates::covers(to) { return Ok(None); } memo::once(|| format!("merged:{id}"), async { Ok(sqlx::query_scalar("select merged_into($1)").bind(id).fetch_one(&mut *tx.c).await?) }).await }
 
 pub(crate) async fn validate(tx: &mut Tx, r: &Resource, body: &mut Map<String, Value>, creating: bool) -> Result<()> {
     // Rows round-tripped from a GET carry these; ignore rather than reject.
     for k in ["id", "_labels", "created_at", "updated_at", "created_by", "deleted_at", "org_id"] { body.remove(k); }
+    crate::wire::accept::record(tx, r, body).await?;
     let keys: Vec<String> = body.keys().cloned().collect();
     for k in keys {
         if k == "custom" { hooks::validate_custom(tx, r.key, &mut body[&k], creating).await?; continue; }
-        let Some(f) = r.field(&k) else { return field(&k, format!("Unknown field `{k}`")) };
+        let Some(f) = r.field(&k) else { return field(&k, format!("Unknown field `{k}`. {} have {}", r.label, r.fields.iter().filter(|f| !f.readonly && !hides(&tx.who, r, f.name)).map(|f| f.name).collect::<Vec<_>>().join(", "))) };
         if hides(&tx.who, r, f.name) { return Err(Error::Forbidden(format!("You don't have access to `{k}`"))); }
         if f.readonly { return field(&k, format!("`{k}` is calculated and can't be set")); }
         let v = &body[&k];
@@ -219,7 +301,7 @@ pub(crate) async fn validate(tx: &mut Tx, r: &Resource, body: &mut Map<String, V
     Ok(())
 }
 
-fn own_row_rule(tx: &Tx, r: &Resource, row: &Value) -> Result<()> {
+pub(crate) fn own_row_rule(tx: &Tx, r: &Resource, row: &Value) -> Result<()> {
     let Some(o) = r.owner else { return Ok(()) };
     if tx.who.manages() && r.key != "favorites" { return Ok(()); }
     match row.get(o).and_then(Value::as_str) { None => Ok(()), Some(u) if Some(u.to_string()) == tx.who.user.map(|x| x.to_string()) => Ok(()), _ => Err(Error::Forbidden(format!("You can only change your own {}", r.label.to_lowercase()))) }
@@ -233,20 +315,30 @@ pub async fn write_raw(tx: &mut Tx, r: &Resource, id: Option<Uuid>, body: &Map<S
         (Some(id), true) => return Ok(id),
         (Some(_), false) => format!("update {0} t set ({list}) = (select {1} from jsonb_populate_record(null::{0}, $2) p) where t.id = $1 returning t.id", r.key, cols.iter().map(|c| if *c == "custom" { "t.custom || p.custom".into() } else { format!("p.{c}") }).collect::<Vec<_>>().join(", ")),
         (None, true) => format!("insert into {} (id) values (coalesce($1, gen_random_uuid())) returning id", r.key),
-        (None, false) => format!("insert into {0} ({list}) select {list} from jsonb_populate_record(null::{0}, $2) p where $1::uuid is null returning id", r.key),
+        (None, false) => format!("insert into {0} (id, {list}) select coalesce($1, gen_random_uuid()), {1} from jsonb_populate_record(null::{0}, $2) p returning id", r.key, cols.iter().map(|c| format!("p.{c}")).collect::<Vec<_>>().join(", ")),
     };
+    let new = id.is_none(); let given = if new { memo::next_id() } else { id };
     // A single-column row assignment needs ROW().
-    let sql = if id.is_some() && cols.len() == 1 { sql.replacen(&format!("({list}) = (select"), &format!("{list} = (select"), 1) } else { sql };
-    let q = sqlx::query_scalar(&sql).bind(id);
+    let sql = if !new && cols.len() == 1 { sql.replacen(&format!("({list}) = (select"), &format!("{list} = (select"), 1) } else { sql };
+    let q = sqlx::query_scalar(&sql).bind(given);
     let q = if cols.is_empty() { q } else { q.bind(Value::Object(body.clone())) };
     q.fetch_optional(&mut *tx.c).await?.ok_or_else(|| not_found(r.singular))
+}
+
+/// Many new rows in one statement, each with its own id, date and author. Columns a row leaves out get their default.
+/// It trusts its caller like [`write_raw`]: values are checked, rules applied.
+pub async fn write_many(tx: &mut Tx, r: &Resource, rows: &[Map<String, Value>]) -> Result<()> {
+    let defaults: HashMap<String, String> = memo::once(|| format!("defaults:{}", r.key), async { Ok(sqlx::query_as::<_, (String, String)>("select a.attname::text, pg_get_expr(d.adbin, d.adrelid) from pg_attribute a join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum where a.attrelid = $1::regclass").bind(r.key).fetch_all(&mut *tx.c).await?.into_iter().collect()) }).await?;
+    let cols: Vec<&str> = ["id", "custom", "created_at", "created_by"].into_iter().chain(r.fields.iter().map(|f| f.name)).filter(|c| rows.iter().any(|b| b.contains_key(*c))).collect();
+    let from = cols.iter().map(|c| match defaults.get(*c) { Some(d) => format!("coalesce(p.{c}, {d})"), None => format!("p.{c}") }).collect::<Vec<_>>().join(", ");
+    sqlx::query(&format!("insert into {0} ({1}) select {from} from jsonb_populate_recordset(null::{0}, $1) p", r.key, cols.join(", "))).bind(json!(rows)).execute(&mut *tx.c).await?; Ok(())
 }
 
 pub async fn insert(tx: &mut Tx, r: &Resource, body: Value) -> Result<Value> {
     may_write(&tx.who, r)?;
     let Value::Object(mut body) = body else { return bad("Send a JSON object") };
     body.retain(|_, v| !v.is_null()); // let column defaults apply
-    validate(tx, r, &mut body, true).await?;
+    validate(tx, r, &mut body, true).await?; body.retain(|_, v| !v.is_null());
     own_row_rule(tx, r, &Value::Object(body.clone()))?;
     hooks::before_write(tx, r, &mut body, None).await?;
     let id = write_raw(tx, r, None, &body).await?;
@@ -306,23 +398,15 @@ fn board_of(row: &Value) -> Option<Uuid> { row.get("board_id").and_then(Value::a
 async fn list_h(ctx: Ctx, Path(res): Path<String>, Query(q): Query<ListQ>) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; Ok(Json(list(&mut tx, resource(&res)?, &q).await?)) }
 async fn get_h(ctx: Ctx, Path((res, id)): Path<(String, Uuid)>) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; let r = resource(&res)?; let id = merged(&mut tx, r.key, id).await?.unwrap_or(id); let mut v = [fetch(&mut tx, r, id).await?]; lookup::fill(&mut tx, r, &mut v).await?; let [v] = v; Ok(Json(v)) }
 async fn create_h(ctx: Ctx, Path(res): Path<String>, Json(b): Json<Value>) -> Result<(StatusCode, Json<Value>)> { let mut tx = ctx.tx().await?; let r = resource(&res)?; let mut v = [insert(&mut tx, r, b).await?]; lookup::fill(&mut tx, r, &mut v).await?; let [v] = v; tx.commit().await?; Ok((StatusCode::CREATED, Json(v))) }
-async fn update_h(ctx: Ctx, Path((res, id)): Path<(String, Uuid)>, headers: axum::http::HeaderMap, Json(b): Json<Value>) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; if res == "docs" { crate::platform::docs::if_match(&mut tx, id, &headers).await?; } let r = resource(&res)?; let id = merged(&mut tx, r.key, id).await?.unwrap_or(id); let mut v = [update(&mut tx, r, id, b).await?]; lookup::fill(&mut tx, r, &mut v).await?; let [v] = v; tx.commit().await?; Ok(Json(v)) }
-async fn delete_h(ctx: Ctx, Path((res, id)): Path<(String, Uuid)>) -> Result<StatusCode> { let mut tx = ctx.tx().await?; delete(&mut tx, resource(&res)?, id).await?; tx.commit().await?; Ok(StatusCode::NO_CONTENT) }
+async fn update_h(ctx: Ctx, Path((res, id)): Path<(String, Uuid)>, headers: axum::http::HeaderMap, Json(b): Json<Value>) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; if res == "docs" { crate::platform::docs::if_match(&mut tx, id, &headers).await?; } let r = resource(&res)?; let id = merged(&mut tx, r.key, id).await?.unwrap_or(id); if r.key != "docs" { guard(&mut tx, r, id, &headers).await?; } let mut v = [update(&mut tx, r, id, b).await?]; lookup::fill(&mut tx, r, &mut v).await?; let [v] = v; tx.commit().await?; Ok(Json(v)) }
+async fn delete_h(ctx: Ctx, Path((res, id)): Path<(String, Uuid)>, headers: axum::http::HeaderMap) -> Result<StatusCode> { let mut tx = ctx.tx().await?; guard(&mut tx, resource(&res)?, id, &headers).await?; delete(&mut tx, resource(&res)?, id).await?; tx.commit().await?; Ok(StatusCode::NO_CONTENT) }
 async fn restore_h(ctx: Ctx, Path((res, id)): Path<(String, Uuid)>) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; let v = restore(&mut tx, resource(&res)?, id).await?; tx.commit().await?; Ok(Json(v)) }
 
-/// `{"create":[..],"update":[{"id":..,..}],"delete":[id]}` — all or nothing.
-#[derive(Deserialize)] struct Bulk { #[serde(default)] create: Vec<Value>, #[serde(default)] update: Vec<Value>, #[serde(default)] delete: Vec<Uuid> }
-async fn bulk_h(ctx: Ctx, Path(res): Path<String>, Json(b): Json<Bulk>) -> Result<Json<Value>> {
-    let r = resource(&res)?;
-    if b.create.len() + b.update.len() + b.delete.len() > 1000 { return bad("At most 1000 operations per call"); }
-    let mut tx = ctx.tx().await?;
-    let (mut created, mut updated) = (vec![], vec![]);
-    for v in b.create { created.push(insert(&mut tx, r, v).await?); }
-    for v in b.update { let id = v.get("id").and_then(Value::as_str).and_then(|s| s.parse().ok()).ok_or_else(|| Error::Bad("Each update needs an id".into()))?; updated.push(update(&mut tx, r, id, v).await?); }
-    let deleted = b.delete.len();
-    for id in b.delete { delete(&mut tx, r, id).await?; }
-    tx.commit().await?;
-    Ok(Json(json!({"created": created, "updated": updated, "deleted": deleted})))
+/// `If-Match`: the row stays locked from here to the end of the write, so two callers can't both pass.
+async fn guard(tx: &mut Tx, r: &Resource, id: Uuid, h: &axum::http::HeaderMap) -> Result<()> {
+    if !h.contains_key(axum::http::header::IF_MATCH) { return Ok(()); }
+    sqlx::query(&format!("select 1 from {} where id = $1 for update", r.key)).bind(id).execute(&mut *tx.c).await?;
+    let row = fetch(tx, r, id).await?; crate::wire::if_match(h, &crate::wire::version(&row).unwrap_or_default())
 }
 
 /// Machine-readable description of every resource the caller may read. Drives generic UI, CLI and MCP.

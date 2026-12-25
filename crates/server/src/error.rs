@@ -11,7 +11,10 @@ pub enum Error {
     #[error("{0}")] Conflict(String),
     /// Time that can't be submitted until these are settled.
     #[error("Settle the open conflicts first")] Unsettled(serde_json::Value),
-    #[error("Too many attempts. Try again later.")] TooMany,
+    #[error("Too many attempts. Try again later.")] /** Seconds until the next try can work. */ TooMany(u64),
+    /// `If-Match` names another version than the current one.
+    #[error("Someone else changed this record. Read it again, then send your change with the new ETag.")] Stale,
+    #[error("A request with this Idempotency-Key is still running, or ended without an answer. Look whether it took effect before you send it with a new key.")] Busy,
     /// Carries the short name of the organisation whose provider the person has to use.
     #[error("Your organisation asks you to sign in with single sign-on")] Sso(String),
     #[error(transparent)] Db(#[from] sqlx::Error),
@@ -35,7 +38,9 @@ impl Error {
             Error::Conflict(m) => (S::CONFLICT, "conflict", m.clone(), None),
             Error::Unsettled(_) => (S::CONFLICT, "unsettled", self.to_string(), None),
             Error::Sso(org) => (S::FORBIDDEN, "sso_required", self.to_string(), Some(org.clone())),
-            Error::TooMany => (S::TOO_MANY_REQUESTS, "rate_limited", self.to_string(), None),
+            Error::Stale => (S::PRECONDITION_FAILED, "version_mismatch", self.to_string(), None),
+            Error::Busy => (S::CONFLICT, "in_progress", self.to_string(), None),
+            Error::TooMany(_) => (S::TOO_MANY_REQUESTS, "rate_limited", self.to_string(), None),
             Error::Db(sqlx::Error::RowNotFound) => (S::NOT_FOUND, "not_found", "Not found".into(), None),
             Error::Db(sqlx::Error::Database(d)) => match d.code().as_deref() {
                 Some("23505") => (S::CONFLICT, "conflict", "That already exists".into(), d.constraint().map(Into::into)),
@@ -56,7 +61,10 @@ impl IntoResponse for Error {
         let (status, code, message, field) = self.parts();
         if status.is_server_error() { tracing::error!(error = ?self, "request failed"); }
         let mut body = json!({"error": {"code": code, "message": message, "field": field}});
+        let wait = match &self { Error::TooMany(s) => Some((*s).max(1)), Error::Busy => Some(2), _ => None };
         if let Error::Unsettled(list) = self { body["error"]["issues"] = list; }
-        (status, Json(body)).into_response()
+        let mut r = (status, Json(body)).into_response();
+        if let Some(s) = wait { r.headers_mut().insert(axum::http::header::RETRY_AFTER, s.into()); }
+        r
     }
 }

@@ -1,18 +1,93 @@
 # HTTP API contract — base `/api/v1`
 
 Auth: `Authorization: Bearer ks_pat_…`, or the `ks_session` cookie (cookie writes also need header `x-keystead: 1`).
-Errors: `{"error":{"code","message","field"}}`. Dates `YYYY-MM-DD`, timestamps RFC 3339, money as JSON numbers. Lists: `{data,total}`.
-Filter AST: `{"and":[{"field","op","value"},{"or":[…]}]}`; ops `eq ne gt gte lt lte contains not_contains starts_with in not_in empty not_empty between within`.
+Errors: `{"error":{"code","message","field"}}`; `message` says what to do, `field` which value is meant. Codes: `bad_request` 400, `unauthorized` 401, `forbidden restricted sso_required` 403, `not_found` 404, `conflict in_use in_progress unsettled` 409, `version_mismatch` 412, `invalid_field` 422, `rate_limited` 429, `internal` 500. Dates `YYYY-MM-DD`, timestamps RFC 3339, money as JSON numbers. Lists: `{data,total}`.
+Filter AST: `{"and":[{"field","op","value"},{"or":[…]}]}`; ops `eq ne gt gte lt lte contains not_contains starts_with in not_in empty not_empty between within`. A list alone means all of them.
 
 ## Generic resources
 `GET /schema` → `{resources:[{key,singular,label,module,icon,title,fields:[{name,type,of?,required,readonly}],can_write}],modules}`
-`GET|POST /r/{resource}` · `GET|PATCH|DELETE /r/{resource}/{id}` · `POST /r/{resource}/{id}/restore` · `POST /r/{resource}/bulk {create,update,delete}`
-Query: `filter`(JSON) `q` `sort`(`-field,field`) `limit`(≤1000) `offset` `trashed` `fields`(comma list; returns only those plus `id` and `_labels`). Rows carry `_labels:{company_id:"Acme"}` for refs and `custom:{}`.
+`GET|POST /r/{resource}` · `GET|PATCH|DELETE /r/{resource}/{id}` · `POST /r/{resource}/{id}/restore` · `POST /r/{resource}/bulk {create?,update?,upsert?,delete?,source?,match_on?,partial?}` · `GET|PUT|DELETE /r/{resource}/external/{source}/{external_id}` · `GET /r/{resource}/export?format&filter&q&sort&updated_since&include_deleted`
+Query: `filter`(JSON) `q` `sort`(`-field,field`) `limit`(≤1000) `cursor` `offset` `updated_since` `include_deleted` `trashed` `fields`(comma list; returns only those plus `id` and `_labels`). Rows carry `_labels:{company_id:"Acme"}` for refs and `custom:{}`.
 Projects also filter on `mine` (true), `people`, `roles` and `my_roles` (ids): managing it, being a member, or being assigned to an item on its board.
 Resources: teams job_roles people_profiles work_schedules holidays holiday_calendars leave_policies leave_allowances time_blocks workspaces folders tags sprints goals key_results docs dashboards widgets templates recurring_rules favorites companies contacts pipelines deal_stages deals activities projects project_statuses project_phases project_members risks bookings time_off work_types time_entries timesheets time_policies timesheet_reminders documents document_lines payments expenses products taxes ledger_accounts exchange_rates rate_cards rates retainers retainer_periods budget_targets object_types link_types links metrics custom_fields
 Columns people add: `custom_fields` with options `{id,label,color}`; managers add and change them, admins remove them. `project_statuses {name,color,counts_as,position}` are an organisation's own: `projects.status_id` names one and `projects.status` becomes what it counts as (planned, active, on_hold, completed, cancelled); setting another `status` clears `status_id`.
 
 Closed workspaces are visible only to their creator and members, and so are the folders, docs, dashboards and boards in them, in every list, search, label, event and export of the caller.
+
+## Any language, any format
+Every route speaks JSON; everything below is there on top, for all of them alike.
+
+**Answers.** `?format=` or `Accept` chooses `json`, `csv`, `ndjson`, `xml` or `xlsx` for anything read: lists, records, `/query`, reports, board items. A list becomes a table with a column per field (`custom.size`, `owner_id.label`) and `x-total-count`, `x-next-cursor` and `x-synced-until` in the headers. Who may not export gets 403 for the file formats.
+
+**Bodies.** Records and items are taken as JSON, as a form (`name=Acme&custom[size]=3`), and many at once as a JSON array, CSV or NDJSON sent to the same address (up to 1000; `?mode=create|update|upsert&source=&match_on=&partial=true`). Names of fields may be `snake_case`, `camelCase` or the label people see. Values are read the way people write them, and a value with two meanings is an error, never a guess:
+- numbers and money `1234.5`, `"1.234,50"`, `"€ 1,234.50"`; `"1.234"` alone needs `?decimal=.` or `?decimal=,`. Yes and no in words; an empty text clears a field.
+- dates `2026-01-31`, `31.01.2026`, `31 Jan 2026`; `01/02/2026` needs `?date_order=dmy` or `mdy`. A time without a zone is in the organisation's time zone.
+- choices by label or id, people by email, full name or `"me"`, records by id, exact name, number, email, key (`WEB-12`) or `{"external_id":"C-9","source":"erp"}`. Capitals only matter when names differ in nothing else. Several of the same name: the error lists their ids. A dependency means the item on its own board.
+
+**Pages.** Lists answer `{data,total,next_cursor}`. Send `cursor` with the last `next_cursor` until it is null: rows added or removed meanwhile neither repeat nor hide others. `offset` still works.
+
+**Keeping a copy.** `updated_since=<time>&include_deleted=true` gives what changed, oldest change first, deleted rows with `deleted_at`, and `synced_until`. Send that as the next `updated_since`. It never runs ahead of writes still under way, so a row can come twice and none is missed.
+
+**Versions.** Reading gives an `ETag`; `If-None-Match` answers 304 when nothing changed. `If-Match` on `PATCH`, `PUT` and `DELETE` of a record or item refuses with 412 when someone else was faster.
+
+**Sending again.** `Idempotency-Key: <any unique text>` on any write: a repeat within 24 hours gets the first answer with `idempotency-replayed: true` and does nothing. The same key with another body is 422; while the first still runs, 409.
+
+**Pace.** 1200 requests a minute per token, told in `ratelimit-limit`, `ratelimit-remaining` and `ratelimit-reset` (seconds). 429 comes with `retry-after`.
+
+**Your own ids.** `PUT /r/companies/external/erp/C-9` creates the record or changes it; `GET` and `DELETE` work on the same address. In `bulk`, `upsert` finds each record by `id`, `external_id` (with `source`) or the fields in `match_on`. Without `partial` all of it happens or nothing; with it the answer is `{results:[{op,index,status:created|updated|deleted|failed,id,external_id,error}],created,updated,deleted,failed}`.
+
+### Files of any size
+A job takes one file, up to 5 GB, in the background: thousands of rows a second, in steps that survive a restart. For records and for board items.
+- `POST /bulk/jobs {target?,board_id?,name?,format?:csv|ndjson|json|xlsx|zip,operation?:create|update|upsert,source?,match_on?,mapping?,date_order?,decimal?,create_missing?,history?,sheet?,data?}` → 201 Job. `target` is a record type, or `all` for a zip with one file per type, which are loaded in the order they need each other. `mapping` is `{"Column":"field"}` or `"skip"`. `create_missing` adds groups and choices a board doesn't have. `created_at` and `created_by` in the file are kept for admins unless `history` is false. `data` is the file as text, for small ones: the job starts at once.
+- `PUT /bulk/jobs/{id}/data?offset` with the bytes, in one piece or many. `offset` is how much is there; 409 says the right number after a broken connection. It also says when the organisation's files that aren't loaded yet fill their space (`IMPORT_SPACE_GB`, 20 GB unless set).
+- `POST /bulk/jobs/{id}/run {mapping?}` → 202 with `columns`, what each column goes to. An unknown column is refused here, before any row: `field` names it, and the same call with `mapping` settles it. On a job that failed or was cancelled it goes on after the last row written.
+- `POST /bulk/import?target&board_id&operation&source&match_on&mapping&date_order&decimal&create_missing&history&sheet&format&name` does the three in one, with the file as the body.
+- `GET /bulk/jobs` · `GET /bulk/jobs/{id}` → `{id,target,board_id,name,format,operation,options,status:open|queued|running|done|failed|cancelled|undoing|undone,progress,bytes,rows,created,updated,unchanged,rejected,rows_per_second,message,created_by,created_at,started_at,finished_at}`. For whoever started them, and admins.
+- `GET /bulk/jobs/{id}/rejected?after&limit&format` → `{data:[{row,field,message,data}],total,next_after}`; as a file, the rows as they came with `_row`, `_field` and `_error` beside them. Correct it and send it as a new job: those three columns are ignored. Kept for 30 days.
+- `POST /bulk/jobs/{id}/cancel` (a job that never started gives up its file; one that did can go on with `run`) · `POST /bulk/jobs/{id}/undo` removes what the job created; records it changed stay changed.
+A job stops when its first 1000 rows are all rejected. Automations and webhooks don't run for rows loaded this way. Exports (`/r/{resource}/export`, `/boards/{id}/export`) are streamed; an Excel file goes on in a second sheet after 1,048,575 rows.
+
+### Examples
+```sh
+# curl: create or change by your own id, then load a file and fetch what was rejected
+curl -X PUT "$KS/api/v1/r/companies/external/erp/C-9" -H "Authorization: Bearer $TOKEN" -d "name=Acme" -d "owner=ana@example.com"
+curl -X POST "$KS/api/v1/bulk/import?target=time_entries&date_order=dmy" -H "Authorization: Bearer $TOKEN" -T hours.csv
+curl "$KS/api/v1/bulk/jobs/$JOB/rejected?format=csv" -H "Authorization: Bearer $TOKEN" -o fix.csv
+```
+```python
+import requests                                    # Python: every company, page by page
+s = requests.Session(); s.headers["Authorization"] = f"Bearer {token}"
+cursor = None
+while True:
+    page = s.get(f"{ks}/api/v1/r/companies", params={"limit": 1000, "cursor": cursor}).json()
+    for company in page["data"]: print(company["name"])
+    cursor = page["next_cursor"]
+    if not cursor: break
+```
+```js
+// JavaScript: a write that is safe to repeat
+const res = await fetch(`${ks}/api/v1/boards/${board}/items`, { method: 'POST', body: JSON.stringify({ name: 'Call Ana', Status: 'Done', Owner: 'ana@example.com' }),
+  headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() } })
+if (!res.ok) throw new Error((await res.json()).error.message)
+```
+```go
+// Go: what changed since last time, deletions included
+req, _ := http.NewRequest("GET", ks+"/api/v1/r/contacts?format=ndjson&include_deleted=true&updated_since="+url.QueryEscape(last), nil)
+req.Header.Set("Authorization", "Bearer "+token)
+res, err := http.DefaultClient.Do(req) // one JSON object per line; res.Header.Get("x-synced-until") is the next `last`
+```
+```java
+// Java: change a record only if nobody else did
+var req = HttpRequest.newBuilder(URI.create(ks + "/api/v1/r/deals/" + id)).version(HttpClient.Version.HTTP_1_1).header("Authorization", "Bearer " + token)
+    .header("If-Match", etag).header("Content-Type", "application/json").method("PATCH", BodyPublishers.ofString("{\"value\": 12000}")).build();
+```
+```php
+<?php // PHP: a form is enough
+$c = curl_init("$ks/api/v1/r/contacts");
+curl_setopt_array($c, [CURLOPT_RETURNTRANSFER => true, CURLOPT_HTTPHEADER => ["Authorization: Bearer $token"], CURLOPT_POSTFIELDS => http_build_query(["first_name" => "Ana", "email" => "ana@example.com", "company" => "Acme"])]);
+$contact = json_decode(curl_exec($c));
+```
+Settings → API shows any call in these languages with your own records, and lets you try it.
 
 ## Auth & organisation (module `platform`)
 `POST /auth/register {name,email,password,org_name,currency?,timezone?}` · `POST /auth/login {email,password,code?}` (422 field `code` = 2FA needed) · `POST /auth/logout` · `GET /auth/me` → `{user,org,role,grants,orgs,modules,must_setup_2fa,signed_in_with,policy}` · `PATCH /auth/me {name,title,phone,timezone,color,avatar_url,settings}`
@@ -56,8 +131,8 @@ A bundle is a named set of rights: `grants` (`"crm:read"`, `"finance:write"`…)
 
 ### Client portal
 A seat ties a guest to one company: `finance` (sees sent quotes and invoices), `decide` (may accept quotes), `project_ids` (null = every shared project). A project shows nothing until `PUT /projects/{id}/portal {shares: ["tasks","messages","budget","time"] | null}`. Clients never get people, custom columns, descriptions, health, prices or cost.
-- Clients: `GET /portal` (projects, documents, boards and agreements shared with them), `POST /portal/agreements/{id}/link` (their own signing link), `GET /portal/projects/{id}`, `POST …/messages {body, file_ids}`, `POST /portal/files`, `GET /portal/files/{id}`, `GET /portal/documents/{id}`, `POST …/decision {decision, line_ids?}`.
-- Team: `GET /projects/{id}/portal`, `GET …/preview` (exactly what a client gets), `POST …/messages`, `GET|PUT /items/{id}/portal {hidden}`; managers: `GET|POST /companies/{id}/portal/people`, `PUT|DELETE …/{user_id}`, `DELETE /companies/{id}/portal/invites/{invite_id}`.
+- Clients: `GET /portal` (projects, documents, boards and agreements shared with them), `POST /portal/agreements/{id}/link` (their own signing link), `GET /portal/projects/{id}`, `POST /portal/projects/{id}/messages {body,file_ids?}`, `POST /portal/files`, `GET /portal/files/{id}`, `GET /portal/documents/{id}`, `POST /portal/documents/{id}/decision {decision:accept|decline,line_ids?}`.
+- Team: `GET /projects/{id}/portal`, `GET /projects/{id}/portal/preview` (exactly what a client gets), `POST /projects/{id}/portal/messages {body,file_ids?}`, `GET|PUT /items/{id}/portal {hidden}`; managers: `GET|POST /companies/{id}/portal/people`, `PUT|DELETE /companies/{id}/portal/people/{user_id}`, `DELETE /companies/{id}/portal/invites/{invite_id}`.
 
 ### People from outside on a board
 A guest's seat on a board has `access` (`editor`, `viewer`) and `scope`: `all`, or `assigned` for only the items they are on, made, were tagged in or were let into, with their subitems. Row security keeps everything else out of lists, search, comments, files, activity and exports. Guests never change columns, groups or views.
@@ -78,13 +153,13 @@ A guest's seat on a board has `access` (`editor`, `viewer`) and `scope`: `all`, 
 `POST /boards/{id}/views` · `PATCH|DELETE /views/{id}`
 `POST /boards/{id}/items/query {filter?,sort?:[{field,desc}],group_id?,parent_id?,q?,limit?,offset?,include_subitems?,archived?}` → `{data:[Item],total,labels:{id:name}}` (`limit` ≤ 10000, default 500; subitems come flat with `parent_id`). Filter fields: column keys, `name`, `group_id`, `created_at`, `updated_at`, `created_by`, `updated_by`, `parent_id`, `position`, `seq`, `sprint_id`; people fields accept `me`, option fields accept labels, date ranges `key.start|key.end`.
 Item: `{id,board_id,group_id,parent_id,name,key:"T-12",seq,cells:{key:value},computed:{key:value},position,version,update_count,file_count,subitem_count,sprint_ids,archived_at,created_at,created_by,updated_at,updated_by}`; `GET /items/{id}` adds `labels`, `description`, `board_name`
-`POST /boards/{id}/items {name,group_id?,parent_id?,cells?,position?}` · `GET|PATCH|DELETE /items/{id} {name?,group_id?,parent_id?,cells?(merge; null clears),position?,description?,version?(409 on mismatch)}` · `POST /items/{id}/duplicate|archive|restore` · `POST /items/{id}/move {board_id,group_id,map?}` · `POST /items/batch {ids,action:update|delete|archive|restore|move|duplicate,patch?}` → `{data:[Item],count}`, all or nothing
+`POST /boards/{id}/items {name,group_id?,parent_id?,cells?,position?}` · `GET /boards/{id}/items?filter&q&sort&group_id&parent_id&include_subitems&archived&limit&cursor&offset&updated_since&include_deleted` · `POST /boards/{id}/items/bulk {create?,update?,upsert?,delete?,source?,match_on?,partial?}` · `GET|PUT|DELETE /boards/{id}/items/external/{source}/{external_id}` · `GET|PATCH|DELETE /items/{id} {name?,group_id?,parent_id?,cells?(merge; null clears),position?,description?,version?(409 on mismatch)}` · `POST /items/{id}/duplicate|archive|restore` · `POST /items/{id}/move {board_id,group_id,map?}` · `POST /items/batch {ids,action:update|delete|archive|restore|move|duplicate,patch?}` → `{data:[Item],count}`, all or nothing
 `POST /items/{id}/timer/start|stop` · `GET /items/{id}/links` · `PUT /items/{id}/description {content}`
 `GET /boards/{id}/summary?group_by=group_id&filter=` → footer aggregates per column · `POST /boards/{id}/reorder {items:[{id,group_id,position}]}`
 `GET /boards/{id}/schedule` → `{items:[{id,name,start,end,slack,critical}],edges:[{from,to,type:FS|SS|FF|SF,lag}]}` · `POST /boards/{id}/baselines {name}` · `GET /boards/{id}/baselines`
 `POST /sprints/{id}/start|complete {move_open_to?}` · `PUT /sprints/{id}/items {add,remove}` · `GET /sprints/{id}/report` → burndown, burnup, velocity
 `GET /boards/{id}/reports/time-in-status|cumulative-flow|cycle-time`
-`GET /boards/{id}/export?format=csv|xlsx|json&filter&subitems` · `POST /files` multipart `{file,object_type?,object_id?,column_key?,replaces_id?}` (100 MB; `replaces_id` adds a version) · `GET /files/{id}/content?download` · `PATCH|DELETE /files/{id} {approved,annotations}` · `GET /files?object_type&object_id&board_id`
+`GET /boards/{id}/export?format=csv|xlsx|json|ndjson|xml&filter&subitems` · `POST /files` multipart `{file,object_type?,object_id?,column_key?,replaces_id?}` (100 MB; `replaces_id` adds a version) · `GET /files/{id}/content?download` · `PATCH|DELETE /files/{id} {approved,annotations}` · `GET /files?object_type&object_id&board_id`
 `GET|POST /boards/{id}/forms` · `PATCH|DELETE /forms/{id}` · public: `GET /public/forms/{token}` · `POST /public/forms/{token} {answers}` (or multipart: `answers` JSON plus one part per file column) → `{ok,message,redirect_url}`
 `GET /search?q&types=` → `{results:[{type,id,title,subtitle,url}]}` · `GET /my-work` → `{buckets:{overdue,today,this_week,next_week,later,no_date}}` · `GET /trash` → `{data:[{type,id,title,deleted_at,board_id,board_name}]}` with `type` a table name (`items`, `boards`, `groups`, `columns`, or a resource)
 
@@ -148,7 +223,7 @@ Recurring items: `/r/recurring_rules {kind:item,name,template:{board_id,group_id
 `GET /calendar/free?user_ids&minutes&from&to&step` → `{timezone,minutes,people,slots:[{start,end}],more}`: when the caller and up to 19 colleagues are all at work and free, every `step` minutes (30). Days with a holiday or time off, even half a day, aren't offered. It never says who is busy or why.
 
 `GET|POST /calendar/booking-links {name,about?,place?,minutes?,before_minutes?,after_minutes?,notice_minutes?,days_ahead?,hours?}` · `GET|PATCH|DELETE /calendar/booking-links/{id}` (`enabled:false` closes the page): the caller's own pages for booking a time; needs write access to clients. `hours` is `{mon:[["09:00","12:00"]],…}`, `{}` the owner's working hours. Each link has `url` and its coming `bookings`.
-`GET /public/booking/{token}?from&to&timezone` → `{org,host,name,about,minutes,until,slots:[start]}` · `POST` `{start,name,email,note?,timezone}` → 201 the booking, 409 when the time was just taken. `GET /public/booked/{token}?from&to&timezone` → `{name,host,start,end,status:booked|cancelled|past,can_move,can_cancel,slots?}` · `POST …/move {start}` · `POST …/cancel {reason?}` · `GET …/calendar.ics`. No sign-in, limited per address and per email. Nothing but free starting times is shown, and a link ends with its owner's access. The booking is a meeting linked to the contact with that email (made if new) and their company; whoever moves or deletes it, the visitor gets an email.
+`GET /public/booking/{token}?from&to&timezone` → `{org,host,name,about,minutes,until,slots:[start]}` · `POST /public/booking/{token} {start,name,email,note?,timezone}` → 201 the booking, 409 when the time was just taken. `GET /public/booked/{token}?from&to&timezone` → `{name,host,start,end,status:booked|cancelled|past,can_move,can_cancel,slots?}` · `POST /public/booked/{token}/move {start,timezone?}` · `POST /public/booked/{token}/cancel {reason?}` · `GET /public/booked/{token}/calendar.ics`. No sign-in, limited per address and per email. Nothing but free starting times is shown, and a link ends with its owner's access. The booking is a meeting linked to the contact with that email (made if new) and their company; whoever moves or deletes it, the visitor gets an email.
 
 `GET /time/tasks` → `{total,unplanned,data:[{id,key,name,board_id,board_name,url,due,overdue,can_set_due,planned_date,planned_start,planned_minutes}]}`: the caller's open items, those without planned time ahead first. `POST /time/tasks/{id}/plan {start,minutes?|end?,note?}` plans work on it for the caller (an hour by default; one entry per day past midnight) → `{planned}`. `PUT /time/tasks/{id}/due {date}` moves its due date in the board's own date column; a clock time stays.
 
@@ -159,7 +234,7 @@ Recurring items: `/r/recurring_rules {kind:item,name,template:{board_id,group_id
 `POST /timesheets/submit {week_start,user_id?,reason?,reasons?:{key:text}}`: 409 `unsettled` with `error.issues` while something blocks; the rest goes to the approver in `issues` with the reason. `GET /timesheets/{id}/review` · `POST /timesheets/{id}/approve {note?}` · `POST /timesheets/{id}/reject {note?,comments?:[{entry_id,note}]}` · `POST /timesheets/approve {ids}` → `{approved,failed}` · `GET /timesheets/overview?start&team_id` · `POST /timesheets/nudge {start,user_ids?,team_id?,message?}` (once an hour per person)
 `GET /time/policy?user_id&project_id` → what holds · `PUT /time/policy {team_id?|project_id?,settings}`: `require[project|item|work_type|note|times] round_to round_how min_minutes max_day_minutes lock_after_days approver:none|manager|project_manager|both conflicts|gaps:off|warn|block`, and for the organisation `period:week|month views basis:available|contracted overtime:week|day realization:invoiced|all`. Of several rules the stricter wins. Managers set them, project managers for their projects.
 `timesheet_reminders`: `about:unsubmitted|incomplete`, `recipients:[{kind:user|team|role,id}]` (empty: everybody), `settings:{after_days,at,repeat_days,times,escalate_after,inbox,email,periods_back}`; sent in each person's time zone, not on days off, until submitted.
-`GET /holiday-calendars` · `/holiday-calendars/available` · `/holiday-calendars/preview?country&region&year` · `POST /holiday-calendars/from-country {country,region?,name?,is_default?}` · `POST /holiday-calendars/import {content,name?,calendar_id?,is_default?}` (iCal text or lines `date,name[,half]`) · `PUT /holiday-calendars/{id}/people {everyone,user_ids,team_ids}`. `time_blocks` with `start_time,end_time` cover part of a day. `work_schedules`: hours Monday to Sunday from a date on.
+`GET /holiday-calendars` · `GET /holiday-calendars/available` · `GET /holiday-calendars/preview?country&region&year` · `POST /holiday-calendars/from-country {country,region?,name?,is_default?}` · `POST /holiday-calendars/import {content,name?,calendar_id?,is_default?}` (iCal text or lines `date,name[,half]`) · `PUT /holiday-calendars/{id}/people {everyone,user_ids,team_ids}`. `time_blocks` with `start_time,end_time` cover part of a day. `work_schedules`: hours Monday to Sunday from a date on.
 `GET /time/figures?from&to&(user_id|team_id|project_id|everyone)&basis` → `{figures:[{key,label,format,value,formula,definition,differs}],people}`: capacity, utilisation, billable share, plan, overtime, value, cost, realisation, effective rate, margin. Money needs finance access.
 
 `GET /leave?user_id&year` → `{user_id,year,kinds:[{kind,allowance,full_year,part:{works,usual},own,carried,carried_until,carried_left,lost,taken,booked,requested,left,available}]}`: days of leave, in the person's own working days, holidays left out. The allowance is the days of the newest `leave_policies` rule that has begun × the person's working days in the year ÷ the organisation's, rounded to half days, or what a `leave_allowances` record says for that person and year. Unused days move on up to `carry_max` and are used first, until `carry_until`. A kind without a rule has `allowance:null`. Your own; managers can ask for anybody's. `GET /leave/team?year` → everybody's, managers only. `GET /leave/check?start_date&end_date&kind&half_day&user_id&instead_of` → `{days,years,over_by,blocked,message}`. Asking for more than there is gives a 422 when the rule says `over:block`; managers can always give more. Only managers write rules and allowances.
@@ -196,7 +271,7 @@ The full contract with the rules behind it is `docs/AGREEMENTS.md`. Records use 
 `GET /context/{type}/{id}` → `{type,title,record,labels,links,open,agreements,money?,people,recent,actions:[{name,method,path,body?,why_not?}]}`
 
 Without an account, limited per address. A locked link answers `unlock` with a grant, sent back as header `x-sign-grant` (rooms: `x-room-grant`) or the cookie.
-`GET /public/sign/{token}` · `POST /public/sign/{token}/unlock {code?,password?}` · `POST /public/sign/{token}/send-code|view|decline|withdraw-consent|another-way|delegate` · `PUT /public/sign/{token}/fields {id:value}` · `POST /public/sign/{token}/files` multipart `file`, `field_id` · `POST /public/sign/{token}/finish {consent,disclosure_version,language?,signature,initials?,values?}` → `{state:signed|completed,redirect_url?}` or `{state:provider,provider_url}` · `GET /public/sign/{token}/file.pdf|signed.pdf|certificate.pdf` · `GET /public/signing-callback?code&state`
+`GET /public/sign/{token}` · `POST /public/sign/{token}/unlock {code?,password?}` · `POST /public/sign/{token}/send-code|view|decline|withdraw-consent|another-way|delegate` · `PUT /public/sign/{token}/fields {id:value}` · `POST /public/sign/{token}/files` multipart `file`, `field_id` · `POST /public/sign/{token}/finish {consent,disclosure_version,language?,signature,initials?,values?}` → `{state:signed|completed,redirect_url?}` or `{state:provider,provider_url}` · `GET /public/sign/{token}/pictures/{id}` · `GET /public/sign/{token}/file.pdf|signed.pdf|certificate.pdf` · `GET /public/signing-callback?code&state`
 `POST /public/verify` multipart `file` · `GET /public/agreement-forms/{token}` · `POST /public/agreement-forms/{token} {name,email,values}` → `{ok,sent_to}` · `GET /public/rooms/{token}` · `POST /public/rooms/{token}/unlock {password}` · `POST /public/rooms/{token}/view {entry_id?,ms?,name?,email?}` · `POST /public/rooms/{token}/comment {name,body,email?,entry_id?}` · `GET /public/rooms/{token}/files/{entry_id}?download`
 
 ## Insight & ontology (module `insight`)
@@ -241,7 +316,7 @@ What the organisation's data is and means, worked out from what is there with th
 
 ### Tasks and saved reports
 - `POST /query` with `source: "tasks"` covers every board the caller can open: `name board_id project_id status done overdue assignee due created_at updated_at created_by`.
-- `/r/saved_reports`: `{name, type, settings, visibility, every: never|day|week|month, recipients}`. `settings` holds one of `query`, `report {name, group_by}` or `source` + `columns`, plus `filters {period, from, to, users, project_id}` and the `date_field`/`person_field` they apply to. `GET /saved_reports/{id}/run` returns `{columns, rows, from, to, currency}`. Scheduled mail is worked out per recipient, with their rights; `POST …/send` mails the caller one now.
+- `/r/saved_reports`: `{name, type, settings, visibility, every: never|day|week|month, recipients}`. `settings` holds one of `query`, `report {name, group_by}` or `source` + `columns`, plus `filters {period, from, to, users, project_id}` and the `date_field`/`person_field` they apply to. `GET /saved_reports/{id}/run` returns `{columns, rows, from, to, currency}`. Scheduled mail is worked out per recipient, with their rights; `POST /saved_reports/{id}/send` mails the caller one now.
 
 ### Records behind a figure
 - `POST /reports/{name}/drill {report:{from?,to?,group_by?,project_id?,company_id?,user_id?}, column?, path?:[{field,bucket?,value}], group_by?:{field,bucket?}, filter?, q?, sort?, columns?, limit?, offset?, format?:"json"|"csv"}` opens one figure of a built-in report. `path` starts with the report's own grouping and the row's `id` (empty: the total); add steps to go deeper. The amounts of the records add up to the figure. Report columns that can be opened carry `drill: true`.
@@ -256,7 +331,7 @@ What the organisation's data is and means, worked out from what is there with th
 - `GET /dashboards/gallery?q&area&persona` → `{dashboards:[{key,name,about,area,for,icon,widgets,left_out}],areas,personas}`, without what the caller may not see. `GET /dashboards/gallery/{key}` → its definition.
 - **Filters.** `filters: [{key, kind:period|person|record|choice, label, of?, source?, field?}]`: `of` is the kind of record, `source` and `field` say whose values to offer. Each widget finds the field that fits; `widget.filters: {<key>: "<field>"|false}` names another one or leaves the widget out.
 - `POST /dashboards/{id}/figures {filters?, widgets?}` → `{widgets:[{id,type,title,data,before?,trend?,filters:[{key,field}],left_out:[key],ask?}]}`. `filters` holds choices by key, `{"period":"last_month","client":["<id>"]}`; for people, `me` is whoever is reading. `ask` is what to send to a `/drill`: `{query}` as it is, or `{report:<name>, …}`, whose other keys go under `report` of `/reports/<name>/drill`. `POST /dashboards/preview {type, settings, filters?, controls?}` does it for one widget that isn't saved.
-- **Access.** `GET /dashboards/{id}/access` → `{mine,owner_id,visibility,everyone,people,can,levels}`; `PUT` takes `{visibility?, everyone?:view|edit, people?:[{user_id|team_id, level:view|edit|share}]}` and `people` replaces the list. The most that applies wins, viewers never get more than view. Deleting and sharing need `share`; widgets and filters need `edit`. `POST …/opened` notes an opening, `GET …/opens` (needs edit) → `{people,days,by_public_link}`.
+- **Access.** `GET /dashboards/{id}/access` → `{mine,owner_id,visibility,everyone,people,can,levels}`; `PUT /dashboards/{id}/access {visibility?,everyone?:view|edit,people?:[{user_id|team_id,level:view|edit|share}]}` and `people` replaces the list. The most that applies wins, viewers never get more than view. Deleting and sharing need `share`; widgets and filters need `edit`. `POST /dashboards/{id}/opened` notes an opening, `GET /dashboards/{id}/opens` (needs edit) → `{people,days,by_public_link}`.
 - **Kept filters.** `GET|POST /dashboards/{id}/filter-sets {name, choices, shared?, starts?}` · `DELETE /filter-sets/{id}`. `starts` is what this person sees first; sharing one needs edit.
 - A public link to a dashboard shows the figures its maker may see, and no way to the records.
 

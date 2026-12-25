@@ -125,3 +125,18 @@ async fn board_commands_translate_names_to_ids() {
     let o = c.run(&["items", "list", "Website", "--group", "Doing"]).await; assert!(o.out.contains("Done") && o.out.contains("2026-02-01") && o.out.contains("i1"), "{}{}", o.out, o.err);
     let o = c.run(&["items", "create", "Website", "X", "status=Nope"]).await; assert_eq!(o.code, 2); assert!(o.err.contains("Options: Done")); assert_eq!(c.run(&["items", "list", "Twin"]).await.code, 2); assert_eq!(c.run(&["boards", "Missing"]).await.code, 4); assert!(c.run(&["boards", "b1"]).await.out.contains("Due date"));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn large_files_go_in_and_whole_lists_come_out() {
+    let t = boot().await; keystead_server::bulk::spawn(&t.app); let c = cli(&t, "write").await;
+    let mut s = String::from("external_id,name,phone,Rep\n"); for i in 0..2500 { s += &format!("{i},Firm {i},{i},x\n"); } s += "x,,1,x\n"; let f = c.file("clients.csv", &s); let fix = c.dir.join("fix.csv").display().to_string();
+    let o = c.run(&["import", &f, "--into", "companies"]).await; assert!(o.code != 0 && o.err.contains("Rep"), "{}", o.err); assert_eq!(t.get("/r/companies").await["total"], 0);
+    let o = c.run(&["import", &f, "--into", "companies", "--source", "old", "--map", "Rep=skip", "--rejected", &fix]).await; assert!(o.code == 1 && o.out.contains("created 2500") && o.out.contains("rejected 1"), "{} {}", o.out, o.err);
+    let bad = std::fs::read_to_string(&fix).unwrap(); assert!(bad.contains("external_id,name,phone,Rep,_row,_field,_error") && bad.contains("2501,name"), "{bad}"); std::fs::write(&fix, bad.replace("x,,1", "x,Last,1")).unwrap();
+    let o = c.run(&["import", &fix, "--into", "companies", "--source", "old", "--map", "Rep=skip", "--upsert"]).await; assert_eq!((o.code, o.out.contains("created 1")), (0, true), "{} {}", o.out, o.err);
+    let out = c.dir.join("all.csv").display().to_string(); assert_eq!(c.run(&["export", "companies", "-o", &out, "--sort", "name"]).await.code, 0); assert_eq!(std::fs::read_to_string(&out).unwrap().lines().count(), 2502);
+    let o = c.run(&["export", "companies", "--format", "ndjson", "--filter", r#"{"field":"name","op":"eq","value":"Last"}"#]).await; assert_eq!(o.out.lines().count(), 1, "{}", o.err);
+    let l = c.json(&["import", "jobs"]).await; let id = l["data"].as_array().unwrap().iter().find(|j| j["created"] == 2500).unwrap()["id"].as_str().unwrap().to_string();
+    let o = c.run(&["import", "job", &id, "--undo"]).await; assert!(o.out.contains("undone"), "{} {}", o.out, o.err); assert_eq!(t.get("/r/companies").await["total"], 1);
+    let r = cli(&t, "read").await; assert_ne!(r.run(&["import", &f, "--into", "companies"]).await.code, 0); assert_eq!(c.run(&["import"]).await.code, 2);
+}

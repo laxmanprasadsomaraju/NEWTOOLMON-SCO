@@ -1,6 +1,6 @@
 //! Time entries, timers and the weekly grid.
 use super::{actions::Maybe, checks, rates, rules, suggest, util::*};
-use crate::{ctx::{App, Ctx, Tx}, crud, error::{Error, Result, field}, events::{self, Ev}};
+use crate::{wire::memo, ctx::{App, Ctx, Tx}, crud, error::{Error, Result, field}, events::{self, Ev}};
 use axum::{Json, Router, extract::{Path, Query}, routing::{get, post}};
 use chrono::{DateTime, Days, NaiveDate, Utc};
 use keystead_core::{caps::{Access, Module}, registry::Resource};
@@ -35,8 +35,14 @@ pub async fn restored(tx: &mut Tx, entry: Uuid) -> Result<()> {
 }
 
 pub async fn before_write(tx: &mut Tx, b: &mut Body, old: Option<&Value>) -> Result<()> {
+    let Some(w) = check(tx, b, old).await? else { return Ok(()) };
+    let (bill, cost) = rates::resolve(tx, &w).await?; price(b, bill, cost); Ok(())
+}
+pub fn price(b: &mut Body, bill: rust_decimal::Decimal, cost: rust_decimal::Decimal) { b.insert("bill_rate".into(), json!(bill.to_string())); b.insert("cost_rate".into(), json!(cost.to_string())); }
+/// Every rule but the rates. What it returns is work whose rates have to be looked up: one by one here, all at once in a load.
+pub async fn check(tx: &mut Tx, b: &mut Body, old: Option<&Value>) -> Result<Option<rates::Work>> {
     if let Some(o) = old {
-        if !b.keys().any(|k| changes(b, old, k)) { return Ok(()); }
+        if !b.keys().any(|k| changes(b, old, k)) { return Ok(None); }
         unlocked(tx, o).await?;
         if o["running"] == true && ["minutes", "started_at", "ended_at", "date", "user_id"].iter().any(|k| changes(b, old, k)) { return Err(Error::Conflict("Stop the timer first".into())); }
     }
@@ -51,21 +57,21 @@ pub async fn before_write(tx: &mut Tx, b: &mut Body, old: Option<&Value>) -> Res
     range(b, "minutes", 0, 100_000)?;
     if !b.contains_key("date") && (old.is_none() || (from.is_some() && changes(b, old, "started_at"))) { let d: NaiveDate = sqlx::query_scalar("select person_date(coalesce($2, cur_user()), coalesce($1, now()))").bind(from.map(|f| f.with_timezone(&Utc))).bind(id(after(b, old, "user_id"))).fetch_one(&mut *tx.c).await?; b.insert("date".into(), json!(d)); }
     let (Some(user), Some(on)) = (id(after(b, old, "user_id")), date(after(b, old, "date"))) else { return field("date", "A person and a date are required") };
-    if old.is_none() || changes(b, old, "user_id") || changes(b, old, "date") { open_period(tx, user, on).await?; }
+    if old.is_none() || changes(b, old, "user_id") || changes(b, old, "date") { memo::once(|| format!("open:{user}:{on}"), open_period(tx, user, on)).await?; }
 
     if changes(b, old, "item_id") && !changes(b, old, "project_id") && let Some(i) = b.get("item_id").and_then(id) {
-        let p: Option<Uuid> = sqlx::query_scalar("select p.id from items i join projects p on p.board_id = i.board_id and p.deleted_at is null where i.id = $1 order by p.created_at limit 1").bind(i).fetch_optional(&mut *tx.c).await?;
+        let p: Option<Uuid> = memo::once(|| format!("item-project:{i}"), async { Ok(sqlx::query_scalar("select p.id from items i join projects p on p.board_id = i.board_id and p.deleted_at is null where i.id = $1 order by p.created_at limit 1").bind(i).fetch_optional(&mut *tx.c).await?) }).await?;
         if let Some(p) = p { b.insert("project_id".into(), json!(p)); }
     }
     let project = id(after(b, old, "project_id"));
     let mut priced = old.is_none() || ["user_id", "project_id", "company_id", "work_type_id", "date"].iter().any(|k| changes(b, old, k));
     let mut non_billable = false;
     if let Some(p) = project && priced {
-        let (company, billing): (Option<Uuid>, String) = sqlx::query_as("select company_id, billing from projects where id = $1").bind(p).fetch_one(&mut *tx.c).await?;
+        let (company, billing): (Option<Uuid>, String) = memo::once(|| format!("project-billing:{p}"), async { Ok(sqlx::query_as("select company_id, billing from projects where id = $1").bind(p).fetch_one(&mut *tx.c).await?) }).await?;
         b.insert("company_id".into(), json!(company)); non_billable = billing == "non_billable"; priced = true;
     }
     if let Some(ph) = id(after(b, old, "phase_id")) && (changes(b, old, "phase_id") || changes(b, old, "project_id")) {
-        let ok: bool = sqlx::query_scalar("select exists (select 1 from project_phases where id = $1 and project_id is not distinct from $2)").bind(ph).bind(project).fetch_one(&mut *tx.c).await?;
+        let ok: bool = memo::once(|| format!("phase:{ph}:{project:?}"), async { Ok(sqlx::query_scalar("select exists (select 1 from project_phases where id = $1 and project_id is not distinct from $2)").bind(ph).bind(project).fetch_one(&mut *tx.c).await?) }).await?;
         if !ok { if b.contains_key("phase_id") { return field("phase_id", "The phase belongs to another project"); } b.insert("phase_id".into(), Value::Null); }
     }
     if let Some(m) = b.get("minutes").and_then(Value::as_i64) && (old.is_none() || changes(b, old, "minutes")) && m > 0 {
@@ -80,14 +86,10 @@ pub async fn before_write(tx: &mut Tx, b: &mut Body, old: Option<&Value>) -> Res
     if old.is_some_and(|o| !o["review_note"].is_null()) { b.insert("review_note".into(), Value::Null); }
     let work_type = id(after(b, old, "work_type_id"));
     if old.is_none() && !b.contains_key("billable") {
-        let billable: Option<bool> = sqlx::query_scalar("select billable from work_types where id = $1").bind(work_type).fetch_optional(&mut *tx.c).await?;
+        let billable: Option<bool> = memo::once(|| format!("work-type:{work_type:?}"), async { Ok(sqlx::query_scalar("select billable from work_types where id = $1").bind(work_type).fetch_optional(&mut *tx.c).await?) }).await?;
         b.insert("billable".into(), json!(!non_billable && billable.unwrap_or(true)));
     }
-    if priced {
-        let (bill, cost) = rates::resolve(tx, &rates::Work { user, project, company: id(after(b, old, "company_id")), work_type, on }).await?;
-        b.insert("bill_rate".into(), json!(bill.to_string())); b.insert("cost_rate".into(), json!(cost.to_string()));
-    }
-    Ok(())
+    Ok(priced.then(|| rates::Work { user, project, company: id(after(b, old, "company_id")), work_type, on }))
 }
 
 // ───────────── timers ─────────────

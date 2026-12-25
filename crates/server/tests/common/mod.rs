@@ -29,7 +29,7 @@ pub async fn boot() -> T {
     sqlx::query("select pg_advisory_lock(7411, $1)").bind((uuid::Uuid::new_v4().as_u128() % 4) as i32).execute(&mut *gate).await.unwrap();
     let url = format!("{}/{name}", base.rsplit_once('/').unwrap().0);
     let own = std::sync::Arc::new(Own { base: base.clone(), dir: std::env::temp_dir().join(&name).display().to_string(), name });
-    let cfg = Config { database_url: url, bind: String::new(), public_url: "http://localhost:3000".into(), data_dir: own.dir.clone(), secure_cookies: false, open_signup: true, smtp_url: None, mail_from: "t@example.com".into(), proxy_secret: None, secret_key: None, allow_private_egress: true, sso_private_hosts: vec![], metrics_token: None };
+    let cfg = Config { database_url: url, bind: String::new(), public_url: "http://localhost:3000".into(), data_dir: own.dir.clone(), secure_cookies: false, open_signup: true, smtp_url: None, mail_from: "t@example.com".into(), proxy_secret: None, secret_key: None, allow_private_egress: true, sso_private_hosts: vec![], metrics_token: None, import_space: 20 << 30 };
     let app = keystead_server::connect(cfg).await.unwrap();
     drop(gate); admin.close().await;
     let router = keystead_server::router(app.clone());
@@ -49,10 +49,14 @@ impl T {
     /// Path is relative to /api/v1. Returns (status, body or null).
     pub async fn req(&self, m: Method, path: &str, body: Value) -> (StatusCode, Value) {
         let mut r = Request::builder().method(m).uri(format!("/api/v1{path}")).header("cookie", &self.cookie).header("x-keystead", "1");
+        let sent = std::env::var("KEYSTEAD_RECORD").ok().map(|d| (d, r.method_ref().map(|m| m.to_string()).unwrap_or_default(), body.clone()));
         let b = if body.is_null() { Body::empty() } else { r = r.header("content-type", "application/json"); Body::from(body.to_string()) };
         let res = self.router.clone().oneshot(r.body(b).unwrap()).await.unwrap();
         let s = res.status(); let bytes = axum::body::to_bytes(res.into_body(), 1 << 26).await.unwrap();
-        (s, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+        let v = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+        // Real calls and answers, from which `tools/openapi-shapes.mjs` learns the schemas and examples of openapi.json.
+        if let Some((dir, m, b)) = sent && s.is_success() { use std::io::Write; let line = json!({"m": m, "p": path, "s": s.as_u16(), "b": b, "r": v}).to_string(); if line.len() < 200_000 { let f = std::fs::OpenOptions::new().create(true).append(true).open(format!("{dir}/{}.ndjson", std::process::id())); if let Ok(mut f) = f { let _ = f.write_all(format!("{line}\n").as_bytes()); } } }
+        (s, v)
     }
     async fn ok(&self, m: Method, p: &str, b: Value) -> Value { let (s, v) = self.req(m.clone(), p, b).await; assert!(s.is_success(), "{m} {p} → {s} {v}"); v }
     pub async fn get(&self, p: &str) -> Value { self.ok(Method::GET, p, Value::Null).await }

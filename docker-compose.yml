@@ -21,6 +21,7 @@ services:
       SECRET_KEY: ${SECRET_KEY:-}
       SSO_PRIVATE_HOSTS: ${SSO_PRIVATE_HOSTS:-}
       METRICS_TOKEN: ${METRICS_TOKEN:-}
+      IMPORT_SPACE_GB: ${IMPORT_SPACE_GB:-}
       LOG_FORMAT: ${LOG_FORMAT:-}
       SMTP_URL: ${SMTP_URL:-}
       MAIL_FROM: ${MAIL_FROM:-keystead@localhost}

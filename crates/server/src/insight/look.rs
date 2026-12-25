@@ -140,7 +140,9 @@ pub async fn slots(tx: &mut Tx, kind: &str, s: &Value, data: &Value, narrowed: b
     let g = match groups.len() { 0 => return Ok(Value::Null), 1 if !by_group => return Ok(Value::Null), 1 => &groups[0], _ if matches!(kind, "treemap" | "sankey") => &groups[0], _ => &groups[1] }; if g["bucket"].is_string() { return Ok(Value::Null); }
     let key = g["field"].as_str().unwrap_or_default(); let own; let rows = if narrowed || data["left"].is_object() { let mut t = s.clone(); t["query"]["group_by"] = json!([g]); if let Some(q) = t["query"].as_object_mut() { q.remove("path"); q.remove("sort"); q.insert("limit".into(), json!(200)); } own = saved::table(tx, &t, vec![], None, &reports::Only::default()).await?; &own["rows"] } else { &data["rows"] };
     let mut sums: Vec<(Value, f64)> = vec![]; for r in rows.as_array().into_iter().flatten() { match sums.iter_mut().find(|x| x.0 == r[key]) { Some(x) => x.1 += num(&r["value"]).abs(), None => sums.push((r[key].clone(), num(&r["value"]).abs())) } }
-    sums.sort_by(|a, b| b.1.total_cmp(&a.1)); sums.truncate(8); sums.sort_by_key(|x| x.0.to_string()); Ok(json!(sums.into_iter().map(|x| x.0).collect::<Vec<_>>()))
+    sums.sort_by(|a, b| b.1.total_cmp(&a.1)); sums.truncate(8);
+    // The first six have a place in every palette, the last two only in the larger ones.
+    let mut late = sums.split_off(sums.len().min(6)); for l in [&mut sums, &mut late] { l.sort_by_key(|x| x.0.to_string()); } sums.append(&mut late); Ok(json!(sums.into_iter().map(|x| x.0).collect::<Vec<_>>()))
 }
 /// The look a dashboard gives its widgets, under each widget's own.
 pub fn under(page: &Value, own: &Value) -> Value { let mut m: Map<String, Value> = page.as_object().cloned().unwrap_or_default(); m.retain(|k, _| matches!(k.as_str(), "palette" | "own" | "density")); m.extend(own.as_object().cloned().unwrap_or_default()); m.into() }

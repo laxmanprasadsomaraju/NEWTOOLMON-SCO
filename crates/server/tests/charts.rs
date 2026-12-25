@@ -73,3 +73,12 @@ async fn findings_come_with_numbers_and_only_with_enough_to_go_by() {
     // The way to the records leads to exactly that figure.
     let d = t.post("/query/drill", json!({"query": v["ask"]["query"], "path": f["path"]})).await; num!(d["value"], 9000); assert_eq!(d["count"], 1);
 }
+
+async fn with_key(t: &T, key: &str, m: Method, path: &str, b: Value) -> u16 { use tower::ServiceExt; t.router.clone().oneshot(axum::http::Request::builder().method(m).uri(format!("/api/v1{path}")).header("authorization", format!("Bearer {key}")).header("content-type", "application/json").body(axum::body::Body::from(b.to_string())).unwrap()).await.unwrap().status().as_u16() }
+#[tokio::test]
+async fn looking_needs_no_more_than_a_reading_key_and_links_carry_the_look() {
+    let t = boot().await; let a = t.company("Globex").await; t.post("/r/deals", json!({"name": "Big", "value": 9000, "company_id": a["id"]})).await; let tok = t.post("/auth/tokens", json!({"name": "charts", "scope": "read"})).await["token"].as_str().unwrap().to_string(); let q = ask("bar", json!({}));
+    for (path, body) in [("/charts/suggest", json!({"source": "deals"})), ("/charts/findings", q.clone()), ("/dashboards/preview", q.clone())] { assert_eq!(with_key(&t, &tok, Method::POST, path, body).await, 200, "{path}"); } assert_eq!(with_key(&t, &tok, Method::POST, "/r/deals", json!({"name": "No"})).await, 403);
+    let d = t.post("/r/dashboards", json!({"name": "Sales", "settings": {"look": {"palette": "vivid"}}})).await; t.post("/r/widgets", json!({"dashboard_id": d["id"], "type": "donut", "title": "By client", "settings": q["settings"], "x": 0, "y": 0, "w": 6, "h": 4})).await;
+    let l = t.post("/share-links", json!({"object_type": "dashboard", "object_id": id(&d)})).await; let got = t.post(&format!("/public/share/{}", l["token"].as_str().unwrap()), json!({})).await; assert_eq!(got["object"]["dashboard"]["look"]["palette"], "vivid", "{got}"); assert_eq!(got["object"]["widgets"][0]["slots"], json!([a["id"]]), "{got}");
+}

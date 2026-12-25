@@ -2,6 +2,7 @@
 @custom-variant dark (&:where(.dark, .dark *));
 /* A page can stand beside another one, so the size that counts is that of its pane. Outside a pane it is the window's. */
 [data-pane] { container: pane / inline-size }
+[data-full] { position: fixed; inset: 0; z-index: 45; background: var(--bg) }
 @custom-variant sm { @media (width >= 40rem) { &:not(:where([data-pane] *)) { @slot } } @container pane (width >= 40rem) { &:where([data-pane] *) { @slot } } }
 @custom-variant max-sm { @media (width < 40rem) { &:not(:where([data-pane] *)) { @slot } } @container pane (width < 40rem) { &:where([data-pane] *) { @slot } } }
 @custom-variant md { @media (width >= 48rem) { &:not(:where([data-pane] *)) { @slot } } @container pane (width >= 48rem) { &:where([data-pane] *) { @slot } } }

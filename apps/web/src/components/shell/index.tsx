@@ -4,7 +4,7 @@ import { ChevronDown, ChevronRight, ChevronsUpDown, FolderOpen, LogOut, Menu as 
 import { useTheme } from 'next-themes'
 import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode, useCallback, useRef } from 'react'
 import { api, type Row } from '@/lib/api'
 import { useAction, useCan, useList, useMe } from '@/lib/data'
 import { cn, hm } from '@/lib/format'
@@ -15,12 +15,13 @@ import { PageHelp, PageTip, Tour } from '@/components/help/page-guide'
 import { CommandPalette } from './command'
 import type { NavSettings } from '@/lib/user-settings'
 import { useDesktopNotices } from '@/lib/desktop'
-import { FOOT, NAV, type NavLink } from './nav'
+import { FOOT, inSidebar, NAV, type NavLink } from './nav'
 import { Names } from './names'
 import { SavedPages, SavePage, useSavedCount } from './saved-pages'
 import { arrive, forget, inNewTab, restore } from '@/lib/panes'
+import { useGoKeys } from './go'
 import { WorkspaceTree } from './workspace-tree'
-import { Panes, TabStrip, useLinks } from './panes'
+import { Panes, TabStrip, useLinks, useOpen } from './panes'
 
 export type BoardLite = Row & { name: string; workspace_id: string; folder_id: string | null; icon: string; color: string; visibility: string; object_type_id?: string | null }
 export const useBoards = () => useQuery({ queryKey: ['boards'], queryFn: () => api.get<{ data: BoardLite[] }>('/boards').then((r) => r.data) })
@@ -32,7 +33,7 @@ const linkCls = (on: boolean) => cn('flex h-7.5 items-center gap-2.5 rounded-md 
 /** Always in reach at the bottom; the rest of what runs the organisation has its own section. */
 const LAST = new Set(['/help', '/settings'])
 function NavItem({ l, slim, badge }: { l: NavLink; slim: boolean; badge?: number }) {
-  const path = usePathname(); const on = path === l.href || path.startsWith(`${l.href}/`)
+  const path = usePathname(); const under = (h: string) => path === h || path.startsWith(`${h}/`), on = under(l.href) || (!!l.all && l.label === l.all && NAV.some((g) => g.links.some((x) => x.on === l.href && under(x.href))))
   const a = <Link data-action={`nav.${l.href.slice(1).replace(/\//g, '-') || 'home'}`} href={l.href} aria-current={on ? 'page' : undefined} aria-label={slim ? l.label : undefined} className={cn(linkCls(on), slim && 'justify-center px-0')}><l.icon />{!slim && <span className="truncate">{l.label}</span>}{!!badge && !slim && <span className="ml-auto rounded-full bg-signal px-1.5 text-2xs font-semibold text-white">{badge > 99 ? '99+' : badge}</span>}</Link>
   return slim ? <Tip label={l.label} side="right">{a}</Tip> : a
 }
@@ -65,6 +66,8 @@ export function Shell({ children }: { children: ReactNode }) {
   const off = (me.data?.user.settings.nav as NavSettings | undefined)?.hidden ?? []; const saved = useSavedCount(); useDesktopNotices(unread.data)
   const nav = useMemo(() => NAV.map((s) => ({ ...s, links: s.links.filter((l) => (!l.needs || can(l.needs, l.write)) && !off.includes(l.href)) })).filter((s) => s.links.length), [me.data]) // eslint-disable-line react-hooks/exhaustive-deps
   const client = me.data?.role === 'guest', home = client && (path === '/home' || path === '/my-work'); useEffect(() => { if (home) router.replace('/portal') }, [home]) // eslint-disable-line react-hooks/exhaustive-deps
+  const open = useOpen(), pages = useRef<Set<string>>(new Set()); pages.current = new Set([...nav.flatMap((g) => g.links.map((l) => l.href)), '/home', '/settings', ...(can('work') ? ['/boards'] : [])])
+  useGoKeys(useCallback((to: string) => { if (pages.current.has(to)) open.tab(to) }, []), !!me.data && !client) // eslint-disable-line react-hooks/exhaustive-deps
   if (!me.data || home) return <div className="grid h-dvh place-items-center"><Spinner /></div>
   const { user, org, orgs } = me.data, foot = FOOT.filter((l) => (!l.needs || can(l.needs, l.write)) && !off.includes(l.href)), manage = foot.filter((l) => !LAST.has(l.href)); const s = slim && !mobile
   return <div className="flex h-dvh overflow-hidden" onClickCapture={links.onClickCapture} onContextMenu={links.onContextMenu}><a data-action="shell.skip-to-content" href="#main" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-surface focus:p-2">Skip to content</a>
@@ -72,7 +75,7 @@ export function Shell({ children }: { children: ReactNode }) {
     <aside aria-label="Main" data-region="shell.sidebar" onClickCapture={(e) => { const a = (e.target as HTMLElement).closest('a'); if (a && !e.defaultPrevented && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && a.getAttribute('href') !== href) inNewTab() }} className={cn('no-print z-40 flex shrink-0 flex-col border-r border-rail-line bg-rail text-rail-ink transition-[width] max-md:fixed max-md:inset-y-0 max-md:left-0', s ? 'w-13' : 'w-60', !mobile && 'max-md:hidden')}>
       <div className="flex items-center gap-2 p-2.5"><Menu trigger={<button data-action="shell.switch-organisation" className={cn('flex h-9 min-w-0 flex-1 items-center gap-2 rounded-md text-left hover:bg-rail-hover', s ? 'justify-center' : 'px-1.5')} aria-label={`${org.name}, switch organisation`}><img src="/icon.svg" alt="" className="size-6 shrink-0" />{!s && <><span className="truncate text-sm font-semibold">{org.name}</span><ChevronsUpDown className="ml-auto size-3.5 text-rail-ink-2" /></>}</button>} items={[{ heading: 'Organisations' }, ...orgs.map((o) => ({ act: 'shell.option', label: o.name, checked: o.id === org.id, onSelect: () => o.id !== org.id && switchOrg.mutate(o.id, { onSuccess: () => location.assign('/home') }) }))]} /></div>
       <div className="px-2.5 pb-2"><button data-action="shell.search-or-jump-to" onClick={() => openPalette()} aria-label="Search or jump to" className={cn('flex h-8 w-full items-center gap-2 rounded-md border border-rail-line text-sm text-rail-ink-2 hover:bg-rail-hover', s ? 'justify-center' : 'px-2')}><Search className="size-4" />{!s && <>Search<kbd className="ml-auto font-mono text-2xs">⌘K</kbd></>}</button></div>
-      <nav className="min-h-0 flex-1 overflow-y-auto px-2.5 pb-3">{client && me.data.portal && <NavItem l={{ href: '/portal', label: 'Everything shared with me', icon: FolderOpen }} slim={s} />}{nav.map((g) => <Section key={g.title} title={g.title} slim={s}>{g.links.map((l) => <NavItem key={l.href} l={l} slim={s} badge={l.href === '/inbox' ? unread.data : undefined} />)}</Section>)}{!s && saved > 0 && <Section title="Saved pages" slim={false}><SavedPages linkCls={linkCls} /></Section>}{!s && can('work') && <><Objects /><WorkspaceTree linkCls={linkCls} /></>}{manage.length > 0 && <Section title="Manage" slim={s}>{manage.map((l) => <NavItem key={l.href} l={l} slim={s} />)}</Section>}</nav>
+      <nav className="min-h-0 flex-1 overflow-y-auto px-2.5 pb-3">{client && me.data.portal && <NavItem l={{ href: '/portal', label: 'Everything shared with me', icon: FolderOpen }} slim={s} />}{nav.map((g) => <Section key={g.title} title={g.title} slim={s}>{inSidebar(g.links).map((l) => <NavItem key={l.href} l={l} slim={s} badge={l.href === '/inbox' ? unread.data : undefined} />)}</Section>)}{!s && saved > 0 && <Section title="Saved pages" slim={false}><SavedPages linkCls={linkCls} /></Section>}{!s && can('work') && <><Objects /><WorkspaceTree linkCls={linkCls} /></>}{manage.length > 0 && <Section title="Manage" slim={s}>{manage.map((l) => <NavItem key={l.href} l={l} slim={s} />)}</Section>}</nav>
       <div className="grid gap-px border-t border-rail-line p-2.5">{foot.filter((l) => LAST.has(l.href)).map((l) => <NavItem key={l.href} l={l} slim={s} />)}</div>
     </aside>
     <div className="flex min-w-0 flex-1 flex-col"><header data-region="shell.top-bar" className="no-print flex h-11 shrink-0 items-center gap-1.5 border-b border-line bg-surface px-3"><Button data-action="shell.open-menu" variant="ghost" size="icon" className="md:hidden" aria-label="Open menu" onClick={() => setMobile(true)}><MenuIcon /></Button><Button data-action="shell.expand-sidebar" variant="ghost" size="icon" className="max-md:hidden" aria-label={slim ? 'Expand sidebar' : 'Collapse sidebar'} onClick={() => setSlim(!slim)}>{slim ? <PanelLeftOpen /> : <PanelLeftClose />}</Button><TabStrip /><TimerChip />{me.data.modules.some((m) => m.write) && <Button data-action="shell.new" variant="ghost" icon={Plus} onClick={() => openPalette('create')}>New</Button>}<SavePage /><PageHelp />

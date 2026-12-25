@@ -47,7 +47,7 @@ fn close(a: &Value, b: &Value) -> bool { match (a.is_null(), b.is_null()) { (tru
 async fn every_figure_of_every_report_opens_to_records_that_add_up() {
     let t = boot().await; world(&t).await; let mut opened = 0; let mut wrong = vec![]; let today = t.today().await; let from = today.checked_sub_months(Months::new(2)).unwrap();
     for r in t.get("/reports").await.as_array().unwrap() {
-        let name = r["name"].as_str().unwrap();
+        let name = r["name"].as_str().unwrap(); assert!(r["how"].as_str().is_some_and(|h| h.len() > 20 && h.ends_with('.')), "{name} doesn't say how it is worked out");
         for g in r["group_bys"].as_array().unwrap().iter().map(|g| g.as_str().unwrap()) {
             let mut asked = json!({"group_by": g}); if !matches!(name, "wip" | "quoted-vs-actual" | "receivables-aging" | "sales-pipeline" | "revenue-forecast") { asked["from"] = json!(from); }
             if name == "cash-flow" || name == "sales-performance" { asked["to"] = json!(today + Days::new(35)); }

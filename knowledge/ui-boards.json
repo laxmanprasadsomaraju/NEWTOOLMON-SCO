@@ -103,7 +103,8 @@
       "code": [
         "apps/web/src/components/boards/gantt.tsx",
         "apps/web/src/components/boards/time-axis.tsx",
-        "apps/web/src/lib/boards/gantt.ts"
+        "apps/web/src/lib/boards/gantt.ts",
+        "apps/web/src/components/boards/gantt-picture.ts"
       ],
       "routes": [],
       "tables": [],

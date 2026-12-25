@@ -320,7 +320,9 @@
         "apps/web/src/components/shell/panes.tsx",
         "apps/web/src/components/shell/routes.tsx",
         "apps/web/src/components/shell/workspace-tree.tsx",
-        "apps/web/src/components/ui/lifted.tsx"
+        "apps/web/src/components/ui/lifted.tsx",
+        "apps/web/src/components/shell/full.tsx",
+        "apps/web/src/components/shell/go.ts"
       ],
       "routes": [],
       "tables": [],

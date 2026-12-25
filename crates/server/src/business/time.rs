@@ -1,5 +1,5 @@
 //! Time entries, timers and the weekly grid.
-use super::{actions::Maybe, rates, util::*};
+use super::{actions::Maybe, checks, rates, rules, suggest, util::*};
 use crate::{ctx::{App, Ctx, Tx}, crud, error::{Error, Result, field}, events::{self, Ev}};
 use axum::{Json, Router, extract::{Path, Query}, routing::{get, post}};
 use chrono::{DateTime, Days, NaiveDate, Utc};
@@ -19,7 +19,8 @@ fn entries() -> Result<&'static Resource> { crud::resource("time_entries") }
 /// Refuses changes in closed periods. Editing a submitted week quietly reopens it, so nobody approves something they didn't see.
 async fn open_period(tx: &mut Tx, user: Uuid, on: NaiveDate) -> Result<()> {
     if org(tx).await?.locked_until.is_some_and(|l| on <= l) { return Err(Error::Conflict(format!("Time up to {} is locked", org(tx).await?.locked_until.unwrap_or(on)))); }
-    let sheet: Option<(Uuid, String)> = sqlx::query_as("select id, status from timesheets where user_id = $1 and deleted_at is null and $2 between week_start and week_start + 6 order by status = 'approved' desc limit 1 for update").bind(user).bind(on).fetch_optional(&mut *tx.c).await?;
+    if !tx.who.manages() && let Some(n) = rules::load(tx, user).await?.own.lock_after_days && on < org(tx).await?.today - Days::new(n as u64) { return Err(Error::Conflict(format!("Time older than {n} days is locked. A manager can still change it."))); }
+    let sheet: Option<(Uuid, String)> = sqlx::query_as("select id, status from timesheets where user_id = $1 and deleted_at is null and $2 between week_start and period_end order by status = 'approved' desc limit 1 for update").bind(user).bind(on).fetch_optional(&mut *tx.c).await?;
     match sheet { Some((_, s)) if s == "approved" => Err(Error::Conflict("That week's timesheet is approved. Ask for it to be sent back first.".into())), Some((id, s)) if s == "submitted" => system_update(tx, "timesheets", id, json!({"status": "open", "submitted_at": null})).await, _ => Ok(()) }
 }
 pub async fn unlocked(tx: &mut Tx, row: &Value) -> Result<()> {
@@ -48,7 +49,7 @@ pub async fn before_write(tx: &mut Tx, b: &mut Body, old: Option<&Value>) -> Res
         if !changes(b, old, "minutes") && (old.is_none() || changes(b, old, "started_at") || changes(b, old, "ended_at")) { b.insert("minutes".into(), json!((t - f).num_minutes())); }
     }
     range(b, "minutes", 0, 100_000)?;
-    if !b.contains_key("date") && (old.is_none() || (from.is_some() && changes(b, old, "started_at"))) { let d: NaiveDate = sqlx::query_scalar("select org_date(coalesce($1, now()))").bind(from.map(|f| f.with_timezone(&Utc))).fetch_one(&mut *tx.c).await?; b.insert("date".into(), json!(d)); }
+    if !b.contains_key("date") && (old.is_none() || (from.is_some() && changes(b, old, "started_at"))) { let d: NaiveDate = sqlx::query_scalar("select person_date(coalesce($2, cur_user()), coalesce($1, now()))").bind(from.map(|f| f.with_timezone(&Utc))).bind(id(after(b, old, "user_id"))).fetch_one(&mut *tx.c).await?; b.insert("date".into(), json!(d)); }
     let (Some(user), Some(on)) = (id(after(b, old, "user_id")), date(after(b, old, "date"))) else { return field("date", "A person and a date are required") };
     if old.is_none() || changes(b, old, "user_id") || changes(b, old, "date") { open_period(tx, user, on).await?; }
 
@@ -67,6 +68,16 @@ pub async fn before_write(tx: &mut Tx, b: &mut Body, old: Option<&Value>) -> Res
         let ok: bool = sqlx::query_scalar("select exists (select 1 from project_phases where id = $1 and project_id is not distinct from $2)").bind(ph).bind(project).fetch_one(&mut *tx.c).await?;
         if !ok { if b.contains_key("phase_id") { return field("phase_id", "The phase belongs to another project"); } b.insert("phase_id".into(), Value::Null); }
     }
+    if let Some(m) = b.get("minutes").and_then(Value::as_i64) && (old.is_none() || changes(b, old, "minutes")) && m > 0 {
+        let p = rules::load(tx, user).await?.of(project); let m = p.rounded(m as i32); b.insert("minutes".into(), json!(m));
+        if let Some(max) = p.max_day_minutes && !matches!(after(b, old, "status").as_str(), Some("planned")) {
+            let rest: i64 = sqlx::query_scalar("select coalesce(sum(minutes), 0)::bigint from time_entries where user_id = $1 and date = $2 and deleted_at is null and status <> 'planned' and id is distinct from $3").bind(user).bind(on).bind(old.and_then(|o| id(&o["id"]))).fetch_one(&mut *tx.c).await?;
+            let was = old.filter(|_| !changes(b, old, "date")).and_then(|o| o["minutes"].as_i64()).unwrap_or(0);
+            if rest + m as i64 > max.into() && m as i64 > was { let h = keystead_core::timesheet::hours; return field("minutes", format!("That would make {} on {on}. The most for one day is {}.", h(rest + m as i64), h(max.into()))); }
+        }
+    }
+    // Whoever changes an entry has dealt with the remark on it.
+    if old.is_some_and(|o| !o["review_note"].is_null()) { b.insert("review_note".into(), Value::Null); }
     let work_type = id(after(b, old, "work_type_id"));
     if old.is_none() && !b.contains_key("billable") {
         let billable: Option<bool> = sqlx::query_scalar("select billable from work_types where id = $1").bind(work_type).fetch_optional(&mut *tx.c).await?;
@@ -98,7 +109,9 @@ pub async fn start(tx: &mut Tx, user: Uuid, mut b: Body) -> Result<Value> {
 pub async fn stop(tx: &mut Tx, user: Uuid, item: Option<Uuid>) -> Result<Option<Value>> {
     let row: Option<(Uuid, Option<Uuid>, i32)> = sqlx::query_as("select id, item_id, greatest(1, round(extract(epoch from clock_timestamp() - started_at) / 60))::int from time_entries where user_id = $1 and running and deleted_at is null and ($2::uuid is null or item_id = $2) for update").bind(user).bind(item).fetch_optional(&mut *tx.c).await?;
     let Some((entry, item, minutes)) = row else { return Ok(None) };
+    let project: Option<Uuid> = sqlx::query_scalar("select project_id from time_entries where id = $1").bind(entry).fetch_one(&mut *tx.c).await?; let minutes = rules::load(tx, user).await?.of(project).rounded(minutes);
     system_update(tx, "time_entries", entry, json!({"running": false, "ended_at": Utc::now(), "minutes": minutes})).await?;
+    suggest::past_midnight(tx, entry).await?;
     if let Some(i) = item {
         let (board, name): (Uuid, String) = sqlx::query_as("select board_id, name from items where id = $1").bind(i).fetch_one(&mut *tx.c).await?;
         events::emit(tx, Ev { verb: "timer_stopped", object_type: "item", object_id: i, board_id: Some(board), title: Some(&name), data: json!({"entry_id": entry, "minutes": minutes}) }).await?;
@@ -137,14 +150,13 @@ async fn week_h(ctx: Ctx, Query(q): Query<WeekQ>) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?; tx.who.need(Module::Time, Access::Read)?;
     let user = whose(&tx, q.user_id)?;
     let o = org(&mut tx).await?;
-    let start = week_of(q.start.unwrap_or(o.today), o.week_start);
-    let end = start.checked_add_days(Days::new(6)).unwrap_or(start);
+    let set = rules::load(&mut tx, user).await?; let (start, end) = set.period(q.start.unwrap_or(o.today));
     let found: Vec<(Value, String, i64, Vec<Uuid>)> = sqlx::query_as("select jsonb_build_object(
             'item', case when i.id is not null then jsonb_build_object('id', i.id, 'name', case when board_access(i.board_id) <> 'none' then i.name end) end,
             'project', case when p.id is not null then jsonb_build_object('id', p.id, 'name', p.name) end, 'work_type', case when w.id is not null then jsonb_build_object('id', w.id, 'name', w.name) end),
             t.date::text, sum(t.minutes)::bigint, array_agg(t.id order by t.created_at)
         from time_entries t left join items i on i.id = t.item_id left join projects p on p.id = t.project_id left join work_types w on w.id = t.work_type_id
-        where t.user_id = $1 and t.date between $2 and $3 and t.deleted_at is null
+        where t.user_id = $1 and t.date between $2 and $3 and t.deleted_at is null and t.status <> 'planned'
         group by i.id, i.name, i.board_id, p.id, p.name, w.id, w.name, t.date order by p.name nulls last, i.name nulls last, w.name nulls last, i.id, p.id, w.id, t.date").bind(user).bind(start).bind(end).fetch_all(&mut *tx.c).await?;
     let (mut rows, mut totals): (Vec<Value>, Map<String, Value>) = Default::default();
     for (mut head, day, minutes, ids) in found {
@@ -153,6 +165,9 @@ async fn week_h(ctx: Ctx, Query(q): Query<WeekQ>) -> Result<Json<Value>> {
         match rows.last_mut() { Some(r) if ["item", "project", "work_type"].iter().all(|k| r[*k] == head[*k]) => r["days"][&day] = cell, _ => { head["days"] = json!({day: cell}); rows.push(head); } }
     }
     let sheet: Option<Uuid> = sqlx::query_scalar("select id from timesheets where user_id = $1 and week_start = $2 and deleted_at is null").bind(user).bind(start).fetch_optional(&mut *tx.c).await?;
-    let sheet = match sheet { Some(s) => crud::fetch(&mut tx, crud::resource("timesheets")?, s).await?, None => Value::Null };
-    Ok(Json(json!({"user_id": user, "start": start, "end": end, "rows": rows, "totals": totals, "timesheet": sheet, "locked_until": o.locked_until})))
+    let sheet = match sheet { Some(s) => super::timesheets::sheet(&mut tx, s).await?, None => Value::Null };
+    let c = checks::check(&mut tx, user, start, end).await?;
+    let days: Vec<Value> = checks::days(&mut tx, user, start, end).await?.into_iter().map(|d| json!({"date": d.date, "contract": d.contract, "expected": d.expected, "holiday": d.holiday, "off": d.off, "blocked": d.blocked})).collect();
+    let waiting = if user == ctx.user { let f = suggest::suggestions(&mut tx, user, start, end).await?; suggest::named(&mut tx, &f).await? } else { vec![] };
+    Ok(Json(json!({"user_id": user, "start": start, "end": end, "rows": rows, "totals": totals, "timesheet": sheet, "locked_until": o.locked_until, "days": days, "minutes": c.minutes, "expected_minutes": c.expected, "issues": c.open, "suggestions": waiting, "policy": set.own})))
 }

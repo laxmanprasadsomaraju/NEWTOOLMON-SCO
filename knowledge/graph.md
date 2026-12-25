@@ -35,6 +35,7 @@ graph LR
   conversions["Converting documents"]
   project-kickoff["Quote to project"]
   time["Time entries, timers, timesheets"]
+  calendar["Calendar, connected calendars, what to log"]
   expenses["Expenses"]
   work-billing["Invoicing tracked work"]
   planner["Planner, bookings, time off"]
@@ -136,6 +137,7 @@ graph LR
   ui-catalog["Products, bundles, rate cards and finance settings"]
   ui-projects["Portfolio, project page, templates and budget"]
   ui-time["Timesheet, day list, approvals and time off"]
+  ui-calendar["Calendar page, logging from it, connected calendars"]
   ui-planner["Resource planner"]
   ui-portal["Client portal screens, both sides"]
   ui-media["Files and links shown in place"]
@@ -233,6 +235,11 @@ graph LR
   time --> rates
   time --> projects
   time --> people
+  calendar --> time
+  calendar --> people
+  calendar --> planner
+  calendar --> projects
+  calendar --> boards
   expenses --> projects
   expenses --> money
   work-billing --> time
@@ -489,6 +496,9 @@ graph LR
   ui-projects --> ui-planner
   ui-time --> ui-business-kit
   ui-time --> time
+  ui-calendar --> ui-business-kit
+  ui-calendar --> ui-time
+  ui-calendar --> calendar
   ui-planner --> ui-business-kit
   ui-planner --> planner
   ui-portal --> ui-business-kit
@@ -575,7 +585,7 @@ graph LR
 | **Everything about one record** (`context`) | ontology, agreements | ui-everything | `crates/server/src/agreements/context.rs` |
 | **Column types & values** (`column_types`) | filters | formulas, boards, items, schedule, forms, own-objects, data-model, lookups | `crates/core/src/columns.rs`<br>`crates/core/src/value.rs`<br>`crates/core/src/matching.rs` |
 | **Formula engine** (`formulas`) | column_types | boards, items | `crates/core/src/formula.rs` |
-| **Boards, groups, columns, views & templates** (`boards`) | tenancy, events, registry, column_types, formulas | outside-people, items, schedule, agile, files, forms, search, own-objects, lookups, demo, client-portal, import | `crates/server/src/boards/mod.rs`<br>`crates/server/src/boards/model.rs`<br>`crates/server/src/boards/board.rs`<br>`crates/server/src/boards/groups.rs`<br>`crates/server/src/boards/column.rs`<br>`crates/server/src/boards/views.rs`<br>`crates/server/src/boards/templates.rs` |
+| **Boards, groups, columns, views & templates** (`boards`) | tenancy, events, registry, column_types, formulas | outside-people, items, schedule, agile, files, forms, search, calendar, own-objects, lookups, demo, client-portal, import | `crates/server/src/boards/mod.rs`<br>`crates/server/src/boards/model.rs`<br>`crates/server/src/boards/board.rs`<br>`crates/server/src/boards/groups.rs`<br>`crates/server/src/boards/column.rs`<br>`crates/server/src/boards/views.rs`<br>`crates/server/src/boards/templates.rs` |
 | **People from outside on a board, and asking for access** (`outside-people`) | boards, items, organisation | — | `crates/server/src/boards/outside.rs`<br>`crates/server/migrations/0028_outside_people.sql` |
 | **Items, subitems, links & bulk edits** (`items`) | boards, column_types, formulas, events, filters, schedule | outside-people, agile, board_export, files, forms, search, handover | `crates/server/src/boards/items.rs`<br>`crates/server/src/boards/compute.rs`<br>`crates/server/src/boards/query.rs`<br>`crates/server/src/boards/links.rs`<br>`crates/server/src/boards/transfer.rs` |
 | **Timelines, dependencies & baselines** (`schedule`) | boards, column_types | items | `crates/core/src/schedule.rs`<br>`crates/server/src/boards/schedule.rs` |
@@ -586,18 +596,19 @@ graph LR
 | **Search, my work & trash** (`search`) | items, boards, files, registry | calendar-feed | `crates/server/src/boards/search.rs` |
 | **Exact money maths & exchange rates** (`money`) | tenancy | crm, projects, rates, documents, expenses, ui-documents | `crates/core/src/money.rs`<br>`crates/server/src/business/util.rs`<br>`crates/server/migrations/0003_business.sql` |
 | **Companies, contacts, deals** (`crm`) | registry, money | agreements, projects, documents, metrics, duplicates, ui-crm | `crates/server/src/business/crm.rs` |
-| **Projects, phases, financials** (`projects`) | registry, crm, money | rates, project-kickoff, time, expenses, planner, reports, client-portal, ui-projects | `crates/server/src/business/crm.rs`<br>`crates/server/src/business/financials.rs` |
-| **People, roles, calendars** (`people`) | registry | rates, time, planner, ui-settings | `crates/server/src/business/people.rs` |
+| **Projects, phases, financials** (`projects`) | registry, crm, money | rates, project-kickoff, time, calendar, expenses, planner, reports, client-portal, ui-projects | `crates/server/src/business/crm.rs`<br>`crates/server/src/business/financials.rs` |
+| **People, roles, calendars** (`people`) | registry | rates, time, calendar, planner, ui-settings | `crates/server/src/business/people.rs`<br>`crates/server/src/business/holidays.rs` |
 | **Rate cards** (`rates`) | people, projects, money | time, ui-documents, ui-catalog, ui-settings | `crates/server/src/business/rates.rs` |
 | **Designs of documents: PDF, Word and web page, and the email that goes with them** (`designs`) | documents, email | ui-designs | `crates/server/src/business/designs.rs`<br>`crates/server/src/business/design_words.json`<br>`crates/paper/src/office.rs` |
 | **Quotes, orders, invoices, bills** (`documents`) | crm, money, events | agreements, designs, payments, conversions, project-kickoff, work-billing, retainers, recurring, metrics, demo, client-portal, ui-documents | `crates/server/src/business/documents.rs`<br>`crates/server/src/business/lines.rs`<br>`crates/server/src/business/actions.rs` |
 | **Payments, credit & overdue** (`payments`) | documents | conversions, reports, ui-documents | `crates/server/src/business/payments.rs`<br>`crates/server/src/business/jobs.rs` |
 | **Converting documents** (`conversions`) | documents, payments | ui-documents | `crates/server/src/business/convert.rs` |
 | **Quote to project** (`project-kickoff`) | documents, projects | — | `crates/server/src/business/kickoff.rs` |
-| **Time entries, timers, timesheets** (`time`) | rates, projects, people | work-billing, retainers, reports, metrics, demo, ui-from-work, ui-time | `crates/server/src/business/time.rs`<br>`crates/server/src/business/timesheets.rs` |
+| **Time entries, timers, timesheets** (`time`) | rates, projects, people | calendar, work-billing, retainers, reports, metrics, demo, ui-from-work, ui-time | `crates/server/src/business/time.rs`<br>`crates/server/src/business/timesheets.rs`<br>`crates/core/src/timesheet.rs`<br>`crates/server/src/business/checks.rs`<br>`crates/server/src/business/rules.rs`<br>`crates/server/src/business/reminders.rs`<br>`crates/server/src/business/figures.rs` |
+| **Calendar, connected calendars, what to log** (`calendar`) | time, people, planner, projects, boards | ui-calendar | `crates/server/src/business/calendar.rs`<br>`crates/server/src/business/feeds.rs`<br>`crates/server/src/business/suggest.rs`<br>`crates/server/src/business/tasks.rs`<br>`crates/server/src/business/free.rs`<br>`crates/server/src/business/booking.rs`<br>`crates/core/src/slots.rs`<br>`crates/core/src/ical.rs` |
 | **Expenses** (`expenses`) | projects, money | work-billing, reports, demo, ui-from-work, ui-expenses | `crates/server/src/business/expenses.rs` |
 | **Invoicing tracked work** (`work-billing`) | time, expenses, documents | ui-from-work | `crates/server/src/business/billing.rs` |
-| **Planner, bookings, time off** (`planner`) | people, projects | reports, ui-planner | `crates/server/src/business/planner.rs` |
+| **Planner, bookings, time off** (`planner`) | people, projects | calendar, reports, ui-planner | `crates/server/src/business/planner.rs` |
 | **Retainers** (`retainers`) | time, documents | reports, ui-retainers | `crates/server/src/business/retainers.rs`<br>`crates/server/src/business/jobs.rs` |
 | **Recurring rules** (`recurring`) | documents | ui-recurring | `crates/server/src/business/recurring.rs`<br>`crates/server/src/business/recur.rs`<br>`crates/server/src/business/jobs.rs` |
 | **Reports & targets** (`reports`) | time, expenses, payments, retainers, projects, planner | saved-reports, drill, dashboards, alerts, ui-projects, ui-reports, ui-dashboards | `crates/server/src/business/reports/mod.rs`<br>`crates/server/src/business/reports/work.rs`<br>`crates/server/src/business/reports/money.rs`<br>`crates/server/src/business/reports/sales.rs`<br>`crates/server/src/business/reports/targets.rs` |
@@ -684,7 +695,7 @@ graph LR
 | **Sprints and flow reports (web)** (`ui-sprints`) | ui-board-core | — | `apps/web/src/components/boards/sprints.tsx` |
 | **Boards, my work and trash (web)** (`ui-board-index`) | registry | — | `apps/web/src/components/boards/board-index.tsx`<br>`apps/web/src/components/boards/new-board.tsx`<br>`apps/web/src/components/boards/my-work.tsx`<br>`apps/web/src/components/boards/trash.tsx` |
 | **Read-only shared board (web)** (`ui-shared-board`) | ui-board-core, ui-board-table, ui-board-views, ui-gantt | — | `apps/web/src/components/boards/shared-board.tsx` |
-| **Shared parts of the business screens** (`ui-business-kit`) | registry | ui-crm, ui-documents, ui-retainers, ui-expenses, ui-catalog, ui-projects, ui-time, ui-planner, ui-portal, ui-media, ui-reports | `apps/web/src/components/business.tsx`<br>`apps/web/src/components/inline-fields.tsx`<br>`apps/web/src/lib/links.ts` |
+| **Shared parts of the business screens** (`ui-business-kit`) | registry | ui-crm, ui-documents, ui-retainers, ui-expenses, ui-catalog, ui-projects, ui-time, ui-calendar, ui-planner, ui-portal, ui-media, ui-reports | `apps/web/src/components/business.tsx`<br>`apps/web/src/components/inline-fields.tsx`<br>`apps/web/src/lib/links.ts` |
 | **Deals, companies and contacts screens** (`ui-crm`) | ui-business-kit, crm, ui-documents | — | `apps/web/src/components/crm`<br>`apps/web/src/lib/pipeline.ts`<br>`apps/web/src/app/(app)/(main)/deals`<br>`apps/web/src/app/(app)/(main)/companies`<br>`apps/web/src/app/(app)/(main)/contacts` |
 | **Document editor, lists, print page and conversions** (`ui-documents`) | ui-business-kit, documents, money, payments, conversions, rates | ui-crm, ui-designs, ui-recurring, ui-from-work, ui-share, ui-projects, ui-portal | `apps/web/src/components/finance`<br>`apps/web/src/lib/billing.ts`<br>`apps/web/src/lib/documents.ts`<br>`apps/web/src/app/(app)/(main)/documents`<br>`apps/web/src/app/(app)/(main)/quotes`<br>`apps/web/src/app/(app)/(main)/invoices`<br>`apps/web/src/app/(app)/(main)/purchasing`<br>`apps/web/src/app/(app)/documents` |
 | **Design editor with a live preview, and the preview on a document** (`ui-designs`) | ui-documents, designs | — | `apps/web/src/components/finance/design-editor.tsx`<br>`apps/web/src/components/finance/designs-page.tsx`<br>`apps/web/src/components/finance/design-settings.ts`<br>`apps/web/src/components/finance/paper-preview.tsx`<br>`apps/web/src/app/(app)/(main)/designs` |
@@ -695,7 +706,8 @@ graph LR
 | **Expenses and receipts** (`ui-expenses`) | ui-business-kit, expenses | — | `apps/web/src/components/finance/expenses-page.tsx`<br>`apps/web/src/app/(app)/(main)/expenses` |
 | **Products, bundles, rate cards and finance settings** (`ui-catalog`) | ui-business-kit, rates | — | `apps/web/src/components/finance/products-page.tsx`<br>`apps/web/src/components/finance/rate-matrix.tsx`<br>`apps/web/src/app/(app)/(main)/products` |
 | **Portfolio, project page, templates and budget** (`ui-projects`) | ui-business-kit, projects, reports, ui-documents, ui-from-work, ui-planner | — | `apps/web/src/components/projects`<br>`apps/web/src/lib/project-template.ts`<br>`apps/web/src/app/(app)/(main)/projects` |
-| **Timesheet, day list, approvals and time off** (`ui-time`) | ui-business-kit, time | — | `apps/web/src/components/time`<br>`apps/web/src/lib/timesheet.ts`<br>`apps/web/src/app/(app)/(main)/time`<br>`apps/web/src/app/(app)/(main)/time-off` |
+| **Timesheet, day list, approvals and time off** (`ui-time`) | ui-business-kit, time | ui-calendar | `apps/web/src/components/time`<br>`apps/web/src/lib/timesheet.ts`<br>`apps/web/src/app/(app)/(main)/time`<br>`apps/web/src/app/(app)/(main)/time-off` |
+| **Calendar page, logging from it, connected calendars** (`ui-calendar`) | ui-business-kit, ui-time, calendar | — | `apps/web/src/components/calendar`<br>`apps/web/src/lib/calendar.ts`<br>`apps/web/src/app/(app)/(main)/calendar` |
 | **Resource planner** (`ui-planner`) | ui-business-kit, planner | ui-projects | `apps/web/src/components/planner`<br>`apps/web/src/lib/planner.ts`<br>`apps/web/src/app/(app)/(main)/planner` |
 | **Client portal screens, both sides** (`ui-portal`) | ui-business-kit, client-portal, ui-documents, ui-media | — | `apps/web/src/components/portal`<br>`apps/web/src/app/(app)/portal` |
 | **Files and links shown in place** (`ui-media`) | ui-business-kit | ui-portal | `apps/web/src/components/media.tsx`<br>`apps/web/src/lib/embeds.ts` |

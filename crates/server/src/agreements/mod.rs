@@ -14,7 +14,7 @@ mod links;
 pub mod paper;
 mod plain;
 mod provider;
-mod public;
+pub(crate) mod public;
 pub mod rules;
 mod rooms;
 pub mod send;

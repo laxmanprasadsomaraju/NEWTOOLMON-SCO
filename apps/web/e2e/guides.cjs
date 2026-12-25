@@ -6,12 +6,14 @@ const d = JSON.parse(readFileSync(process.argv[2], 'utf8')), guides = JSON.parse
   const b = await chromium.launch(), sign = async (who) => { const c = await b.newContext({ viewport: { width: 1360, height: 860 }, reducedMotion: 'reduce' }), p = await c.newPage(); c.setDefaultTimeout(8000); await p.goto(`${d.url}/login`); await p.locator('[data-action="auth.parts.submit"]:enabled').waitFor(); await p.getByLabel(/email/i).fill(d[who]); await p.getByLabel(/password/i).first().fill(d.password); await p.keyboard.press('Enter'); await p.waitForURL(/home|portal/); return c }
   const own = await sign('owner'), first = async (c, path) => c.pages()[0].evaluate(async (u) => (await (await fetch(`/api/v1${u}`)).json()).data?.[0]?.id, path)
   const id = { '/boards/[id]': d.ids.board, '/projects/[id]': d.ids.project, '/companies/[id]': d.ids.company, '/documents/[id]': d.ids.invoice, '/docs/[id]': await first(own, '/r/docs?limit=1'), '/dashboards/[id]': await first(own, '/r/dashboards?limit=1'), '/reports/[name]': 'profitability', '/settings/[section]': 'profile', '/reports/ready/[id]': 'pipeline-by-stage' }
+  // A page that only means something with a figure to open.
+  const at = { '/reports/drill': `/reports/drill?d=${encodeURIComponent(JSON.stringify({ ask: { report: 'time', group_by: 'project' }, title: 'Hours', path: [] }))}` }
   // The portal is for clients; the rest is checked as the owner.
   const client = await sign('client'), todo = Object.entries(guides).filter(([p]) => !p.includes('[') || id[p] || p.startsWith('/portal')); let n = 0
   const visit = async ([page, g]) => {
     const c = page.startsWith('/portal') ? client : own, p = await c.newPage()
     try {
-      await p.goto(d.url + (page.startsWith('/portal/projects') ? `/portal/projects/${d.ids.project}` : page.replace(/\[\w+\]/, id[page] ?? ''))); await p.locator('[data-action="shell.page-help"]').waitFor()
+      await p.goto(d.url + (page.startsWith('/portal/projects') ? `/portal/projects/${d.ids.project}` : (at[page] ?? page.replace(/\[\w+\]/, id[page] ?? '')))); await p.locator('[data-action="shell.page-help"]').waitFor()
       for (const s of g.steps) if (s.at) { n++; await p.locator(`[data-action="${s.at}"]:visible`).first().waitFor({ timeout: 7000 }).catch(() => bad.push(`${page}: “${s.text}” points at ${s.at}, which is not on the page`)) }
       await p.locator('[data-action="shell.page-help"]').click(); const panel = p.getByRole('dialog'); await panel.getByText(g.what).waitFor()
       const tour = panel.locator('[data-action="shell.page-help.tour"]'); if (await tour.count()) { await tour.click(); const card = p.getByRole('dialog', { name: 'Guide' }); for (let i = 0; i < 9 && await card.count(); i++) await card.locator('[data-action="shell.tour.next"]').click(); if (await card.count()) bad.push(`${page}: the tour does not end`) }

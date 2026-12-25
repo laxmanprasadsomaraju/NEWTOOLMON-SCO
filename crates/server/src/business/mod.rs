@@ -1,7 +1,7 @@
 //! The business side: finance documents, time, planning, retainers and reports.
 //! CRUD rules for these resources are dispatched from here; each arm calls the module that owns them.
-pub mod actions; pub mod billing; pub mod convert; pub mod crm; pub mod designs; pub mod documents; pub mod expenses; pub mod financials; pub mod jobs; pub mod kickoff; pub mod lines; pub mod payments; pub mod people;
-pub mod planner; pub mod rates; pub mod recur; pub mod recurring; pub mod reports; pub mod retainers; pub mod time; pub mod timesheets; pub mod util;
+pub mod actions; pub mod billing; pub mod booking; pub mod calendar; pub mod checks; pub mod convert; pub mod crm; pub mod designs; pub mod documents; pub mod expenses; pub mod feeds; pub mod free; pub mod figures; pub mod financials; pub mod holidays; pub mod jobs; pub mod kickoff; pub mod lines; pub mod payments; pub mod people;
+pub mod planner; pub mod rates; pub mod recur; pub mod recurring; pub mod reminders; pub mod reports; pub mod retainers; pub mod rules; pub mod suggest; pub mod tasks; pub mod time; pub mod timesheets; pub mod util;
 use crate::{ctx::{App, Tx}, error::Result};
 use axum::Router;
 use keystead_core::registry::Resource;
@@ -12,6 +12,7 @@ use uuid::Uuid;
 pub fn routes() -> Router<App> {
     Router::new().merge(actions::routes()).merge(convert::routes()).merge(kickoff::routes()).merge(designs::routes()).merge(billing::routes()).merge(financials::routes()).merge(time::routes()).merge(timesheets::routes())
         .merge(planner::routes()).merge(people::routes()).merge(retainers::routes()).merge(reports::routes())
+        .merge(calendar::routes()).merge(checks::routes()).merge(feeds::routes()).merge(free::routes()).merge(booking::routes()).merge(figures::routes()).merge(holidays::routes()).merge(rules::routes()).merge(suggest::routes()).merge(tasks::routes())
 }
 
 pub async fn before_write(tx: &mut Tx, r: &Resource, b: &mut Body, old: Option<&Value>) -> Result<()> {
@@ -24,6 +25,10 @@ pub async fn before_write(tx: &mut Tx, r: &Resource, b: &mut Body, old: Option<&
         "time_entries" => time::before_write(tx, b, old).await,
         "timesheets" => timesheets::before_write(tx, b, old).await,
         "time_off" => planner::time_off_rules(tx, b, old).await,
+        "time_policies" => rules::before_write(tx, b, old).await,
+        "timesheet_reminders" => reminders::before_write(tx, b, old),
+        "time_blocks" => holidays::block_rules(b, old),
+        "work_schedules" => holidays::schedule_rules(b),
         "bookings" => planner::booking_rules(b, old),
         "retainers" => retainers::before_write(b, old),
         "retainer_periods" => retainers::period_rules(b, old),
@@ -52,6 +57,7 @@ pub async fn after_write(tx: &mut Tx, r: &Resource, id: Uuid, old: Option<&Value
         "rate_cards" | "taxes" | "pipelines" | "document_designs" => rates::single_default(tx, r.key, id).await,
         "exchange_rates" => crm::revalue(tx, id).await,
         "retainers" => retainers::after_write(tx, id).await,
+        "activities" => booking::changed(tx, id, old, false).await,
         _ => Ok(()),
     }
 }
@@ -63,6 +69,8 @@ pub async fn before_delete(tx: &mut Tx, r: &Resource, id: Uuid, old: &Value) -> 
         "expenses" => expenses::deletable(tx, old),
         "time_entries" => time::unlocked(tx, old).await,
         "timesheets" => timesheets::before_delete(old),
+        "time_policies" => rules::before_delete(tx, old).await,
+        "timesheet_reminders" if !tx.who.manages() => Err(crate::error::Error::Forbidden("Only managers set reminders for time".into())),
         "deal_stages" => crm::stage_in_use(tx, id).await,
         "retainer_periods" => retainers::period_deletable(old),
         _ => Ok(()),
@@ -73,6 +81,7 @@ pub async fn after_delete(tx: &mut Tx, r: &Resource, id: Uuid, old: &Value) -> R
         "documents" => documents::after_delete(tx, id).await,
         "document_lines" => lines::after_delete(tx, id, old).await,
         "payments" => payments::after_delete(tx, old).await,
+        "activities" => booking::changed(tx, id, Some(old), true).await,
         _ => Ok(()),
     }
 }

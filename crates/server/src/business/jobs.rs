@@ -9,6 +9,9 @@ pub async fn run(app: App) {
     loop {
         if let Err(e) = run_due(&app).await { tracing::error!(error = ?e, "business jobs failed"); }
         if let Err(e) = crate::insight::saved::run_due(&app).await { tracing::error!(error = ?e, "sending reports failed"); }
+        if let Err(e) = super::reminders::run_due(&app).await { tracing::error!(error = ?e, "reminders for time failed"); }
+        if let Err(e) = super::holidays::upkeep(&app).await { tracing::error!(error = ?e, "holiday calendars failed"); }
+        if let Err(e) = super::feeds::run_due(&app).await { tracing::error!(error = ?e, "connected calendars failed"); }
         tokio::time::sleep(std::time::Duration::from_secs(60)).await;
     }
 }

@@ -114,12 +114,10 @@
     "at": "boards.toolbar.columns"
    },
    {
-    "text": "Tables that belong together are tabs along the bottom. The plus adds a table or brings one in.",
-    "at": "boards.table-tabs.add"
+    "text": "For tables made in the designer: tables that belong together are tabs along the bottom. The plus adds a table or brings one in."
    },
    {
-    "text": "See every table of the database at once, with its fields and links, and change them right there.",
-    "at": "boards.board-page.schema"
+    "text": "For tables made in the designer: see every table of the database at once, with its fields and links, and change them right there."
    },
    {
     "text": "Choose what a column adds up to, in the line under the items.",
@@ -369,7 +367,7 @@
    },
    {
     "text": "Choose how invoices look, and what the email says, under Designs.",
-    "at": "finance.invoices-page.tabs"
+    "at": "finance.invoices-page.tabs.designs"
    },
    {
     "text": "Write one by hand.",
@@ -423,7 +421,7 @@
    },
    {
     "text": "Move between looks, contents, your own texts and the email.",
-    "at": "finance.design-editor.tabs"
+    "at": "finance.design-editor.tabs.look"
    },
    {
     "text": "See it with one of your own documents.",
@@ -557,6 +555,43 @@
    "retainer"
   ]
  },
+ "/calendar": {
+  "title": "Calendar",
+  "what": "Meetings, bookings, tasks, logged time, days off and your other calendars, all in one place.",
+  "steps": [
+   {
+    "text": "Connect the calendars you already use. Nobody sees more than “Busy” unless you want them to.",
+    "at": "calendar.calendar-page.calendars"
+   },
+   {
+    "text": "Beside the week: what comes next, which calendars to show, and your open tasks. Drag a task onto a time, or press Plan, to plan time for it or change when it is due.",
+    "at": "calendar.calendar-page.tasks"
+   },
+   {
+    "text": "Drag over an empty stretch to log or plan time, or start here.",
+    "at": "calendar.calendar-page.new"
+   },
+   {
+    "text": "Check what happened and log it all at once.",
+    "at": "calendar.calendar-page.log"
+   },
+   {
+    "text": "Find a time that suits several colleagues at once.",
+    "at": "calendar.calendar-page.find-time"
+   },
+   {
+    "text": "Make a page on which clients pick a free time themselves.",
+    "at": "calendar.booking-links.new"
+   },
+   {
+    "text": "Choose what is shown, and add a second time zone.",
+    "at": "calendar.calendar-page.show"
+   }
+  ],
+  "cases": [
+   "log-time"
+  ]
+ },
  "/time": {
   "title": "Time",
   "what": "Log hours by week or by day, or let a timer count.",
@@ -566,8 +601,12 @@
     "at": "time.week-grid.add-row"
    },
    {
-    "text": "Send the week for approval.",
+    "text": "Send your time for approval. What doesn’t add up can be settled right there.",
     "at": "time.week-grid.submit-week"
+   },
+   {
+    "text": "Team shows who has submitted, Figures what the hours add up to, and Rules what an entry needs.",
+    "at": "time.time-page.tabs-2.day"
    }
   ],
   "cases": [
@@ -788,20 +827,11 @@
     "at": "ontology.new-object-type"
    },
    {
-    "text": "In the designer, click a field to change what it holds. You see what that does to the values already there.",
-    "at": "ontology.designer.field"
+    "text": "Open the Designer to draw your tables: add fields, drag one table onto another to connect them, and look values up across the link.",
+    "at": "ontology.tabs.design"
    },
    {
-    "text": "Drag the link handle of one table onto another to connect them.",
-    "at": "ontology.designer.link"
-   },
-   {
-    "text": "Add a field, or a lookup that shows or adds up values from linked records.",
-    "at": "ontology.designer.add-field"
-   },
-   {
-    "text": "Start from a ready-made model, import a file, or see what was changed and by whom.",
-    "at": "ontology.model"
+    "text": "In the Designer, “Model” starts from a ready-made set of tables, imports one from a file, and shows what was changed and by whom."
    }
   ],
   "cases": [

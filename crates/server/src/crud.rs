@@ -108,7 +108,10 @@ pub(crate) fn push_visible(q: &mut QueryBuilder<'_, Postgres>, tx: &Tx, r: &Reso
     if let Some((_, p, c)) = PARENTS.iter().find(|p| p.0 == r.key) { q.push(format!(" and exists (select 1 from {p} p where p.id = t.{c} and p.deleted_at is null)")); }
     if tx.who.system { return; }
     let finance = tx.who.can(Module::Finance, Access::Read);
-    if let (Some(o), true) = (r.owner, r.private_rows) && (r.key == "favorites" || !(tx.who.manages() || matches!(r.key, "time_entries" | "expenses") && finance)) { q.push(format!(" and t.{o} = cur_user()")); }
+    if let (Some(o), true) = (r.owner, r.private_rows) && (r.key == "favorites" || !(tx.who.manages() || matches!(r.key, "time_entries" | "expenses") && finance)) {
+        // Whoever is asked to approve a sheet can read it.
+        q.push(if r.key == "timesheets" { " and (t.user_id = cur_user() or exists (select 1 from timesheet_steps s where s.timesheet_id = t.id and s.reviewer_id = cur_user()))".to_string() } else { format!(" and t.{o} = cur_user()") });
+    }
     // Who sees a private agreement is wider (managers, collaborators, people asked to sign): its `readers` policy decides.
     if r.key == "dashboards" { q.push(" and dashboard_access(t.id) <> 'none'"); }
     if !matches!(r.key, "agreements" | "dashboards") && matches!(r.field("visibility").map(|f| &f.kind), Some(Kind::Enum(v)) if v.contains(&"private")) { q.push(" and (t.visibility <> 'private' or t.created_by = cur_user())"); }

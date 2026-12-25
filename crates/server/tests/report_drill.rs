@@ -127,3 +127,17 @@ async fn any_question_opens_to_its_records() {
     // Someone who can't read deals can't open them either.
     t.member("out", "custom", &["work:read"]).await.fails(Method::POST, "/query/drill", json!({"query": {"source": "deals", "measure": {"agg": "count"}}}), 403).await;
 }
+
+/// Shares of agreed hours open to agreed hours, and shares of available hours to available ones.
+#[tokio::test]
+async fn both_ways_to_measure_open_to_their_own_hours() {
+    let t = boot().await; let (from, to) = ("2026-03-02", "2026-03-08"); t.post("/r/holidays", json!({"name": "Founders' day", "date": "2026-03-04"})).await;
+    t.post("/r/time_entries", json!({"minutes": 600, "date": "2026-03-03"})).await;
+    let mut seen = vec![];
+    for basis in ["available", "contracted"] {
+        let v = t.get(&format!("/reports/utilization?from={from}&to={to}&basis={basis}")).await; let row = &v["rows"][0];
+        for col in ["capacity_hours", "utilization_pct"] { let d = t.post("/reports/utilization/drill", json!({"report": {"from": from, "to": to, "basis": basis}, "column": col, "path": [{"field": "user", "value": row["id"]}], "limit": 100})).await; assert!(close(&d["value"], &row[col]), "{basis} {col}: {} and {}", d["value"], row[col]); }
+        seen.push(n(&row["capacity_hours"]));
+    }
+    assert_eq!(seen, [32.0, 40.0]);
+}

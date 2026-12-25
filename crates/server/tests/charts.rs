@@ -86,3 +86,15 @@ async fn looking_needs_no_more_than_a_reading_key_and_links_carry_the_look() {
     let d = t.post("/r/dashboards", json!({"name": "Sales", "settings": {"look": {"palette": "vivid"}}})).await; t.post("/r/widgets", json!({"dashboard_id": d["id"], "type": "donut", "title": "By client", "settings": q["settings"], "x": 0, "y": 0, "w": 6, "h": 4})).await;
     let l = t.post("/share-links", json!({"object_type": "dashboard", "object_id": id(&d)})).await; let got = t.post(&format!("/public/share/{}", l["token"].as_str().unwrap()), json!({})).await; assert_eq!(got["object"]["dashboard"]["look"]["palette"], "vivid", "{got}"); assert_eq!(got["object"]["widgets"][0]["slots"], json!([a["id"]]), "{got}");
 }
+
+#[tokio::test]
+async fn a_shared_dashboard_names_only_what_it_shows() {
+    let t = boot().await;
+    for (n, s, v) in [("A", "Seen", 100), ("B", "Secret source", 900)] { t.post("/r/deals", json!({"name": n, "value": v, "source": s})).await; }
+    let paint = json!({"Seen": "#112233", "Secret source": "#445566"});
+    let d = t.post("/dashboards/build", json!({"name": "D", "look": {"values": paint}, "filters": [{"key": "source", "kind": "choice", "field": "source"}], "start_with": {"source": ["Seen"]}, "widgets": [{"type": "donut", "settings": {"query": {"source": "deals", "measure": "sum:value", "group_by": ["source"]}, "look": {"values": paint}}}]})).await;
+    // Whoever may open the dashboard has both values, so that colours stay put.
+    let own = t.post(&format!("/dashboards/{}/figures", id(&d)), json!({"filters": {"source": ["Seen"]}})).await; assert!(own.to_string().contains("Secret source"), "{own}");
+    let l = t.post("/share-links", json!({"object_type": "dashboard", "object_id": id(&d)})).await; let got = t.post(&format!("/public/share/{}", l["token"].as_str().unwrap()), json!({})).await;
+    assert!(!got.to_string().contains("Secret source"), "{got}"); let w = &got["object"]["widgets"][0]; assert_eq!(w["slots"].as_array().unwrap().len(), 2, "{got}"); assert_eq!(w["settings"]["look"]["values"], json!({"Seen": "#112233"})); assert_eq!(got["object"]["dashboard"]["look"]["values"], json!({"Seen": "#112233"}));
+}

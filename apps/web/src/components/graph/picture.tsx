@@ -60,7 +60,7 @@ export function Picture({ g, centre, opened, selected, trail, kinds, label, onSe
     else if (id && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); if (selected === id) onOpen(id); else onSelect(id) } else if (e.key === '+' || e.key === '=') zoom(0.8); else if (e.key === '-') zoom(1.25); else if (e.key === '0') fit(); else if (e.key === 'Escape' && selected) { e.stopPropagation(); onSelect(null) }
   }
 
-  const trailIds = useMemo(() => (trail?.length ? new Set(trail.flatMap((e) => [e.from, e.to])) : null), [trail]), near = hover ?? (trailIds ? null : selected)
+  const trailIds = useMemo(() => (trail?.length ? new Set(trail.flatMap((e) => [e.from, e.to])) : null), [trail]), near = hover ?? (trailIds || selected === centre ? null : selected)
   const linked = useMemo(() => { if (!near) return trailIds; const s = new Set([near]); for (const e of g.edges) { if (e.from === near) s.add(e.to); else if (e.to === near) s.add(e.from) } return s }, [near, trailIds, g.edges])
   // All quiet lines are one shape; only those of the record in question are drawn on their own, with a name.
   const [lines, loud] = useMemo(() => {
@@ -74,9 +74,9 @@ export function Picture({ g, centre, opened, selected, trail, kinds, label, onSe
     <svg ref={svg} role="group" aria-label={label} aria-describedby={`${uid}-how`} className="size-full cursor-grab touch-none select-none active:cursor-grabbing [&[data-far]_[data-label='']]:hidden" onPointerDown={(e) => down(null, e)}>
       <defs>{types.map((t) => <symbol key={t} id={`${uid}-${t}`} viewBox="0 0 24 24"><Icon name={kinds(t).icon} className="size-6" /></symbol>)}</defs>
       <path d={lines} fill="none" stroke="var(--line-strong)" strokeWidth="1.1" opacity={linked ? 0.35 : 1} />
-      {loud.map((es) => { const e = es[0]!, a = at[e.from]!, b = at[e.to]!; return <line key={edgeId(e)} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="var(--accent)" strokeWidth="1.8" /> })}
+      {loud.map((es) => { const e = es[0]!, a = at[e.from]!, b = at[e.to]!; return <line key={edgeId(e)} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="var(--accent)" strokeWidth="1.4" /> })}
       {g.nodes.map((n) => { const p = at[n.id]; if (!p) return null; const k = kinds(n.type); return <Dot key={n.id} n={n} x={p.x} y={p.y} color={k.color} icon={`#${uid}-${n.type}`} kind={k.name} open={opened.has(n.id)} main={n.id === centre} on={n.id === selected} dim={!!linked && !linked.has(n.id)} more={extra.get(n.id) ?? 0} first={n.id === first} act={act} /> })}
-      {loud.length <= 14 && loud.map((es) => { const e = es[0]!, a = at[e.from]!, b = at[e.to]!, names = [...new Set(es.map((x) => x.name))]; return Math.hypot(a.x - b.x, a.y - b.y) > 70 && <text key={edgeId(e)} x={(a.x + b.x) / 2} y={(a.y + b.y) / 2 + 3} textAnchor="middle" fontSize="10.5" fill="var(--ink-2)" stroke="var(--sunken)" strokeWidth="4" strokeLinejoin="round" paintOrder="stroke" className="pointer-events-none">{short(names.join(', '), 26)}</text> })}
+      {loud.length <= 8 && loud.map((es) => { const e = es[0]!, a = at[e.from]!, b = at[e.to]!, names = [...new Set(es.map((x) => x.name))]; return Math.hypot(a.x - b.x, a.y - b.y) > 70 && <text key={edgeId(e)} x={(a.x + b.x) / 2} y={(a.y + b.y) / 2 + 3} textAnchor="middle" fontSize="10.5" fill="var(--ink-2)" stroke="var(--sunken)" strokeWidth="4" strokeLinejoin="round" paintOrder="stroke" className="pointer-events-none">{short(names.join(', '), 26)}</text> })}
     </svg>
     <p id={`${uid}-how`} className="sr-only">Arrow keys go from record to record. Enter selects one, Enter again shows what it is connected to. Plus, minus and zero zoom. The List view has the same records as text.</p>
     <div className="absolute right-2 bottom-2 flex rounded-md border border-line bg-surface"><IconButton data-action="graph.picture.zoom-in" label="Zoom in" icon={Plus} onClick={() => zoom(0.8)} /><IconButton data-action="graph.picture.zoom-out" label="Zoom out" icon={Minus} onClick={() => zoom(1.25)} /><IconButton data-action="graph.picture.fit" label="Show everything" icon={Maximize} onClick={() => fit()} /></div>

@@ -99,6 +99,7 @@ async fn nothing_hidden_shows_through() {
     for x in ["Quiet plan", "secret-list", "pay-scales", "Private memo", w.quote.as_str(), "Layoffs"] { assert!(own.contains(x), "the owner sees {x}"); assert!(!theirs.contains(x), "a member sees {x}"); }
     assert!(!theirs.contains(&w.closed) && !theirs.contains("Reports to") && theirs.contains("Wireframes") && theirs.contains("Website"));
     for x in ["Globex", "Website", "Wireframes", "New site", "Byron", "Site work", w.secret.as_str(), "A risk"] { assert!(!outside.contains(x), "a guest sees {x}"); }
+    t.sql(&format!("update items set seq = seq + 1000 where board_id = '{}'", w.closed)).await; // the helper numbers items itself
     // Not through a count either: the same picture as if the hidden records had never been there.
     let before = limited.get(&format!("/graph/company/{}?each=1", w.client)).await; let start = limited.get("/graph").await["counts"].clone();
     for i in 0..5 { t.post(&format!("/boards/{}/items", w.closed), json!({"name": format!("Hidden {i}"), "cells": {"client": [w.client]}})).await; } t.doc("invoice", &json!({"id": w.client}), &[("Work", 1.0, 5.0, 0.0)]).await;

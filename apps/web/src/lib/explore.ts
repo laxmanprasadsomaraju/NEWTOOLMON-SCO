@@ -38,8 +38,8 @@ export function place(nodes: { id: string; type: string }[], edges: { from: stri
   const start = nodes.length - Object.keys(at).length; if (!start) return at
   /** Fills a slice of a circle, row by row. */
   const fan = (ids: string[], c: Pos, mid: number, wide: number, r0: number) => {
-    const sorted = [...ids].sort((a, b) => { const x = by.get(a)!.type, y = by.get(b)!.type; return x < y ? -1 : x > y ? 1 : 0 }); let r = r0, i = 0
-    while (i < sorted.length) { const n = Math.min(sorted.length - i, Math.max(1, Math.floor((wide * r) / COL) + (wide > 6 ? 0 : 1))), step = wide > 6 ? wide / n : n > 1 ? Math.min(wide / (n - 1), (COL * 1.3) / r) : 0; for (let k = 0; k < n; k++) { const a = mid + (wide > 6 ? k * step : (k - (n - 1) / 2) * step); at[sorted[i + k]!] = { x: c.x + Math.cos(a) * r, y: c.y + Math.sin(a) * r * 0.86 } } i += n; r += ROW }
+    const sorted = [...ids].sort((a, b) => { const x = by.get(a)!.type, y = by.get(b)!.type; return x < y ? -1 : x > y ? 1 : 0 }); let r = r0, i = 0, row = 0
+    while (i < sorted.length) { const n = Math.min(sorted.length - i, Math.max(1, Math.floor((wide * r) / COL) + (wide > 6 ? 0 : 1))), step = wide > 6 ? wide / n : n > 1 ? Math.min(wide / (n - 1), (COL * 1.3) / r) : 0; for (let k = 0; k < n; k++) { const a = mid + (wide > 6 ? (k + (row % 2) / 2) * step : (k - (n - 1) / 2) * step + (sorted.length > n ? (row % 2 ? 0.27 : -0.27) * (step || COL / r) : 0)); at[sorted[i + k]!] = { x: c.x + Math.cos(a) * r, y: c.y + Math.sin(a) * r * 0.86 } } i += n; r += ROW; row++ }
   }
   const from = centre && by.has(centre) ? centre : null, queue: string[] = Object.keys(at)
   if (from && !at[from]) { at[from] = { x: 0, y: 0 }; queue.unshift(from) }

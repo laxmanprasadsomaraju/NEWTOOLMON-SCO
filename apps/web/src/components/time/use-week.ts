@@ -3,10 +3,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, qs, type Row } from '@/lib/api'
 import { planEdit, rowKey, type GridRow } from '@/lib/timesheet'
 
-export type Week = { user_id: string; start: string; end: string; rows: GridRow[]; totals: Record<string, number>; timesheet: Row | null; locked_until: string | null }
+export type Week = { user_id: string; start: string; end: string; rows: GridRow[]; totals: Record<string, number>; timesheet: Row | null; locked_until: string | null; days: { date: string; contract: number; expected: number; holiday: string | null; off: boolean; blocked: string | null }[]; minutes: number; expected_minutes: number; issues: Row[]; suggestions: { minutes: number }[]; policy: { period: 'week' | 'month' } }
 const key = (user: string, start: string) => ['time_entries', 'week', user, start]
 export const useWeek = (user: string, start: string) => useQuery({ queryKey: key(user, start), enabled: !!user, queryFn: () => api.get<Week>(`/time/week${qs({ user_id: user, start })}`) })
-export const AFFECTED = ['time_entries', 'timesheets', 'projects', 'reports', 'planner', 'retainers']
+export const AFFECTED = ['time_entries', 'timesheets', 'projects', 'reports', 'planner', 'retainers', 'calendar', 'suggestions']
 /** Writes one cell. The grid shows the new value at once and is corrected if the server refuses. */
 export function useCell(user: string, start: string) {
   const qc = useQueryClient(); const k = key(user, start)
@@ -22,3 +22,5 @@ export function useCell(user: string, start: string) {
     onSettled: () => { if (qc.isMutating({ predicate: (m) => m.options.scope?.id === `cells-${user}` }) <= 1) for (const x of AFFECTED) void qc.invalidateQueries({ queryKey: [x] }) },
   })
 }
+/** The person's own time zone, which may not be the one of this device. */
+export const useZone = () => useQuery({ queryKey: ['time_policies', 'mine'], staleTime: 60_000, queryFn: () => api.get<{ timezone: string }>('/time/policy') }).data?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone

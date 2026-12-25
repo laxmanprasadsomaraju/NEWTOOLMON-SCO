@@ -64,7 +64,7 @@ fn values(f: &Form) -> Vec<Value> { f.keys.iter().map(|k| { let l = k.replace('_
 pub async fn publish_h(ctx: Ctx, Path(id): Path<Uuid>) -> Result<(StatusCode, Json<Value>)> {
     let mut tx = ctx.tx().await?; own(&mut tx, id).await?; let t = templates::load(&mut tx, id).await?; if t["archived"] == true { return Err(Error::Conflict("This template is archived".into())); }
     let name = t["name"].as_str().unwrap_or_default().to_string(); form(t)?; let token = new_token("");
-    sqlx::query("insert into agreement_form_links (template_id, token_hash, run_as) values ($1, $2, $3) on conflict (template_id) do update set token_hash = excluded.token_hash, run_as = excluded.run_as, submissions = 0, created_at = now()").bind(id).bind(hash_token(&token)).bind(ctx.user).execute(&mut *tx.c).await?;
+    sqlx::query("insert into agreement_form_links (template_id, token_hash, run_as) values ($1, $2, $3) on conflict (template_id) do update set token_hash = excluded.token_hash, run_as = excluded.run_as, submissions = 0, created_at = now()").bind(id).bind(hash_token(&token)).bind(ctx.user).execute(&mut *tx.c).await?; crate::agents::later::mark(&mut tx, "agreement_form", id).await?;
     platform::audit(&mut tx, "shared", "agreement_template", id, &name, json!({})).await?; tx.commit().await?;
     Ok((StatusCode::CREATED, Json(json!({"url": format!("{}/agreement-form/{token}", ctx.app.cfg.public_url.trim_end_matches('/'))}))))
 }
@@ -81,7 +81,7 @@ async fn open(app: &App, client: &Client, token: &str) -> Result<(Tx, Form)> {
     app.limits.take("agreement_form", &client.ip, 60, 600)?;
     let mut c = Tx::all_orgs(&app.pool).await?; let row: Option<(Uuid, Uuid, Uuid)> = sqlx::query_as("select org_id, template_id, run_as from agreement_form_links where token_hash = $1").bind(hash_token(token)).fetch_optional(&mut *c).await?; drop(c);
     let Some((org, id, user)) = row else { return Err(not_found("form")) };
-    let mut tx = Tx::begin(&app.pool, Who::system(org, "form")).await?; let Some(mut who) = platform::member(&mut tx, user).await? else { return Err(not_found("form")) };
+    let mut tx = Tx::begin(&app.pool, Who::system(org, "form")).await?; let Some(mut who) = crate::agents::later::behind_if_on(&mut tx, Some(user), "agreement_form", id).await? else { return Err(not_found("form")) };
     who.source = tx.who.source; platform::become_who(&mut tx, who).await?;
     if !tx.who.can(Module::Agreements, Access::Write) { return Err(not_found("form")); }
     let t = templates::load(&mut tx, id).await.map_err(|_| not_found("form"))?; if t["archived"] == true { return Err(not_found("form")); }

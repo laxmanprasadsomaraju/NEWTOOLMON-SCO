@@ -1,15 +1,15 @@
 //! Asking first. A call that needs a yes is kept, shown to whoever decides, and made exactly once when they agree, with the rights that hold then.
 use super::{ActAs, Approved, inside, preview};
-use crate::{ctx::{App, Ctx, Tx, Who}, error::{Error, Result, bad, not_found}, platform::{self, notify::{self, Notice}}, sealed};
+use crate::{ctx::{App, Ctx, Tx, Who}, error::{Error, Result, bad, field, not_found}, platform::{self, notify::{self, Notice}}, sealed};
 use axum::{Json, Router, extract::{Path, Query}, http::StatusCode, routing::{get, post}};
-use keystead_core::agents::act_label;
+use keystead_core::agents::{ACTS, AREAS, Level, Rules, Say, act_label};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 pub fn routes() -> Router<App> {
-    Router::new().route("/agent-requests", get(list)).route("/agent-requests/{id}", get(one)).route("/agent-requests/{id}/decide", post(decide)).route("/agent-requests/{id}/withdraw", post(withdraw))
+    Router::new().route("/agent-requests", get(list).post(more)).route("/agent-requests/{id}", get(one)).route("/agent-requests/{id}/decide", post(decide)).route("/agent-requests/{id}/withdraw", post(withdraw))
 }
 pub fn fingerprint(method: &str, path: &str, body: &[u8]) -> String { let mut h = Sha256::new(); h.update(method); h.update([0]); h.update(path); h.update([0]); h.update(body); hex::encode(h.finalize()) }
 
@@ -31,7 +31,7 @@ pub async fn ask(app: &App, who: &Who, method: &str, path: &str, value: &Value, 
         // An agent that asks for a hundred things at once has stopped being a help.
         let waiting: i64 = sqlx::query_scalar("select count(*) from agent_requests where agent_id = $1 and status = 'pending'").bind(g.id).fetch_one(&mut *tx.c).await?;
         if waiting >= 50 { return Err(Error::Agent { code: "too_many_requests", status: 429, message: "50 requests are already waiting for an answer. Wait for some of them, or withdraw them.".into() }); }
-        let (title, rows) = preview::describe(&mut tx, method, path, value).await?; let sealed = body.filter(|_| keep).map(|b| sealed::seal(app, &b)).transpose()?;
+        let (title, rows) = preview::describe(app, &mut tx, method, path, value).await?; let sealed = body.filter(|_| keep).map(|b| sealed::seal(app, &b)).transpose()?;
         let id: Uuid = sqlx::query_scalar("insert into agent_requests (agent_id, user_id, approver_id, method, path, body, acts, title, preview, fingerprint, repeats) values ($1, cur_user(), $2, $3, $4, $5, $6, $7, $8, $9, $10) returning id")
             .bind(g.id).bind(g.approver).bind(method).bind(path).bind(sealed).bind(acts.iter().map(|a| a.to_string()).collect::<Vec<_>>()).bind(&title).bind(&rows).bind(print).bind(!keep || method == "GET").fetch_one(&mut *tx.c).await?;
         let to = if platform::visible_to(&mut tx, g.approver, "agent_request", id).await? { g.approver } else { who.uid()? };
@@ -50,7 +50,8 @@ const SHOW: &str = "select jsonb_build_object('id', r.id, 'agent_id', r.agent_id
 fn named(mut v: Value) -> Value { let l: Vec<Value> = v["acts"].as_array().into_iter().flatten().filter_map(Value::as_str).map(|a| json!({"key": a, "label": act_label(a)})).collect(); v["acts"] = l.into(); v }
 /// An agent sees its own requests, a person those of their agents and those they decide, admins all.
 fn whose(who: &Who) -> String { match &who.agent { Some(g) => format!("r.agent_id = '{}'", g.id), None if who.admin().is_ok() => "true".into(), None => "(r.user_id = cur_user() or r.approver_id = cur_user())".into() } }
-fn may_decide(who: &Who, approver: Option<Uuid>, user: Uuid) -> bool { who.agent.is_none() && (who.user == Some(approver.unwrap_or(user)) || who.admin().is_ok()) }
+/// More rights in somebody's name are for that person alone to give; everything else an admin may answer too.
+fn may_decide(who: &Who, approver: Option<Uuid>, user: Uuid, path: &str) -> bool { if path == MORE { return who.agent.is_none() && who.user == Some(user); } who.agent.is_none() && (who.user == Some(approver.unwrap_or(user)) || who.admin().is_ok()) }
 
 #[derive(Deserialize)] struct Q { status: Option<String>, agent_id: Option<Uuid>, #[serde(default)] mine: bool, limit: Option<i64> }
 async fn list(ctx: Ctx, Query(q): Query<Q>) -> Result<Json<Value>> {
@@ -63,12 +64,67 @@ async fn list(ctx: Ctx, Query(q): Query<Q>) -> Result<Json<Value>> {
 async fn show(ctx: &Ctx, id: Uuid) -> Result<Value> {
     let mut tx = ctx.tx().await?; let row: Option<(Value, Option<String>)> = sqlx::query_as(&format!("{SHOW} and {} and r.id = $1", whose(&ctx.who))).bind(id).fetch_optional(&mut *tx.c).await?;
     let (v, answer) = row.ok_or_else(|| not_found("Request"))?; let mut v = named(v);
-    v["can_decide"] = (v["status"] == "pending" && may_decide(&ctx.who, v["approver_id"].as_str().and_then(|s| s.parse().ok()), v["user_id"].as_str().and_then(|s| s.parse().ok()).unwrap_or_default())).into();
+    v["can_decide"] = (v["status"] == "pending" && may_decide(&ctx.who, v["approver_id"].as_str().and_then(|s| s.parse().ok()), v["user_id"].as_str().and_then(|s| s.parse().ok()).unwrap_or_default(), v["path"].as_str().unwrap_or_default())).into();
+    // What it asked to be let into can have a name it may not know yet.
+    if ctx.who.agent.is_some() && v["path"] == MORE { v["preview"] = json!([]); }
     // What came back belongs to the agent and its person. It can hold a link that opens something.
     if v["user_id"] == json!(ctx.user) && let Some(a) = answer { v["answer"] = sealed::open(&ctx.app, &a).ok().and_then(|a| serde_json::from_str(&a).ok()).unwrap_or_default(); }
     Ok(v)
 }
 async fn one(ctx: Ctx, Path(id): Path<Uuid>) -> Result<Json<Value>> { Ok(Json(show(&ctx, id).await?)) }
+
+// ── more room ──
+/// Stands for the path of a request for wider limits, which no call can have.
+pub const MORE: &str = "/agent-limits";
+#[derive(Deserialize, serde::Serialize, Default)] #[serde(deny_unknown_fields, default)]
+struct More { areas: std::collections::BTreeMap<String, Level>, acts: std::collections::BTreeMap<String, Say>, tools: Vec<String>, companies: Vec<Uuid>, projects: Vec<Uuid>, boards: Vec<Uuid>, daily_calls: Option<i64>, daily_changes: Option<i64>, why: String }
+impl More {
+    /// The limits with this added. It only ever adds, so an old request can't take back what was given since.
+    fn on(&self, r: &Rules) -> Rules {
+        let mut r = r.clone(); for (k, l) in &self.areas { let x = r.areas.entry(k.clone()).or_default(); *x = (*x).max(*l); } for (k, s) in &self.acts { let x = r.acts.entry(k.clone()).or_default(); *x = (*x).max(*s); }
+        if let Some(t) = &mut r.tools { for x in &self.tools { if !t.contains(x) { t.push(x.clone()); } } }
+        // Without limits to certain clients, projects or boards there is nothing to add, and a list would narrow it.
+        if r.scoped() { for (to, more) in [(&mut r.companies, &self.companies), (&mut r.projects, &self.projects), (&mut r.boards, &self.boards)] { for x in more { if !to.contains(x) { to.push(*x); } } } }
+        let up = |a: Option<i64>, b: Option<i64>| match (a, b) { (Some(a), Some(b)) => Some(a.max(b)), (a, _) => a }; r.daily_calls = up(r.daily_calls, self.daily_calls); r.daily_changes = up(r.daily_changes, self.daily_changes); r
+    }
+}
+/// What would change, for the person who decides. Names are read with their eyes, not the agent's.
+async fn wider(tx: &mut Tx, old: &Rules, new: &Rules, why: &str) -> Result<Value> {
+    let mut rows = vec![]; if !why.trim().is_empty() { rows.push(json!({"label": "Why", "value": why.trim().chars().take(500).collect::<String>()})); }
+    let level = |l: Level| match l { Level::None => "nothing", Level::View => "look", Level::Create => "look and add", Level::Change => "look, add and change", Level::Delete => "look, add, change and delete" }; let say = |s: Say| match s { Say::No => "never", Say::Ask => "asks first", Say::Yes => "by itself" };
+    for a in AREAS { if old.level(a.0) != new.level(a.0) { rows.push(json!({"label": a.1, "from": level(old.level(a.0)), "value": level(new.level(a.0))})); } }
+    for a in ACTS { if old.say(a.0) != new.say(a.0) { rows.push(json!({"label": a.1, "from": say(old.say(a.0)), "value": say(new.say(a.0))})); } }
+    for (label, kind, was, now) in [("Clients", "company", &old.companies, &new.companies), ("Projects", "project", &old.projects, &new.projects), ("Boards", "board", &old.boards, &new.boards)] { let mut l = vec![]; for id in now.iter().filter(|i| !was.contains(i)) { l.push(platform::title_of(tx, kind, *id).await?); } if !l.is_empty() { rows.push(json!({"label": format!("Also these {}", label.to_lowercase()), "value": l.join(", ")})); } }
+    if let (Some(a), Some(b)) = (&old.tools, &new.tools) { let l: Vec<&str> = b.iter().filter(|t| !a.contains(t)).filter_map(|t| keystead_core::tools::get(t)).map(|t| t.title).collect(); if !l.is_empty() { rows.push(json!({"label": "Also these tools", "value": l.join(", ")})); } }
+    for (label, a, b) in [("Calls a day", old.daily_calls, new.daily_calls), ("Changes a day", old.daily_changes, new.daily_changes)] { if a != b { rows.push(json!({"label": label, "from": a, "value": b})); } }
+    Ok(rows.into())
+}
+/// An agent asks for more than it has. Only its person can say yes, and what they lack themselves it still won't get.
+async fn more(ctx: Ctx, Json(b): Json<More>) -> Result<(StatusCode, Json<Value>)> {
+    let Some(g) = ctx.who.agent.clone() else { return bad("Agents ask here for more than they may do. Change your agents under Settings → Agents.") };
+    let new = b.on(&g.rules); new.check().map_err(|(f, m)| Error::Field { field: f.into(), message: m })?; if b.why.trim().is_empty() { return field("why", "Say what it is needed for"); }
+    if new == g.rules { return field("areas", "You have all of this already"); }
+    // Looked at as the person, whose rights are the most there is to give.
+    let mut me = ctx.who.clone(); me.agent = None; let mut tx = Tx::begin(&ctx.app.pool, me).await?;
+    if super::manage::there(&mut tx, &new).await.is_err() { return field("projects", "Something on this list isn't there, or your person can't open it"); }
+    let rows = wider(&mut tx, &g.rules, &new, &b.why).await?; let body = json!(b).to_string(); let print = fingerprint("POST", MORE, body.as_bytes());
+    let open: Option<Uuid> = sqlx::query_scalar("select id from agent_requests where agent_id = $1 and path = $2 and status = 'pending' and expires_at > now()").bind(g.id).bind(MORE).fetch_optional(&mut *tx.c).await?;
+    if open.is_some() { return Err(Error::Conflict("You asked for more already. Wait for the answer, or take that request back first.".into())); }
+    let title = format!("More room for {}", g.name);
+    let id: Uuid = sqlx::query_scalar("insert into agent_requests (agent_id, user_id, method, path, body, acts, title, preview, fingerprint) values ($1, cur_user(), 'POST', $2, $3, '{access}', $4, $5, $6) returning id").bind(g.id).bind(MORE).bind(sealed::seal(&ctx.app, &body)?).bind(&title).bind(&rows).bind(print).fetch_one(&mut *tx.c).await?;
+    notify::notify(&mut tx, &[ctx.user], Notice { kind: "approval", title: &format!("{} asks to do more", g.name), body: Some(&b.why.trim().chars().take(200).collect::<String>()), object_type: "agent_request", object_id: id }).await?; tx.commit().await?;
+    Ok((StatusCode::ACCEPTED, Json(show(&ctx, id).await?)))
+}
+async fn widen(ctx: Ctx, mut tx: Tx, id: Uuid, agent: Uuid, asked: Value, note: Option<String>) -> Result<Json<Value>> {
+    let asked: More = serde_json::from_value(asked).map_err(anyhow::Error::from)?;
+    let (old, name): (Value, String) = sqlx::query_as("select rules, name from agents where id = $1 and status <> 'ended' and deleted_at is null for update").bind(agent).fetch_optional(&mut *tx.c).await?.ok_or_else(|| Error::Conflict("This agent was ended".into()))?;
+    let old: Rules = serde_json::from_value(old).map_err(anyhow::Error::from)?; let new = asked.on(&old); super::manage::there(&mut tx, &new).await?; let rows = wider(&mut tx, &old, &new, &asked.why).await?;
+    let seen: Value = sqlx::query_scalar("select preview from agent_requests where id = $1").bind(id).fetch_one(&mut *tx.c).await?;
+    if seen != rows { sqlx::query("update agent_requests set preview = $2 where id = $1").bind(id).bind(rows).execute(&mut *tx.c).await?; tx.commit().await?; return Err(Error::Conflict("Its limits changed since this was asked. Look at it again before you answer.".into())); }
+    sqlx::query("update agents set rules = $2 where id = $1").bind(agent).bind(json!(new)).execute(&mut *tx.c).await?;
+    sqlx::query("update agent_requests set status = 'done', body = null, decided_by = cur_user(), decided_at = now(), finished_at = now(), note = $2 where id = $1").bind(id).bind(&note).execute(&mut *tx.c).await?;
+    platform::audit(&mut tx, "updated", "agent", agent, &name, json!({"changes": {"rules": {"from": old, "to": new}}, "request": id})).await?; tx.commit().await?; Ok(Json(show(&ctx, id).await?))
+}
 
 async fn withdraw(ctx: Ctx, Path(id): Path<Uuid>) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?; let mine = match &ctx.who.agent { Some(g) => format!("agent_id = '{}'", g.id), None => "user_id = cur_user()".into() };
@@ -86,7 +142,7 @@ async fn decide(ctx: Ctx, Path(id): Path<Uuid>, Json(b): Json<Answer>) -> Result
     let mut tx = ctx.tx().await?;
     let row: Option<Open> = sqlx::query_as("select agent_id, user_id, approver_id, method, path, body, acts, title, preview, repeats from agent_requests where id = $1 and status = 'pending' and expires_at > now() for update").bind(id).fetch_optional(&mut *tx.c).await?;
     let Some((agent, user, approver, method, path, body, acts, title, seen, repeats)) = row else { return Err(Error::Conflict("This request is no longer waiting for an answer".into())) };
-    if !may_decide(&ctx.who, approver, user) { return Err(not_found("Request")); }
+    if !may_decide(&ctx.who, approver, user, &path) { return Err(not_found("Request")); }
     let note = b.note.as_deref().map(str::trim).filter(|n| !n.is_empty()).map(|n| n.chars().take(1000).collect::<String>());
     if b.decision == "decline" {
         sqlx::query("update agent_requests set status = 'declined', body = null, decided_by = cur_user(), decided_at = now(), finished_at = now(), note = $2 where id = $1").bind(id).bind(&note).execute(&mut *tx.c).await?;
@@ -94,9 +150,10 @@ async fn decide(ctx: Ctx, Path(id): Path<Uuid>, Json(b): Json<Answer>) -> Result
         return Ok(Json(show(&ctx, id).await?));
     }
     let plain = body.as_deref().map(|b| sealed::open(&ctx.app, b)).transpose()?; let value: Value = plain.as_deref().and_then(|p| serde_json::from_str(p).ok()).unwrap_or_default();
+    if path == MORE { return widen(ctx, tx, id, agent, value, note).await; }
     // They agreed to what they were shown. If that has changed since, they get to look again.
     if let Some(who) = super::behind(&mut tx, Some(user), Some(agent)).await? {
-        let me = platform::become_who(&mut tx, who).await?; let now = preview::describe(&mut tx, &method, &path, &value).await; platform::become_who(&mut tx, me).await?;
+        let me = platform::become_who(&mut tx, who).await?; let now = preview::describe(&ctx.app, &mut tx, &method, &path, &value).await; platform::become_who(&mut tx, me).await?;
         let (t, p) = now?;
         if !repeats && (t != title || p != seen) {
             sqlx::query("update agent_requests set title = $2, preview = $3 where id = $1").bind(id).bind(t).bind(p).execute(&mut *tx.c).await?; tx.commit().await?;

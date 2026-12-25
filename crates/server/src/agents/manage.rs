@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 pub fn routes() -> Router<App> {
-    Router::new().route("/agents", get(list).post(create)).route("/agents/check", post(check_h)).route("/agents/{id}", get(one).patch(update).delete(end)).route("/agents/{id}/key", post(key)).route("/agents/{id}/calls", get(calls)).route("/agents/{id}/connect", get(connect))
+    Router::new().route("/agents", get(list).post(create)).route("/agents/check", post(check_h)).route("/agents/{id}", get(one).patch(update).delete(end)).route("/agents/{id}/key", post(key)).route("/agents/{id}/calls", get(calls)).route("/agents/{id}/connect", get(connect)).route("/agents/{id}/sees", get(sees_h))
         .route("/agent-templates", get(templates)).route("/bundle-templates", get(bundle_templates))
 }
 
@@ -67,10 +67,14 @@ async fn list(ctx: Ctx, Query(q): Query<Q>) -> Result<Json<Value>> {
 async fn one(ctx: Ctx, Path(id): Path<Uuid>) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; Ok(Json(load(&mut tx, id).await?)) }
 
 #[derive(Deserialize, Default)] #[serde(deny_unknown_fields, default)]
-struct Body { name: Option<String>, description: Option<String>, color: Option<String>, template: Option<String>, rules: Option<Value>, status: Option<String>, #[serde(deserialize_with = "present")] expires_at: Option<Option<DateTime<Utc>>>, #[serde(deserialize_with = "present")] approver_id: Option<Option<Uuid>> }
+struct Body { name: Option<String>, description: Option<String>, color: Option<String>, template: Option<String>, rules: Option<Value>, status: Option<String>, #[serde(deserialize_with = "present")] expires_at: Option<Option<DateTime<Utc>>>, #[serde(deserialize_with = "present")] approver_id: Option<Option<Uuid>>, /** Only for trying limits out: also look through the agent's eyes. */ sees: bool }
 fn present<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Option<Option<T>>, D::Error> { Option::deserialize(d).map(Some) }
-fn read(v: Value) -> Result<Rules> { let r: Rules = serde_json::from_value(v).map_err(|e| Error::Field { field: "rules".into(), message: format!("These limits can't be read: {e}") })?; r.check().map_err(|(f, m)| Error::Field { field: format!("rules.{f}"), message: m })?; Ok(r) }
+pub(super) fn read(v: Value) -> Result<Rules> { let r: Rules = serde_json::from_value(v).map_err(|e| Error::Field { field: "rules".into(), message: format!("These limits can't be read: {e}") })?; r.check().map_err(|(f, m)| Error::Field { field: format!("rules.{f}"), message: m })?; Ok(r) }
 
+/// Everything a limit points to has to be there for the person themselves.
+pub(super) async fn there(tx: &mut Tx, r: &Rules) -> Result<()> {
+    for (name, kind, ids) in [("companies", "company", &r.companies), ("projects", "project", &r.projects), ("boards", "board", &r.boards)] { for id in ids { if !platform::visible(tx, kind, *id).await? { return field(&format!("rules.{name}"), "Something on this list isn't there, or you can't open it"); } } } Ok(())
+}
 async fn check(tx: &mut Tx, b: &Body, rules: Option<&Rules>) -> Result<()> {
     if let Some(n) = &b.name && (n.trim().is_empty() || n.chars().count() > 80) { return field("name", "Enter a name of up to 80 characters"); }
     if b.description.as_ref().is_some_and(|d| d.chars().count() > 500) { return field("description", "Keep it under 500 characters"); }
@@ -80,8 +84,7 @@ async fn check(tx: &mut Tx, b: &Body, rules: Option<&Rules>) -> Result<()> {
         let ok: bool = sqlx::query_scalar("select exists(select 1 from memberships where org_id = cur_org() and user_id = $1 and active and role in ('owner','admin'))").bind(p).fetch_one(&mut *tx.c).await?;
         if !ok { return field("approver_id", "Choose yourself, an owner or an admin"); }
     }
-    let Some(r) = rules else { return Ok(()) };
-    for (name, kind, ids) in [("companies", "company", &r.companies), ("projects", "project", &r.projects), ("boards", "board", &r.boards)] { for id in ids { if !platform::visible(tx, kind, *id).await? { return field(&format!("rules.{name}"), "Something on this list isn't there, or you can't open it"); } } }
+    let Some(r) = rules else { return Ok(()) }; there(tx, r).await?;
     // An agent can hand on what it has, not more.
     if let Some(g) = &tx.who.agent && !r.within(&g.rules) { return Err(g.no("An agent can't give another agent more than it has itself.".into())); }
     Ok(())
@@ -94,7 +97,15 @@ fn chosen(b: &Body) -> Result<Rules> {
 async fn check_h(ctx: Ctx, Json(b): Json<Body>) -> Result<Json<Value>> {
     let r = chosen(&b)?; let mut tx = ctx.tx().await?; check(&mut tx, &b, Some(&r)).await?; let mut who = ctx.who.clone(); let id = Uuid::nil();
     who.agent = Some(std::sync::Arc::new(super::Agent { id, name: b.name.unwrap_or_default(), person: String::new(), approver: ctx.user, rules: r.clone(), expires_at: None, approved: None }));
-    Ok(Json(json!({"rules": r, "words": r.words(), "lacks": lacks(&ctx.who, &r), "tools": super::tools_for(&who).iter().map(|t| json!({"name": t.name, "title": t.title})).collect::<Vec<_>>()})))
+    let tools = super::tools_for(&who); let sees = if b.sees { Some(platform::access::sees(&mut tx, who.clone(), SEES).await?) } else { None };
+    Ok(Json(json!({"sees": sees, "rules": r, "words": r.words(), "lacks": lacks(&ctx.who, &r), "tools": tools.iter().map(|t| json!({"name": t.name, "title": t.title})).collect::<Vec<_>>()})))
+}
+const SEES: &[&str] = &["companies", "contacts", "deals", "projects", "boards", "documents", "agreements", "time_entries"];
+/// The product through an agent's eyes, as its limits and its person's rights are now.
+async fn sees_h(ctx: Ctx, Path(id): Path<Uuid>) -> Result<Json<Value>> {
+    let mut tx = ctx.tx().await?; let v = load(&mut tx, id).await?; let user = v["user_id"].as_str().and_then(|s| s.parse().ok());
+    let who = super::behind(&mut tx, user, Some(id)).await?.ok_or_else(|| Error::Conflict("The person this agent works for has left".into()))?; let tools = super::tools_for(&who).len();
+    Ok(Json(json!({"sees": platform::access::sees(&mut tx, who, SEES).await?, "tools": tools})))
 }
 async fn create(ctx: Ctx, Json(b): Json<Body>) -> Result<(StatusCode, Json<Value>)> {
     ctx.may("tokens")?; if ctx.who.role == "guest" { return Err(Error::Forbidden("Guests can't have agents".into())); }

@@ -14,7 +14,7 @@ pub async fn pipeline(tx: &mut Tx, p: &Params) -> Result<Report> {
     let rows = sqlx::query_scalar(&format!("{} select jsonb_build_object('id', id, 'name', name, 'deals', count(*), 'value', sum(v), 'weighted', sum(round(v * p / 100, 2)), 'average', round(avg(v), 2)) from g
         where kind = 'open' and ($1::date is null or expected_close >= $1) and ($2::date is null or expected_close <= $2) group by id, name order by {}, name", deals(p, "d.expected_close"), if p.group == "stage" { "min(position)" } else if p.group == "month" { "name" } else { "sum(v) desc" }))
         .bind(p.from).bind(p.to).bind(p.company).bind(p.user).fetch_all(&mut *tx.c).await?;
-    Ok(Report { cols: vec![("name", heading(p.group), "text"), ("deals", "Deals", "number"), ("value", "Value", "money"), ("weighted", "Weighted value", "money"), ("average", "Average deal", "money")], rows, sum: &["deals", "value", "weighted"], ratio: &[], chart: chart(if p.group == "stage" { "funnel" } else { "bar" }, "name", &[("value", "Value"), ("weighted", "Weighted value")]) })
+    Ok(Report { cols: vec![("name", heading(p.group), "text"), ("deals", "Deals", "number"), ("value", "Value", "money"), ("weighted", "Weighted value", "money"), ("average", "Average deal", "money")], rows, sum: &["deals", "value", "weighted"], ratio: &[], chart: chart(if p.group == "stage" { "funnel" } else { "bar" }, "name", &[("value", "Value"), ("weighted", "Weighted value")]), ..Default::default() })
 }
 pub async fn performance(tx: &mut Tx, p: &Params) -> Result<Report> {
     let rows = sqlx::query_scalar(&format!("{} select jsonb_build_object('id', id, 'name', name,
@@ -23,5 +23,5 @@ pub async fn performance(tx: &mut Tx, p: &Params) -> Result<Report> {
         from g where kind <> 'open' and org_date(closed_at) between $1 and $2 group by id, name order by {}, name", deals(p, "org_date(d.closed_at)"), if p.group == "month" { "name" } else { "coalesce(sum(v) filter (where kind = 'won'), 0) desc" }))
         .bind(p.from).bind(p.to).bind(p.company).bind(p.user).fetch_all(&mut *tx.c).await?;
     Ok(Report { cols: vec![("name", heading(p.group), "text"), ("won", "Won", "number"), ("won_value", "Won value", "money"), ("lost", "Lost", "number"), ("lost_value", "Lost value", "money"), ("win_rate", "Win rate", "percent"), ("average", "Average won deal", "money"), ("days_to_win", "Days to win", "number")], rows,
-        sum: &["won", "won_value", "lost", "lost_value"], ratio: &[("win_rate", "won", "closed")], chart: chart("bar", "name", &[("won_value", "Won"), ("lost_value", "Lost")]) })
+        sum: &["won", "won_value", "lost", "lost_value"], ratio: &[("win_rate", "won", "closed")], chart: chart("bar", "name", &[("won_value", "Won"), ("lost_value", "Lost")]), ..Default::default() })
 }

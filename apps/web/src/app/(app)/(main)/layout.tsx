@@ -1,3 +1,4 @@
-import type { ReactNode } from 'react'
+import { Suspense, type ReactNode } from 'react'
 import { Shell } from '@/components/shell'
-export default function Layout({ children }: { children: ReactNode }) { return <Shell>{children}</Shell> }
+import { Spinner } from '@/components/ui'
+export default function Layout({ children }: { children: ReactNode }) { return <Suspense fallback={<div className="grid h-dvh place-items-center"><Spinner /></div>}><Shell>{children}</Shell></Suspense> }

@@ -4,7 +4,7 @@ use keystead_core::registry;
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
-const TYPES: &[&str] = &["text", "number", "date", "checkbox", "select", "multi_select", "url", "email", "user"];
+const TYPES: &[&str] = &["text", "number", "date", "checkbox", "select", "multi_select", "url", "email", "user", "lookup"];
 
 pub fn check_definition(body: &Map<String, Value>, old: Option<&Value>) -> Result<()> {
     let get = |k: &str| body.get(k).or_else(|| old.map(|o| &o[k])).cloned().unwrap_or(Value::Null);
@@ -16,19 +16,21 @@ pub fn check_definition(body: &Map<String, Value>, old: Option<&Value>) -> Resul
     if matches!(ty.as_str(), Some("select" | "multi_select")) && options(&get("settings")).is_empty() { return field("settings", "Add at least one option"); }
     Ok(())
 }
-/// Options are plain strings or `{id,label}`; the id is what gets stored.
+/// Options are plain strings or `{id,label,color?}`; the id is what gets stored.
 fn options(settings: &Value) -> Vec<String> { settings["options"].as_array().into_iter().flatten().filter_map(|o| o.as_str().or_else(|| o["id"].as_str())).map(str::to_string).collect() }
 
-type Def = (String, String, String, Value, bool);
-async fn definitions(tx: &mut Tx, resource: &str) -> Result<Vec<Def>> {
-    Ok(sqlx::query_as("select key, name, type, settings, required from custom_fields where resource = $1 and deleted_at is null").bind(resource).fetch_all(&mut *tx.c).await?)
+pub type Def = (String, String, String, Value, bool);
+pub async fn definitions(tx: &mut Tx, resource: &str) -> Result<Vec<Def>> {
+    crate::wire::memo::once(|| format!("custom:{resource}"), async { Ok(sqlx::query_as("select key, name, type, settings, required from custom_fields where resource = $1 and deleted_at is null").bind(resource).fetch_all(&mut *tx.c).await?) }).await
 }
 
-pub async fn validate(tx: &mut Tx, resource: &str, v: &Value) -> Result<()> {
-    let Some(m) = v.as_object() else { return field("custom", "Custom fields must be an object") };
+pub async fn validate(tx: &mut Tx, resource: &str, v: &mut Value) -> Result<()> {
+    let Some(m) = v.as_object_mut() else { return field("custom", "Custom fields must be an object") };
     if m.is_empty() { return Ok(()); }
     let defs = definitions(tx, resource).await?;
-    for (k, v) in m {
+    // A record sent back as it was read carries its lookups; nobody can set those.
+    m.retain(|k, _| !defs.iter().any(|d| &d.0 == k && d.2 == "lookup"));
+    for (k, v) in m.iter() {
         let at = format!("custom.{k}");
         let Some((_, name, ty, settings, required)) = defs.iter().find(|d| &d.0 == k) else { return field(&at, format!("There is no custom field `{k}`")) };
         if v.is_null() { if *required { return field(&at, format!("{name} is required")); } continue; }
@@ -56,8 +58,8 @@ pub async fn validate(tx: &mut Tx, resource: &str, v: &Value) -> Result<()> {
 pub async fn before_write(tx: &mut Tx, resource: &str, body: &Map<String, Value>, old: Option<&Value>) -> Result<()> {
     if old.is_some() && !body.contains_key("custom") { return Ok(()); }
     let custom = body.get("custom").cloned().unwrap_or_default();
-    for (key, name, _, settings, required) in definitions(tx, resource).await? {
-        let v = &custom[&key];
+    for (key, name, ty, settings, required) in definitions(tx, resource).await? {
+        let v = &custom[&key]; if ty == "lookup" { continue; }
         if v.is_null() { if required && old.is_none() { return field(&format!("custom.{key}"), format!("{name} is required")); } continue; }
         if settings["unique"] != true { continue; }
         // The lock closes the gap between looking and writing.

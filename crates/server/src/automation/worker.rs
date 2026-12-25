@@ -29,7 +29,7 @@ async fn settle(app: &App) -> Result<()> { for _ in 0..20 { events(app).await?; 
 /// Narrows a cross-tenant claim down to the organisation it belongs to.
 pub async fn enter(mut c: Transaction<'static, Postgres>, who: Who) -> Result<Tx> {
     who.enter(&mut c).await?;
-    Ok(Tx { c, who, log: vec![], changes: 0 })
+    Ok(Tx { c, who, log: vec![], deferred: false, changes: 0 })
 }
 
 // ── events ──
@@ -198,7 +198,8 @@ async fn unblocked(tx: &mut Tx, id: Uuid, board: Uuid, cols: &[Column]) -> Resul
 
 /// Tells people that something became theirs, and keeps those involved subscribed.
 async fn assigned(tx: &mut Tx, ev: &Event, item: Option<&Value>) -> Result<()> {
-    if !matches!(ev.verb.as_str(), "created" | "updated") { return Ok(()); }
+    // A handover tells the new person once, itself.
+    if !matches!(ev.verb.as_str(), "created" | "updated") || ev.source == "handover" { return Ok(()); }
     if ev.object_type == "project_member" { return joined(tx, ev).await; }
     let mut refs = vec![];
     if item.is_some() && let Some(b) = ev.board_id {

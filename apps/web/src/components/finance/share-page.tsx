@@ -1,13 +1,15 @@
 'use client'
 import { useMutation } from '@tanstack/react-query'
-import { Check, Printer } from 'lucide-react'
+import { Check, Download, Printer } from 'lucide-react'
 import dynamic from 'next/dynamic'
 import { useEffect, useState } from 'react'
+import { toast } from 'sonner'
 import { api, ApiError } from '@/lib/api'
 import { fromRow, totals } from '@/lib/billing'
 import { kindInfo } from '@/lib/documents'
 import { ago, money } from '@/lib/format'
 import { Button, Checkbox, FormField, Input, Spinner } from '@/components/ui'
+import { saveFile } from './paper-preview'
 import { DocumentPaper, type Paper } from './document-paper'
 
 const RichText = dynamic(() => import('@/components/editor').then((m) => m.RichText)), SharedBoard = dynamic(() => import('@/components/boards/shared-board').then((m) => m.SharedBoard)), SharedDashboard = dynamic(() => import('@/components/dashboards/shared-dashboard').then((m) => m.SharedDashboard))
@@ -29,13 +31,13 @@ function SharedDocument({ s, token, password }: { s: Shared; token: string; pass
 }
 /** What someone without an account sees behind a share link. */
 export function SharePage({ token }: { token: string }) {
-  const [password, setPassword] = useState(''); const open = useMutation({ meta: { quiet: true }, mutationFn: (p?: string) => api.post<Shared>(`/public/share/${token}`, p ? { password: p } : {}) }); useEffect(() => { open.mutate(undefined) }, [token]) // eslint-disable-line react-hooks/exhaustive-deps
+  const [password, setPassword] = useState(''); const open = useMutation({ meta: { quiet: true }, mutationFn: (p?: string) => api.post<Shared>(`/public/share/${token}`, p ? { password: p } : {}) }); const file = useMutation({ mutationFn: () => saveFile(`/public/share/${token}/file`, password ? { password } : {}), onError: (e) => toast.error(e.message) }); useEffect(() => { open.mutate(undefined) }, [token]) // eslint-disable-line react-hooks/exhaustive-deps
   const err = open.error instanceof ApiError ? open.error : null; const locked = err?.field === 'password' || (open.isPending && !!password && !open.data); const s = open.data
   useEffect(() => { if (s) document.title = s.object.document?.number ?? s.object.document?.title ?? s.object.title ?? s.object.board?.name ?? s.object.dashboard?.name ?? 'Shared' }, [s])
   if (locked) return <main className="grid min-h-dvh place-items-center px-4"><form className="card w-full max-w-sm p-6" onSubmit={(e) => { e.preventDefault(); if (password) open.mutate(password) }}><h1 className="text-lg">Enter the password</h1><p className="mt-1 mb-4 text-sm text-ink-2">The person who shared this link has it.</p><FormField label="Password" error={password && err ? err.message : undefined}>{(p) => <Input data-action="finance.share-page.password" {...p} type="password" autoFocus autoComplete="off" value={password} onChange={(e) => setPassword(e.target.value)} />}</FormField><Button data-action="finance.share-page.open" type="submit" variant="primary" size="md" className="mt-4 w-full" disabled={!password} loading={open.isPending}>Open</Button></form></main>
   if (open.error) return <main className="grid min-h-dvh place-items-center px-4 text-center"><div><h1 className="text-lg">{err?.status === 404 ? 'This link no longer works' : 'This didn’t open'}</h1><p className="mt-1 text-sm text-ink-2">{err?.status === 404 ? 'It was turned off or has expired. Ask the sender for a new one.' : open.error.message}</p>{err?.status !== 404 && <Button data-action="finance.share-page.try-again" className="mt-4" onClick={() => open.mutate(password || undefined)}>Try again</Button>}</div></main>
   if (!s) return <main className="grid min-h-dvh place-items-center"><Spinner /></main>
   const wide = s.object_type === 'board' || s.object_type === 'dashboard'
-  return <main className="min-h-dvh bg-bg pb-12 print:bg-white print:pb-0"><header className="no-print mb-6 flex h-14 items-center gap-3 border-b border-line bg-surface px-4 sm:px-6"><span className="truncate font-semibold">{s.org.name}</span>{s.object_type === 'document' && <Button data-action="finance.share-page.print-or-save-as-pdf" className="ml-auto" icon={Printer} onClick={() => window.print()}>Print or save as PDF</Button>}</header>
+  return <main className="min-h-dvh bg-bg pb-12 print:bg-white print:pb-0"><header className="no-print mb-6 flex h-14 items-center gap-3 border-b border-line bg-surface px-4 sm:px-6"><span className="truncate font-semibold">{s.org.name}</span>{s.object_type === 'document' && <span className="ml-auto flex gap-2"><Button data-action="finance.share-page.print-or-save-as-pdf" variant="ghost" icon={Printer} onClick={() => window.print()}>Print</Button><Button data-action="finance.share-page.download" icon={Download} loading={file.isPending} onClick={() => file.mutate()}>Download PDF</Button></span>}</header>
     <div className={wide ? 'px-4 sm:px-6' : 'px-3 sm:px-6 print:p-0'}>{s.object_type === 'document' ? <SharedDocument s={s} token={token} password={password || undefined} /> : s.object_type === 'doc' ? <article className="mx-auto max-w-3xl"><h1 className="text-3xl">{s.object.title || 'Untitled'}</h1><p className="mt-1 mb-6 text-sm text-ink-3">Updated {ago(s.object.updated_at)}</p><RichText value={s.object.content} /></article> : s.object_type === 'board' ? <SharedBoard content={s.object} token={token} /> : <SharedDashboard content={s.object} token={token} />}</div></main>
 }

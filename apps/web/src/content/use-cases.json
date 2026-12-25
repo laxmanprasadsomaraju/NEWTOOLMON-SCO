@@ -59,6 +59,33 @@
   ]
  },
  {
+  "id": "one-page",
+  "group": "Getting started",
+  "title": "Keep everything you need on one page",
+  "who": "everyone",
+  "result": "Pages stay open as tabs or side by side, so you never lose your place.",
+  "minutes": 2,
+  "steps": [
+   {
+    "text": "Open pages from the sidebar. Each one gets a tab on top and keeps its place while you look elsewhere.",
+    "href": "/my-work",
+    "shot": "one-page-1.webp"
+   },
+   {
+    "text": "Open a second page beside the first with this button. Holding Shift while you click any link does the same.",
+    "shot": "one-page-2.webp"
+   },
+   {
+    "text": "Click an item. It opens next to the list, so you can go from one to the next without going back.",
+    "shot": "one-page-3.webp"
+   },
+   {
+    "text": "Right-click a board in the sidebar to rename, move, copy, archive or open it beside what you are doing.",
+    "shot": "one-page-4.webp"
+   }
+  ]
+ },
+ {
   "id": "access",
   "group": "Getting started",
   "title": "Give people exactly the access their job needs",
@@ -295,13 +322,18 @@
     "shot": "log-time-1.webp"
    },
    {
-    "text": "Or fill in the week. Add a row for each project and type hours like 1:30 or 1.5.",
-    "href": "/time",
+    "text": "My week puts what was planned beside what you logged. Log a suggestion as it is, or change it first.",
+    "href": "/my-week",
     "shot": "log-time-2.webp"
    },
    {
-    "text": "Send the week for approval. Your manager approves it, or sends it back with a note.",
+    "text": "Or fill in the week. Add a row for each project and type hours like 1:30 or 1.5.",
+    "href": "/time",
     "shot": "log-time-3.webp"
+   },
+   {
+    "text": "Send the week for approval. Your manager approves it, or sends it back with a note.",
+    "shot": "log-time-4.webp"
    }
   ]
  },
@@ -324,9 +356,13 @@
     "shot": "watch-margin-2.webp"
    },
    {
+    "text": "Under it, “Expected at completion” adds booked and planned hours. Every figure shows its sum and opens the records behind it.",
+    "shot": "watch-margin-3.webp"
+   },
+   {
     "text": "The profitability report compares clients, projects or people over any period.",
     "href": "/reports/profitability",
-    "shot": "watch-margin-3.webp"
+    "shot": "watch-margin-4.webp"
    }
   ]
  },
@@ -446,13 +482,54 @@
   "minutes": 3,
   "steps": [
    {
-    "text": "Choose “Invoice from work” and pick the project and dates. You see what is still unbilled.",
-    "href": "/invoices",
+    "text": "Ready to invoice shows, for each project, what is approved and what is in the way. One click makes the draft.",
+    "href": "/ready-to-invoice",
     "shot": "bill-work-1.webp"
    },
    {
-    "text": "Check the draft. The hours in it are reserved, so nobody else can bill them.",
+    "text": "Or choose “Invoice from work” and pick the project and dates yourself.",
+    "href": "/invoices",
     "shot": "bill-work-2.webp"
+   },
+   {
+    "text": "Check the draft. The hours in it are reserved, so nobody else can bill them.",
+    "shot": "bill-work-3.webp"
+   },
+   {
+    "text": "“Preview” shows the page your client gets. Pick another design there if you like.",
+    "shot": "bill-work-4.webp"
+   },
+   {
+    "text": "Send it. The email is already written, and the PDF is attached.",
+    "shot": "bill-work-5.webp"
+   }
+  ]
+ },
+ {
+  "id": "invoice-design",
+  "group": "Money",
+  "title": "Give invoices and quotes your own look",
+  "who": "owners and finance",
+  "needs": "finance",
+  "result": "Every document that leaves the company looks and reads the way you want.",
+  "minutes": 5,
+  "steps": [
+   {
+    "text": "Open Invoices, then Designs. Six are ready to use; “New design” starts your own.",
+    "href": "/invoices?tab=designs",
+    "shot": "invoice-design-1.webp"
+   },
+   {
+    "text": "Choose a layout, a colour and a language. The page beside it is the real file.",
+    "shot": "invoice-design-2.webp"
+   },
+   {
+    "text": "Add your own text, pictures or tables, or paste HTML you already have.",
+    "shot": "invoice-design-3.webp"
+   },
+   {
+    "text": "Write the email that goes with it. Names in brackets are filled in for each client.",
+    "shot": "invoice-design-4.webp"
    }
   ]
  },
@@ -471,13 +548,18 @@
     "shot": "get-paid-1.webp"
    },
    {
-    "text": "Open an invoice to see payments and what is left. Record a payment, or send a reminder.",
+    "text": "To send and to chase lists drafts that wait and late invoices by age, with what was promised. The reminder is written for you; you press Send.",
+    "href": "/to-chase",
     "shot": "get-paid-2.webp"
+   },
+   {
+    "text": "Open an invoice to see payments and what is left. Record a payment, or send a reminder.",
+    "shot": "get-paid-3.webp"
    },
    {
     "text": "The overdue report shows who to call, and can arrive by email every Monday.",
     "href": "/reports",
-    "shot": "get-paid-3.webp"
+    "shot": "get-paid-4.webp"
    }
   ]
  },
@@ -532,8 +614,8 @@
   "minutes": 4,
   "steps": [
    {
-    "text": "Start a dashboard. The delivery, sales and finance ones come with their charts.",
-    "href": "/dashboards",
+    "text": "Pick a ready-made dashboard for your area or your role. You see it with your own data before you use it.",
+    "href": "/dashboards/gallery",
     "shot": "management-overview-1.webp"
    },
    {
@@ -544,6 +626,92 @@
     "text": "Ready-made reports answer the usual questions. Open one, change it if you like, and add it to the dashboard or have it emailed.",
     "href": "/reports",
     "shot": "management-overview-3.webp"
+   }
+  ]
+ },
+ {
+  "id": "chart-from-data",
+  "group": "Knowing how it goes",
+  "title": "Let your data suggest the chart",
+  "who": "anyone who reports on work",
+  "needs": "work",
+  "result": "A chart that suits the data, chosen in a minute, with the reason why.",
+  "minutes": 2,
+  "steps": [
+   {
+    "text": "Start a new report and choose the data. You don’t have to know yet which chart you want.",
+    "href": "/reports/new",
+    "shot": "chart-from-data-1.webp"
+   },
+   {
+    "text": "You see the charts that suit it, drawn from your own figures, each with the reason. Press one to use it.",
+    "shot": "chart-from-data-2.webp"
+   },
+   {
+    "text": "Change your mind at any time. Suggest charts for this data also says which kinds fit less well, and why. You may use those too.",
+    "shot": "chart-from-data-3.webp"
+   },
+   {
+    "text": "Under the chart you read what stands out, such as a trend, an unusual period or one client who makes up most of it, with the way to the records. It never guesses at causes.",
+    "shot": "chart-from-data-4.webp"
+   }
+  ]
+ },
+ {
+  "id": "report-look",
+  "group": "Knowing how it goes",
+  "title": "Give a report your colours and your words",
+  "who": "anyone who shows figures to others",
+  "needs": "work",
+  "result": "A report that reads the way your team or client talks, and stays right when the figures change.",
+  "minutes": 4,
+  "steps": [
+   {
+    "text": "Build a report or open one, and press Look. Choose a palette, or put your own together. Every palette can be told apart on white and on black.",
+    "shot": "report-look-1.webp"
+   },
+   {
+    "text": "Give a single bar its own colour. It keeps the colour when a filter changes what else is shown. You can also press the bar itself.",
+    "shot": "report-look-2.webp"
+   },
+   {
+    "text": "Add a title, a line under it and a note, and choose whether they stand on the left, in the middle or on the right.",
+    "shot": "report-look-3.webp"
+   },
+   {
+    "text": "Rename a column by pressing the arrow next to its name. Only this report uses the new name; the field itself stays as it is. You can align, move and hide it there too.",
+    "shot": "report-look-4.webp"
+   },
+   {
+    "text": "Save it. From the menu you can take it as a picture, as a drawing that stays sharp at any size, or as a spreadsheet.",
+    "shot": "report-look-5.webp"
+   }
+  ]
+ },
+ {
+  "id": "dashboard-look",
+  "group": "Knowing how it goes",
+  "title": "Set how a dashboard looks",
+  "who": "anyone who runs a dashboard",
+  "needs": "work",
+  "result": "One style for the whole page, and every client or person in the same colour on every chart.",
+  "minutes": 3,
+  "steps": [
+   {
+    "text": "Open Dashboard settings from the menu of a dashboard. The page behind follows every change, and nothing is kept until you save.",
+    "shot": "dashboard-look-1.webp"
+   },
+   {
+    "text": "Choose a palette for all charts. Charts with colours of their own keep them.",
+    "shot": "dashboard-look-2.webp"
+   },
+   {
+    "text": "Give a client, person or status one colour. It is the same in every chart on the page.",
+    "shot": "dashboard-look-3.webp"
+   },
+   {
+    "text": "Set the space between charts, the period to start with, and how often the figures are fetched again, for a screen on the wall. Then save, or go back to automatic.",
+    "shot": "dashboard-look-4.webp"
    }
   ]
  },

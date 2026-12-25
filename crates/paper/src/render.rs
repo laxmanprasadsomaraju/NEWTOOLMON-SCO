@@ -1,7 +1,7 @@
 //! Pages come from the Typst compiler with one fixed template. People's text is handed over as data and never becomes
 //! Typst source, and the compiler's world has no files, packages, network or clock: there is nothing to inject into or read.
 use crate::fonts::{Fonts, current};
-use crate::{Brand, Certificate, Doc, Error, Ink, Paper, Place, Rendered, Result, Signature, SignatureMark, image_info, input, label};
+use crate::{Bill, Brand, Certificate, Doc, Error, Ink, Paper, Place, Rendered, Result, Signature, SignatureMark, image_info, input, label};
 use chrono::{DateTime, Utc};
 use serde_json::{Map, Value, json};
 use std::sync::{Arc, LazyLock};
@@ -112,7 +112,7 @@ fn tag(s: &str) -> (String, Value) {
     }
     if ok { (lang, region) } else { ("en".into(), Value::Null) }
 }
-fn rtl_lang(l: &str) -> bool { matches!(l, "ar" | "he" | "fa" | "ur" | "ps" | "yi" | "ug" | "sd" | "ckb" | "dv") }
+pub(crate) fn rtl_lang(l: &str) -> bool { matches!(l, "ar" | "he" | "fa" | "ur" | "ps" | "yi" | "ug" | "sd" | "ckb" | "dv") }
 /// Language and direction of one piece of text: an Arabic paragraph reads right to left in an English document, and the
 /// same Chinese character has a different shape in Japanese.
 fn speak(node: &mut Value, text: &str, doc: &str) {
@@ -140,7 +140,7 @@ fn hex(c: Option<&str>) -> Option<String> {
     (v.len() == 3).then(|| format!("#{:02x}{:02x}{:02x}", v[0], v[1], v[2]))
 }
 /// Dark enough to read on white (4.5:1), whatever the brand says.
-fn accent(c: Option<&str>) -> String {
+pub(crate) fn accent(c: Option<&str>) -> String {
     let h = hex(c).unwrap_or_else(|| "#1f3a5f".into());
     let mut v: Vec<f64> = (1..7).step_by(2).map(|i| u8::from_str_radix(&h[i..i + 2], 16).unwrap_or(0) as f64 / 255.0).collect();
     let lum = |v: &[f64]| { let f = |c: f64| if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }; 0.2126 * f(v[0]) + 0.7152 * f(v[1]) + 0.0722 * f(v[2]) };
@@ -154,7 +154,7 @@ impl Walk<'_> {
     fn image(&mut self, a: &Value) -> Result<Value> {
         let src = a["src"].as_str().unwrap_or("");
         let alt = ["alt", "title"].iter().find_map(|k| a[*k].as_str().filter(|s| !s.is_empty())).unwrap_or("");
-        let mut n = json!({"t": "image", "key": null, "alt": if alt.is_empty() { "Image" } else { alt }, "align": align(a).unwrap_or("start"), "w": 0});
+        let mut n = json!({"t": "image", "key": null, "src": src, "alt": if alt.is_empty() { "Image" } else { alt }, "align": align(a).unwrap_or("start"), "w": 0});
         if let Some(b) = self.doc.images.get(src) {
             if !self.images.contains_key(src) { let (key, w, _) = self.files.add(b)?; self.images.insert(src.into(), json!([key, w])); }
             n["key"] = self.images[src][0].clone();
@@ -299,6 +299,28 @@ pub fn render(doc: &Doc, brand: &Brand) -> Result<Rendered> {
     data["watermark"] = json!(doc.watermark);
     data["footer"] = json!(doc.footer.as_deref().unwrap_or(&doc.title));
     compile(data, walk.files, true)
+}
+
+/// The texts above and below the lines as simple blocks, with their pictures.
+pub(crate) fn bill_blocks(b: &Bill) -> Result<(Vec<Value>, Vec<Value>, Files)> {
+    if b.before.to_string().len() + b.after.to_string().len() > MAX_CONTENT { return Err(Error::TooLarge("the text is longer than 2 MB")); }
+    let rows = b.lines.rows.len() + b.annexes.iter().map(|a| a.rows.len()).sum::<usize>();
+    if rows > 20_000 { return Err(Error::TooLarge("more than 20,000 lines")); }
+    for t in std::iter::once(&b.lines).chain(&b.annexes) { if t.columns.len() < 2 || t.rows.iter().any(|r| r.cells.len() != t.columns.len()) { return Err(Error::Render("a table with uneven rows".into())); } }
+    let doc = Doc { language: b.language.clone(), images: b.images.clone(), ..Default::default() };
+    let mut walk = Walk { doc: &doc, files: Files::default(), quote_shown: false, images: Map::new() };
+    let (before, after) = (walk.blocks(&b.before, 0)?, walk.blocks(&b.after, 0)?);
+    Ok((before, after, walk.files))
+}
+/// An invoice, quote or other business document as a PDF.
+pub fn bill(b: &Bill, brand: &Brand) -> Result<Vec<u8>> {
+    let (before, after, mut files) = bill_blocks(b)?;
+    let mut data = base("bill", &b.heading, &b.language, b.paper, brand, &mut files)?;
+    data["watermark"] = json!(b.watermark);
+    data["footer"] = json!(b.footer.as_deref().unwrap_or(&b.heading));
+    data["bill"] = json!({"layout": b.layout, "size": if b.size > 0.0 { b.size.clamp(8.0, 13.0) } else { 10.0 }, "show_logo": b.show_logo && brand.logo.is_some(), "heading": b.heading, "state": b.state, "from": b.from, "to": b.to, "facts": b.facts,
+        "title": b.title, "intro": b.intro, "before": before, "after": after, "lines": b.lines, "sums": b.sums, "notes": b.notes, "annexes": b.annexes});
+    Ok(compile(data, files, true)?.pdf)
 }
 
 /// Isolated, so its parts keep their order inside Arabic and Hebrew.

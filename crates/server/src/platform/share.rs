@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 pub fn routes() -> Router<App> {
     Router::new().route("/share-links", get(list).post(create)).route("/share-links/{id}", delete(revoke))
-        .route("/public/share/{token}", post(open)).route("/public/share/{token}/decision", post(decide))
+        .route("/public/share/{token}", post(open)).route("/public/share/{token}/file", post(file_h)).route("/public/share/{token}/decision", post(decide))
 }
 fn url(app: &App, token: &str) -> String { format!("{}/s/{token}", app.cfg.public_url.trim_end_matches('/')) }
 
@@ -44,6 +44,7 @@ async fn create(ctx: Ctx, Json(b): Json<NewLink>) -> Result<(StatusCode, Json<Va
     let token = new_token("");
     let id: Uuid = sqlx::query_scalar("insert into share_links (object_type, object_id, token, password_hash, access, expires_at, view_id) values ($1,$2,$3,$4,$5,$6,$7) returning id")
         .bind(&b.object_type).bind(b.object_id).bind(&token).bind(hash).bind(&access).bind(b.expires_at).bind(b.view_id).fetch_one(&mut *tx.c).await?;
+    crate::agents::later::mark(&mut tx, "share_link", id).await?;
     log(&mut tx, "shared", &b.object_type, b.object_id, json!({"link_id": id, "access": access})).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(json!({"id": id, "url": url(&ctx.app, &token), "token": token, "access": access}))))
@@ -92,12 +93,54 @@ async fn open(State(app): State<App>, client: Client, Path(token): Path<String>,
     let object = match link.kind.as_str() {
         "document" => { business::documents::mark_viewed(&mut tx, link.object).await?; document(&mut tx, link.object).await? }
         "doc" => sqlx::query_scalar("select jsonb_build_object('title', title, 'icon', icon, 'cover', cover, 'kind', kind, 'content', content, 'updated_at', updated_at) from docs where id = $1").bind(link.object).fetch_one(&mut *tx.c).await?,
-        "dashboard" => sqlx::query_scalar("select jsonb_build_object('dashboard', jsonb_build_object('id', d.id, 'name', d.name, 'description', d.description), 'widgets', coalesce((select jsonb_agg(jsonb_build_object('id', w.id, 'type', w.type, 'title', w.title, 'settings', w.settings, 'x', w.x, 'y', w.y, 'w', w.w, 'h', w.h) order by w.y, w.x) from widgets w where w.dashboard_id = d.id and w.deleted_at is null), '[]')) from dashboards d where d.id = $1").bind(link.object).fetch_one(&mut *tx.c).await?,
+        "dashboard" => shared_dashboard(&mut tx, link.id, link.object).await?,
         _ => board(&mut tx, link.object, link.view).await?,
     };
     let org: Value = sqlx::query_scalar("select jsonb_build_object('name', name, 'logo', settings->'branding'->'logo', 'color', settings->'branding'->'color') from orgs where id = cur_org()").fetch_one(&mut *tx.c).await?;
     tx.commit().await?;
     Ok(Json(json!({"object_type": link.kind, "access": link.access, "decided": link.decided, "org": org, "object": object})))
+}
+
+/// The document as a PDF, for whoever has the link.
+async fn file_h(State(app): State<App>, client: Client, Path(token): Path<String>, body: Option<Json<Open>>) -> Result<axum::response::Response> {
+    app.limits.take("share-file", &client.ip, 30, 60)?;
+    let (mut tx, link) = resolve(&app, &client, &token, body.map(|b| b.0).unwrap_or_default().password).await?;
+    if link.kind != "document" { return Err(not_found("file")); }
+    let d = business::documents::load(&mut tx, link.object).await?; let x = business::designs::design_of(&mut tx, &d, None).await?;
+    business::designs::respond(business::designs::make(&mut tx, &app, &d, &x, business::designs::Format::Pdf).await?, true)
+}
+
+/// A dashboard with its figures, worked out with the rights of whoever made the link and never more. Names of fields and filters stay inside.
+async fn shared_dashboard(tx: &mut Tx, link: Uuid, id: Uuid) -> Result<Value> {
+    let mut out: Value = sqlx::query_scalar("select jsonb_build_object('dashboard', jsonb_build_object('id', d.id, 'name', d.name, 'description', d.description, 'look', d.settings->'look', 'currency', (select o.base_currency from orgs o where o.id = d.org_id)), 'widgets', coalesce((select jsonb_agg(jsonb_build_object('id', w.id, 'type', w.type, 'title', w.title, 'settings', w.settings, 'x', w.x, 'y', w.y, 'w', w.w, 'h', w.h) order by w.y, w.x) from widgets w where w.dashboard_id = d.id and w.deleted_at is null), '[]')) from dashboards d where d.id = $1").bind(id).fetch_one(&mut *tx.c).await?;
+    let by: Option<Uuid> = sqlx::query_scalar("select created_by from share_links where id = $1").bind(link).fetch_one(&mut *tx.c).await?;
+    let who = crate::agents::later::behind_if_on(tx, by, "share_link", link).await?; let Some(who) = who else { return Ok(out) };
+    let me = super::become_who(tx, who).await?; sqlx::query("savepoint shared_figures").execute(&mut *tx.c).await?; let got = crate::insight::dashboards::figures(tx, id, Default::default()).await; if got.is_err() { sqlx::query("rollback to savepoint shared_figures").execute(&mut *tx.c).await?; } super::become_who(tx, me).await?;
+    let figures = match got { Ok(f) => f, Err(e) if e.parts().0.is_server_error() => return Err(e), Err(_) => return Ok(out) };
+    for w in out["widgets"].as_array_mut().into_iter().flatten() { let Some(f) = figures["widgets"].as_array().into_iter().flatten().find(|f| f["id"] == w["id"]) else { continue }; for k in ["data", "before", "trend", "slots"] { w[k] = f[k].clone(); } for r in w["data"]["rows"].as_array_mut().into_iter().flatten().filter_map(Value::as_object_mut) { r.remove("_record"); } }
+    only_shown(&mut out);
+    Ok(out)
+}
+/// Every text in the figures a visitor gets.
+fn texts(v: &Value, out: &mut std::collections::HashSet<String>) {
+    match v {
+        Value::String(s) => { out.insert(s.clone()); }
+        Value::Number(_) | Value::Bool(_) => { out.insert(v.to_string()); }
+        Value::Array(l) => l.iter().for_each(|x| texts(x, out)),
+        Value::Object(m) => m.values().for_each(|x| texts(x, out)),
+        Value::Null => {}
+    }
+}
+/// Colours are kept per value, also for values a filter leaves out. A visitor learns only of the values they see: the others keep their place without their name.
+fn only_shown(out: &mut Value) {
+    let mut all = std::collections::HashSet::new();
+    for w in out["widgets"].as_array_mut().into_iter().flatten() {
+        let mut seen = std::collections::HashSet::new(); for k in ["data", "before", "trend"] { texts(&w[k], &mut seen); }
+        for (i, v) in w["slots"].as_array_mut().into_iter().flatten().enumerate() { let known = match &*v { Value::Null => true, Value::String(s) => seen.contains(s), o => seen.contains(&o.to_string()) }; if !known { *v = Value::String(format!("hidden {i}")); } }
+        for k in ["values", "series"] { if let Some(m) = w.pointer_mut(&format!("/settings/look/{k}")).and_then(Value::as_object_mut) { m.retain(|k, _| seen.contains(k)); } }
+        all.extend(seen);
+    }
+    if let Some(m) = out.pointer_mut("/dashboard/look/values").and_then(Value::as_object_mut) { m.retain(|k, _| all.contains(k)); }
 }
 
 /// The customer's copy of a quote or invoice: no unit costs, margins, hours, owners or internal references.

@@ -74,7 +74,9 @@ async fn readers(tx: &mut Tx, a: &Alert) -> Result<Vec<Uuid>> {
 /// Does something as one reader and comes back. `None` when they have left, are a guest, or may not see it. The chat
 /// channel sees what the owner sees.
 async fn as_reader<T>(tx: &mut Tx, a: &Alert, reader: Uuid, f: impl AsyncFnOnce(&mut Tx) -> Result<T>) -> Result<Option<T>> {
-    let Some(them) = platform::member(tx, if reader == CHAT { a.owner_id } else { reader }).await?.filter(|w| w.role != "guest") else { return Ok(None) };
+    // The chat is outside, so there the agent that set this up shows no more than it may see itself.
+    let them = if reader == CHAT { crate::agents::later::behind_if_on(tx, Some(a.owner_id), "alert", a.id).await? } else if crate::agents::later::stopped(tx, "alert", a.id).await? { None } else { platform::member(tx, reader).await? };
+    let Some(them) = them.filter(|w| w.role != "guest") else { return Ok(None) };
     let me = platform::become_who(tx, them).await?;
     sqlx::query("savepoint reader").execute(&mut *tx.c).await?;
     let got = f(tx).await;
@@ -184,7 +186,7 @@ async fn measure(tx: &mut Tx, m: &Value) -> Result<Vec<Reading>> {
         "utilisation" | "report" => {
             let (name, col) = if m["type"] == "report" { (m["name"].as_str().unwrap_or("").to_string(), m["column"].as_str().unwrap_or("").to_string()) } else { ("utilization".to_string(), "utilization_pct".to_string()) };
             let group = m["group_by"].as_str().or((m["type"] == "utilisation").then_some("user"));
-            let v = reports::build(tx, &name, reports::Q::of(None, group, None, None)).await?;
+            let v = reports::build(tx, &name, reports::Q::of(None, group, &reports::Only::default())).await?;
             if m["each"] == true { for (i, r) in v["rows"].as_array().into_iter().flatten().enumerate() { if let Some(x) = dec(&r[&col]) { out.push(Reading { key: r["id"].as_str().map_or_else(|| i.to_string(), str::to_string), name: r["name"].as_str().unwrap_or("Row").into(), value: x, object: None }); } } }
             else if let Some(x) = dec(&v["totals"][&col]) { let c = v["columns"].as_array().into_iter().flatten().find(|c| c["key"] == col.as_str()).and_then(|c| c["label"].as_str()).unwrap_or("Value"); return Ok(one(&format!("{}: {c}", v["title"].as_str().unwrap_or("Report")), x)); }
         }
@@ -378,7 +380,7 @@ async fn save(app: &App, tx: &mut Tx, old: Option<&Alert>, b: New) -> Result<Uui
         if n >= 100 { return Err(Error::Conflict("You have 100 alerts. Remove one first.".into())); }
         sqlx::query_scalar("insert into alerts (name, kind, settings, shared, recipients, channels, chat_url, chat_format, enabled) values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning id").bind(b.name.trim()).bind(&b.kind).bind(&settings).bind(b.shared).bind(json!(b.recipients)).bind(&ch).bind(&chat).bind(&format).bind(b.enabled.unwrap_or(true)).fetch_one(&mut *tx.c).await?
     };
-    let a = load(tx, id).await?;
+    crate::agents::later::mark(tx, "alert", id).await?; let a = load(tx, id).await?;
     // A threshold is looked at right away, a summary waits for its time.
     let next = if a.kind == "threshold" { Some(Utc::now()) } else { due_after(tx, &a).await? };
     sqlx::query("update alerts set next_check_at = $2 where id = $1").bind(id).bind(next).execute(&mut *tx.c).await?;

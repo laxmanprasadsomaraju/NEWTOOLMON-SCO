@@ -40,7 +40,7 @@ async fn one(app: &App) -> Result<bool> {
     alive &= end.is_none_or(|e| next <= e);
     if end.is_none_or(|e| due <= e) {
         sqlx::query("savepoint item").execute(&mut *tx.c).await?;
-        if let Err(e) = make(&mut tx, &template, by, due).await {
+        if let Err(e) = make(&mut tx, id, &template, by, due).await {
             sqlx::query("rollback to savepoint item").execute(&mut *tx.c).await?;
             tx.who = Who::system(org, "system");
             let (status, _, message, _) = e.parts();
@@ -54,8 +54,8 @@ async fn one(app: &App) -> Result<bool> {
     tx.commit().await?;
     Ok(true)
 }
-async fn make(tx: &mut Tx, t: &Value, by: Option<Uuid>, due: NaiveDate) -> Result<()> {
-    let who = match by { Some(u) => platform::member(tx, u).await?, None => None }.ok_or_else(|| Error::Bad("Whoever set this up has left".into()))?;
+async fn make(tx: &mut Tx, rule: Uuid, t: &Value, by: Option<Uuid>, due: NaiveDate) -> Result<()> {
+    let who = crate::agents::later::behind(tx, by, "recurring_rules", rule).await?.ok_or_else(|| Error::Bad("Whoever set this up has left".into()))?;
     let board = t["board_id"].as_str().and_then(|s| s.parse().ok()).ok_or_else(|| Error::Bad("No board".into()))?;
     let name = t["name"].as_str().unwrap_or("").replace("{today}", &due.to_string());
     let mut body = json!({"name": name, "cells": t.get("cells").filter(|c| c.is_object()).cloned().unwrap_or_else(|| json!({}))});

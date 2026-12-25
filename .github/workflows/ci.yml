@@ -9,7 +9,7 @@ jobs:
         image: postgres:16
         env: { POSTGRES_PASSWORD: postgres }
         ports: ["5432:5432"]
-        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
+        options: --shm-size=1g --health-cmd pg_isready --health-interval 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install 1.97 --profile minimal --component clippy && rustup default 1.97 # the version in deploy/server.Dockerfile, so new lints don't break old code
@@ -45,6 +45,7 @@ jobs:
           docker compose up -d --build --wait
           curl -fsS --retry 30 --retry-delay 2 --retry-all-errors http://localhost:3000/api/v1/health
       - run: npm i --no-save --prefix apps/web playwright && npx --prefix apps/web playwright install --with-deps chromium
-      - run: node tools/demo.mjs http://localhost:3000 > demo.json && node apps/web/e2e/core.cjs demo.json && node apps/web/e2e/access.cjs demo.json && node apps/web/e2e/workflows.cjs demo.json && node apps/web/e2e/duplicates.cjs demo.json && node apps/web/e2e/ids.cjs demo.json && node apps/web/e2e/security.cjs demo.json && node tools/demo.mjs http://localhost:3000 > demo2.json && node apps/web/e2e/guides.cjs demo2.json && node apps/web/e2e/use-cases.cjs demo2.json
+      # The security walk comes last on its account: it adds a passkey, and a password alone no longer opens it.
+      - run: node tools/demo.mjs http://localhost:3000 > demo.json && node apps/web/e2e/core.cjs demo.json && node apps/web/e2e/access.cjs demo.json && node apps/web/e2e/workflows.cjs demo.json && node apps/web/e2e/panes.cjs demo.json && node apps/web/e2e/duplicates.cjs demo.json && node apps/web/e2e/charts.cjs demo.json && node apps/web/e2e/daily.cjs demo.json && node apps/web/e2e/snippets.cjs demo.json && node apps/web/e2e/ids.cjs demo.json && node apps/web/e2e/agreements.cjs demo.json && node apps/web/e2e/graph.cjs demo.json && node apps/web/e2e/context.cjs demo.json && node apps/web/e2e/security.cjs demo.json && node tools/demo.mjs http://localhost:3000 > demo2.json && node apps/web/e2e/guides.cjs demo2.json && node apps/web/e2e/use-cases.cjs demo2.json
       - if: failure()
         run: docker compose logs --tail 200

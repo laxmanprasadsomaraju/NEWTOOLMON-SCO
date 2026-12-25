@@ -61,7 +61,7 @@ pub async fn run(tx: &mut Tx, r: &mut Run<'_>, a: &Value) -> Result<String> {
             let id: Uuid = id.ok_or_else(|| Error::Bad("There is no invoice here".into()))?;
             let (subject, message) = (r.text(tx, a["subject"].as_str().unwrap_or("")).await?, r.text(tx, a["message"].as_str().unwrap_or("")).await?);
             let me = as_author(tx, r).await?;
-            let to = crate::business::actions::remind(tx, id, &subject, &message).await?;
+            let to = crate::business::actions::remind(tx, None, id, &subject, &message).await?;
             platform::become_who(tx, me).await?;
             Ok(format!("Sent a payment reminder to {to}"))
         }
@@ -293,6 +293,7 @@ async fn on_item(tx: &mut Tx, r: &mut Run<'_>, a: &Value, ty: &str, item: Value,
 async fn stop_timers(tx: &mut Tx, cond: &str, id: Uuid) -> Result<usize> {
     type Stopped = (Uuid, i32, Option<Uuid>, Option<Uuid>, Option<String>);
     let rows: Vec<Stopped> = sqlx::query_as(&format!("with t as (update time_entries set running = false, ended_at = now(), minutes = greatest(1, round(extract(epoch from now() - started_at) / 60))::int where running and deleted_at is null and {cond} returning id, minutes, item_id) select t.id, t.minutes, t.item_id, i.board_id, i.name from t left join items i on i.id = t.item_id")).bind(id).fetch_all(&mut *tx.c).await?;
+    for r in &rows { crate::business::suggest::past_midnight(tx, r.0).await?; }
     for (entry, minutes, item, board, name) in &rows { if let Some(i) = item { events::emit(tx, Ev { verb: "timer_stopped", object_type: "item", object_id: *i, board_id: *board, title: name.as_deref(), data: json!({"entry_id": entry, "minutes": minutes}) }).await?; } }
     Ok(rows.len())
 }

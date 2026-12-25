@@ -1,5 +1,5 @@
 //! `keystead`: the API from a terminal, a script or an agent.
-mod agreements; mod automate; mod client; mod duplicates; mod import; mod mcp; mod show;
+mod agreements; mod automate; mod catalogue; mod charts; mod client; mod dashboards; mod duplicates; mod graph; mod import; mod mcp; mod show;
 use clap::{Args, CommandFactory, Parser, Subcommand};
 use client::{Client, Fail, Res, Saved, usage};
 use keystead_core::tools::{self, Effect, TOOLS, encode};
@@ -50,6 +50,10 @@ enum Cmd {
     Duplicates { #[command(subcommand)] cmd: duplicates::Duplicates },
     /// Everything connected to a record: `keystead context company <id>`
     Context { r#type: String, id: String },
+    /// What the organisation's data is and means: tables, fields, metrics, words
+    Catalogue { #[command(subcommand)] cmd: catalogue::Catalogue },
+    /// Records and what connects them
+    Graph { #[command(subcommand)] cmd: graph::Graph },
     /// Track time
     Time { #[command(subcommand)] cmd: Time },
     /// Find anything by name or content
@@ -57,17 +61,28 @@ enum Cmd {
         #[arg(long)] types: Option<String> },
     /// What is assigned to you, by when it is due
     MyWork,
+    /// Charts: which ones suit some data, what stands out in it, how they can look
+    Charts { #[command(subcommand)] cmd: charts::Charts },
+    /// Dashboards: read, make from a template or a definition, share
+    Dashboards { #[command(subcommand)] cmd: dashboards::Dashboards },
     /// Run a report: `keystead report profitability --from 2026-01-01 --group-by project`
-    Report { name: String, #[arg(long)] from: Option<String>, #[arg(long)] to: Option<String>, #[arg(long)] group_by: Option<String>, #[arg(long)] project: Option<String>, #[arg(long)] company: Option<String>, #[arg(long)] user: Option<String> },
+    Report { name: String, #[arg(long)] from: Option<String>, #[arg(long)] to: Option<String>, #[arg(long)] group_by: Option<String>, #[arg(long)] project: Option<String>, #[arg(long)] company: Option<String>, #[arg(long)] user: Option<String>, /// Show the records behind this figure, by its key: `--behind margin`
+        #[arg(long)] behind: Option<String>, /// Open one group first: `--open month=2026-03`. Repeat to go deeper
+        #[arg(long, value_name = "FIELD=VALUE")] open: Vec<String> },
     /// Count, sum or average: `keystead query deals --agg sum --field value --by stage_id`
     Query { /// Record type, or board:<id>
         source: String, #[arg(long, default_value = "count")] agg: String, #[arg(long)] field: Option<String>, /// field, or field:month (day, week, month, quarter, year)
         #[arg(long)] by: Vec<String>, #[arg(long)] filter: Option<String>, #[arg(long)] limit: Option<u32> },
     /// Bring data in from a file or another tool
-    Import { #[command(subcommand)] cmd: import::Import },
-    /// Save everything in the organisation, or one board, to a file
-    Export { /// Board name or id; the whole organisation if left out
-        #[arg(long)] board: Option<String>, #[arg(long, default_value = "json", value_parser = ["json", "csv", "xlsx", "zip"])] format: String, /// File to write; standard output if left out
+    #[command(args_conflicts_with_subcommands = true, arg_required_else_help = true, after_help = import::EXAMPLES)]
+    Import { #[command(subcommand)] cmd: Option<import::Import>, #[command(flatten)] load: import::Load },
+    /// Save a list, a board or everything in the organisation to a file: `keystead export companies -o companies.csv`
+    Export { /// Record type, e.g. companies; the whole organisation if left out
+        #[arg(conflicts_with = "board")] resource: Option<String>, /// Board name or id
+        #[arg(long)] board: Option<String>, /// Taken from the file name if left out
+        #[arg(long, value_parser = ["json", "csv", "ndjson", "xml", "xlsx", "zip"])] format: Option<String>, /// Filter JSON, or @file
+        #[arg(long)] filter: Option<String>, /// Comma-separated fields, - for descending
+        #[arg(long)] sort: Option<String>, /// File to write; standard output if left out
         #[arg(long, short)] output: Option<std::path::PathBuf> },
     /// List the tools agents can use, or show one
     Tools { name: Option<String> },
@@ -254,6 +269,10 @@ async fn run(cli: Cli) -> Res<()> {
                 print(&c.send(c.request(Method::PATCH, &path).json(&body)).await?, &[]);
             }
         },
+        Cmd::Charts { cmd } => charts::run(&c, cmd, cli.json).await?,
+        Cmd::Catalogue { cmd } => catalogue::run(&c, cmd, cli.json).await?,
+        Cmd::Graph { cmd } => graph::run(&c, cmd, cli.json).await?,
+        Cmd::Dashboards { cmd } => dashboards::run(&c, cmd, cli.json).await?,
         Cmd::Duplicates { cmd } => duplicates::run(&c, cmd, cli.json).await?,
         Cmd::Agreements { cmd } => agreements::run(&c, cmd, cli.json).await?,
         Cmd::Workflows { cmd } => automate::run(&c, cmd, cli.json).await?,
@@ -270,7 +289,14 @@ async fn run(cli: Cli) -> Res<()> {
         }
         Cmd::Search { words, types } => print(&c.get(&format!("/search{}", query(&[("q", Some(words.join(" "))), ("types", types)]))).await?, &[]),
         Cmd::MyWork => { let v = c.get("/my-work").await?; if cli.json { show::json(&v); return Ok(()); } let mut any = false; for (k, rows) in v["buckets"].as_object().into_iter().flatten() { if let Some(a) = rows.as_array().filter(|a| !a.is_empty()) { any = true; show::out(&format!("{} ({})", k.replace('_', " ").to_uppercase(), a.len())); for i in a { show::out(&format!("  {}  {}", show::cell(&i["id"]), show::cell(i.get("name").unwrap_or(&i["title"])))); } } } if !any { show::out("Nothing is assigned to you."); } }
-        Cmd::Report { name, from, to, group_by, project, company, user } => print(&c.get(&format!("/reports/{}{}", encode(&name), query(&[("from", from), ("to", to), ("group_by", group_by), ("project_id", project), ("company_id", company), ("user_id", user)]))).await?, &[]),
+        Cmd::Report { name, from, to, group_by, project, company, user, behind, open } if behind.is_some() || !open.is_empty() => {
+            let mut path = vec![]; for o in &open { let (f, v) = split(o)?; let (f, b) = f.split_once(':').map_or((f, None), |(f, b)| (f, Some(b))); path.push(json!({"field": f, "bucket": b, "value": if v.is_empty() { Value::Null } else { json!(v) }})); }
+            let v = c.post(&format!("/reports/{}/drill", encode(&name)), &json!({"report": {"from": from, "to": to, "group_by": group_by, "project_id": project, "company_id": company, "user_id": user}, "column": behind, "path": path})).await?;
+            if cli.json { show::json(&v); } else { show::out(&format!("{}: {}, from {} records\n", show::cell(&v["value_label"]), show::cell(&v["value"]), v["count"]));
+                let (keys, heads): (Vec<&str>, Vec<String>) = v["columns"].as_array().into_iter().flatten().filter_map(|x| Some((x["key"].as_str()?, show::cell(&x["label"]).to_uppercase()))).unzip();
+                show::table(&heads, &v["rows"].as_array().into_iter().flatten().map(|r| keys.iter().map(|k| { let l = &r[format!("{k}_label")]; show::cell(if l.is_null() { &r[*k] } else { l }) }).collect()).collect::<Vec<_>>()); }
+        }
+        Cmd::Report { name, from, to, group_by, project, company, user, .. } => print(&c.get(&format!("/reports/{}{}", encode(&name), query(&[("from", from), ("to", to), ("group_by", group_by), ("project_id", project), ("company_id", company), ("user_id", user)]))).await?, &[]),
         Cmd::Query { source, agg, field, by, filter, limit } => {
             if agg != "count" && field.is_none() { return usage(format!("--agg {agg} needs --field")); }
             let mut b = json!({"source": source, "measure": {"agg": agg}, "group_by": by.iter().map(|g| match g.split_once(':') { Some((f, k)) => json!({"field": f, "bucket": k}), None => json!({"field": g}) }).collect::<Vec<_>>()}); if let Some(f) = field { b["measure"]["field"] = f.into(); }
@@ -278,11 +304,14 @@ async fn run(cli: Cli) -> Res<()> {
             if let Some(l) = limit { b["limit"] = l.into(); }
             print(&c.post("/query", &b).await?, &[]);
         }
-        Cmd::Import { cmd } => import::run(&c, cmd, cli.json).await?,
-        Cmd::Export { board: b, format, output } => {
-            let path = match b { Some(_) if format == "zip" => return usage("zip is for the whole organisation. A board exports as json, csv or xlsx."), Some(b) => format!("/boards/{}/export?format={format}", board(&c, &b).await?), None if format == "json" || format == "zip" => format!("/org/export?format={format}"), None => return usage("The whole organisation exports as json or zip. Add --board for csv or xlsx.") };
+        Cmd::Import { cmd: Some(cmd), .. } => import::run(&c, cmd, cli.json).await?, Cmd::Import { load, .. } => import::load(&c, load, cli.json).await?,
+        Cmd::Export { resource, board: b, format, filter, sort, output } => {
+            let format = format.or_else(|| { let e = output.as_ref()?.extension()?.to_str()?.to_lowercase(); ["json", "csv", "ndjson", "xml", "xlsx", "zip"].contains(&e.as_str()).then_some(e) }).unwrap_or_else(|| "json".into());
+            let mut path = match (&resource, b) { (None, None) if format == "json" || format == "zip" => format!("/org/export?format={format}"), (None, None) => return usage("The whole organisation exports as json or zip. Name a record type or a --board for the other formats."), _ if format == "zip" => return usage("zip is for the whole organisation"), (Some(r), _) => format!("/r/{}/export?format={format}", encode(r)), (None, Some(b)) => format!("/boards/{}/export?format={format}", board(&c, &b).await?) };
+            if let Some(f) = filter { path += &format!("&filter={}", encode(&json_arg(&f)?.to_string())); }
+            if let Some(s) = sort { path += &format!("&sort={}", encode(&s)); }
             if output.is_none() && (format == "xlsx" || format == "zip") && std::io::stdout().is_terminal() { return usage(format!("Say where to save it, such as -o file.{format}")); }
-            let bytes = c.bytes(c.request(Method::GET, &path)).await?; match output { Some(p) => { write_file(&p, &bytes)?; eprintln!("Saved {} ({} KB)", p.display(), bytes.len().div_ceil(1024)); } None => { let _ = std::io::stdout().write_all(&bytes); } }
+            let n = import::save(&c, &path, output.as_deref()).await?; if let Some(p) = output { eprintln!("Saved {} ({})", p.display(), import::size(n)); }
         }
         Cmd::Call { tool, args } => {
             let t = tools::get(&tool).ok_or_else(|| Fail::NotFound(format!("No tool `{tool}`. See `keystead tools`.")))?; let call = t.call(&json_arg(&args)?).map_err(Fail::Usage)?;

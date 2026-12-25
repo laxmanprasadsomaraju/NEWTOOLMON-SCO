@@ -129,8 +129,33 @@ GET /guides free
 GET /setup free
 GET /people free
 GET /search free
-GET /context/*/* free
-GET /graph/*/* free
+GET /context ontology:view
+GET /context/export ontology:view !export
+GET /context/table ontology:view
+GET /context/find ontology:view
+GET /context/gaps ontology:view
+GET /context/history ontology:view
+GET /context/lineage ontology:view
+GET /context/suggest ontology:view
+GET /context/*/* ontology:view
+POST /context/import ontology:change !bulk
+GET /context-notes ontology:view
+POST /context-notes ontology:create
+POST /context-notes/certify ontology:change !approve
+PATCH /context-notes/* ontology:change
+DELETE /context-notes/* ontology:delete !delete
+POST /context-history/*/restore ontology:change
+GET /graph ontology:view
+GET /graph/* ontology:view
+GET /graph/*/* ontology:view
+GET /model ontology:view !export
+POST /model/preview ontology:view
+POST /model ontology:delete !bulk
+GET /model/* ontology:view
+GET /model/templates/* ontology:view
+GET /access-requests free
+POST /access-requests access:create !access
+POST /access-requests/*/decide never
 GET /events free
 GET /events/stream free
 GET /trash free
@@ -141,6 +166,8 @@ GET /agent-templates free
 GET /bundle-templates free
 GET /agent-requests free
 GET /agent-requests/* free
+POST /agent-requests free
+GET /agents/*/sees access:view
 POST /agent-requests/*/withdraw free
 POST /agent-requests/*/decide never
 GET /agents access:view
@@ -255,6 +282,11 @@ PATCH /boards/* work:change
 DELETE /boards/* work:delete !delete
 PUT /boards/*/members work:change !access
 GET /boards/*/export work:view !export
+POST /boards/*/guests work:change !access !share !send
+DELETE /boards/*/guests/* work:change !access
+GET /boards/*/items/external/*/* work:view
+PUT /boards/*/items/external/*/* work:change
+DELETE /boards/*/items/external/*/* work:delete !delete
 POST /boards/*/items/query work:view
 GET /boards/*/forms work:view
 POST /boards/*/forms work:create !share
@@ -279,6 +311,7 @@ PATCH /columns/* work:change
 DELETE /columns/* work:delete !delete
 POST /columns/*/duplicate work:create
 POST /columns/*/restore work:change
+POST /columns/*/preview work:view
 PATCH /views/* work:change
 DELETE /views/* work:delete !delete
 DELETE /forms/* work:delete !delete
@@ -359,10 +392,47 @@ POST /documents/*/create-project finance:create projects:create
 POST /documents/*/payments finance:create !money
 POST /documents/*/duplicate finance:create
 POST /invoices/from-work finance:create
+GET /documents/*/file finance:view
+GET /documents/*/letter finance:view
+POST /document-designs/preview finance:view
+GET /document-designs/words finance:view
+GET /invoices/chase finance:view
+GET /invoices/ready finance:view projects:view
+POST /invoices/ready finance:create !bulk
 GET /projects/*/financials projects:view
+GET /projects/*/expected projects:view
 POST /time/start time:create
 POST /time/stop time:create
 GET /time/* time:view
+POST /time/log time:create
+POST /time/skip time:change
+PUT /time/policy settings:change !settings
+POST /time/rules time:create
+PATCH /time/rules/* time:change
+DELETE /time/rules/* time:delete !delete
+POST /time/tasks/*/plan time:create work:view
+PUT /time/tasks/*/due work:change
+GET /leave time:view
+GET /leave/* time:view
+GET /calendar time:view
+GET /calendar/* time:view
+GET /calendar/booking-links/* time:view
+POST /calendar/booking-links time:view crm:create !share
+PATCH /calendar/booking-links/* time:view crm:change !share
+DELETE /calendar/booking-links/* time:view crm:change
+POST /calendar/sources time:create
+PATCH /calendar/sources/* time:change
+DELETE /calendar/sources/* time:change
+POST /calendar/sources/*/sync time:change
+GET /holiday-calendars resourcing:view
+GET /holiday-calendars/* resourcing:view
+POST /holiday-calendars/* resourcing:create
+PUT /holiday-calendars/*/people resourcing:change
+GET /timesheets/* time:view
+GET /timesheets/*/review time:view
+POST /timesheets/settle time:change
+POST /timesheets/nudge time:change
+POST /timesheets/approve time:change !approve !bulk
 POST /timesheets/submit time:change
 POST /timesheets/*/* time:change !approve
 POST /time-off/*/* time:change !approve
@@ -371,7 +441,23 @@ GET /retainers/*/usage finance:view
 POST /retainers/*/generate-periods finance:create
 GET /reports reports:view
 GET /reports/* reports:view
+POST /reports/*/drill reports:view
 POST /query reports:view
+POST /query/drill reports:view
+GET /charts/* reports:view
+POST /charts/* reports:view
+GET /dashboards/* reports:view
+GET /dashboards/gallery/* reports:view
+GET /dashboards/*/* reports:view
+POST /dashboards/check reports:view
+POST /dashboards/preview reports:view
+POST /dashboards/build reports:create
+PUT /dashboards/*/definition reports:change
+PUT /dashboards/*/access reports:change !access
+POST /dashboards/*/figures reports:view
+POST /dashboards/*/filter-sets reports:view
+POST /dashboards/*/opened reports:view
+DELETE /filter-sets/* reports:view
 GET /metrics/*/value reports:view
 GET /saved_reports/*/run reports:view
 POST /saved_reports/*/send reports:view
@@ -405,6 +491,8 @@ PUT /rooms/*/share agreements:change !share
 DELETE /rooms/*/share agreements:change
 GET /rooms/*/activity agreements:view
 POST /rooms/*/comments agreements:create !send
+GET /org/members/*/open-work access:view
+POST /org/members/*/hand-over access:change !access !bulk
 POST /privacy/find privacy:view
 POST /privacy/export privacy:view !export
 POST /privacy/erase-preview privacy:view
@@ -427,6 +515,13 @@ POST /duplicates/merge-preview any:view
 POST /duplicates/merges/*/undo any:change
 POST /duplicates/*/dismiss any:change
 POST /duplicates/*/reopen any:change
+GET /bulk/jobs any:view
+GET /bulk/jobs/* any:view
+GET /bulk/jobs/*/rejected any:view
+PUT /bulk/jobs/*/data any:create
+POST /bulk/jobs/*/run any:create !bulk
+POST /bulk/jobs/*/cancel any:change
+POST /bulk/jobs/*/undo any:delete !delete !bulk
 GET /import any:view
 GET /import/* any:view
 POST /import/analyze any:create
@@ -458,15 +553,16 @@ pub fn needs(method: &str, path: &str, query: &str, body: &Value) -> Option<Need
         (_, ["r", r, rest @ ..]) => {
             let a = area(r)?; let own = matches!(*r, "favorites");
             let mut n = match (method, rest) {
+                ("GET", ["export"]) => { let mut n = one(a, Level::View); n.acts.push("export"); n } ("GET", ["external", _, _]) => one(a, Level::View), ("PUT", ["external", _, _]) => one(a, Level::Change), ("DELETE", ["external", _, _]) => { let mut n = one(a, Level::Delete); n.acts.push("delete"); n }
                 ("GET", [] | [_]) => one(if own { "free" } else if matches!(*r, "teams" | "custom_fields") { "free" } else { a }, Level::View), ("POST", []) => one(a, Level::Create), ("PATCH", [_]) => one(a, Level::Change),
                 ("DELETE", [_]) => { let mut n = one(a, Level::Delete); n.acts.push("delete"); n } ("POST", [_, "restore"]) => one(a, Level::Change),
-                ("POST", ["bulk"]) => { let gone = count(body, &["delete"]) > 0; let l = if gone { Level::Delete } else if count(body, &["update"]) > 0 { Level::Change } else { Level::Create };
-                    let mut n = one(a, l); if gone { n.acts.push("delete"); } many(n, count(body, &["create", "update", "delete"])) }
+                ("POST", ["bulk"]) => { let gone = count(body, &["delete"]) > 0; let l = if gone { Level::Delete } else if count(body, &["update", "upsert"]) > 0 { Level::Change } else { Level::Create };
+                    let mut n = one(a, l); if gone { n.acts.push("delete"); } many(n, count(body, &["create", "update", "upsert", "delete"])) }
                 _ => return None,
             };
             if own { return Some(if method == "GET" { n } else { one("any", Level::Change) }); }
             if method != "GET" {
-                let all: Vec<&Value> = std::iter::once(body).chain(["create", "update"].iter().flat_map(|k| body[*k].as_array().into_iter().flatten())).collect();
+                let all: Vec<&Value> = std::iter::once(body).chain(["create", "update", "upsert"].iter().flat_map(|k| body[*k].as_array().into_iter().flatten())).collect();
                 if *r == "payments" || *r == "documents" && all.iter().any(|b| !matches!(b["status"].as_str(), None | Some("draft"))) || *r == "recurring_rules" && all.iter().any(|b| b["template"]["issue"] == true) || *r == "retainers" && all.iter().any(|b| b["auto_invoice"] == true) { n.acts.push("money"); }
                 if *r == "expenses" && all.iter().any(|b| matches!(b["status"].as_str(), Some("approved" | "rejected" | "reimbursed"))) { n.acts.push("approve"); }
                 if *r == "recurring_rules" && method != "DELETE" { n.acts.push("automation"); }
@@ -474,6 +570,12 @@ pub fn needs(method: &str, path: &str, query: &str, body: &Value) -> Option<Need
             n
         }
         ("POST", ["items", "batch"]) => { let mut n = one("work", match body["action"].as_str() { Some("delete") => Level::Delete, Some("duplicate") => Level::Create, _ => Level::Change }); if body["action"] == "delete" { n.acts.push("delete"); } many(n, count(body, &["ids"])) }
+        ("POST", ["boards", _, "items", "bulk"]) => { let gone = count(body, &["delete"]) > 0; let mut n = one("work", if gone { Level::Delete } else if count(body, &["update", "upsert"]) > 0 { Level::Change } else { Level::Create }); if gone { n.acts.push("delete"); } many(n, count(body, &["create", "update", "upsert", "delete"])) }
+        // A file is loaded in the background; running it is what asks. Sent along with the job, it runs at once.
+        ("POST", ["bulk", w @ ("jobs" | "import")]) => {
+            let q = |k: &str| query.split('&').find_map(|p| p.split_once('=').filter(|(a, _)| *a == k)).map(|p| p.1); let get = |k: &str| if *w == "import" { q(k) } else { body[k].as_str() };
+            let a = if get("board_id").is_some() { "work" } else { get("target").or(get("into")).map(|t| t.replace('-', "_").to_lowercase()).and_then(|t| area(&t)).unwrap_or("any") };
+            let mut n = one(a, if matches!(get("operation"), None | Some("create")) { Level::Create } else { Level::Change }); if *w == "import" || !body["data"].is_null() { n.acts.push("bulk"); } n }
         // A comment belongs to whatever it is on.
         ("POST", ["updates"]) => one(match body["object_type"].as_str() { None | Some("item" | "items" | "board" | "boards" | "update" | "file") => if body["object_type"].is_null() { "any" } else { "work" }, Some(t) => area(t).unwrap_or("any") }, Level::Create),
         ("POST", ["import", "bundle"]) => if dry { one("any", Level::View) } else { many(one("any", Level::Create), count(body, &["records"])) },

@@ -23,6 +23,7 @@ impl Doc {
     pub fn statutory(&self) -> bool { statutory(&self.kind) }
 }
 /// Kinds whose numbers must be gap-free and whose content is final once issued.
+pub const KINDS: &[&str] = &["quote", "order", "contract", "invoice", "prepayment_invoice", "credit_note", "purchase_order", "bill"];
 pub fn statutory(kind: &str) -> bool { matches!(kind, "invoice" | "prepayment_invoice" | "credit_note") }
 pub fn noun(kind: &str) -> String { kind.replace('_', " ") }
 fn prefix(kind: &str) -> &'static str { match kind { "quote" => "Q", "order" => "SO", "contract" => "CON", "invoice" => "INV", "prepayment_invoice" => "PRE", "credit_note" => "CN", "purchase_order" => "PO", _ => "BILL" } }
@@ -117,7 +118,7 @@ async fn change(tx: &mut Tx, b: &mut Body, old: &Value) -> Result<()> {
     let d = load(tx, id(&old["id"]).ok_or(Error::Unauthorized)?).await?;
     if changes(b, Some(old), "kind") { return field("kind", "A document can't change kind. Convert it instead."); }
     let edits: Vec<String> = b.keys().filter(|k| changes(b, Some(old), k)).cloned().collect();
-    if edits.iter().any(|k| !matches!(k.as_str(), "status" | "owner_id" | "deal_id" | "due_date" | "custom")) { need_draft(&d)?; }
+    if edits.iter().any(|k| !matches!(k.as_str(), "status" | "owner_id" | "deal_id" | "due_date" | "promised_on" | "custom")) { need_draft(&d)?; }
     if edits.iter().any(|k| k == "number") {
         if d.statutory() && tx.who.source != "import" { return field("number", "Numbers are assigned when the document is issued"); }
         if text(b, "number").is_none_or(|n| n.trim().is_empty()) { return field("number", "Enter a number"); }
@@ -149,7 +150,7 @@ async fn transition(tx: &mut Tx, d: &Doc, to: &str, b: &mut Body, old: &Value) -
             b.insert("approved_by".into(), json!(tx.who.user));
         }
         "pending_approval" | "received" => ready(tx, d, b, old).await?,
-        "sent" => { ready(tx, d, b, old).await?; b.insert("sent_at".into(), json!(Utc::now())); }
+        "sent" => { ready(tx, d, b, old).await?; b.insert("sent_at".into(), json!(Utc::now())); super::designs::keep(tx, d).await?; }
         "accepted" => {
             b.insert("accepted_at".into(), json!(Utc::now()));
             if let Some(u) = tx.who.user { let n: String = sqlx::query_scalar("select name from users where id = $1").bind(u).fetch_one(&mut *tx.c).await?; b.insert("accepted_by_name".into(), n.into()); }
@@ -158,6 +159,7 @@ async fn transition(tx: &mut Tx, d: &Doc, to: &str, b: &mut Body, old: &Value) -
             if let Some(x) = derived(tx, d.id).await? { return Err(Error::Conflict(format!("{x} is already based on this document"))); }
             if d.paid_total != Decimal::ZERO { return Err(Error::Conflict("Remove its payments first".into())); }
             for k in ["sent_at", "accepted_at", "accepted_by_name", "approved_by"] { b.insert(k.into(), Value::Null); }
+            sqlx::query("update documents set kept_design = null where id = $1").bind(d.id).execute(&mut *tx.c).await?;
         }
         "void" => {
             if let Some(x) = derived(tx, d.id).await? { return Err(Error::Conflict(format!("Void {x} first, because it is based on this document"))); }

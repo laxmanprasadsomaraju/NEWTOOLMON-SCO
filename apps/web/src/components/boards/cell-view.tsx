@@ -5,7 +5,10 @@ import type { CSSProperties } from 'react'
 import { asDeps, asLink, asList, asPeople, cellText, flag, isEmpty, options, optionOf } from '@/lib/boards/cells'
 import { diffDays, today, type DateRange } from '@/lib/boards/dates'
 import type { Column, PersonRef } from '@/lib/boards/types'
+import { useSchema } from '@/lib/data'
 import { cn } from '@/lib/format'
+import { recordUrl } from '@/lib/record-url'
+import { useOpen } from '@/components/shell/panes'
 import { Icon } from '@/components/icon'
 import { Avatar, Meter, Pill } from '@/components/ui'
 import { person, useBoard } from './context'
@@ -14,6 +17,11 @@ export function People({ value, size = 22, max = 3, names }: { value: PersonRef[
   const b = useBoard(); if (!value.length) return null
   if (names && value.length === 1) { const p = person(b, value[0]!); return <span className="flex min-w-0 items-center gap-1.5"><Avatar name={p.name} src={p.avatar} color={p.color} size={size} className={p.kind === 'team' ? 'rounded-md!' : ''} /><span className="truncate">{p.name}</span></span> }
   return <span className="flex items-center -space-x-1">{value.slice(0, max).map((x) => { const p = person(b, x); return <Avatar key={x.id} name={p.name} src={p.avatar} color={p.color} size={size} className={cn('ring-2 ring-surface', p.kind === 'team' && 'rounded-md!')} /> })}{value.length > max && <span className="pl-2 text-xs text-ink-3">+{value.length - max}</span>}</span>
+}
+/** A linked record. Clicking it opens the record beside this page; clicking next to it still edits the cell. */
+function Linked({ list }: { list: { id: string; label: string; at: string | null }[] }) {
+  const { shared } = useBoard(), open = useOpen(), all = useSchema().data?.resources, to = (o: { id: string; at: string | null }) => (o.at ? recordUrl(o.at, o.id, all) : null)
+  return <span className="flex min-w-0 gap-1 overflow-hidden">{list.map((o) => shared || !to(o) ? <Pill key={o.id} title={o.label}>{o.label}</Pill> : <button key={o.id} data-item={o.id} type="button" data-action="boards.cell-view.open-linked" data-value={o.id} tabIndex={-1} title={`Open ${o.label} beside`} onClick={(e) => { e.stopPropagation(); open.beside(to(o)!, o.label) }} className="min-w-0 max-w-full shrink-0 rounded hover:ring-1 hover:ring-line-strong focus-visible:ring-1"><Pill>{o.label}</Pill></button>)}</span>
 }
 const Pills = ({ list }: { list: { id: string; label: string; color?: string }[] }) => <span className="flex min-w-0 gap-1 overflow-hidden">{list.map((o) => <Pill key={o.id} color={o.color} title={o.label}>{o.label}</Pill>)}</span>
 export const isRight = (c: Column) => c.type === 'number' || c.type === 'rollup' || c.type === 'auto_number'
@@ -40,12 +48,12 @@ export function CellView({ col, value, wide, done, names = false }: { col: Colum
     case 'country': return <span className="truncate"><span aria-hidden>{flag(String(value))}</span> {text}</span>
     case 'color': return <span className="flex items-center gap-2"><span className="size-4 rounded border border-line-strong" style={{ background: String(value) }} /><span className="font-mono text-xs">{String(value)}</span></span>
     case 'location': return <span className="flex min-w-0 items-center gap-1"><MapPin className="size-3.5 shrink-0 text-ink-3" /><span className="truncate">{text}</span></span>
-    case 'relation': case 'record': return <Pills list={asList(value).map((id) => ({ id, label: n.labels.get(id) ?? 'Untitled' }))} />
+    case 'relation': case 'record': return <Linked list={asList(value).map((id) => ({ id, label: n.labels.get(id) ?? 'Untitled', at: !n.labels.has(id) ? null : col.type === 'relation' ? 'item' : col.settings.resource ?? null }))} />
     case 'dependency': { const d = asDeps(value); return <span className="flex min-w-0 gap-1 overflow-hidden">{d.map((x) => <Pill key={x.id}><Link2 className="mr-1 inline size-3" />{n.labels.get(x.id) ?? 'Item'}{x.type !== 'FS' || x.lag ? ` · ${x.type}${x.lag ? ` ${x.lag > 0 ? '+' : ''}${x.lag}d` : ''}` : ''}</Pill>)}</span> }
     case 'doc': return <span className="flex min-w-0 items-center gap-1.5 text-accent"><FileText className="size-3.5 shrink-0" /><span className="truncate">{text}</span></span>
     case 'file': { const l = Array.isArray(value) ? value as { id: string; name: string; mime: string }[] : []; return <span className="flex items-center gap-1">{l.slice(0, 4).map((f) => f.mime?.startsWith('image/') && !b.shared ? <img key={f.id} src={`/api/v1/files/${f.id}/content`} alt={f.name} loading="lazy" className="size-6 rounded border border-line object-cover" /> /* eslint-disable-line @next/next/no-img-element */ : <FileIcon key={f.id} aria-label={f.name} className="size-4.5 text-ink-3" />)}{l.length > 4 && <span className="text-xs text-ink-3">+{l.length - 4}</span>}{!l.length && <Paperclip className="size-4 text-ink-3" />}</span> }
     case 'time_tracking': return <span className="flex items-center gap-1.5 font-mono text-xs">{(value as { running?: boolean }).running && <Play className="size-3 animate-pulse fill-accent text-accent" />}{text}</span>
-    case 'mirror': case 'rollup': case 'formula': { if (typeof value === 'object' && value && 'error' in value) return <span className="truncate text-danger" title={String(value.error)}>Error</span>; if (Array.isArray(value) && value.some((x) => typeof x === 'object' && x?.color)) return <Pills list={value.map((x, i) => ({ id: String(i), label: String(x.text ?? x.value ?? ''), color: x.color }))} />; return <span className="truncate text-ink-2" title={text}>{text}</span> }
+    case 'mirror': case 'rollup': case 'formula': { if (typeof value === 'object' && value && 'error' in value) return <span className="truncate text-danger" title={String(value.error)}>Error</span>; if (Array.isArray(value) && value.length && value.every((x) => typeof x === 'object' && (x?.item_id || x?.record_id) && !x.color)) return <Linked list={value.map((x) => ({ id: x.item_id ?? x.record_id, label: String(x.text ?? x.value ?? ''), at: x.item_id ? 'item' : x.resource }))} />; if (Array.isArray(value) && value.some((x) => typeof x === 'object' && x?.color)) return <Pills list={value.map((x, i) => ({ id: String(i), label: String(x.text ?? x.value ?? ''), color: x.color }))} />; return <span className="truncate text-ink-2" title={text}>{text}</span> }
     case 'item_id': case 'auto_number': return <span className="truncate font-mono text-xs text-ink-2">{text}</span>
     default: return <span className="truncate" title={text}>{text}</span>
   }

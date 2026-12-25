@@ -12,6 +12,7 @@ pub mod egress;
 pub mod error;
 pub mod events;
 pub mod hooks;
+pub mod context;
 pub mod insight;
 pub mod mcp;
 pub mod migrate;
@@ -23,6 +24,7 @@ pub mod sealed;
 pub mod security;
 pub mod seed;
 pub mod sqlfilter;
+pub mod bulk; pub mod wire;
 
 use anyhow::{Context, Result, bail};
 use axum::{Json, Router, extract::DefaultBodyLimit, http::{HeaderValue, header}, routing::get};
@@ -40,7 +42,8 @@ pub async fn connect(cfg: config::Config) -> Result<App> {
     let bypass: bool = sqlx::query_scalar("select rolsuper or rolbypassrls from pg_roles where rolname = current_user").fetch_one(&boot).await?;
     if bypass { bail!("DATABASE_URL uses a role that bypasses row-level security. Use a non-superuser role."); }
     boot.close().await;
-    let pool = PgPoolOptions::new().max_connections(20).connect_with(base.options([("search_path", "core,public")])).await?;
+    // Our statements are many-branched and return few rows: compiling them took 15 seconds where running them took half of one.
+    let pool = PgPoolOptions::new().max_connections(20).connect_with(base.options([("search_path", "core,public"), ("jit", "off")])).await?;
     sqlx::migrate!("./migrations").run(&pool).await?;
     let _ = platform::mail::PUBLIC_URL.set(cfg.public_url.clone());
     let key = sealed::key(cfg.secret_key.as_deref(), &cfg.data_dir)?;
@@ -73,7 +76,7 @@ pub fn spawn_workers(app: &App) {
     agents::spawn(app);
     duplicates::scan::spawn(app);
     security::spawn(app);
-    tokio::spawn(business::jobs::run(app.clone()));
+    tokio::spawn(business::jobs::run(app.clone())); bulk::spawn(app);
 }
 
 pub fn router(app: App) -> Router {
@@ -88,21 +91,24 @@ pub fn router(app: App) -> Router {
         .merge(platform::routes())
         .merge(automation::routes())
         .merge(crud::routes())
+        .merge(bulk::routes())
         .merge(migrate::routes())
         .merge(duplicates::routes())
         .merge(business::routes())
-        .merge(insight::routes())
+        .merge(insight::routes()).merge(context::routes())
         .merge(portal::routes())
         .merge(privacy::routes())
         .merge(security::routes());
     let api = api.layer(axum::middleware::map_response(plain_refusal));
     // Last: MCP tools call back into every route merged above.
-    let gate = axum::middleware::from_fn_with_state(app.clone(), agents::gate);
+    let gate = axum::middleware::from_fn_with_state(app.clone(), agents::gate); let all = app.clone();
     let inner = api.with_state(app.clone()).layer(gate.clone());
     // Calls made on somebody's behalf from inside go through the same gate.
     let _ = app.api.set(inner.clone().layer(DefaultBodyLimit::max(50 * 1024 * 1024)).layer(axum::middleware::from_fn(security::origin)));
     let api = mcp::attach(app, inner, gate).layer(axum::middleware::from_fn(security::origin));
-    Router::new().nest("/api/v1", api)
+    // Around the router rather than on it: a body with many rows is led to another route than the one it was sent to.
+    let api = tower::ServiceBuilder::new().layer(axum::middleware::from_fn_with_state(all, wire::layer)).service(api);
+    Router::new().nest_service("/api/v1", api)
         .layer(DefaultBodyLimit::max(10 * 1024 * 1024))
         .layer(SetResponseHeaderLayer::if_not_present(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff")))
         .layer(SetResponseHeaderLayer::if_not_present(header::CACHE_CONTROL, HeaderValue::from_static("no-store")))

@@ -34,7 +34,7 @@ async fn seated(ctx: &Ctx) -> Result<(Tx, Vec<Seat>)> {
     Ok((tx, seats))
 }
 
-const PROJECT: &str = "select p.id, p.company_id, p.portal, p.board_id, p.name, jsonb_build_object('id', p.id, 'name', p.name, 'number', p.number, 'status', p.status, 'start_date', p.start_date, 'due_date', p.due_date, 'color', p.color, 'company', c.name,
+const PROJECT: &str = "select p.id, p.company_id, p.portal, p.board_id, p.name, jsonb_build_object('id', p.id, 'name', p.name, 'number', p.number, 'status', p.status, 'status_label', (select jsonb_build_object('name', s.name, 'color', s.color) from project_statuses s where s.id = p.status_id), 'start_date', p.start_date, 'due_date', p.due_date, 'color', p.color, 'company', c.name,
     'manager', (select jsonb_build_object('name', u.name, 'color', u.color, 'avatar_url', u.avatar_url, 'title', u.title) from users u where u.id = p.manager_id)) as shown from projects p join companies c on c.id = p.company_id where p.deleted_at is null and p.portal is not null";
 #[derive(sqlx::FromRow)] struct Shared { id: Uuid, company_id: Uuid, portal: Vec<String>, board_id: Option<Uuid>, name: String, shown: Value }
 impl Shared { fn has(&self, part: &str) -> bool { self.portal.iter().any(|p| p == part) } }

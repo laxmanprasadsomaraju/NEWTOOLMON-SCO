@@ -1,4 +1,6 @@
 'use client'
+import { Plus } from 'lucide-react'
+import { useState } from 'react'
 import { customKeys } from '@/lib/agreements/content'
 import { countries, languages } from '@/lib/agreements/places'
 import { DOCUMENT_TYPES } from '@/lib/agreements/status'
@@ -7,7 +9,9 @@ import type { JSONContent } from '@tiptap/react'
 import type { Filter } from '@/lib/api'
 import { useCan, useList, useSave } from '@/lib/data'
 import { human } from '@/lib/format'
-import { Checkbox, FormField, Input, Select } from '@/components/ui'
+import { Button, Checkbox, FormField, Input, Select } from '@/components/ui'
+import { NewDocument } from '@/components/finance/new-document'
+import { useOpen } from '@/components/shell/panes'
 import { InlineFields } from '@/components/inline-fields'
 import { SaveInput } from '@/components/inline-fields'
 import { labelOf } from './doc-area'
@@ -24,10 +28,11 @@ export function Blanks({ content, variables, onChange, editable }: { content?: J
 }
 /** What the agreement is, who it belongs to and what it is linked to. Saved field by field. */
 export function Details({ a, editable }: { a: Agreement; editable: boolean }) {
-  const can = useCan(), save = useSave('agreements'), set = (p: object) => save.mutate({ id: a.id, ...p }), admin = can('admin'), providers = useList('signing_providers', { filter: { field: 'status', op: 'eq', value: 'ok' } }, admin).data?.data ?? []
+  const can = useCan(), open = useOpen(), [quote, setQuote] = useState(false), save = useSave('agreements'), set = (p: object) => save.mutate({ id: a.id, ...p }), admin = can('admin'), providers = useList('signing_providers', { filter: { field: 'status', op: 'eq', value: 'ok' } }, admin).data?.data ?? []
   const of: Filter | undefined = a.company_id ? { field: 'company_id', op: 'eq', value: a.company_id } : undefined, r = (a.reminders ?? {}) as Record<string, number | undefined>, kick = (a.kickoff ?? {}) as Record<string, unknown>, levels = [...new Set(providers.flatMap((p) => (p.levels ?? []) as string[]))]
   return <div className="grid gap-5"><InlineFields resource="agreements" row={a} className="sm:grid-cols-1" readOnly={editable ? [] : ['title', 'kind', 'document_id', 'expires_at']} filters={{ contact_id: of, deal_id: of, project_id: of, document_id: { and: [{ field: 'kind', op: 'in', value: ['quote', 'order', 'contract'] }, ...(of ? [of] : [])] } }}
       fields={['title', ['kind', 'Type'], ...(can('crm') ? ([['company_id', 'Client'], ['contact_id', 'Contact'], ['deal_id', 'Deal']] as [string, string][]) : []), ...(can('projects') ? ([['project_id', 'Project']] as [string, string][]) : []), ...(can('finance') ? ([['document_id', 'Quote it includes']] as [string, string][]) : []), ['expires_at', 'Sign by']]} />
+    {editable && !a.document_id && can('finance', true) && <><Button data-action="agreements.details.new-quote" icon={Plus} className="justify-self-start" onClick={() => setQuote(true)}>Make a quote for this</Button><NewDocument kind="quote" open={quote} onOpenChange={setQuote} defaults={{ company_id: a.company_id, project_id: a.project_id, title: a.title, _labels: a._labels }} onMade={(d) => { set({ document_id: d.id, ...(!a.company_id && d.company_id && { company_id: d.company_id }) }); open.beside(`/documents/${d.id}`, a.title) }} /></>}
     <section aria-label="Rules" className="grid gap-3"><h3 className="text-sm">Rules</h3><FormField label="Kind of document" hint="Some kinds have rules of their own">{(p) => <Select data-action="agreements.details.kind-of-document" {...p} disabled={!editable} value={a.document_type} onChange={(document_type) => document_type && set({ document_type })} options={DOCUMENT_TYPES.map((x) => ({ value: x, label: x === 'nda' ? 'NDA' : human(x) }))} />}</FormField><Law disabled={!editable} value={a.governing_law} onChange={(governing_law) => set({ governing_law })} />
       <FormField label="Language" hint="Of the document, the emails and the signing page">{(p) => <Select data-action="agreements.details.language" {...p} disabled={!editable} value={a.language} onChange={(language) => language && set({ language })} options={languages()} />}</FormField>
       {(levels.length > 0 || a.signature_level !== 'simple') && <FormField label="Signature" hint={a.signature_level === 'simple' ? 'Keystead signs and seals it' : 'People sign with the provider you connected'}>{(p) => <Select data-action="agreements.details.signature" {...p} disabled={!editable || !admin} value={a.signature_level} onChange={(signature_level) => signature_level && set({ signature_level, provider_id: signature_level === 'simple' ? null : providers.find((x) => (x.levels ?? []).includes(signature_level))?.id })} options={[{ value: 'simple', label: 'Simple' }, ...levels.map((l) => ({ value: l, label: `${human(l)}, by ${providers.find((x) => (x.levels ?? []).includes(l))?.name}` }))]} />}</FormField>}</section>

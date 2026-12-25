@@ -59,6 +59,13 @@ await owner.post(`/documents/${invoice.id}/send`, { silent: true }); await owner
 const late = await owner.add('documents', { kind: 'invoice', title: 'Workshop photography', company_id: fennel.id, contact_id: contacts[1].id, currency: 'EUR', issue_date: day(-44), due_date: day(-14) })
 await owner.put(`/documents/${late.id}/lines`, [{ name: 'Photography, two days', quantity: 2, unit: 'day', unit_price: 640 }]); await owner.post(`/documents/${late.id}/send`, { silent: true })
 await owner.add('bookings', { user_id: kai.id, project_id: project.id, start_date: day(0), end_date: day(11), hours_per_day: 5 }); await owner.add('bookings', { user_id: priya.id, project_id: project.id, start_date: day(0), end_date: day(6), hours_per_day: 6 })
+await kai.who.add('activities', { kind: 'meeting', subject: 'Harbour website weekly', starts_at: `${day(-1)}T09:00:00Z`, ends_at: `${day(-1)}T10:00:00Z` })
+// A fixed price: one phase is finished and can go on an invoice, the other can't yet.
+const menu = await owner.add('projects', { name: 'Menu redesign', company_id: fennel.id, billing: 'fixed', budget_amount: 7200, currency: 'EUR', manager_id: ada.id })
+for (const [name, budget_amount, status] of [['Concept', 2700, 'completed'], ['Production', 4500, 'planned']]) await owner.add('project_phases', { project_id: menu.id, name, budget_amount, status })
+await owner.patch(`/r/documents/${late.id}`, { promised_on: day(-2) }); await owner.post('/updates', { object_type: 'document', object_id: late.id, body_text: 'Jonas said it would be paid this week.' })
+const year = new Date().getFullYear(); await owner.add('leave_policies', { kind: 'vacation', from_year: year, days: 28, carry_max: 5, carry_until: '03-31' })
+await owner.add('time_off', { user_id: kai.id, kind: 'vacation', start_date: day(20), end_date: day(24), status: 'approved' })
 await owner.add('retainers', { name: 'Fennel care plan', company_id: fennel.id, amount: 1500, hours: 12, currency: 'EUR', period: 'month', start_date: day(-60) })
 await owner.add('products', { name: 'Hosting', price: 49, unit: 'month' })
 

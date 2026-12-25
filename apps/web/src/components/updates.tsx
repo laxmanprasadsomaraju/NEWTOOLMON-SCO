@@ -6,6 +6,7 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 import { api, qs } from '@/lib/api'
 import { useMe, useMember, useMembers } from '@/lib/data'
+import { download, fileName, toCsv } from '@/lib/csv'
 import { ago, cn, date } from '@/lib/format'
 import { mentionsIn, RichEditor, RichText, type JSONDoc } from '@/components/editor'
 import { Avatar, Button, Confirm, Empty, ErrorState, IconButton, Menu, OptionList, Popover, Skeleton, Tip, UserAvatar } from '@/components/ui'
@@ -18,6 +19,11 @@ export async function uploadTo(object_type: string, object_id: string, file: Fil
   try { const r = await api.post<{ id: string; name: string }>('/files', f); return { id: r.id, name: r.name ?? file.name, url: `/api/v1/files/${r.id}/content` } } catch (e) { toast.error(`${file.name} was not uploaded`, { description: e instanceof Error ? e.message : undefined }); return null }
 }
 
+/** The whole conversation as a file for a spreadsheet, oldest first, replies under what they answer. */
+export async function exportUpdates(objectId: string, name: string) {
+  try { const l = (await api.get<{ data: Update[] }>(`/updates${qs({ object_type: 'item', object_id: objectId })}`)).data, when = (a: Update, b: Update) => a.created_at.localeCompare(b.created_at), top = l.filter((u) => !u.parent_id).sort(when)
+    download(`${fileName(name)}-updates.csv`, toCsv(['When', 'Who', 'Reply', 'Text'].map((k) => ({ key: k, label: k })), top.flatMap((u) => [u, ...l.filter((r) => r.parent_id === u.id).sort(when)]).map((u) => ({ When: u.created_at, Who: u.author_name ?? '', Reply: u.parent_id ? 'yes' : '', Text: u.body_text }))), 'text/csv') } catch (e) { toast.error((e as Error).message) }
+}
 export function UpdatesThread({ objectType, objectId, readOnly }: { objectType: string; objectId: string; readOnly?: boolean }) {
   const qc = useQueryClient(), key = ['updates', objectType, objectId], me = useMe().data?.user.id, [followed, setFollowed] = useState<boolean | null>(null)
   const q = useQuery({ queryKey: key, queryFn: () => api.get<{ data: Update[] }>(`/updates${qs({ object_type: objectType, object_id: objectId })}`).then((r) => r.data) })

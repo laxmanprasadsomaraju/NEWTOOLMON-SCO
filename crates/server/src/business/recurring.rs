@@ -46,6 +46,8 @@ pub async fn run(tx: &mut Tx, rule: Uuid) -> Result<Option<Uuid>> {
     type Row = (String, Value, Value, NaiveDate, Option<NaiveDate>, i32, Option<Uuid>);
     let row: Option<Row> = sqlx::query_as("select name, template, rrule, next_run, end_date, runs, created_by from recurring_rules where id = $1 and kind = 'document' and active and deleted_at is null and next_run <= org_today() for update skip locked").bind(rule).fetch_optional(&mut *tx.c).await?;
     let Some((name, template, rrule, on, end, runs, owner)) = row else { return Ok(None) };
+    // It waits while the agent that set it up may not act, and catches up when it may again.
+    if crate::agents::later::stopped(tx, "recurring_rules", rule).await? { return Ok(None); }
     if end.is_some_and(|e| on > e) { system_update(tx, "recurring_rules", rule, json!({"active": false})).await?; return Ok(None); }
     let doc = make(tx, &template, on, owner).await?;
     let next = next_date(&rrule, on).map_err(Error::Bad)?;

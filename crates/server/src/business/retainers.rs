@@ -119,12 +119,13 @@ pub async fn upkeep(tx: &mut Tx, id: Uuid) -> Result<Option<Uuid>> {
     if !r.active { return Ok(None); }
     let today = org(tx).await?.today;
     generate(tx, &r, today).await?;
+    let still = r.auto_invoice && crate::agents::later::stopped(tx, "retainers", r.id).await?;
     let mut bill: Vec<(Uuid, &'static str, New)> = vec![];
     for p in refresh(tx, &r).await? {
         let over = p.end_date < today;
         if over && !p.closed { system_update(tx, "retainer_periods", p.id, json!({"closed": true})).await?; }
         // Periods from before the retainer was entered here were billed elsewhere.
-        if !r.auto_invoice || p.start_date > today || p.end_date < r.since { continue; }
+        if !r.auto_invoice || still || p.start_date > today || p.end_date < r.since { continue; }
         let span = format!("{} to {}", p.start_date, p.end_date);
         if p.invoice_id.is_none() && p.amount > Decimal::ZERO { bill.push((p.id, "invoice_id", New { name: format!("{} ({span})", r.name), quantity: Decimal::ONE, unit: "pc".into(), unit_price: p.amount, hours: p.hours, ..Default::default() })); }
         if over && p.overage_invoice_id.is_none() && p.overage() > Decimal::ZERO && r.overage_rate > Decimal::ZERO { bill.push((p.id, "overage_invoice_id", New { name: format!("{}: additional hours ({span})", r.name), quantity: p.overage(), unit: "h".into(), unit_price: r.overage_rate, hours: p.overage(), ..Default::default() })); }

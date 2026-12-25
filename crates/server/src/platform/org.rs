@@ -176,7 +176,7 @@ pub async fn send_invite(tx: &mut Tx, ctx: &Ctx, email: &str, role: &str, bundle
     if let Some(r) = pending { may_manage(&ctx.who.role, &r)?; if r != "guest" { ctx.who.admin()?; } }
     sqlx::query("delete from invites where org_id = cur_org() and email = $1 and accepted_at is null").bind(email).execute(&mut *tx.c).await?;
     let token = new_token("");
-    let id: Uuid = sqlx::query_scalar("insert into invites (org_id, email, role, token_hash, invited_by, bundle_ids, portal) values (cur_org(), $1, $2, $3, $4, $5, $6) returning id").bind(email).bind(role).bind(hash_token(&token)).bind(ctx.user).bind(bundles).bind(&portal).fetch_one(&mut *tx.c).await?;
+    let id: Uuid = sqlx::query_scalar("insert into invites (org_id, email, role, token_hash, invited_by, bundle_ids, portal) values (cur_org(), $1, $2, $3, $4, $5, $6) returning id").bind(email).bind(role).bind(hash_token(&token)).bind(ctx.user).bind(bundles).bind(&portal).fetch_one(&mut *tx.c).await?; crate::agents::later::mark(tx, "invite", id).await?;
     let url = format!("{}/invite/{token}", ctx.app.cfg.public_url);
     let (org, by): (String, String) = sqlx::query_as("select o.name, u.name from orgs o, users u where o.id = cur_org() and u.id = $1").bind(ctx.user).fetch_one(&mut *tx.c).await?;
     let (heading, body) = match client { Some(c) => (format!("Your projects with {org}"), format!("{by} set up a page where you can follow {c}'s projects with {org}, send files and messages, and see what is waiting for you. The invitation is valid for 14 days.")), None => (format!("Join {org}"), format!("{by} invited you to work together in {org}. The invitation is valid for 14 days.")) };
@@ -238,7 +238,7 @@ async fn export(ctx: Ctx, Query(q): Query<ExportQ>) -> Result<Response> {
 /// Every record the organisation has, without secrets.
 pub async fn everything(tx: &mut Tx) -> Result<Value> {
     let tables: Vec<String> = sqlx::query_scalar("select c.table_name::text from information_schema.columns c join information_schema.tables t using (table_schema, table_name) where c.table_schema = 'core' and c.column_name = 'org_id' and t.table_type = 'BASE TABLE'
-        and c.table_name not in ('sessions','api_tokens','agent_requests','agent_calls','agent_days','invites','events','email_outbox','webhook_deliveries','automation_runs','automation_run_steps','alert_states','notifications','notification_mail','agreement_codes','agreement_links','agreement_form_links','agreement_jobs','agreement_progress','signing_secrets','signing_settings','signing_sessions','room_links','auth_ceremonies','org_security','org_domains','sso_connections','security_log','security_log_heads','calendar_feeds') order by 1").fetch_all(&mut *tx.c).await?;
+        and c.table_name not in ('sessions','api_tokens','agent_requests','agent_calls','agent_days','invites','events','email_outbox','webhook_deliveries','automation_runs','automation_run_steps','alert_states','notifications','notification_mail','agreement_codes','agreement_links','agreement_form_links','agreement_jobs','agreement_progress','signing_secrets','signing_settings','signing_sessions','room_links','auth_ceremonies','org_security','org_domains','sso_connections','security_log','security_log_heads','calendar_feeds','calendar_sources','booking_links','calendar_events','time_rules','time_answers') order by 1").fetch_all(&mut *tx.c).await?;
     let mut data = Map::new();
     for t in tables {
         let scope = if t == "memberships" { "where org_id = cur_org()" } else { "" };

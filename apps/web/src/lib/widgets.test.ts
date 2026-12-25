@@ -1,15 +1,18 @@
 import { describe, expect, it } from 'vitest'
 import type { FieldDef } from './fields'
-import { bucketLabel, dashFilter, defaultDate, drillFilter, embedUrl, missing, previous, rangeOf, toChart, total, type Query } from './widgets'
+import { bucketLabel, choose, chosenFor, defaultDate, embedUrl, fillTime, isSet, missing, rangeOf, toChart, total, USUAL } from './widgets'
 const f = (key: string, kind: FieldDef['kind']): FieldDef => ({ key, label: key, kind }), now = new Date(2026, 4, 14); const lab = (_: string, v: unknown) => String(v ?? 'None')
 const cols = [{ key: 'a', label: 'A' }, { key: 'value', label: 'Total' }]
 describe('periods', () => {
-  it('resolves presets and the period before', () => { expect(rangeOf({ period: 'this_week' }, now)).toEqual({ from: '2026-05-11', to: '2026-05-17' }); expect(rangeOf({ period: 'this_quarter' }, now)).toEqual({ from: '2026-04-01', to: '2026-06-30' }); expect(rangeOf({ period: 'custom', from: '2026-02-01', to: '2026-01-01' }, now)).toBeNull(); expect(previous({ from: '2026-03-01', to: '2026-03-31' })).toEqual({ from: '2026-01-29', to: '2026-02-28' }) })
+  it('resolves presets', () => { expect(rangeOf({ period: 'this_week' }, now)).toEqual({ from: '2026-05-11', to: '2026-05-17' }); expect(rangeOf({ period: 'this_quarter' }, now)).toEqual({ from: '2026-04-01', to: '2026-06-30' }); expect(rangeOf({ period: 'custom', from: '2026-02-01', to: '2026-01-01' }, now)).toBeNull() })
 })
 describe('dashboard filters', () => {
-  const fields = [f('created_at', 'date'), f('due_date', 'date'), f('issue_date', 'date'), f('owner_id', 'user'), f('created_by', 'user')]
-  it('uses fields the source has and says what it skipped', () => { expect(defaultDate(fields)).toBe('issue_date'); const r = dashFilter({ users: ['u'], project_id: 'p' }, { from: '2026-01-01', to: '2026-01-31' }, fields, {}); expect(r.filter).toEqual({ and: [{ field: 'issue_date', op: 'between', value: ['2026-01-01', '2026-01-31'] }, { field: 'owner_id', op: 'in', value: ['u'] }] }); expect(r.skipped).toEqual(['project']) })
-  it('covers the whole last day for timestamps', () => expect(dashFilter({}, { from: '2026-01-01', to: '2026-01-31' }, [f('created_at', 'date')], {}).filter).toMatchObject({ value: ['2026-01-01', '2026-01-31T23:59:59Z'] }))
+  it('picks the date a source goes by', () => expect(defaultDate([f('created_at', 'date'), f('due_date', 'date'), f('issue_date', 'date')])).toBe('issue_date'))
+  it('keeps the usual filters where saved dashboards have them, and others by key', () => {
+    const client = { key: 'client', kind: 'record' as const, of: 'companies', label: 'Client' }, [, people, project] = USUAL as [never, (typeof USUAL)[0], (typeof USUAL)[0]]
+    let x = choose({}, people, ['u']); x = choose(x, project, ['p']); x = choose(x, client, ['c', 'd']); expect(x).toEqual({ users: ['u'], project_id: 'p', more: { client: ['c', 'd'] } }); expect(chosenFor(x, project)).toEqual(['p'])
+    x = choose(x, project, ['p', 'q']); expect(x.project_id).toBeUndefined(); expect(chosenFor(x, project)).toEqual(['p', 'q']); x = choose(choose(choose(x, project, []), client, []), people, []); expect(isSet(x)).toBe(false); expect(isSet({ period: 'this_week' })).toBe(true)
+  })
 })
 describe('charts', () => {
   it('pivots a second group into series and folds the tail', () => {
@@ -19,9 +22,8 @@ describe('charts', () => {
   it('keeps the raw value for drill-down', () => expect(toChart({ columns: cols, rows: [{ a: null, value: 2 }] }, ['a'], lab).rows[0]).toMatchObject({ label: 'None', value: 2, _raw: null }))
   it('totals rows or a bare value', () => { expect(total({ columns: cols, rows: [{ value: 2 }, { value: '3' }] })).toBe(5); expect(total({ value: 7 })).toBe(7) })
 })
-describe('drill-down', () => {
-  const q: Query = { source: 'deals', measure: { agg: 'count' }, group_by: [{ field: 'expected_close', bucket: 'quarter' }], filter: { field: 'a', op: 'eq', value: 1 } }
-  it('narrows to the clicked group', () => { expect(drillFilter(q, '2026-04-01')).toEqual({ and: [q.filter, { field: 'expected_close', op: 'between', value: ['2026-04-01', '2026-06-30'] }] }); expect(drillFilter({ ...q, filter: {}, group_by: [{ field: 'owner_id' }] }, null)).toEqual({ field: 'owner_id', op: 'empty' }) })
-  it('labels buckets', () => { expect(bucketLabel('2026-04-01', 'quarter')).toBe('Q2 26'); expect(bucketLabel('odd', 'day')).toBe('odd') })
+describe('time', () => {
+  it('labels buckets', () => { expect(bucketLabel('2026-Q2', 'quarter')).toBe('Q2 26'); expect(bucketLabel('2026-04', 'month')).toBe('Apr 26'); expect(bucketLabel('odd', 'day')).toBe('odd') })
+  it('shows stretches without anything', () => { expect(fillTime([{ _raw: '2026-01', v: 1 }, { _raw: '2026-04', v: 2 }], 'month', { v: 0 }).map((r) => [r._raw, (r as { v: number }).v])).toEqual([['2026-01', 1], ['2026-02', 0], ['2026-03', 0], ['2026-04', 2]]); expect(fillTime([{ _raw: '2025-Q4' }, { _raw: '2026-Q2' }], 'quarter', {}).map((r) => r._raw)).toEqual(['2025-Q4', '2026-Q1', '2026-Q2']); expect(fillTime([{ _raw: '2026-03-23' }, { _raw: '2026-04-06' }], 'week', {})).toHaveLength(3) })
 })
 it('says what a widget still needs', () => { expect(missing('stacked_bar', { query: { source: 'deals', measure: { agg: 'count' }, group_by: [{ field: 'x' }] } })).toBe('Choose a second grouping'); expect(missing('number', { query: { source: 'deals', measure: { agg: 'sum' } } })).toBe('Choose the field to measure'); expect(missing('bar', { metric: 'm' })).toBe('Choose what to group by'); expect(missing('text', {})).toBeNull(); expect(embedUrl('javascript:alert(1)')).toBeNull(); expect(embedUrl('http://x.y')).toBeNull() })

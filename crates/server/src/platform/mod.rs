@@ -1,5 +1,5 @@
 //! People, collaboration and everything objects have in common: visibility, comments, notifications, sharing.
-pub mod access; pub mod account; pub mod calendar; pub mod takeaway; pub mod custom; pub mod delivery; pub mod docs; pub mod feed; mod guide; pub mod limits; pub mod mail; pub mod notify; pub mod openapi; mod ui_map; pub mod org; pub mod richtext; pub mod share; pub mod updates;
+pub mod access; pub mod account; pub mod calendar; pub mod takeaway; pub mod custom; pub mod delivery; pub mod docs; pub mod feed; mod guide; pub mod handover; pub mod limits; pub mod mail; pub mod notify; pub mod openapi; mod ui_map; pub mod org; pub mod richtext; pub mod share; pub mod updates;
 
 use crate::{crud, ctx::{App, Tx, Who}, error::{Error, Result, not_found}, events::{self, Ev}, security};
 use axum::Router;
@@ -11,7 +11,7 @@ use sqlx::QueryBuilder;
 use uuid::Uuid;
 
 pub fn routes() -> Router<App> {
-    Router::new().merge(account::routes()).merge(calendar::routes()).merge(access::routes()).merge(org::routes()).merge(updates::routes()).merge(notify::routes()).merge(delivery::routes()).merge(feed::routes()).merge(docs::routes()).merge(share::routes()).merge(openapi::routes()).merge(ui_map::routes()).merge(guide::routes())
+    Router::new().merge(account::routes()).merge(calendar::routes()).merge(access::routes()).merge(handover::routes()).merge(org::routes()).merge(updates::routes()).merge(notify::routes()).merge(delivery::routes()).merge(feed::routes()).merge(docs::routes()).merge(share::routes()).merge(openapi::routes()).merge(ui_map::routes()).merge(guide::routes())
 }
 pub fn spawn(app: &App) { tokio::spawn(mail::run_loop(app.clone())); }
 
@@ -91,6 +91,7 @@ pub async fn can_comment(tx: &mut Tx, object_type: &str, id: Uuid) -> Result<()>
 pub async fn can_edit(tx: &mut Tx, object_type: &str, id: Uuid) -> Result<()> {
     need_visible(tx, object_type, id).await?;
     if let Some(b) = board_of(tx, object_type, id).await? { return need_board_editor(tx, b).await; }
+    if matches!(object_type, "dashboard" | "dashboards") { crate::insight::dashboards::need(tx, id, "edit").await?; }
     match resource_for(object_type) { Some(r) => tx.who.need_on(r, Access::Write), None => tx.who.admin() }
 }
 pub async fn need_board_editor(tx: &mut Tx, board: Uuid) -> Result<()> {

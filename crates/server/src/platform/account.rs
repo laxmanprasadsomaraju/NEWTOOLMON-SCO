@@ -268,7 +268,7 @@ async fn accept(State(app): State<App>, client: Client, Path(token): Path<String
         Some(user) if b.passkey.is_some() => { if security::passkeys::whose(&app, b.passkey).await? != user { return field("password", "That passkey belongs to another account"); } None }
         Some(user) => {
             let (hash, totp, locked): (String, bool, bool) = sqlx::query_as("select password_hash, mfa, coalesce(locked_until > now(), false) from users where id = $1").bind(user).fetch_one(&app.pool).await?;
-            if locked { return Err(Error::TooMany); }
+            if locked { return Err(Error::TooMany(900)); }
             if !verify_password(b.password, Some(hash)).await? { record_failure(&app, user, &client, "password").await?; return field("password", "You already have an account. Enter its password to join."); }
             if totp {
                 let Some(code) = b.code.filter(|c| !c.trim().is_empty()) else { return field("code", "Enter the 6-digit code from your authenticator app") };

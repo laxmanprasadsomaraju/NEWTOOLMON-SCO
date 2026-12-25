@@ -24,7 +24,7 @@ async fn busy(t: &T) -> (Value, Value) {
 #[tokio::test]
 async fn every_report_runs_with_every_grouping() {
     let t = boot().await; busy(&t).await;
-    let all = t.get("/reports").await; assert_eq!(all.as_array().unwrap().len(), 16);
+    let all = t.get("/reports").await; assert_eq!(all.as_array().unwrap().len(), 17);
     for r in all.as_array().unwrap() {
         let name = r["name"].as_str().unwrap();
         for g in r["group_bys"].as_array().unwrap() {

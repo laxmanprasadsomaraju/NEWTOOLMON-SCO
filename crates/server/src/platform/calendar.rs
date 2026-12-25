@@ -18,7 +18,7 @@ async fn make(ctx: Ctx) -> Result<(StatusCode, Json<Value>)> {
     if ctx.session.is_none() { return Err(Error::Forbidden("Sign in to make a calendar address; API tokens can't".into())); }
     ctx.may("links")?;
     let me = ctx.who.uid()?; let token = new_token("kscal_"); let mut tx = ctx.tx().await?;
-    sqlx::query("insert into calendar_feeds (user_id, token_hash) values ($1, $2) on conflict (org_id, user_id) do update set token_hash = excluded.token_hash, created_at = now(), read_at = null").bind(me).bind(hash_token(&token)).execute(&mut *tx.c).await?;
+    sqlx::query("insert into calendar_feeds (user_id, token_hash) values ($1, $2) on conflict (org_id, user_id) do update set token_hash = excluded.token_hash, created_at = now(), read_at = null").bind(me).bind(hash_token(&token)).execute(&mut *tx.c).await?; crate::agents::later::mark(&mut tx, "calendar_feed", me).await?;
     super::audit(&mut tx, "created", "calendar_feed", me, "Calendar address", json!({})).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(json!({"url": format!("{}/api/v1/public/calendar/{token}.ics", ctx.app.cfg.public_url.trim_end_matches('/'))}))))
@@ -32,7 +32,7 @@ async fn feed(State(app): State<App>, client: Client, Path(token): Path<String>)
     let Some((org, user)) = found else { return Err(not_found("Calendar")) };
     let mut tx = Tx::begin(&app.pool, Who::system(org, "system")).await?;
     // Read with the rights the person has at this moment; none once they have left.
-    let who = super::member(&mut tx, user).await?.ok_or_else(|| not_found("Calendar"))?;
+    let who = crate::agents::later::behind(&mut tx, Some(user), "calendar_feed", user).await?.ok_or_else(|| not_found("Calendar"))?;
     sqlx::query("update calendar_feeds set read_at = now() where user_id = $1 and (read_at is null or read_at < now() - interval '1 hour')").bind(user).execute(&mut *tx.c).await?;
     super::become_who(&mut tx, who).await?;
     let base = app.cfg.public_url.trim_end_matches('/').to_string(); let mut out = Cal::new();
@@ -61,9 +61,9 @@ async fn feed(State(app): State<App>, client: Client, Path(token): Path<String>)
     Ok(([(header::CONTENT_TYPE, "text/calendar; charset=utf-8"), (header::CACHE_CONTROL, "private, max-age=300")], out.end()).into_response())
 }
 
-struct Cal { text: String, now: String }
+pub(crate) struct Cal { text: String, now: String }
 impl Cal {
-    fn new() -> Self { let mut c = Cal { text: String::new(), now: Utc::now().format("%Y%m%dT%H%M%SZ").to_string() }; for l in ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Keystead//Work//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH", "X-WR-CALNAME:My work", "REFRESH-INTERVAL;VALUE=DURATION:PT1H", "X-PUBLISHED-TTL:PT1H"] { c.line(l); } c }
+    pub fn new() -> Self { let mut c = Cal { text: String::new(), now: Utc::now().format("%Y%m%dT%H%M%SZ").to_string() }; for l in ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Keystead//Work//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH", "X-WR-CALNAME:My work", "REFRESH-INTERVAL;VALUE=DURATION:PT1H", "X-PUBLISHED-TTL:PT1H"] { c.line(l); } c }
     /// A line holds at most 75 bytes; the rest goes on, indented.
     fn line(&mut self, l: &str) { let mut n = 0; for c in l.chars() { if n + c.len_utf8() > 74 { self.text += "\r\n "; n = 1; } self.text.push(c); n += c.len_utf8(); } self.text += "\r\n"; }
     fn event(&mut self, id: &str, name: &str, about: &str, url: &str, when: [String; 2]) {
@@ -74,8 +74,8 @@ impl Cal {
     }
     /// Whole days; the end is the day after the last one.
     fn day(&mut self, id: &str, name: &str, about: &str, from: NaiveDate, to: NaiveDate, url: &str) { let to = to.max(from) + Days::new(1); self.event(id, name, about, url, [format!("DTSTART;VALUE=DATE:{}", from.format("%Y%m%d")), format!("DTEND;VALUE=DATE:{}", to.format("%Y%m%d"))]); }
-    fn time(&mut self, id: &str, name: &str, from: DateTime<Utc>, to: DateTime<Utc>, url: &str) { self.event(id, name, "", url, [format!("DTSTART:{}", from.format("%Y%m%dT%H%M%SZ")), format!("DTEND:{}", to.format("%Y%m%dT%H%M%SZ"))]); }
-    fn end(mut self) -> String { self.line("END:VCALENDAR"); self.text }
+    pub fn time(&mut self, id: &str, name: &str, from: DateTime<Utc>, to: DateTime<Utc>, url: &str) { self.event(id, name, "", url, [format!("DTSTART:{}", from.format("%Y%m%dT%H%M%SZ")), format!("DTEND:{}", to.format("%Y%m%dT%H%M%SZ"))]); }
+    pub fn end(mut self) -> String { self.line("END:VCALENDAR"); self.text }
 }
 #[cfg(test)]
 mod tests {

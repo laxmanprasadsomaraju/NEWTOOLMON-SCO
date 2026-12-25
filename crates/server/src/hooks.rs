@@ -6,6 +6,7 @@ use uuid::Uuid;
 
 pub async fn before_write(tx: &mut Tx, r: &Resource, body: &mut Map<String, Value>, old: Option<&Value>) -> Result<()> {
     match r.key {
+        "metrics" | "object_types" if body.get("certified") == Some(&Value::Bool(true)) && old.is_none_or(|o| o["certified"] != true) => crate::context::notes::by_a_person(tx)?,
         "docs" => docs::before_write(tx, body, old).await?,
         "custom_fields" => custom::check_definition(body, old)?,
         "recurring_rules" => automation::recurring::check(tx, body, old).await?,
@@ -32,4 +33,4 @@ pub async fn before_delete(tx: &mut Tx, r: &Resource, id: Uuid, old: &Value) -> 
     insight::before_delete(tx, r, id, old).await
 }
 pub async fn after_delete(tx: &mut Tx, r: &Resource, id: Uuid, old: &Value) -> Result<()> { business::after_delete(tx, r, id, old).await }
-pub async fn validate_custom(tx: &mut Tx, resource: &str, v: &Value, _creating: bool) -> Result<()> { custom::validate(tx, resource, v).await }
+pub async fn validate_custom(tx: &mut Tx, resource: &str, v: &mut Value, _creating: bool) -> Result<()> { custom::validate(tx, resource, v).await }

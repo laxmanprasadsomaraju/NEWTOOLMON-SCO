@@ -6,6 +6,7 @@ Whole jobs, step by step. Every picture is taken by `apps/web/e2e/use-cases.cjs`
 
 - [Set up your organisation on day one](first-day.md): The basics are right, your team is invited and everyone sees what they should.
 - [Get through your day](daily-work.md): You see what is due, answer what waits for you, and finish work without looking for it.
+- [Keep everything you need on one page](one-page.md): Pages stay open as tabs or side by side, so you never lose your place.
 - [Give people exactly the access their job needs](access.md): A bundle for each job, so a consultant sees their own projects and a bookkeeper sees the money.
 - [Let an AI assistant or a script work with your data](connect-agents.md): Your assistant, the command line and your own scripts work as you, with your access and no more.
 - [Sign in without a password](passkey.md): Your fingerprint, face or security key opens your account, and a stolen password does not.
@@ -33,6 +34,7 @@ Whole jobs, step by step. Every picture is taken by `apps/web/e2e/use-cases.cjs`
 ## Money
 
 - [Invoice the work you tracked](bill-work.md): No hour or expense is forgotten or billed twice.
+- [Give invoices and quotes your own look](invoice-design.md): Every document that leaves the company looks and reads the way you want.
 - [Keep track of who still owes you](get-paid.md): Late invoices are chased, and part payments are booked properly.
 - [Claim an expense and get it approved](expense-approval.md): Receipts are attached, managers decide once, and billable costs reach the client’s invoice.
 - [Order from suppliers and keep the margin right](supplier-costs.md): Outside costs count against the project from the day you order.
@@ -40,6 +42,9 @@ Whole jobs, step by step. Every picture is taken by `apps/web/e2e/use-cases.cjs`
 ## Knowing how it goes
 
 - [Build the page you look at every Monday](management-overview.md): Sales, delivery and money on one page, always up to date.
+- [Let your data suggest the chart](chart-from-data.md): A chart that suits the data, chosen in a minute, with the reason why.
+- [Give a report your colours and your words](report-look.md): A report that reads the way your team or client talks, and stays right when the figures change.
+- [Set how a dashboard looks](dashboard-look.md): One style for the whole page, and every client or person in the same colour on every chart.
 - [Set goals that measure themselves](goals.md): Progress comes from your real figures, so a check-in takes a minute.
 - [Write down how you work](knowledge-base.md): Answers are in one place, next to the work they are about.
 

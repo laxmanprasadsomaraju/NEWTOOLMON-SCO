@@ -60,8 +60,9 @@ impl Who {
     /// Tells Postgres who is asking. Every change of identity inside a transaction goes through here.
     pub(crate) async fn enter(&self, c: &mut sqlx::PgConnection) -> Result<()> {
         // Row security stays on for system work: it is scoped to one org like everything else. `app.trusted` only opens that org's private boards to it.
-        sqlx::query("select set_config('app.system','',true), set_config('app.org_id',$1,true), set_config('app.user_id',$2,true), set_config('app.role',$3,true), set_config('app.trusted',$4,true), set_config('app.reach','',true), set_config('app.agent','',true), set_config('app.agent_scope','',true)")
+        sqlx::query("select set_config('app.system','',true), set_config('app.org_id',$1,true), set_config('app.user_id',$2,true), set_config('app.role',$3,true), set_config('app.trusted',$4,true), set_config('app.reach','',true), set_config('app.partial','',true), set_config('app.agent','',true), set_config('app.agent_scope','',true)")
             .bind(self.org.to_string()).bind(self.user.map(|u| u.to_string()).unwrap_or_default()).bind(self.sql_role()).bind(if self.system { "on" } else { "" }).execute(&mut *c).await?;
+        if self.role == "guest" && !self.system { sqlx::query("select enter_outside()").execute(&mut *c).await?; }
         if self.limited() { sqlx::query("select enter_reach($1, $2, $3)").bind(&self.reach.kind).bind(&self.reach.companies).bind(&self.reach.projects).execute(&mut *c).await?; }
         if let Some(g) = &self.agent {
             let work = match g.rules.level("work") { agents::Level::None => "none", agents::Level::View => "view", _ => "edit" };
@@ -88,12 +89,14 @@ pub struct Tx {
     pub log: Vec<crate::security::log::Line>,
     /// Records changed so far, which an agent may do only so many of in a day.
     pub changes: i32,
+    /// A whole data model is being written: checks between its parts wait until all of it is there.
+    pub deferred: bool,
 }
 impl Tx {
     pub async fn begin(pool: &PgPool, who: Who) -> Result<Tx> {
         let mut c = pool.begin().await?;
         who.enter(&mut c).await?;
-        Ok(Tx { c, who, log: vec![], changes: 0 })
+        Ok(Tx { c, who, log: vec![], deferred: false, changes: 0 })
     }
     /// Cross-tenant transaction for queue workers only. Never use it to serve a request.
     pub async fn all_orgs(pool: &PgPool) -> Result<Transaction<'static, Postgres>> {
@@ -175,7 +178,7 @@ pub(crate) async fn resolve<S>(parts: &mut Parts, state: &S) -> Result<Ctx> wher
             if s.gate.token_max_days.is_some_and(|d| s.age > d as f64 * 86400.0) { return Err(Error::Unauthorized); }
             // MCP is always POSTed; its tools re-enter the router with the real method, which is checked there.
             // The queries and the check for duplicates are reads that need a body.
-            let reads = safe || (parts.method == Method::POST && ["/mcp", "/query", "/items/query", "/duplicates/check"].iter().any(|p| path.ends_with(p)));
+            let reads = safe || (parts.method == Method::POST && (["/mcp", "/query", "/drill", "/items/query", "/dashboards/check", "/dashboards/preview", "/figures", "/duplicates/check", "/model/preview", "/charts/suggest", "/charts/findings"].iter().any(|p| path.ends_with(p)) || path.starts_with("/columns/") && path.ends_with("/preview")));
             // Everything at once leaves only through a token made for that, and such a token opens nothing else.
             let backup = safe && path == "/org/export";
             if s.kind == "backup" && !backup { return Err(Error::Forbidden("This token can only download the full export".into())); }

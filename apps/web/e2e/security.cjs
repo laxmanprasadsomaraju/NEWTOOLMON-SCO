@@ -12,7 +12,7 @@ const fits = async (p) => is(await p.evaluate(() => document.documentElement.scr
 const act = (p, id) => p.locator(`[data-action="${id}"]`)
 const pick = async (p, id, label) => { await act(p, id).first().click(); await p.getByRole('option', { name: label }).first().click() }
 const open = async (p, tab) => { await p.goto(`${d.url}/settings/protection?tab=${tab}`); await p.getByRole('tab', { selected: true }).waitFor() }
-const signIn = async (p, email) => { await p.goto(`${d.url}/login`); await p.getByLabel('Email').fill(email); await p.getByLabel('Password', { exact: true }).fill(d.password); await act(p, 'auth.parts.submit').click() }
+const signIn = async (p, email) => { await p.goto(`${d.url}/login`); await p.locator('[data-action="auth.parts.submit"]:enabled').waitFor(); await p.getByLabel('Email').fill(email); await p.getByLabel('Password', { exact: true }).fill(d.password); await act(p, 'auth.parts.submit').click() }
 const sql = (q) => execFileSync('psql', [db, '-Atqc', `set app.system = 'on'; ${q}`], { encoding: 'utf8' }).trim()
 const run = async () => {
   const b = await chromium.launch(), people = {}
@@ -50,9 +50,9 @@ step('a passkey is made, signs in and is kept', 'owner', async (p) => {
   const cdp = await p.context().newCDPSession(p); await cdp.send('WebAuthn.enable'); await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } })
   await p.goto(`${d.url}/settings/security`); await act(p, 'settings.security.add-passkey').click(); const f = p.getByRole('dialog'); await f.getByLabel('Name').fill('Test key'); await f.getByLabel('Your password').fill('wrong-password-1'); await act(p, 'settings.security.passkey.go').click(); await f.getByRole('alert').or(f.getByText(/incorrect|wrong/i)).first().waitFor()
   await f.getByLabel('Your password').fill(d.password); await act(p, 'settings.security.passkey.go').click(); await p.getByRole('dialog', { name: 'Save your recovery codes' }).waitFor(); await act(p, 'settings.security.i-wrote-them-down').click(); await act(p, 'settings.security.done').click(); await p.getByText('Test key').waitFor()
-  await api(p, 'POST', '/auth/logout'); await p.goto(`${d.url}/login`); await act(p, 'auth.login.passkey').click(); await p.waitForURL(/home/); is((await api(p, 'GET', '/auth/me')).signed_in_with === 'passkey', 'not signed in with the passkey')
+  await api(p, 'POST', '/auth/logout'); await p.goto(`${d.url}/login`); await p.locator('[data-action="auth.parts.submit"]:enabled').waitFor(); await act(p, 'auth.login.passkey').click(); await p.waitForURL(/home/); is((await api(p, 'GET', '/auth/me')).signed_in_with === 'passkey', 'not signed in with the passkey')
 })
-step('a password alone no longer opens that account', 'visitor', async (p) => { await p.goto(`${d.url}/login`); await p.getByLabel('Email').fill(d.owner); await p.getByLabel('Password', { exact: true }).fill('not-the-password'); await act(p, 'auth.parts.submit').click(); await p.getByText('Email or password is incorrect').waitFor(); await signIn(p, d.owner); await p.getByRole('heading', { name: 'Two-step verification' }).waitFor() })
+step('a password alone no longer opens that account', 'visitor', async (p) => { await p.goto(`${d.url}/login`); await p.locator('[data-action="auth.parts.submit"]:enabled').waitFor(); await p.getByLabel('Email').fill(d.owner); await p.getByLabel('Password', { exact: true }).fill('not-the-password'); await act(p, 'auth.parts.submit').click(); await p.getByText('Email or password is incorrect').waitFor(); await signIn(p, d.owner); await p.getByRole('heading', { name: 'Two-step verification' }).waitFor() })
 step('a lost device is signed out', 'owner', async (p, _, page) => {
   await page('consultant'); await open(p, 'access'); await p.getByRole('button', { name: 'Sign out Priya Nair' }).click(); await p.getByRole('dialog').or(p.getByRole('alertdialog')).getByRole('button', { name: 'Sign out' }).click(); await p.getByRole('button', { name: 'Sign out Priya Nair' }).waitFor({ state: 'detached' })
   const c = await page('consultant'); await c.goto(`${d.url}/home`); await c.waitForURL(/login/)
@@ -69,13 +69,13 @@ if (db) {
     await act(p, 'settings.protection.sign-in.group').fill('Designers'); await act(p, 'settings.protection.sign-in.add-group').click(); await pick(p, 'settings.protection.sign-in.group-team', /./)
   })
   step('somebody new signs in through it and gets the team', 'newcomer', async (p, _, page) => {
-    someone = { sub: 'new-1', email: `sam-${Date.now()}@example.com`, name: 'Sam New', groups: ['Designers'] }; await p.goto(`${d.url}/login`); await p.getByLabel('Email').fill(someone.email); await p.getByLabel('Email').blur(); await p.getByRole('button', { name: 'Continue with Northlight' }).click(); await p.waitForURL(/home/)
+    someone = { sub: 'new-1', email: `sam-${Date.now()}@example.com`, name: 'Sam New', groups: ['Designers'] }; await p.goto(`${d.url}/login`); await p.locator('[data-action="auth.parts.submit"]:enabled').waitFor(); await p.getByLabel('Email').fill(someone.email); await p.getByLabel('Email').blur(); await p.getByRole('button', { name: 'Continue with Northlight' }).click(); await p.waitForURL(/home/)
     const me = await api(p, 'GET', '/auth/me'); is(me.signed_in_with === 'sso' && me.role === 'member' && me.user.email === someone.email, JSON.stringify(me.role)); const o = await page('owner'), all = await api(o, 'GET', '/org/members'); is(all.find((m) => m.user_id === me.user.id).team_ids.length === 1, 'no team')
   })
   step('an account nobody proved is not taken over', 'visitor2', async (p, fresh) => {
     // Anyone may register an address that isn't theirs. The account it belongs to elsewhere must not open.
     const email = `taken-${Date.now()}@example.com`, q = await fresh(); await q.goto(`${d.url}/login`); const open = await q.evaluate(async (b) => (await fetch('/api/v1/auth/register', { method: 'POST', headers: { 'x-keystead': '1', 'content-type': 'application/json' }, body: JSON.stringify(b) })).ok, { name: 'Early Bird', email, password: d.password, org_name: 'Elsewhere' }); await q.close(); if (!open) return
-    someone = { sub: 'later', email, name: 'Later', groups: [] }; await p.goto(`${d.url}/login`); await p.getByLabel('Email').fill(email); await p.getByLabel('Email').blur(); await p.getByRole('button', { name: 'Continue with Northlight' }).click(); await p.getByText('nobody has shown yet that it is yours').waitFor()
+    someone = { sub: 'later', email, name: 'Later', groups: [] }; await p.goto(`${d.url}/login`); await p.locator('[data-action="auth.parts.submit"]:enabled').waitFor(); await p.getByLabel('Email').fill(email); await p.getByLabel('Email').blur(); await p.getByRole('button', { name: 'Continue with Northlight' }).click(); await p.getByText('nobody has shown yet that it is yours').waitFor()
   })
   step('it becomes the only way in, except for owners', 'owner', async (p, fresh) => {
     await open(p, 'sign-in'); await pick(p, 'settings.protection.sign-in.required', 'For people in your domains'); await p.getByRole('button', { name: 'Require it' }).click(); await act(p, 'settings.protection.sign-in.required').getByText('For people in your domains').waitFor()

@@ -15,6 +15,8 @@ pub struct Config {
     pub metrics_token: Option<String>,
     /// Lets webhooks and importers reach private addresses. Development and tests only.
     pub allow_private_egress: bool,
+    /// Bytes one organisation's large files may take up while they wait to be loaded.
+    pub import_space: u64,
 }
 impl Config {
     pub fn from_env() -> Result<Self> {
@@ -32,6 +34,7 @@ impl Config {
             sso_private_hosts: var("SSO_PRIVATE_HOSTS").map(|v| v.split(',').map(|h| h.trim().to_lowercase()).filter(|h| !h.is_empty()).collect()).unwrap_or_default(),
             metrics_token: var("METRICS_TOKEN"),
             allow_private_egress: flag("ALLOW_PRIVATE_EGRESS", false),
+            import_space: var("IMPORT_SPACE_GB").map(|v| v.parse::<u64>().context("IMPORT_SPACE_GB is a whole number of gigabytes")).transpose()?.unwrap_or(20).saturating_mul(1 << 30),
             public_url,
         })
     }

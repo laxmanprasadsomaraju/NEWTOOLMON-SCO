@@ -8,7 +8,7 @@ import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..'), web = join(root, 'apps/web'), src = join(web, 'src'), ts = createRequire(join(web, 'package.json'))('typescript'), K = ts.SyntaxKind
 const MAP = join(root, 'crates/server/src/ui-map.json'), mode = process.argv[2] ?? 'check'
-const CONTROLS = { button: 'button', a: 'link', input: 'field', select: 'choice', textarea: 'field', summary: 'button', 'Command.Input': 'field', 'Command.Item': 'option', Button: 'button', Tool: 'button', IconButton: 'button', Link: 'link', Select: 'choice', MultiSelect: 'choice', Input: 'field', Textarea: 'field', SearchInput: 'field', Switch: 'switch', Checkbox: 'switch', RefPicker: 'choice', SaveInput: 'field', PasswordInput: 'field', TextLink: 'link', Tabs: 'tabs', Dialog: 'dialog', Confirm: 'dialog', Drawer: 'dialog' }
+const CONTROLS = { button: 'button', a: 'link', input: 'field', select: 'choice', textarea: 'field', summary: 'button', 'Command.Input': 'field', 'Command.Item': 'option', Button: 'button', Tool: 'button', IconButton: 'button', Link: 'link', Select: 'choice', SegmentPick: 'choice', ListPick: 'choice', NumberInput: 'field', Palettes: 'choice', MultiSelect: 'choice', RefMulti: 'choice', Input: 'field', Textarea: 'field', SearchInput: 'field', Switch: 'switch', Checkbox: 'switch', RefPicker: 'choice', FindRecord: 'choice', SaveInput: 'field', PasswordInput: 'field', TextLink: 'link', Tabs: 'tabs', Dialog: 'dialog', Confirm: 'dialog', Drawer: 'dialog' }
 const SKIP = /(\.test\.tsx?|components\/ui\/index\.tsx)$|\/\(payload\)\// // the kit passes on what it is given; the content admin is Payload's own
 const walk = (d) => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : /\.tsx?$/.test(e.name) ? [join(d, e.name)] : []))
 const slug = (s) => s.replace(/([a-z])([A-Z])/g, '$1-$2').toLowerCase().replace(/[’']/g, '').replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').split('-').slice(0, 6).join('-')
@@ -92,8 +92,8 @@ if (mode === 'write') {
   }
   for (const [f, e] of edits) { let s = readFileSync(f, 'utf8'); for (const [at, t] of e.sort((a, b) => b[0] - a[0])) s = s.slice(0, at) + t + s.slice(at); writeFileSync(f, s) }
 }
-// Which pages a control can appear on, from what each page imports.
-const pages = new Map(); for (const p of files.filter((f) => isPage(f))) { const path = '/' + relative(join(src, 'app'), dirname(p)).split('/').filter((x) => x && !/^\(.*\)$/.test(x)).join('/'), seen = new Set(), go = (f) => { if (seen.has(f)) return; seen.add(f); (imports.get(f) ?? []).forEach(go) }; go(p); for (const f of seen) (pages.get(f) ?? pages.set(f, new Set()).get(f)).add(path) }
+// Which pages a control can appear on, from what each page imports. The list of pages behind the tabs opens every page, so it says nothing about one of them.
+const pages = new Map(); for (const p of files.filter((f) => isPage(f))) { const path = '/' + relative(join(src, 'app'), dirname(p)).split('/').filter((x) => x && !/^\(.*\)$/.test(x)).join('/'), seen = new Set(), go = (f) => { if (seen.has(f) || f.endsWith('components/shell/routes.tsx')) return; seen.add(f); (imports.get(f) ?? []).forEach(go) }; go(p); for (const f of seen) (pages.get(f) ?? pages.set(f, new Set()).get(f)).add(path) }
 const total = files.filter(isPage).length
 const map = found.filter((f) => f.fixed).map((f) => { const p = [...(pages.get(f.file) ?? [])].sort(); return { id: f.id, kind: f.kind, label: f.label, pages: !p.length || p.length > total / 4 ? ['*'] : p } }).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)), out = `[\n${map.map((m) => JSON.stringify(m)).join(',\n')}\n]\n`
 if (mode === 'write') { writeFileSync(MAP, out); console.log(`${missing.length} new ids, ${map.length} in the map`) } else {

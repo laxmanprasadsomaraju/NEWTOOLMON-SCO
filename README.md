@@ -45,7 +45,7 @@ node tools/demo.mjs http://localhost:3000
 
 ## Bring your data
 
-**Import data** in the app reads CSV, Excel and JSON, or connects to another tool with its access token. You check the mapping, see which rows are new, known or unclear, and can undo an import afterwards. Importing the same data again creates nothing twice, and records that look alike are found every day so you can merge them. `keystead import --help` does the same from a terminal.
+**Import data** in the app reads CSV, Excel and JSON, or connects to another tool with its access token. You check the mapping, see which rows are new, known or unclear, and can undo an import afterwards. Importing the same data again creates nothing twice, and records that look alike are found every day so you can merge them. `keystead import --help` does the same from a terminal. Large files, up to 5 GB, are loaded in the background at thousands of rows a second: `keystead import hours.csv --into time_entries`. Whole lists and boards come out again as CSV, Excel, JSON, NDJSON or XML.
 
 ## Command line and agents
 

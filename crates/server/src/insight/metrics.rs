@@ -1,6 +1,6 @@
 //! Named, reusable measures. A metric is a stored query, so it obeys the asker's permissions, not its author's.
 use super::query::{Group, Measure, Query, run};
-use crate::{business::util::*, ctx::{App, Ctx, Tx}, error::{Error, Result, bad, field, not_found}};
+use crate::{business::util::*, context::evidence, ctx::{App, Ctx, Tx}, error::{Error, Result, bad, field, not_found}};
 use axum::{Json, Router, extract::{Path, Query as Params}, routing::get};
 use chrono::NaiveDate;
 use keystead_core::caps::{Access, Module};
@@ -20,18 +20,18 @@ pub async fn before_write(tx: &mut Tx, b: &mut Body, old: Option<&Value>) -> Res
     let dims: Vec<String> = serde_json::from_value(get("dimensions")).unwrap_or_default();
     if dims.len() > 12 { return field("dimensions", "Use at most 12 dimensions"); }
     let named = |f: &'static str| move |e: Error| match e { Error::Bad(m) => Error::Field { field: f.into(), message: m }, e => e };
-    let q = |group: Vec<Group>| Query { source: source.clone(), measure: m.clone(), group_by: group, filter: filter.clone(), limit: Some(1), sort: None, include_subitems: false };
+    let q = |group: Vec<Group>| Query { source: source.clone(), measure: m.clone(), group_by: group, filter: filter.clone(), limit: Some(1), sort: None, include_subitems: false, path: vec![] };
     run(tx, &q(vec![])).await.map_err(named("measure"))?;
     for d in dims.into_iter().chain(measure["date_field"].as_str().map(|d| format!("{d}:month"))) { run(tx, &q(vec![Group::Name(d)])).await.map_err(named("dimensions"))?; }
     Ok(())
 }
 pub fn slug(k: &str) -> bool { !k.is_empty() && k.len() <= 63 && k.starts_with(|c: char| c.is_ascii_lowercase()) && k.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_') }
 
-#[derive(Deserialize)] struct Q { group_by: Option<String>, from: Option<NaiveDate>, to: Option<NaiveDate> }
+#[derive(Deserialize)] struct Q { group_by: Option<String>, from: Option<NaiveDate>, to: Option<NaiveDate>, #[serde(default)] evidence: bool }
 async fn value_h(ctx: Ctx, Path(key): Path<String>, Params(p): Params<Q>) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?; tx.who.need(Module::Ontology, Access::Read)?;
-    type Row = (String, Value, Vec<String>, Value, String);
-    let (source, measure, dims, filter, format): Row = sqlx::query_as("select source, measure, dimensions, filter, format from metrics where key = $1 and deleted_at is null").bind(&key).fetch_optional(&mut *tx.c).await?.ok_or_else(|| not_found("metric"))?;
+    type Row = (String, String, Value, Vec<String>, Value, String);
+    let (name, source, measure, dims, filter, format): Row = sqlx::query_as("select name, source, measure, dimensions, filter, format from metrics where key = $1 and deleted_at is null").bind(&key).fetch_optional(&mut *tx.c).await?.ok_or_else(|| not_found("metric"))?;
     let dated = measure["date_field"].as_str();
     let mut parts = if filter == json!({}) || filter.is_null() { vec![] } else { vec![filter] };
     if p.from.is_some() || p.to.is_some() {
@@ -50,8 +50,12 @@ async fn value_h(ctx: Ctx, Path(key): Path<String>, Params(p): Params<Q>) -> Res
     }
     let grouped = !group_by.is_empty();
     let m: Measure = serde_json::from_value(measure.clone()).map_err(|e| Error::Bad(format!("This metric's measure is invalid: {e}")))?;
-    let mut v = run(&mut tx, &Query { source, measure: m, group_by, filter: if parts.is_empty() { json!({}) } else { json!({"and": parts}) }, limit: None, sort: None, include_subitems: false }).await?;
-    if !grouped { return Ok(Json(json!({"key": key, "value": v["rows"][0]["value"], "format": format}))); }
+    let q = Query { source, measure: m, group_by, filter: if parts.is_empty() { json!({}) } else { json!({"and": parts}) }, limit: None, sort: None, include_subitems: false, path: vec![] }; let mut v = run(&mut tx, &q).await?;
+    if p.evidence {
+        let with: String = url::form_urlencoded::Serializer::new(String::new()).extend_pairs([("group_by", p.group_by.clone()), ("from", p.from.map(|d| d.to_string())), ("to", p.to.map(|d| d.to_string()))].into_iter().filter_map(|(k, v)| Some((k, v?)))).append_pair("evidence", "true").finish();
+        v["evidence"] = evidence::of_query(&mut tx, &q, &v, evidence::About { kind: "metric", title: name, metric: Some(&key), again: ("GET", format!("/metrics/{key}/value?{with}"), Value::Null) }).await?;
+    }
+    if !grouped { let mut o = json!({"key": key, "value": v["rows"][0]["value"], "format": format}); if p.evidence { o["evidence"] = v["evidence"].take(); } return Ok(Json(o)); }
     if let Some(c) = v["columns"].as_array_mut().and_then(|c| c.last_mut()) { c["format"] = format.into(); }
     Ok(Json(v))
 }
@@ -61,7 +65,7 @@ pub async fn current(tx: &mut Tx, key: &str) -> Result<(String, Value)> {
     tx.who.need(Module::Ontology, Access::Read)?;
     let (name, source, measure, filter): (String, String, Value, Value) = sqlx::query_as("select name, source, measure, filter from metrics where key = $1 and deleted_at is null").bind(key).fetch_optional(&mut *tx.c).await?.ok_or_else(|| not_found("metric"))?;
     let measure: Measure = serde_json::from_value(measure).map_err(|e| Error::Bad(format!("This metric's measure is invalid: {e}")))?;
-    let mut v = run(tx, &Query { source, measure, group_by: vec![], filter: if filter.is_null() { json!({}) } else { filter }, limit: None, sort: None, include_subitems: false }).await?;
+    let mut v = run(tx, &Query { source, measure, group_by: vec![], filter: if filter.is_null() { json!({}) } else { filter }, limit: None, sort: None, include_subitems: false, path: vec![] }).await?;
     Ok((name, v["rows"][0]["value"].take()))
 }
 /// Metrics every organisation starts with.

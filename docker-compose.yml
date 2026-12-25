@@ -6,6 +6,7 @@ services:
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       APP_DB_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env}
+    shm_size: 256mb # Building an index in parallel needs more than the 64 MB containers get by default.
     volumes: [db:/var/lib/postgresql/data, ./deploy/init-db.sh:/docker-entrypoint-initdb.d/init.sh:ro]
     healthcheck: { test: ["CMD-SHELL", "psql -U postgres -d keystead -c 'select 1'"], interval: 5s, retries: 20 }
   api:
@@ -20,6 +21,7 @@ services:
       SECRET_KEY: ${SECRET_KEY:-}
       SSO_PRIVATE_HOSTS: ${SSO_PRIVATE_HOSTS:-}
       METRICS_TOKEN: ${METRICS_TOKEN:-}
+      IMPORT_SPACE_GB: ${IMPORT_SPACE_GB:-}
       LOG_FORMAT: ${LOG_FORMAT:-}
       SMTP_URL: ${SMTP_URL:-}
       MAIL_FROM: ${MAIL_FROM:-keystead@localhost}

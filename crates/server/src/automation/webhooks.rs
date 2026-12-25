@@ -1,5 +1,6 @@
 //! Outgoing webhooks: subscriptions, signed deliveries, and a queue that retries. Calls made by automations share it.
 use super::worker::{Event, payload};
+use crate::agents::later;
 use crate::{ctx::{App, Ctx, Tx, Who, new_token}, egress::{self, Req}, error::{Error, Result, field, not_found}, platform::{self, mail::backoff, notify::{self, Notice}}, sealed};
 use axum::{Json, Router, extract::{Path, Query}, http::StatusCode, routing::{get, patch, post}};
 use hmac::{Hmac, Mac};
@@ -49,6 +50,7 @@ async fn create(ctx: Ctx, Json(b): Json<New>) -> Result<(StatusCode, Json<Value>
     allowed(&mut tx, b.board_id).await?;
     let secret = new_token("whsec_");
     let id: Uuid = sqlx::query_scalar("insert into webhooks (url, secret, events, board_id) values ($1,$2,$3,$4) returning id").bind(url.as_str()).bind(sealed::seal(&ctx.app, &secret)?).bind(&b.events).bind(b.board_id).fetch_one(&mut *tx.c).await?;
+    later::mark(&mut tx, "webhook", id).await?;
     platform::audit(&mut tx, "created", "webhook", id, url.host_str().unwrap_or(""), json!({"events": b.events})).await?;
     let mut v = own(&mut tx, id).await?;
     v["secret"] = secret.into(); // shown this once
@@ -64,6 +66,7 @@ async fn update(ctx: Ctx, Path(id): Path<Uuid>, Json(b): Json<Map<String, Value>
     let mut tx = ctx.tx().await?;
     own(&mut tx, id).await?;
     sqlx::query("update webhooks set url = coalesce($2, url), events = coalesce($3, events), active = coalesce($4, active), failures = case when $4 then 0 else failures end where id = $1").bind(id).bind(url).bind(events).bind(active).execute(&mut *tx.c).await?;
+    if later::takes_over(&b) { later::mark(&mut tx, "webhook", id).await?; }
     platform::audit(&mut tx, "updated", "webhook", id, "", json!({"fields": b.keys().collect::<Vec<_>>()})).await?;
     let v = own(&mut tx, id).await?;
     tx.commit().await?;
@@ -108,7 +111,7 @@ pub async fn enqueue(tx: &mut Tx, ev: &Event) -> Result<()> {
     let hooks: Vec<(Uuid, Vec<String>, Option<Uuid>)> = sqlx::query_as("select id, events, created_by from webhooks where active and deleted_at is null and (board_id is null or board_id = $1)").bind(ev.board_id).fetch_all(&mut *tx.c).await?;
     for (id, events, by) in hooks {
         if !wants(&events, ev) { continue; }
-        let Some(who) = (match by { Some(u) => platform::member(tx, u).await?, None => None }) else { continue };
+        let Some(who) = later::behind_if_on(tx, by, "webhook", id).await? else { continue };
         let me = platform::become_who(tx, who).await?;
         let mut rows = vec![json!({"object_type": ev.object_type, "object_id": ev.object_id, "board_id": ev.board_id, "title": ev.title, "data": ev.data})];
         platform::feed::redact(tx, &mut rows, true).await?;

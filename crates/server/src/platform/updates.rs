@@ -58,6 +58,13 @@ fn excerpt(s: &str) -> String { let mut c = s.chars(); let e: String = c.by_ref(
 pub async fn post_text(tx: &mut Tx, object_type: &str, object_id: Uuid, text: &str) -> Result<Value> {
     add(tx, NewUpdate { object_type: object_type.into(), object_id, parent_id: None, body: Value::Null, body_text: Some(text.into()), mentions: vec![], assigned_to: None }).await
 }
+/// Addressing somebody from outside on an item shows it to them. Only for those who may change the board's items.
+async fn share(tx: &mut Tx, kind: &str, id: Uuid, users: &[Uuid]) -> Result<()> {
+    if kind != "item" || users.is_empty() || tx.who.role == "guest" { return Ok(()); }
+    let Some(board) = super::board_of(tx, kind, id).await? else { return Ok(()) };
+    if matches!(super::board_access(tx, board).await?.as_str(), "owner" | "editor") { crate::boards::outside::show(tx, board, &[id], users).await?; }
+    Ok(())
+}
 async fn add(tx: &mut Tx, b: NewUpdate) -> Result<Value> {
     let kind = canonical(&b.object_type);
     let (body, text) = content(&b.body, b.body_text.as_deref())?;
@@ -70,6 +77,7 @@ async fn add(tx: &mut Tx, b: NewUpdate) -> Result<Value> {
     }
     let mut refs = richtext::mentions(&body); refs.extend(b.mentions.iter().map(|u| ("user".to_string(), u.to_string())));
     let mentioned = notify::people(tx, &refs).await?;
+    let mut addressed = mentioned.clone(); addressed.extend(b.assigned_to); share(tx, &kind, b.object_id, &addressed).await?;
     if let Some(u) = b.assigned_to && !super::visible_to(tx, u, &kind, b.object_id).await? { return field("assigned_to", "That person can't see this"); }
     let id: Uuid = sqlx::query_scalar("insert into updates (object_type, object_id, parent_id, body, body_text, mentions, assigned_to) values ($1,$2,$3,$4,$5,$6,$7) returning id").bind(&kind).bind(b.object_id).bind(root).bind(&body).bind(&text).bind(&mentioned).bind(b.assigned_to).fetch_one(&mut *tx.c).await?;
 
@@ -126,6 +134,7 @@ async fn edit(ctx: Ctx, Path(id): Path<Uuid>, Json(b): Json<Edit>) -> Result<Jso
         if by != Some(ctx.user) { return Err(Error::Forbidden("Only the author can edit a comment".into())); }
         let (body, text) = content(&b.body, b.body_text.as_deref())?;
         let mentioned = notify::people(&mut tx, &richtext::mentions(&body)).await?;
+        share(&mut tx, &kind, object, &mentioned).await?;
         let before: Vec<Uuid> = sqlx::query_scalar("select mentions from updates where id = $1").bind(id).fetch_one(&mut *tx.c).await?;
         sqlx::query("update updates set body = $2, body_text = $3, mentions = $4, edited_at = now() where id = $1").bind(id).bind(&body).bind(&text).bind(&mentioned).execute(&mut *tx.c).await?;
         let new: Vec<Uuid> = mentioned.into_iter().filter(|u| !before.contains(u)).collect();

@@ -1,8 +1,8 @@
 //! Computed cells: time, files, mirrors, rollups and formulas. Everything is fetched per batch of
 //! items, never per item, so a page of 5,000 costs the same number of queries as a page of one.
-use super::model::*;
+use super::{lookup::{self, Far, Home, Spec}, model::*};
 use crate::{ctx::Tx, error::Result};
-use keystead_core::{caps::Access, columns::{self, ColumnType as T, Shape}, formula::{self, Formula}, registry, value::{Val, aggregate}};
+use keystead_core::{caps::Access, columns::{self, ColumnType as T}, formula::{self, Formula}, registry, value::Val};
 use serde_json::{Map, Value, json};
 use std::{collections::{HashMap, HashSet}, future::Future, pin::Pin};
 use uuid::Uuid;
@@ -85,12 +85,10 @@ async fn scope(tx: &mut Tx, b: &Board, items: &mut [Item], idx: &mut [usize], su
 
     let mirrors: Vec<&&Column> = cols.iter().filter(|c| c.ty == T::Mirror).collect();
     if !mirrors.is_empty() && depth > 0 {
-        let rel = |c: &Column| c.settings["relation_column"].as_str().and_then(|k| b.col(sub, k)).filter(|r| r.visible && r.ty == T::Relation).map(|r| r.key.clone());
-        let mut linked: Vec<Uuid> = mirrors.iter().filter_map(|c| rel(c)).flat_map(|k| idx.iter().flat_map(|i| ids(items[*i].row.cell(&k))).collect::<Vec<_>>()).collect();
-        linked.sort(); linked.dedup();
-        let wants: Vec<String> = mirrors.iter().filter_map(|c| c.settings["source_column"].as_str().map(Into::into)).collect();
-        let rows = Row::find_many(tx, &linked).await?; let far = Far::load(tx, rows, &wants, clock, depth - 1).await?;
-        for c in mirrors { let Some(k) = rel(c) else { continue }; for i in idx.iter() { let (v, x) = far.collect(&ids(items[*i].row.cell(&k)), &c.settings); rest(items, *i, &c.key, v, x); } }
+        let specs: Vec<Spec> = mirrors.iter().filter_map(|c| Spec::column(&c.key, &c.settings)).collect();
+        let own = specs.iter().filter(|s| b.col(sub, &s.through).is_some_and(|c| c.visible)).map(|s| (s.through.clone(), idx.iter().map(|i| (items[*i].row.id, ids(items[*i].row.cell(&s.through)))).filter(|x| !x.1.is_empty()).collect())).collect();
+        let mut out = lookup::run(tx, Home::Board(b, sub), &all, own, &specs, clock, depth).await?;
+        for (k, by) in &mut out { for (n, i) in idx.iter().enumerate() { if let Some((v, x)) = by.remove(&all[n]) { rest(items, *i, k, v, x); } } }
     }
     let rollups: Vec<&&Column> = cols.iter().filter(|c| c.ty == T::Rollup).collect();
     if !rollups.is_empty() && depth > 0 {
@@ -98,8 +96,8 @@ async fn scope(tx: &mut Tx, b: &Board, items: &mut [Item], idx: &mut [usize], su
         let mut of: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
         for k in &kids { if let Some(p) = k.parent_id { of.entry(p).or_default().push(k.id); } }
         let wants: Vec<String> = rollups.iter().filter_map(|c| c.settings["source_column"].as_str().map(Into::into)).collect();
-        let far = Far::load(tx, kids, &wants, clock, depth - 1).await?;
-        for c in rollups { for (n, i) in idx.iter().enumerate() { let (v, x) = far.collect(of.get(&all[n]).map(Vec::as_slice).unwrap_or_default(), &c.settings); rest(items, *i, &c.key, v, x); } }
+        let far = Far::items(tx, kids, &wants, clock, depth - 1).await?;
+        for c in rollups { for (n, i) in idx.iter().enumerate() { let (v, x) = far.gather(of.get(&all[n]).map(Vec::as_slice).unwrap_or_default(), c.settings["source_column"].as_str().unwrap_or(""), c.settings["agg"].as_str().unwrap_or("list")); rest(items, *i, &c.key, v, x); } }
     }
 
     let run: Vec<_> = formulas.iter().filter(|f| want.contains(&f.0)).cloned().collect();
@@ -126,48 +124,6 @@ async fn scope(tx: &mut Tx, b: &Board, items: &mut [Item], idx: &mut [usize], su
         for ((k, _), r) in run.iter().zip(out) { let (v, x) = match r { Ok(x) => (x.json(), x), Err(e) => (json!({"error": e}), Val::Null) }; rest(items, *i, k, v, x); }
     }
     Ok(())
-}
-
-/// Items on the far side of a relation (or below a parent), each read with its own board's rules.
-struct Far { items: HashMap<Uuid, Item>, boards: HashMap<Uuid, Board>, names: HashMap<Uuid, String> }
-impl Far {
-    async fn load(tx: &mut Tx, rows: Vec<Row>, wants: &[String], clock: &Clock, depth: u8) -> Result<Far> {
-        let mut bids: Vec<Uuid> = rows.iter().map(|r| r.board_id).collect(); bids.sort(); bids.dedup();
-        let boards = Board::load_many(tx, &bids).await?;
-        let (mut items, mut names) = (HashMap::new(), HashMap::new());
-        for (id, b) in &boards {
-            let mut part: Vec<Item> = rows.iter().filter(|r| r.board_id == *id).cloned().map(Item::from).collect();
-            compute(tx, b, &mut part, Some(wants.to_vec()), clock, depth).await?;
-            if b.cols.iter().any(|c| c.ty == T::People && wants.contains(&c.key)) && names.is_empty() { names = people(tx).await?; }
-            items.extend(part.into_iter().map(|i| (i.row.id, i)));
-        }
-        Ok(Far { items, boards, names })
-    }
-    fn collect(&self, ids: &[Uuid], settings: &Value) -> (Value, Val) {
-        let (src, agg) = (settings["source_column"].as_str().unwrap_or(""), settings["agg"].as_str().unwrap_or("list"));
-        let name = |s: &str| Uuid::parse_str(s).ok().and_then(|u| self.names.get(&u).cloned());
-        let (mut list, mut vals, mut done) = (vec![], vec![], 0usize);
-        let mut total = 0usize;
-        for it in ids.iter().filter_map(|i| self.items.get(i)) {
-            let Some(b) = self.boards.get(&it.row.board_id) else { continue };
-            if src == "name" { total += 1; vals.push(Val::Str(it.row.name.clone())); list.push(json!({"item_id": it.row.id, "value": it.row.name, "text": it.row.name})); continue; }
-            let Some(c) = b.col(it.sub(), src).filter(|c| c.visible) else { continue };
-            total += 1;
-            let (cell, val) = if c.ty.readonly() { (it.computed.get(src).cloned().unwrap_or(Value::Null), it.vals.get(src).cloned().unwrap_or(Val::Null)) } else { let v = it.row.cell(src).clone(); let x = columns::display(c.ty, &v, &c.settings, &name); (v, x) };
-            done += match c.ty { T::Status => cell.as_str().is_some_and(|s| columns::is_done(&c.settings, s)), T::Checkbox => cell == true, T::Progress => val.as_num().is_some_and(|n| n >= 100.into()), _ => false } as usize;
-            if !val.is_empty() && !(c.ty == T::Checkbox && cell.is_null()) {
-                let mut o = json!({"item_id": it.row.id, "value": cell, "text": if c.ty.readonly() { val.text() } else { columns::to_text(c.ty, &cell, &c.settings, &name) }});
-                if c.ty.shape(&c.settings) == Shape::Option && let Some(p) = cell.as_str().and_then(|s| columns::option(&c.settings, s)) { o["color"] = p["color"].clone(); }
-                list.push(o);
-            }
-            vals.push(val);
-        }
-        match agg {
-            "list" => { let mut live: Vec<Val> = vals.into_iter().filter(|v| !v.is_empty()).collect(); let v = if live.len() == 1 { live.remove(0) } else if live.is_empty() { Val::Null } else { Val::List(live.iter().map(Val::text).collect()) }; (list.into(), v) }
-            "percent_done" => { let v = if total == 0 { Val::Null } else { Val::Num((rust_decimal::Decimal::from(done * 100) / rust_decimal::Decimal::from(total)).round_dp(1)) }; (v.json(), v) }
-            a => { let v = aggregate(a, &vals).unwrap_or(Val::Null); (v.json(), v) }
-        }
-    }
 }
 
 /// Titles of everything the items link to, limited to what the caller may open.

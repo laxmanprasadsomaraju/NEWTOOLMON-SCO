@@ -77,6 +77,36 @@ fn date_parts(s: &str, f: Format) -> Option<(NaiveDate, Option<NaiveTime>, Optio
     Some((NaiveDate::from_ymd_opt(y, m, d).filter(|_| (1900..=2200).contains(&y))?, time, proof))
 }
 
+/// What the caller said about how to read values that can be read two ways. Nothing said means such values are refused.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct Reading { #[serde(default, skip_serializing_if = "Option::is_none")] pub month_first: Option<bool>, #[serde(default, skip_serializing_if = "Option::is_none")] pub decimal: Option<char> }
+
+/// [`date`] for callers nobody is watching: a date that could be two different days is an error that says how to settle it.
+pub fn sure_date(s: &str, r: Reading) -> Result<(NaiveDate, Option<NaiveTime>), String> {
+    let shown: String = s.trim().chars().take(60).collect();
+    let (d, t, _) = date_parts(s, Format { month_first: r.month_first.unwrap_or(false), decimal: None }).ok_or_else(|| format!("“{shown}” is not a date. Send YYYY-MM-DD"))?;
+    let p: Vec<&str> = s.trim().split([' ', '/', '-', '.', 'T']).filter(|x| !x.is_empty()).take(3).collect();
+    if r.month_first.is_none() && let [a, b, c] = p[..] && [a, b, c].iter().all(|x| x.len() <= 4 && x.bytes().all(|b| b.is_ascii_digit())) && a.len() <= 2 {
+        let small = |x: &str| x.parse::<u32>().is_ok_and(|n| n <= 12);
+        if c.len() == 2 { return Err(format!("“{shown}” has a two-digit year and can be read in more than one way. Send YYYY-MM-DD, or say the order with date_order=dmy or mdy")); }
+        if !s.contains('.') && small(a) && small(b) && a.parse::<u32>() != b.parse::<u32>() {
+            let other = date_parts(s, Format { month_first: true, decimal: None }).map(|x| x.0.to_string()).unwrap_or_default();
+            return Err(format!("“{shown}” could be {d} or {other}. Send YYYY-MM-DD, or say the order with date_order=dmy or mdy"));
+        }
+    }
+    Ok((d, t))
+}
+/// [`number`] for callers nobody is watching. A lone point is always the decimal point, as in JSON; a lone comma before three
+/// digits is refused unless the caller said what it means. A currency next to the amount is refused: it would be lost.
+pub fn sure_number(s: &str, r: Reading) -> Result<Decimal, String> {
+    let shown: String = s.trim().chars().take(60).collect();
+    if r.decimal.is_none() && let Ok(n) = s.trim().parse::<Decimal>() { return Ok(n); }
+    let (n, unit, proof) = number_parts(s, Format { month_first: false, decimal: r.decimal }).ok_or_else(|| format!("“{shown}” is not a number"))?;
+    if let Some(u) = unit.filter(|u| u != "%") { return Err(format!("“{shown}” carries a unit ({u}). Send the number alone, and a currency in its own field")); }
+    if proof.is_none() && r.decimal.is_none() && s.contains(',') { return Err(format!("“{shown}” could be {} or {}. Send it without separators, or say the decimal mark with decimal=. or decimal=,", n.normalize(), s.trim().replacen(',', ".", 1))); }
+    Ok(n)
+}
+
 /// "2026-03-01 - 2026-03-15", "1 Mar 2026 → 15 Mar 2026", "… to …".
 pub fn range(s: &str, f: Format) -> Option<(NaiveDate, NaiveDate)> {
     let (a, b) = [" - ", " – ", " → ", " to ", "→"].iter().find_map(|sep| s.split_once(sep))?;
@@ -220,6 +250,17 @@ mod tests {
             ("Sat, 31 Jan 2026 23:15:00 +0000", "2026-01-31 23:15"), ("2026-01-31T09:00:00Z", "2026-01-31 09:00"), ("2026-01-31T09:00", "2026-01-31 09:00"), ("2026-01-31 09:00:00.123", "2026-01-31 09:00"), ("1769850000000", "2026-01-31 09:00"),
             ("31/02/2026", "-"), ("1.2.3", "-"), ("hello", "-"), ("12-34", "-"), ("555-123-4567", "-"), ("2026", "-"), ("", "-"), ("été 2026 1", "-"), ("10:30", "-")] { assert_eq!(d(s, false), want, "{s}"); }
         assert_eq!(d("03/04/2026", false), "2026-04-03"); assert_eq!(d("03/04/2026", true), "2026-03-04"); assert_eq!(d("03.04.2026", true), "2026-04-03");
+    }
+    #[test]
+    fn nothing_is_guessed_for_callers() {
+        let d = |s: &str, m| sure_date(s, Reading { month_first: m, decimal: None }).map(|d| d.0.to_string());
+        for (s, want) in [("2026-04-03", "2026-04-03"), ("31/01/2026", "2026-01-31"), ("01/31/2026", "2026-01-31"), ("04/04/2026", "2026-04-04"), ("03.04.2026", "2026-04-03"), ("3 Apr 2026", "2026-04-03"), ("2026-04-03T10:00:00Z", "2026-04-03")] { assert_eq!(d(s, None).as_deref(), Ok(want), "{s}"); }
+        assert!(d("03/04/2026", None).unwrap_err().contains("2026-04-03 or 2026-03-04")); assert!(d("26-01-31", None).is_err()); assert!(d("soon", None).is_err());
+        assert_eq!(d("03/04/2026", Some(true)).as_deref(), Ok("2026-03-04")); assert_eq!(d("03/04/2026", Some(false)).as_deref(), Ok("2026-04-03"));
+        let n = |s: &str, c| sure_number(s, Reading { month_first: None, decimal: c }).map(|n| n.normalize().to_string());
+        for (s, want) in [("12", "12"), ("1.234", "1.234"), ("1,234.50", "1234.5"), ("1.234,50", "1234.5"), ("1,5", "1.5"), ("50%", "50"), ("-3", "-3")] { assert_eq!(n(s, None).as_deref(), Ok(want), "{s}"); }
+        assert!(n("1,234", None).unwrap_err().contains("1234 or 1.234")); assert_eq!(n("1,234", Some('.')).as_deref(), Ok("1234")); assert_eq!(n("1,234", Some(',')).as_deref(), Ok("1.234")); assert_eq!(n("1.234", Some(',')).as_deref(), Ok("1234"));
+        assert!(n("$12", None).is_err()); assert!(n("abc", None).is_err());
     }
     #[test]
     fn numbers_in_the_wild() {

@@ -26,6 +26,13 @@ create index on agent_calls (agent_id, id desc); create index on agent_calls (at
 create table agent_days (org_id uuid not null default cur_org() references orgs on delete cascade, agent_id uuid not null references agents on delete cascade, day date not null, calls int not null default 0, changes int not null default 0, primary key (agent_id, day));
 select secure('agent_days');
 
+-- What an agent set up to act later, by kind and id. The agent's limits hold when it runs. `acts`: what somebody said yes to when it was made.
+create table agent_marks (org_id uuid not null default cur_org() references orgs on delete cascade, kind text not null, object_id uuid not null, agent_id uuid not null references agents on delete cascade, acts text[] not null default '{}', primary key (kind, object_id));
+select secure('agent_marks');
+create index on agent_marks (agent_id);
+create function agent_stopped(k text, o uuid) returns boolean language sql stable as $$
+  select exists (select 1 from agent_marks m join agents a on a.id = m.agent_id where m.kind = k and m.object_id = o and (a.status <> 'active' or a.expires_at <= now() or a.deleted_at is not null)) $$;
+
 alter table events add column agent_id uuid default cur_agent() references agents on delete set null;
 create index on events (agent_id, id desc) where agent_id is not null;
 alter table updates add column agent_id uuid default cur_agent() references agents on delete set null;

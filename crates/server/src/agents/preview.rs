@@ -1,5 +1,5 @@
 //! What a call would do, in words somebody can say yes or no to.
-use crate::{crud, ctx::Tx, error::{Error, Result}, platform};
+use crate::{crud, ctx::{App, Tx}, error::{Error, Result}, platform};
 use keystead_core::{registry::{Kind, Resource}, tools::TOOLS};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
@@ -44,19 +44,20 @@ fn uuids(v: &Value) -> Vec<Uuid> { v.as_array().into_iter().flatten().filter_map
 fn count(n: usize, one: &str, many: &str) -> String { if n == 1 { format!("1 {one}") } else { format!("{n} {}", many.to_lowercase()) } }
 
 /// (one sentence, rows of label, value and what it was before). The same call gives the same answer until something changes.
-pub async fn describe(tx: &mut Tx, method: &str, path: &str, body: &Value) -> Result<(String, Value)> {
+pub async fn describe(app: &App, tx: &mut Tx, method: &str, path: &str, body: &Value) -> Result<(String, Value)> {
     let path = path.split('?').next().unwrap_or(path); let seg: Vec<&str> = path.trim_matches('/').split('/').collect(); let empty = Map::new(); let map = body.as_object().unwrap_or(&empty);
     let mut rows: Vec<Value> = vec![];
     if let ["r", key, rest @ ..] = &seg[..] && let Some(r) = platform::resource_for(key) {
         let id = rest.first().and_then(|s| s.parse::<Uuid>().ok());
         let title = match (method, id, rest) {
             ("POST", _, ["bulk"]) => {
-                let (c, u, d) = (body["create"].as_array().map_or(0, Vec::len), uuids(&body["update"]), uuids(&body["delete"]));
+                let (c, u, d) = (body["create"].as_array().map_or(0, Vec::len), uuids(&body["update"]), uuids(&body["delete"])); let both = body["upsert"].as_array().map_or(0, Vec::len);
+                if both > 0 { let l: Vec<String> = body["upsert"].as_array().into_iter().flatten().take(FIRST).map(|x| plain(&x[r.title])).collect(); rows.push(json!({"label": "Add, or change if it is there", "value": format!("{}: {}{}", count(both, r.singular, r.label), l.join(", "), if both > FIRST { ", …" } else { "" })})); }
                 if c > 0 { let l: Vec<String> = body["create"].as_array().into_iter().flatten().take(FIRST).map(|x| plain(&x[r.title])).collect(); rows.push(json!({"label": "Add", "value": format!("{}: {}{}", count(c, r.singular, r.label), l.join(", "), if c > FIRST { ", …" } else { "" })})); }
                 if !u.is_empty() { rows.push(json!({"label": "Change", "value": format!("{}: {}", count(u.len(), r.singular, r.label), names(tx, r.singular, &u).await?)}));
                     let mut keys: Vec<&String> = body["update"].as_array().into_iter().flatten().filter_map(Value::as_object).flat_map(|m| m.keys()).filter(|k| *k != "id").collect(); keys.sort(); keys.dedup(); rows.push(json!({"label": "Fields", "value": keys.iter().map(|k| words(k)).collect::<Vec<_>>().join(", ")})); }
                 if !d.is_empty() { rows.push(json!({"label": "Delete", "value": format!("{}: {}", count(d.len(), r.singular, r.label), names(tx, r.singular, &d).await?)})); }
-                let parts: Vec<String> = [("add", c), ("change", u.len()), ("delete", d.len())].iter().filter(|p| p.1 > 0).map(|p| format!("{} {}", p.0, p.1)).collect(); let s = format!("{} {}", parts.join(", "), r.label.to_lowercase()); words(&s)
+                let parts: Vec<String> = [("add or change", both), ("add", c), ("change", u.len()), ("delete", d.len())].iter().filter(|p| p.1 > 0).map(|p| format!("{} {}", p.0, p.1)).collect(); let s = format!("{} {}", parts.join(", "), r.label.to_lowercase()); words(&s)
             }
             ("DELETE", Some(id), _) => format!("Delete {} “{}”", r.singular.replace('_', " "), name(tx, r.singular, id).await?.unwrap_or_default()),
             ("PATCH", Some(id), _) => { let old = crud::fetch(tx, r, id).await?; rows = fields(tx, Some(r), map, Some(&old)).await?; format!("Change {} “{}”", r.singular.replace('_', " "), plain(&old[r.title])) }
@@ -69,6 +70,21 @@ pub async fn describe(tx: &mut Tx, method: &str, path: &str, body: &Value) -> Re
         let ids = uuids(&body["ids"]); let act = body["action"].as_str().unwrap_or("change");
         rows.push(json!({"label": "Items", "value": names(tx, "item", &ids).await?})); if let Some(p) = body["patch"].as_object() { rows.extend(fields(tx, None, p, None).await?); }
         return Ok((format!("{} {}", words(act), count(ids.len(), "item", "items")), rows.into()));
+    }
+    if let ["boards", b, "items", "bulk"] = seg[..] && let Ok(b) = b.parse::<Uuid>() {
+        let n = |k: &str| body[k].as_array().map_or(0, Vec::len); let parts: Vec<String> = [("add", n("create")), ("change", n("update")), ("add or change", n("upsert")), ("delete", n("delete"))].iter().filter(|p| p.1 > 0).map(|p| format!("{} {}", p.0, p.1)).collect();
+        for (k, l) in [("create", "Add"), ("upsert", "Add, or change if it is there")] { if n(k) > 0 { rows.push(json!({"label": l, "value": short(&body[k].as_array().into_iter().flatten().take(FIRST).map(|x| plain(&x["name"])).collect::<Vec<_>>().join(", "))})); } }
+        for (k, l) in [("update", "Change"), ("delete", "Delete")] { let ids = uuids(&body[k]); if !ids.is_empty() { rows.push(json!({"label": l, "value": names(tx, "item", &ids).await?})); } }
+        let on = name(tx, "board", b).await?.ok_or_else(|| Error::NotFound("Board".into()))?; return Ok((format!("{} items on {on}", words(&parts.join(", "))), rows.into()));
+    }
+    // What is said yes to is this file. Nothing can be added to it while the question is open.
+    if let ["bulk", "jobs", id, does @ ("run" | "undo")] = seg[..] && let Ok(id) = id.parse::<Uuid>() {
+        let (name, target, board, operation, bytes, created): (Option<String>, String, Option<Uuid>, String, i64, i32) = sqlx::query_as("select name, target, board_id, operation, bytes, created from bulk_jobs where id = $1 and deleted_at is null").bind(id).fetch_optional(&mut *tx.c).await?.ok_or_else(|| Error::NotFound("job".into()))?;
+        let into = match board { Some(b) => self::name(tx, "board", b).await?.unwrap_or_default(), None => platform::resource_for(&target).map_or(target.clone(), |r| r.label.to_string()) };
+        rows.push(json!({"label": "Into", "value": into})); if does == "undo" { rows.push(json!({"label": "Removes", "value": count(created as usize, "record", "records")})); return Ok((format!("Take back the import “{}”", name.unwrap_or(target)), rows.into())); }
+        rows.push(json!({"label": "Does", "value": match operation.as_str() { "create" => "Adds every row", "update" => "Changes what is there", _ => "Adds rows, or changes what is there" }})); rows.push(json!({"label": "Size", "value": format!("{} KB", (bytes + 1023) / 1024)}));
+        if let Ok(f) = tokio::fs::File::open(crate::bulk::path(app, id)).await { use tokio::io::AsyncReadExt; let mut b = vec![]; f.take(1200).read_to_end(&mut b).await.map_err(anyhow::Error::from)?; let head = String::from_utf8_lossy(&b).lines().take(4).map(short).collect::<Vec<_>>().join("\n"); if !b.contains(&0) && !b.starts_with(b"PK") { rows.push(json!({"label": "Begins with", "value": head})); } }
+        return Ok((format!("Load “{}” into {into}", name.unwrap_or_else(|| "a file".into())), rows.into()));
     }
     let tool = TOOLS.iter().find(|t| { let p: Vec<&str> = t.path.split('/').skip(1).collect(); t.method == method && p.len() == seg.len() && p.iter().zip(&seg).all(|(a, b)| a.starts_with('{') || a == b) });
     let on = seg.windows(2).find_map(|w| Some((kind(w[0])?, w[1].parse::<Uuid>().ok()?)));

@@ -62,11 +62,14 @@ impl Client {
     }
     pub fn request(&self, m: Method, path: &str) -> reqwest::RequestBuilder { self.http.request(m, format!("{}{path}", self.url)).bearer_auth(&self.token) }
     pub async fn bytes(&self, r: reqwest::RequestBuilder) -> Res<Vec<u8>> {
-        let res = r.send().await.map_err(|e| offline(&self.url, &e))?; let st = res.status(); let b = res.bytes().await.map_err(|e| offline(&self.url, &e))?;
-        if st.is_success() { return Ok(b.to_vec()); }
-        let e = serde_json::from_slice::<Value>(&b).unwrap_or_default()["error"].clone();
+        let res = r.send().await.map_err(|e| offline(&self.url, &e))?; if !res.status().is_success() { return Err(self.refusal(res).await); }
+        res.bytes().await.map(|b| b.to_vec()).map_err(|e| offline(&self.url, &e))
+    }
+    /// What the server had against it, in its own words.
+    pub async fn refusal(&self, res: reqwest::Response) -> Fail {
+        let st = res.status(); let b = res.bytes().await.unwrap_or_default(); let e = serde_json::from_slice::<Value>(&b).unwrap_or_default()["error"].clone();
         let m = match (e["message"].as_str(), e["field"].as_str()) { (Some(m), Some(f)) => format!("{m} ({f})"), (Some(m), None) => m.to_string(), _ if st.is_redirection() => format!("{} redirects elsewhere. Check the address.", self.url), _ => format!("The server answered {st}") };
-        Err(match st { StatusCode::UNAUTHORIZED => Fail::Auth("Your access token was refused. It may have expired or been revoked; run `keystead login` again.".into()), StatusCode::NOT_FOUND => Fail::NotFound(m), _ => Fail::Api(m) })
+        match st { StatusCode::UNAUTHORIZED => Fail::Auth("Your access token was refused. It may have expired or been revoked; run `keystead login` again.".into()), StatusCode::NOT_FOUND => Fail::NotFound(m), _ => Fail::Api(m) }
     }
     pub async fn send(&self, r: reqwest::RequestBuilder) -> Res<Value> { let b = self.bytes(r).await?; if b.is_empty() { return Ok(Value::Null); } serde_json::from_slice(&b).map_err(|_| Fail::Network(format!("{} didn't answer like a Keystead server", self.url))) }
     pub async fn get(&self, path: &str) -> Res<Value> { self.send(self.request(Method::GET, path)).await }

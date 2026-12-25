@@ -4,12 +4,13 @@
 //! the call needs (`keystead_core::agents::needs`) with what the agent may do. [`Who::can`](crate::ctx::Who::can) and row security
 //! narrow what the person may do to what the agent may see. [`check_event`] and the outbox look at what is really being changed or
 //! sent, so a call that turns out to do more than it said is stopped and undone.
+pub mod later;
 mod manage;
 mod preview;
 mod requests;
 pub use requests::run_due;
 
-use crate::{ctx::{App, Ctx, Tx, Who, resolve}, error::{Error, Result}, platform::limits::Client};
+use crate::{wire::once, ctx::{App, Ctx, Tx, Who, resolve}, error::{Error, Result}, platform::limits::Client};
 use axum::{Json, Router, body::{Body, to_bytes}, extract::{Request, State}, http::{HeaderValue, Method, StatusCode, header}, middleware::Next, response::{IntoResponse, Response}};
 use chrono::{DateTime, Utc};
 use keystead_core::{agents::{self as core, Level, Need, Rules, Say, Verdict}, caps::{Access, Module}, tools::{self, Tool}};
@@ -129,7 +130,7 @@ pub fn tools_for(who: &Who) -> Vec<&'static Tool> {
 }
 /// What tells one use of a call from another is in the body; a tool that always sends the same says so here.
 fn sample(t: &Tool) -> Value { match t.name { "create_workflow" => json!({"kind": "workflow"}), "create_automation" => json!({}), "update_workflow_draft" => json!({"draft": {}}), _ => Value::Null } }
-const ALWAYS: &[&str] = &["whoami", "get_agent_request", "list_agent_requests", "withdraw_agent_request"];
+const ALWAYS: &[&str] = &["whoami", "get_agent_request", "list_agent_requests", "withdraw_agent_request", "request_more_access"];
 
 /// The first thing a call needs that the person doesn't have themselves. Only areas where rights are that simple.
 fn beyond(who: &Who, n: &Need) -> Option<&'static str> {
@@ -192,7 +193,9 @@ async fn pass(app: &App, req: Request, next: Next) -> Result<Response> {
     let request = g.approved.as_ref().map(|a| a.request);
     let verdict = async {
         spend(app, &ctx.who, &g).await?;
-        let Some(need) = core::needs(&method, &path, &query, &value) else { return Err(g.no("This isn't something agents can do.".into())) };
+        let Some(mut need) = core::needs(&method, &path, &query, &value) else { return Err(g.no("This isn't something agents can do.".into())) };
+        // Any list asked for as a file is an export.
+        if crate::wire::hints().format != crate::wire::format::Format::Json && path.trim_matches('/') != "context/export" { ctx.may("exports")?; if !need.acts.contains(&"export") { need.acts.push("export"); } }
         if !listed(&g, &method, &path) { return Err(g.no("None of the tools this agent may use does this.".into())); }
         let v = g.rules.judge(&need);
         if let Verdict::No(why) = &v { return Err(if need.never { Error::Agent { code: "person_only", status: 403, message: why.clone() } } else { g.no(why.clone()) }); }
@@ -203,26 +206,38 @@ async fn pass(app: &App, req: Request, next: Next) -> Result<Response> {
         Err(e) => { let (st, _, why, _) = e.parts(); note(app, &ctx.who, done("refused", st, Some(why), request)).await?; return Err(e); }
         Ok(Verdict::Ask(acts)) => acts.into_iter().filter(|a| g.act(a).is_err()).collect(), Ok(_) => vec![],
     };
-    let print = requests::fingerprint(&method, &full, &bytes); let mut request = request;
+    // A call repeated under the same key gets the first answer, but only while the agent may still make that call.
+    let keyed = parts.headers.get("idempotency-key").map(|k| k.to_str().unwrap_or_default().to_string()).filter(|_| !matches!(method.as_str(), "GET" | "OPTIONS"));
+    let (claim, req) = { let req = Request::from_parts(parts, Body::from(bytes.clone())); match keyed { None => (None, req), Some(k) => match once::start(app, k, req).await? { (once::Start::Go(c), r) => (Some(c), r), (once::Start::Replay(r), _) => { note(app, &ctx.who, done("ok", r.status(), Some("The same answer as before".into()), request)).await?; return Ok(*r); } } } };
+    let res = asked_or_done(app, req, next, Call { ctx: &ctx, g: &g, method: &method, path: &path, full: &full, value: &value, bytes: &bytes, is_json, asks, request, started }).await.unwrap_or_else(IntoResponse::into_response);
+    // Asking counts as the answer: the same key leads to the same request, never to a second one.
+    Ok(match claim { Some(c) => once::finish(app, c, res).await, None => res })
+}
+struct Call<'a> { ctx: &'a Ctx, g: &'a Agent, method: &'a str, path: &'a str, full: &'a str, value: &'a Value, bytes: &'a axum::body::Bytes, is_json: bool, asks: Vec<&'static str>, request: Option<Uuid>, started: Instant }
+/// The call is allowed as far as the rules go. Asks first where it has to, and otherwise lets it through.
+async fn asked_or_done(app: &App, req: Request, next: Next, c: Call<'_>) -> Result<Response> {
+    let Call { ctx, g, method, path, full, value, bytes, is_json, asks, request, started } = c; let (mut parts, body) = req.into_parts();
+    let done = |outcome, status, why, request| Note { method, path, outcome, status, why, ms: started.elapsed().as_millis() as i32, request };
+    let print = requests::fingerprint(method, full, bytes); let mut request = request;
     if !asks.is_empty() {
         match requests::granted(app, &ctx.who, &print).await? {
             // A download can't be handed over later, so the yes waits for the agent to call again.
-            Some(r) => { request = Some(r.request); parts.extensions.insert(Gated { ctx: with(&ctx, r), at: Instant::now() }); }
+            Some(r) => { request = Some(r.request); parts.extensions.insert(Gated { ctx: with(ctx, r), at: Instant::now() }); }
             None => {
-                let body = (is_json && !bytes.is_empty()).then(|| String::from_utf8_lossy(&bytes).to_string());
-                let (id, v) = requests::ask(app, &ctx.who, &method, &full, &value, body, &asks, &print, is_json || bytes.is_empty()).await?;
+                let body = (is_json && !bytes.is_empty()).then(|| String::from_utf8_lossy(bytes).to_string());
+                let (id, v) = requests::ask(app, &ctx.who, method, full, value, body, &asks, &print, is_json || bytes.is_empty()).await?;
                 note(app, &ctx.who, done("asked", StatusCode::ACCEPTED, v["approval"]["summary"].as_str().map(Into::into), Some(id))).await?;
                 return Ok((StatusCode::ACCEPTED, Json(v)).into_response());
             }
         }
     }
-    let res = next.run(Request::from_parts(parts, Body::from(bytes.clone()))).await;
+    let res = next.run(Request::from_parts(parts, body)).await;
     if res.status().is_success() { note(app, &ctx.who, done("ok", res.status(), None, request)).await?; return Ok(res); }
     let (p, b) = res.into_parts(); let b = to_bytes(b, 1 << 20).await.unwrap_or_default(); let v: Value = serde_json::from_slice(&b).unwrap_or_default(); let (code, why) = (v["error"]["code"].as_str(), v["error"]["message"].as_str().map(String::from));
     // It turned out to do something that needs a yes. Nothing was kept; now it asks.
     if code == Some("needs_approval") && g.approved.is_none() && request.is_none() && let Some(act) = v["error"]["field"].as_str().and_then(|a| core::ACTS.iter().map(|x| x.0).find(|x| *x == a)) {
-        let body = (is_json && !bytes.is_empty()).then(|| String::from_utf8_lossy(&bytes).to_string());
-        let (id, v) = requests::ask(app, &ctx.who, &method, &full, &value, body, &[act], &print, is_json || bytes.is_empty()).await?;
+        let body = (is_json && !bytes.is_empty()).then(|| String::from_utf8_lossy(bytes).to_string());
+        let (id, v) = requests::ask(app, &ctx.who, method, full, value, body, &[act], &print, is_json || bytes.is_empty()).await?;
         note(app, &ctx.who, done("asked", StatusCode::ACCEPTED, v["approval"]["summary"].as_str().map(Into::into), Some(id))).await?;
         return Ok((StatusCode::ACCEPTED, Json(v)).into_response());
     }

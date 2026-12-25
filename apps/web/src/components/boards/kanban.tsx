@@ -1,5 +1,6 @@
 'use client'
-import { closestCorners, DndContext, DragOverlay, KeyboardSensor, PointerSensor, pointerWithin, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
+import { Lifted } from '@/components/ui/lifted'
+import { closestCorners, DndContext, KeyboardSensor, PointerSensor, pointerWithin, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
 import { ChevronDown, Gauge, Plus } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { bucketsFor, groupKeys, GROUPABLE, isDateLike, moveBucket, newOptionId, NONE, options, type Bucket } from '@/lib/boards/cells'
@@ -35,7 +36,7 @@ export function Kanban({ v, items }: ViewProps) {
         {(col.type === 'status' || col.type === 'dropdown') && can.structure && !shared && <form className="w-52" onSubmit={(e) => { e.preventDefault(); const label = adding.trim(); if (!label) return; setAdding(''); void updateColumn(col.id, { settings: { ...col.settings, options: [...options(col), { id: newOptionId(), label, color: HUES[options(col).length % HUES.length]!, position: options(col).length }] } }) }}><div className="relative"><Plus className="absolute top-2.5 left-2.5 size-4 text-ink-3" /><Input data-action="boards.kanban.new-column" aria-label="New column" placeholder="Add column" value={adding} onChange={(e) => setAdding(e.target.value)} className="border-transparent bg-transparent pl-8" /></div></form>}</div>
       {swim.map((r) => { const closed = shut.has(r.key); return <section key={r.key} data-item={r.key} aria-label={r.label || undefined}>{row && <button data-action="boards.kanban.open-label" aria-expanded={!closed} onClick={() => setShut((s) => { const n = new Set(s); if (!n.delete(r.key)) n.add(r.key); return n })} className="sticky left-0 mt-2 mb-1.5 flex h-8 items-center gap-2 text-sm font-semibold"><ChevronDown className={cn('size-4 transition-transform', closed && '-rotate-90')} /><Pill color={r.color}>{r.label}</Pill><span className="text-xs font-normal text-ink-3">{r.items.length}</span></button>}
         {!closed && <div className="flex items-stretch gap-3">{lanes.map((l) => <Lane key={l.key} lane={l} row={r} items={r.items.filter((i) => groupKeys(col, i).includes(l.key))} fields={fields} cover={cover} color={(i) => colorer?.(i).row} canDrag={editable} onAdd={editable ? (name) => void act.create({ name, group_id: b.groups[0]?.id, cells: { ...(l.value !== null ? { [col.key]: l.value } : {}), ...(row && r.value !== null ? { [row.key]: r.value } : {}) } }) : undefined} />)}</div>}</section> })}
-    </div></div><DragOverlay dropAnimation={null}>{drag && <div className="w-68 rotate-1"><ItemCard item={drag} fields={fields} cover={cover} className="shadow-2" /></div>}</DragOverlay></DndContext>
+    </div></div><Lifted dropAnimation={null}>{drag && <div className="w-68 rotate-1"><ItemCard item={drag} fields={fields} cover={cover} className="shadow-2" /></div>}</Lifted></DndContext>
 }
 function Lane({ lane, row, items, fields, cover, color, canDrag, onAdd }: { lane: Bucket; row: Bucket; items: Item[]; fields: Column[]; cover?: Column; color: (i: Item) => string | undefined; canDrag: boolean; onAdd?: (n: string) => void }) {
   const [max, setMax] = useState(PAGE), drop = useDroppable({ id: `lane|${row.key}|${lane.key}`, data: { lane, row } })

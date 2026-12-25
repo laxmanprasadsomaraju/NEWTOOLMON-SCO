@@ -10,6 +10,14 @@ All three are safe to repeat. Every imported record remembers its id in the old 
 
 ## Before you start
 
+**Hundreds of thousands of rows, or years of history?** *Import → Load a large file*, `keystead import hours.csv --into time_entries`, or `POST /bulk/jobs` take files up to 5 GB, thousands of rows a second, in the background:
+- The first line names the fields, by the names you see in the app or by `--map "Client=company_id"`. People can be given by email, links by name or number. `created_at` and `created_by` are kept, so history keeps its dates and authors.
+- Rows that don't fit come back as a file with the reason beside each: `--rejected fix.csv`. Correct it and load it the same way.
+- `--source oldtool --upsert` with a column `external_id` makes a second load change what is there instead of adding it again.
+- A zip with one file per list (`companies.csv`, `projects.csv`, `time_entries.csv`) goes in with `--into all`, in the order the lists need each other.
+- After a broken connection or a restart it goes on where it stopped, and `keystead import job <id> --undo` takes it back.
+Automations, webhooks and duplicate warnings don't run row by row; duplicates are found afterwards.
+
 - **Invite people first.** Assignees and time entries are matched by email, then by unique name. Anyone not found is left off tasks, with a warning. Their time entries and expenses fail rather than being credited to you; pick a person for them in the People step.
 - **Try a small export**, look at the result, and roll it back: *Undo* in the app or `keystead import rollback <id>`.
 

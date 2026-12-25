@@ -9,7 +9,7 @@ import { Chip, look, says } from './chip'
 import { movable, stretchable } from './use-calendar'
 
 export type Col = { key: string; date: string; user: string; name?: string; head: ReactNode; today: boolean; day?: Day }
-export type NewSpan = { user: string; start?: Date; end?: Date; start_date?: string; end_date?: string }
+export type NewSpan = { user: string; /** Who else is asked: it is a meeting. */ who?: string[]; start?: Date; end?: Date; start_date?: string; end_date?: string }
 export const HOUR = 52, PX = HOUR / 60
 type Live = { id: string; from: number; to: number } | null
 type Props = { /** Where a task that is being dragged would go. */ ghost?: { date: string; min?: number } | null; cols: Col[]; blocks: Block[]; tz: string; tz2?: string | null; now: Date; /** Columns are days of one person, so things can move between them. */ dates: boolean; canCreate: boolean; panel: (b: Block, close: () => void) => ReactNode; onCreate: (s: NewSpan) => void; onMove: (b: Block, start: Date, end: Date) => void; onSpan: (b: Block, how: Drag, by: number) => void }

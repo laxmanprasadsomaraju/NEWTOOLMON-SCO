@@ -1,6 +1,6 @@
 //! The business side: finance documents, time, planning, retainers and reports.
 //! CRUD rules for these resources are dispatched from here; each arm calls the module that owns them.
-pub mod actions; pub mod billing; pub mod calendar; pub mod checks; pub mod convert; pub mod crm; pub mod documents; pub mod expenses; pub mod feeds; pub mod figures; pub mod financials; pub mod holidays; pub mod jobs; pub mod kickoff; pub mod lines; pub mod payments; pub mod people;
+pub mod actions; pub mod billing; pub mod calendar; pub mod checks; pub mod convert; pub mod crm; pub mod documents; pub mod expenses; pub mod feeds; pub mod free; pub mod figures; pub mod financials; pub mod holidays; pub mod jobs; pub mod kickoff; pub mod lines; pub mod payments; pub mod people;
 pub mod planner; pub mod rates; pub mod recur; pub mod recurring; pub mod reminders; pub mod reports; pub mod retainers; pub mod rules; pub mod suggest; pub mod tasks; pub mod time; pub mod timesheets; pub mod util;
 use crate::{ctx::{App, Tx}, error::Result};
 use axum::Router;
@@ -12,7 +12,7 @@ use uuid::Uuid;
 pub fn routes() -> Router<App> {
     Router::new().merge(actions::routes()).merge(convert::routes()).merge(kickoff::routes()).merge(billing::routes()).merge(financials::routes()).merge(time::routes()).merge(timesheets::routes())
         .merge(planner::routes()).merge(people::routes()).merge(retainers::routes()).merge(reports::routes())
-        .merge(calendar::routes()).merge(checks::routes()).merge(feeds::routes()).merge(figures::routes()).merge(holidays::routes()).merge(rules::routes()).merge(suggest::routes()).merge(tasks::routes())
+        .merge(calendar::routes()).merge(checks::routes()).merge(feeds::routes()).merge(free::routes()).merge(figures::routes()).merge(holidays::routes()).merge(rules::routes()).merge(suggest::routes()).merge(tasks::routes())
 }
 
 pub async fn before_write(tx: &mut Tx, r: &Resource, b: &mut Body, old: Option<&Value>) -> Result<()> {

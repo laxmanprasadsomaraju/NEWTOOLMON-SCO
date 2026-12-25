@@ -249,3 +249,23 @@ async fn finding_things_and_seeing_who_is_away() {
     let path = format!("/calendar?from={mon}&to={mon}"); let away = |v: &Value| v["blocks"].as_array().unwrap().iter().filter(|b| b["kind"] == "away").cloned().collect::<Vec<_>>();
     assert!(away(&m.get(&path).await).is_empty()); let v = m.get(&format!("{path}&team_time_off=true")).await; let a = away(&v); assert_eq!(a.len(), 1); assert_eq!(a[0]["title"], "kai"); assert!(!v.to_string().contains("flu") && !v.to_string().to_lowercase().contains("sick"));
 }
+
+#[tokio::test]
+async fn a_time_everybody_can_make() {
+    use chrono::Datelike;
+    let t = boot().await; let (a, b, g) = (t.member("ann", "member", &[]).await, t.member("ben", "member", &[]).await, t.member("gil", "guest", &[]).await); let today = t.today().await; let mon = today + Days::new(7 + 7 - today.weekday().num_days_from_monday() as u64);
+    let ask = |more: &str| format!("/calendar/free?user_ids={}&from={mon}&to={mon}&minutes=60{more}", b.user); let starts = |v: &Value| v["slots"].as_array().unwrap().iter().map(|s| s["start"].as_str().unwrap()[11..16].to_string()).collect::<Vec<_>>();
+    // Nine to six with an hour's break in it: seventeen starts for an hour, on the half hour.
+    let v = a.get(&ask("")).await; assert_eq!(starts(&v).len(), 17, "{v}"); assert_eq!((starts(&v)[0].as_str(), starts(&v)[16].as_str()), ("09:00", "17:00"));
+    // Ben's private calendar, a meeting of Ann's, planned work, blocked hours.
+    let (url, _) = calendar(&cal(&[event("x", "Doctor Moss", at(mon, 9, 0), 60, "CLASS:PRIVATE\r\n"), event("y", "Reminder", at(mon, 10, 0), 60, "TRANSP:TRANSPARENT\r\n")])).await; b.post("/calendar/sources", json!({"address": format!("{url}/cal.ics")})).await;
+    t.post("/r/activities", json!({"kind": "meeting", "subject": "Board", "starts_at": at(mon, 11, 0), "ends_at": at(mon, 12, 0), "attendee_ids": [a.user]})).await; b.post("/r/time_entries", json!({"started_at": at(mon, 13, 0), "ended_at": at(mon, 14, 0), "status": "planned"})).await;
+    t.post("/r/time_blocks", json!({"name": "All hands", "start_date": mon, "end_date": mon, "start_time": "15:00", "end_time": "16:00", "lowers_hours": false})).await;
+    let v = a.get(&ask("")).await; assert_eq!(starts(&v), ["10:00", "12:00", "14:00", "16:00", "16:30", "17:00"], "{v}"); for w in ["Doctor", "Moss", "Board", "hands"] { assert!(!v.to_string().contains(w)); }
+    // Another zone: Ben starts at nine in New York.
+    t.sql(&format!("update users set timezone = 'America/New_York' where id = '{}'", b.user)).await; let v = a.get(&ask("")).await; assert!(starts(&v).iter().all(|s| s.as_str() >= "13:00" && s.as_str() <= "17:00"), "{v}"); t.sql(&format!("update users set timezone = 'UTC' where id = '{}'", b.user)).await;
+    // Half a day off is no offer, and neither is a holiday.
+    t.sql(&format!("insert into time_off (user_id, start_date, end_date, status, half_day) values ('{}', '{mon}', '{mon}', 'approved', true)", b.user)).await; assert!(starts(&a.get(&ask("")).await).is_empty()); let tue = mon + Days::new(1); let day = format!("/calendar/free?from={tue}&to={tue}"); assert!(!starts(&a.get(&day).await).is_empty()); t.post("/r/holidays", json!({"name": "Day", "date": tue})).await; assert!(starts(&a.get(&day).await).is_empty());
+    // Nothing in the past, nobody from outside, and nobody from outside asking.
+    a.fails(Method::GET, &format!("/calendar/free?from={}&to={}", mon - Days::new(60), mon - Days::new(59)), Value::Null, 422).await; a.fails(Method::GET, &format!("/calendar/free?user_ids={}", g.user), Value::Null, 422).await; g.fails(Method::GET, "/calendar/free", Value::Null, 403).await;
+}

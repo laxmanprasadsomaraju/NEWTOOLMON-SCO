@@ -12,6 +12,7 @@ pub mod money;
 pub mod recur;
 pub mod registry;
 pub mod schedule;
+pub mod slots;
 pub mod timesheet;
 pub mod tools;
 pub mod value;

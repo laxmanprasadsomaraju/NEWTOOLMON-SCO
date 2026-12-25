@@ -706,7 +706,7 @@
    },
    {
     "text": "Under Look, set colours, labels, titles and axes.",
-    "at": "reports.builder.tabs"
+    "at": "reports.builder.tabs.look"
    },
    {
     "text": "Save it, for you or for the team.",

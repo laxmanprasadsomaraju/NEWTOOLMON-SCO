@@ -1,11 +1,201 @@
-{"features":[
-{"id": "ui-board-core", "name": "Board state, cells, filters and saved views (web)", "depends_on": ["registry", "filters"], "code": ["apps/web/src/components/boards/actions.ts", "apps/web/src/components/boards/context.tsx", "apps/web/src/components/boards/schema.ts", "apps/web/src/components/boards/view-state.ts", "apps/web/src/components/boards/cell.tsx", "apps/web/src/components/boards/cell-view.tsx", "apps/web/src/components/boards/pickers.tsx", "apps/web/src/components/boards/date-picker.tsx", "apps/web/src/components/boards/option-editor.tsx", "apps/web/src/components/boards/files.tsx", "apps/web/src/components/boards/toolbar.tsx", "apps/web/src/components/boards/filter-builder.tsx", "apps/web/src/components/boards/coloring.ts", "apps/web/src/components/boards/view-tabs.tsx", "apps/web/src/components/boards/board-dialogs.tsx", "apps/web/src/components/boards/board-page.tsx", "apps/web/src/components/boards/view-body.tsx", "apps/web/src/components/boards/view-bits.tsx", "apps/web/src/lib/boards/types.ts", "apps/web/src/lib/boards/dates.ts", "apps/web/src/lib/boards/cells.ts", "apps/web/src/lib/boards/clipboard.ts", "apps/web/src/lib/boards/undo.ts", "apps/web/src/lib/boards/order.ts", "apps/web/src/lib/boards/filters.ts", "apps/web/src/lib/boards/aggregate.ts", "apps/web/src/lib/boards/overlay.ts"], "routes": [], "tables": [], "tests": ["apps/web/src/lib/boards/boards.test.ts"]},
-{"id": "ui-board-table", "name": "Table view (web)", "depends_on": ["ui-board-core"], "code": ["apps/web/src/components/boards/table.tsx", "apps/web/src/components/boards/grid-store.ts", "apps/web/src/components/boards/table-row.tsx", "apps/web/src/components/boards/group-row.tsx", "apps/web/src/components/boards/column-header.tsx", "apps/web/src/components/boards/column-form.tsx", "apps/web/src/components/boards/summary.tsx", "apps/web/src/components/boards/batch.tsx", "apps/web/src/lib/boards/rows.ts", "apps/web/src/lib/boards/formula.ts"], "routes": [], "tables": [], "tests": ["apps/web/src/lib/boards/boards.test.ts"]},
-{"id": "ui-board-views", "name": "Board views (web)", "depends_on": ["ui-board-core"], "code": ["apps/web/src/components/boards/kanban.tsx", "apps/web/src/components/boards/calendar.tsx", "apps/web/src/components/boards/time-axis.tsx", "apps/web/src/components/boards/timeline.tsx", "apps/web/src/components/boards/workload.tsx", "apps/web/src/components/boards/chart-view.tsx", "apps/web/src/components/boards/simple-views.tsx", "apps/web/src/components/boards/map-view.tsx", "apps/web/src/components/boards/mindmap-view.tsx", "apps/web/src/components/boards/activity.tsx", "apps/web/src/lib/boards/workload.ts", "apps/web/src/lib/boards/map.ts", "apps/web/src/lib/boards/mindmap.ts"], "routes": [], "tables": [], "tests": ["apps/web/src/lib/boards/boards.test.ts"]},
-{"id": "ui-gantt", "name": "Gantt, critical path and baselines (web)", "depends_on": ["ui-board-core"], "code": ["apps/web/src/components/boards/gantt.tsx", "apps/web/src/components/boards/time-axis.tsx", "apps/web/src/lib/boards/gantt.ts"], "routes": [], "tables": [], "tests": ["apps/web/src/lib/boards/boards.test.ts"]},
-{"id": "ui-item", "name": "Item panel and item page (web)", "depends_on": ["ui-board-core"], "code": ["apps/web/src/components/boards/item-panel.tsx", "apps/web/src/components/boards/item-page.tsx", "apps/web/src/components/updates.tsx", "apps/web/src/components/editor.tsx"], "routes": [], "tables": [], "tests": ["apps/web/src/lib/boards/boards.test.ts"]},
-{"id": "ui-forms", "name": "Form builder and public form (web)", "depends_on": ["ui-board-core"], "code": ["apps/web/src/components/boards/form-view.tsx", "apps/web/src/components/boards/form-fields.tsx", "apps/web/src/components/boards/public-form.tsx"], "routes": [], "tables": [], "tests": ["apps/web/src/lib/boards/boards.test.ts"]},
-{"id": "ui-sprints", "name": "Sprints and flow reports (web)", "depends_on": ["ui-board-core"], "code": ["apps/web/src/components/boards/sprints.tsx"], "routes": [], "tables": [], "tests": ["apps/web/src/lib/boards/boards.test.ts"]},
-{"id": "ui-board-index", "name": "Boards, my work and trash (web)", "depends_on": ["registry"], "code": ["apps/web/src/components/boards/board-index.tsx", "apps/web/src/components/boards/new-board.tsx", "apps/web/src/components/boards/my-work.tsx", "apps/web/src/components/boards/trash.tsx"], "routes": [], "tables": [], "tests": ["apps/web/src/lib/boards/boards.test.ts"]},
-{"id": "ui-shared-board", "name": "Read-only shared board (web)", "depends_on": ["ui-board-core", "ui-board-table", "ui-board-views", "ui-gantt"], "code": ["apps/web/src/components/boards/shared-board.tsx"], "routes": [], "tables": [], "tests": ["apps/web/src/lib/boards/boards.test.ts"]}
-]}
+{
+  "features": [
+    {
+      "id": "ui-board-core",
+      "name": "Board state, cells, filters and saved views (web)",
+      "depends_on": [
+        "registry",
+        "filters"
+      ],
+      "code": [
+        "apps/web/src/components/boards/actions.ts",
+        "apps/web/src/components/boards/context.tsx",
+        "apps/web/src/components/boards/schema.ts",
+        "apps/web/src/components/boards/view-state.ts",
+        "apps/web/src/components/boards/cell.tsx",
+        "apps/web/src/components/boards/cell-view.tsx",
+        "apps/web/src/components/boards/pickers.tsx",
+        "apps/web/src/components/boards/date-picker.tsx",
+        "apps/web/src/components/boards/option-editor.tsx",
+        "apps/web/src/components/boards/files.tsx",
+        "apps/web/src/components/boards/toolbar.tsx",
+        "apps/web/src/components/boards/filter-builder.tsx",
+        "apps/web/src/components/boards/coloring.ts",
+        "apps/web/src/components/boards/view-tabs.tsx",
+        "apps/web/src/components/boards/board-dialogs.tsx",
+        "apps/web/src/components/boards/board-page.tsx",
+        "apps/web/src/components/boards/view-body.tsx",
+        "apps/web/src/components/boards/view-bits.tsx",
+        "apps/web/src/lib/boards/types.ts",
+        "apps/web/src/lib/boards/dates.ts",
+        "apps/web/src/lib/boards/cells.ts",
+        "apps/web/src/lib/boards/clipboard.ts",
+        "apps/web/src/lib/boards/undo.ts",
+        "apps/web/src/lib/boards/order.ts",
+        "apps/web/src/lib/boards/filters.ts",
+        "apps/web/src/lib/boards/aggregate.ts",
+        "apps/web/src/lib/boards/overlay.ts"
+      ],
+      "routes": [],
+      "tables": [],
+      "tests": [
+        "apps/web/src/lib/boards/boards.test.ts"
+      ]
+    },
+    {
+      "id": "ui-board-table",
+      "name": "Table view (web)",
+      "depends_on": [
+        "ui-board-core"
+      ],
+      "code": [
+        "apps/web/src/components/boards/table.tsx",
+        "apps/web/src/components/boards/grid-store.ts",
+        "apps/web/src/components/boards/table-row.tsx",
+        "apps/web/src/components/boards/group-row.tsx",
+        "apps/web/src/components/boards/column-header.tsx",
+        "apps/web/src/components/boards/column-form.tsx",
+        "apps/web/src/components/boards/summary.tsx",
+        "apps/web/src/components/boards/batch.tsx",
+        "apps/web/src/lib/boards/rows.ts",
+        "apps/web/src/lib/boards/formula.ts",
+        "apps/web/src/components/boards/new-item.tsx"
+      ],
+      "routes": [],
+      "tables": [],
+      "tests": [
+        "apps/web/src/lib/boards/boards.test.ts"
+      ]
+    },
+    {
+      "id": "ui-board-views",
+      "name": "Board views (web)",
+      "depends_on": [
+        "ui-board-core"
+      ],
+      "code": [
+        "apps/web/src/components/boards/kanban.tsx",
+        "apps/web/src/components/boards/calendar.tsx",
+        "apps/web/src/components/boards/time-axis.tsx",
+        "apps/web/src/components/boards/timeline.tsx",
+        "apps/web/src/components/boards/workload.tsx",
+        "apps/web/src/components/boards/chart-view.tsx",
+        "apps/web/src/components/boards/simple-views.tsx",
+        "apps/web/src/components/boards/map-view.tsx",
+        "apps/web/src/components/boards/mindmap-view.tsx",
+        "apps/web/src/components/boards/activity.tsx",
+        "apps/web/src/lib/boards/workload.ts",
+        "apps/web/src/lib/boards/map.ts",
+        "apps/web/src/lib/boards/mindmap.ts"
+      ],
+      "routes": [],
+      "tables": [],
+      "tests": [
+        "apps/web/src/lib/boards/boards.test.ts"
+      ]
+    },
+    {
+      "id": "ui-gantt",
+      "name": "Gantt, critical path and baselines (web)",
+      "depends_on": [
+        "ui-board-core"
+      ],
+      "code": [
+        "apps/web/src/components/boards/gantt.tsx",
+        "apps/web/src/components/boards/time-axis.tsx",
+        "apps/web/src/lib/boards/gantt.ts"
+      ],
+      "routes": [],
+      "tables": [],
+      "tests": [
+        "apps/web/src/lib/boards/boards.test.ts"
+      ]
+    },
+    {
+      "id": "ui-item",
+      "name": "Item panel and item page (web)",
+      "depends_on": [
+        "ui-board-core"
+      ],
+      "code": [
+        "apps/web/src/components/boards/item-panel.tsx",
+        "apps/web/src/components/boards/item-page.tsx",
+        "apps/web/src/components/updates.tsx",
+        "apps/web/src/components/editor.tsx"
+      ],
+      "routes": [],
+      "tables": [],
+      "tests": [
+        "apps/web/src/lib/boards/boards.test.ts"
+      ]
+    },
+    {
+      "id": "ui-forms",
+      "name": "Form builder and public form (web)",
+      "depends_on": [
+        "ui-board-core"
+      ],
+      "code": [
+        "apps/web/src/components/boards/form-view.tsx",
+        "apps/web/src/components/boards/form-fields.tsx",
+        "apps/web/src/components/boards/public-form.tsx"
+      ],
+      "routes": [],
+      "tables": [],
+      "tests": [
+        "apps/web/src/lib/boards/boards.test.ts"
+      ]
+    },
+    {
+      "id": "ui-sprints",
+      "name": "Sprints and flow reports (web)",
+      "depends_on": [
+        "ui-board-core"
+      ],
+      "code": [
+        "apps/web/src/components/boards/sprints.tsx"
+      ],
+      "routes": [],
+      "tables": [],
+      "tests": [
+        "apps/web/src/lib/boards/boards.test.ts"
+      ]
+    },
+    {
+      "id": "ui-board-index",
+      "name": "Boards, my work and trash (web)",
+      "depends_on": [
+        "registry"
+      ],
+      "code": [
+        "apps/web/src/components/boards/board-index.tsx",
+        "apps/web/src/components/boards/new-board.tsx",
+        "apps/web/src/components/boards/my-work.tsx",
+        "apps/web/src/components/boards/trash.tsx"
+      ],
+      "routes": [],
+      "tables": [],
+      "tests": [
+        "apps/web/src/lib/boards/boards.test.ts"
+      ]
+    },
+    {
+      "id": "ui-shared-board",
+      "name": "Read-only shared board (web)",
+      "depends_on": [
+        "ui-board-core",
+        "ui-board-table",
+        "ui-board-views",
+        "ui-gantt"
+      ],
+      "code": [
+        "apps/web/src/components/boards/shared-board.tsx"
+      ],
+      "routes": [],
+      "tables": [],
+      "tests": [
+        "apps/web/src/lib/boards/boards.test.ts"
+      ]
+    }
+  ]
+}

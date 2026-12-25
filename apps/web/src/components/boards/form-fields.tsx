@@ -11,7 +11,7 @@ import { Button, Checkbox, Input, Select, Textarea } from '@/components/ui'
 export type PublicColumn = Pick<Column, 'key' | 'name' | 'type' | 'settings'> & { required?: boolean }
 export type PublicForm = { title: string; description: string | null; org_name?: string; settings: { fields?: { column: string; label?: string; help?: string; required?: boolean }[]; button?: string; success_message?: string; accent?: string; redirect_url?: string }; columns: PublicColumn[] }
 /** Column types a stranger can answer. People, tags and linked records would expose the workspace. */
-const ASKABLE = new Set<ColumnType>(['text', 'long_text', 'number', 'progress', 'rating', 'status', 'dropdown', 'checkbox', 'date', 'timeline', 'week', 'hour', 'email', 'phone', 'link', 'country', 'color', 'timezone', 'location'])
+export const ASKABLE = new Set<ColumnType>(['text', 'long_text', 'number', 'progress', 'rating', 'status', 'dropdown', 'checkbox', 'date', 'timeline', 'week', 'hour', 'email', 'phone', 'link', 'country', 'color', 'timezone', 'location'])
 export const askable = (c: Pick<Column, 'type'>) => ASKABLE.has(c.type) && isEditable(c as Column)
 export type Question = { key: string; label: string; help?: string; required: boolean; col?: PublicColumn }
 /** Questions in order. The item's name is always asked, first unless placed. */
@@ -21,7 +21,7 @@ export function questionsOf(f: Pick<PublicForm, 'settings' | 'columns'>): Questi
 }
 const HTML: Partial<Record<ColumnType, string>> = { email: 'email', phone: 'tel', date: 'date', hour: 'time', color: 'color' }
 type P = { id: string; 'aria-invalid': boolean; 'aria-describedby'?: string }
-function Answer({ q, p, value, set, bad, text = '' }: { q: Question; text?: string; p: P; value: unknown; set: (v: unknown) => void; bad: (b: boolean) => void }): ReactNode {
+export function Answer({ q, p, value, set, bad, text = '' }: { q: Question; text?: string; p: P; value: unknown; set: (v: unknown) => void; bad: (b: boolean) => void }): ReactNode {
   const c = q.col as Column | undefined, [t, setT] = useState(text), type = (v: string) => { setT(v); if (!v.trim()) { bad(false); return set(undefined) } const r = parseCell(c!, v, NO_NAMES); bad(!r.ok); set(r.ok ? r.value ?? undefined : undefined) }, range = (value as { start?: string; end?: string } | undefined) ?? {}
   if (!c) return <Input data-action="boards.form-fields.value" {...p} className="h-10" value={String(value ?? '')} onChange={(e) => set(e.target.value)} />
   switch (c.type) {

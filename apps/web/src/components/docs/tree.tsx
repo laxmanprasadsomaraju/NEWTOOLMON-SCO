@@ -1,5 +1,6 @@
 'use client'
-import { DndContext, DragOverlay, PointerSensor, pointerWithin, useDraggable, useDroppable, useSensor, useSensors, type DragMoveEvent } from '@dnd-kit/core'
+import { Lifted } from '@/components/ui/lifted'
+import { DndContext, PointerSensor, pointerWithin, useDraggable, useDroppable, useSensor, useSensors, type DragMoveEvent } from '@dnd-kit/core'
 import { ChevronRight, FileText, FolderInput, Lock, MoreHorizontal, Plus, Trash2 } from 'lucide-react'
 import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
@@ -28,7 +29,7 @@ export function DocTree() {
     <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">{q.error ? <ErrorState error={q.error} retry={() => q.refetch()} /> : q.isPending ? <div className="grid gap-2 p-1">{Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-6" />)}</div> : !rows.length ? hits ? <p className="px-2 py-3 text-sm text-ink-3">No page is called that.</p> : <Empty className="py-8" title="No pages yet" body="Write down how things work, once." action={can && <Button data-action="docs.tree.doc.new-page" variant="primary" onClick={() => setAdd(true)}>New page</Button>} /> :
       <DndContext sensors={sensors} collisionDetection={pointerWithin} onDragStart={(e) => setDrag(String(e.active.id))} onDragMove={hover} onDragCancel={() => { setDrag(null); setOver(null) }} onDragEnd={() => { if (drag && over) { const to = dropTarget(docs, drag, over.id, over.where); if (to) place(drag, to) } setDrag(null); setOver(null) }}>
         <ul>{rows.map((n) => <TreeRow key={n.row.id} n={n} on={n.row.id === id} open={open.has(n.row.id)} toggle={() => toggle(n.row.id)} can={can && !hits} over={over?.id === n.row.id ? over.where : null} dragging={drag === n.row.id} onAdd={() => { setOpen((s) => new Set(s).add(n.row.id)); make.create({ parent_id: n.row.id }) }} onMove={() => setMove(n.row)} onDelete={() => setGone(n.row)} />)}</ul>
-        <DragOverlay dropAnimation={null}>{drag && <div className="w-fit rounded-md border border-line bg-raised px-2 py-1 text-sm shadow-2">{by.get(drag)?.title || 'Untitled'}</div>}</DragOverlay></DndContext>}</div>
+        <Lifted dropAnimation={null}>{drag && <div className="w-fit rounded-md border border-line bg-raised px-2 py-1 text-sm shadow-2">{by.get(drag)?.title || 'Untitled'}</div>}</Lifted></DndContext>}</div>
     <NewDocDialog open={add} onOpenChange={setAdd} /><MoveDialog doc={move} docs={docs} onClose={() => setMove(null)} onMove={place} />
     <Confirm data-action="docs.tree.delete" open={!!gone} onOpenChange={(v) => !v && setGone(null)} title={`Delete “${gone?.title || 'Untitled'}”?`} body={docs.some((d) => d.parent_id === gone?.id) ? 'The pages inside it move to the top level. You can restore it from the trash.' : 'You can restore it from the trash.'} action="Delete page" loading={del.isPending} onConfirm={() => gone && del.mutate(gone.id, { onSuccess: () => { if (gone.id === id) router.push('/docs'); setGone(null) } })} /></nav>
 }

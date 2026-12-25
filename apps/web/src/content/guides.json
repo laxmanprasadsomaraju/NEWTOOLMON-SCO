@@ -16,13 +16,18 @@
     "at": "shell.new"
    },
    {
+    "text": "Pages you open become tabs up here. This button puts a second page beside the first; Shift and click does it for any link.",
+    "at": "shell.beside.add"
+   },
+   {
     "text": "Choose which blocks you see.",
     "at": "home.customise"
    }
   ],
   "cases": [
    "first-day",
-   "daily-work"
+   "daily-work",
+   "one-page"
   ]
  },
  "/inbox": {
@@ -89,6 +94,10 @@
   "what": "One set of items, seen in as many ways as you need. Changes show for everyone at once.",
   "steps": [
    {
+    "text": "Add something. It opens at once, ready for its name; the arrow adds a group or a file of items.",
+    "at": "boards.new-item"
+   },
+   {
     "text": "Switch between views: table, kanban, calendar, Gantt and more. The plus adds one.",
     "at": "boards.view-tabs.open-name"
    },
@@ -101,7 +110,7 @@
     "at": "boards.toolbar.group"
    },
    {
-    "text": "Hide columns you don't need.",
+    "text": "Hide columns you don't need. A column's own menu keeps it in view, folds it, or sets what new items start with.",
     "at": "boards.toolbar.columns"
    },
    {

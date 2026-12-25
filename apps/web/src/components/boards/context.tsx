@@ -1,5 +1,6 @@
 'use client'
 /** One board's schema, people and permissions, shared by every view, the item panel and the public renderer. */
+import { usePlace } from '@/lib/panes'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { createContext, useCallback, useContext, useMemo, type ReactNode } from 'react'
 import { api, type Filter } from '@/lib/api'
@@ -36,13 +37,13 @@ export function useNames(): { names: Names; people: Map<string, PersonInfo> } {
   }, [members, teams, tags, labels, me])
 }
 export function BoardProvider({ id, openItem, children, fallback }: { id: string; openItem: (id: string | null) => void; children: ReactNode; fallback?: ReactNode }) {
-  const meta = useBoardMeta(id), act = useActions(id), { names, people } = useNames(), org = useMe().data?.org, d = meta.data
+  const place = usePlace(), meta = useBoardMeta(id), act = useActions(id), { names, people } = useNames(), org = useMe().data?.org, d = meta.data
   const value = useMemo((): BoardCtx | null => {
     if (!d) return null
     const can = d.can ?? { structure: d.access === 'owner' || (d.access === 'editor' && d.board.permissions === 'edit'), items: d.access !== 'viewer' && d.board.permissions !== 'view', manage: d.access === 'owner' }
     return { boardId: id, board: { ...d.board, settings: d.board.settings ?? {} }, groups: byPos(d.groups), columns: sortColumns(d.columns, 'item'), subColumns: sortColumns(d.columns, 'subitem'), views: byPos(d.views), members: d.members ?? [], access: d.access, can, names, people, me: names.me, weekStart: org?.week_start ?? 1, workdays: org?.workdays ?? [1, 2, 3, 4, 5], hoursPerDay: Number(org?.hours_per_day ?? 8), act, openItem, shared: false }
   }, [d, id, names, people, org, act, openItem])
-  if (meta.error && !d) { const item = new URLSearchParams(location.search).get('item'); return <NoAccess error={meta.error} kind={item ? 'item' : 'board'} id={item ?? id} retry={() => meta.refetch()} /> }
+  if (meta.error && !d) { const item = new URL(place.href()).searchParams.get('item'); return <NoAccess error={meta.error} kind={item ? 'item' : 'board'} id={item ?? id} retry={() => meta.refetch()} /> }
   if (!value) return <>{fallback ?? <div className="grid gap-2 p-6"><Skeleton className="h-7 w-60" /><Skeleton className="h-8" /><Skeleton className="h-[50vh]" /></div>}</>
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }

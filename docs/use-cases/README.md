@@ -6,6 +6,7 @@ Whole jobs, step by step. Every picture is taken by `apps/web/e2e/use-cases.cjs`
 
 - [Set up your organisation on day one](first-day.md): The basics are right, your team is invited and everyone sees what they should.
 - [Get through your day](daily-work.md): You see what is due, answer what waits for you, and finish work without looking for it.
+- [Keep everything you need on one page](one-page.md): Pages stay open as tabs or side by side, so you never lose your place.
 - [Give people exactly the access their job needs](access.md): A bundle for each job, so a consultant sees their own projects and a bookkeeper sees the money.
 - [Let an AI assistant or a script work with your data](connect-agents.md): Your assistant, the command line and your own scripts work as you, with your access and no more.
 - [Sign in without a password](passkey.md): Your fingerprint, face or security key opens your account, and a stolen password does not.

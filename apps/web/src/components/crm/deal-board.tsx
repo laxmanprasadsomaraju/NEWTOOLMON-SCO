@@ -1,5 +1,6 @@
 'use client'
-import { closestCorners, DndContext, DragOverlay, KeyboardSensor, PointerSensor, useDroppable, useSensor, useSensors, type DragEndEvent, type DragOverEvent } from '@dnd-kit/core'
+import { Lifted } from '@/components/ui/lifted'
+import { closestCorners, DndContext, KeyboardSensor, PointerSensor, useDroppable, useSensor, useSensors, type DragEndEvent, type DragOverEvent } from '@dnd-kit/core'
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { MoreHorizontal, Plus } from 'lucide-react'
@@ -45,5 +46,5 @@ export function DealBoard({ deals, stages, onOpen, onAdd, onClose, canWrite }: {
   return <DndContext sensors={sensors} collisionDetection={closestCorners} onDragStart={(e) => setDrag({ id: String(e.active.id), cols })} onDragOver={over} onDragEnd={end} onDragCancel={() => setDrag(null)}>
     <div className="flex h-full gap-2.5 overflow-x-auto px-4 pb-4 sm:px-6">{stages.map((s) => { const sum = stageSummary(deals, s), ids = view[s.id] ?? []; return <Column key={s.id} stage={s} ids={ids} header={<header className="px-3 pt-2.5 pb-2"><div className="flex min-h-6 items-center gap-2"><span aria-hidden className="size-2.5 rounded-full" style={{ background: s.color ?? 'var(--ink-3)' }} /><h2 className="truncate text-sm">{s.name}</h2><span className="text-xs text-ink-3">{sum.count}</span>{canWrite && s.kind === 'open' && <IconButton data-action="crm.deal-board.add-deal-to" data-value={s.id} label={`Add deal to ${s.name}`} icon={Plus} className="ml-auto size-6" onClick={() => onAdd(s.id)} />}</div><p className="text-xs text-ink-2" title={money(sum.sum, base)}><b className="font-semibold text-ink">{compactMoney(sum.sum, base)}</b>{s.kind === 'open' && ` · ${compactMoney(sum.weighted, base)} weighted`}</p></header>}>
       {ids.map((id) => { const d = byId.get(id); return d && <Sortable key={id} deal={d} stage={s} stages={stages} base={base} onOpen={onOpen} canWrite={canWrite} onMove={(x, t) => commit(x, t, top(t.id))} /> })}{!ids.length && <li className="px-2 py-6 text-center text-xs text-ink-3">{canWrite ? 'Drop a deal here' : 'No deals'}</li>}</Column> })}</div>
-    <DragOverlay dropAnimation={null}>{active && <Card deal={active} base={base} overlay />}</DragOverlay></DndContext>
+    <Lifted dropAnimation={null}>{active && <Card deal={active} base={base} overlay />}</Lifted></DndContext>
 }

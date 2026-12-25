@@ -1,5 +1,6 @@
 'use client'
 import { Check, X } from 'lucide-react'
+import Link from 'next/link'
 import { type Row } from '@/lib/api'
 import { useApprovals } from '@/lib/approvals'
 import { useList, useMe } from '@/lib/data'
@@ -9,6 +10,7 @@ import { Icon } from '@/components/icon'
 import { useBoards } from '@/components/shell'
 import { IconButton, StatusPill, UserAvatar } from '@/components/ui'
 import { RowLink, Rows, Section } from './section'
+import { useFinance } from '@/components/business'
 import { useChase } from '@/components/finance/chase'
 import { useReady } from '@/components/finance/ready'
 import type { Note } from '@/components/inbox/types'
@@ -40,9 +42,10 @@ export function ReadyToInvoice() {
   const q = useReady(), v = q.data, rows = v?.projects ?? []; if (v ? !rows.length : !q.error) return null
   return <Section title="Ready to invoice" href="/ready-to-invoice" end={v?.money && <span className="text-xs text-ink-2">{compactMoney(v.totals.amount, v.currency)}</span>}><Rows q={{ ...q, data: rows.slice(0, 5) }} empty="Nothing to invoice." count={3}>{(r) => <li key={r.project_id}><RowLink href="/ready-to-invoice"><span className="min-w-0 flex-1 truncate font-medium">{r.name}</span>{r.blocked.length > 0 && <span className="shrink-0 text-xs text-warn">{r.blocked.length} in the way</span>}<span className="shrink-0">{!r.ready.any ? '–' : v!.money ? money(r.ready.amount, r.currency) : hm(r.ready.minutes)}</span></RowLink></li>}</Rows></Section>
 }
+function ExpectedLink() { return useFinance().see ? <Link data-action="home.lists.expected" href="/reports/expected" className="text-xs text-ink-2 hover:underline">Expected margins</Link> : null }
 export function AtRisk() {
   const q = useList('projects', { filter: isWarn, sort: 'due_date', limit: 6 })
-  return <Section title="Projects to watch" href="/projects"><Rows q={{ ...q, data: q.data?.data }} empty="Every running project is on track." count={3}>{(r) => <li key={r.id}><RowLink href={`/projects/${r.id}`}><span className="min-w-0 flex-1 truncate font-medium">{r.name}</span><span className="text-xs text-ink-3">{shortDate(r.due_date)}</span><StatusPill status={r.health} /></RowLink></li>}</Rows></Section>
+  return <Section title="Projects to watch" href="/projects" end={<ExpectedLink />}><Rows q={{ ...q, data: q.data?.data }} empty="Every running project is on track." count={3}>{(r) => <li key={r.id}><RowLink href={`/projects/${r.id}`}><span className="min-w-0 flex-1 truncate font-medium">{r.name}</span><span className="text-xs text-ink-3">{shortDate(r.due_date)}</span><StatusPill status={r.health} /></RowLink></li>}</Rows></Section>
 }
 /** The projects someone runs, was put on, or has open work in, with what they are there for. */
 export function MyProjects() {

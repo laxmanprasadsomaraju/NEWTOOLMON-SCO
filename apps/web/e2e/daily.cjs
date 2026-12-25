@@ -54,4 +54,9 @@ step('leave: a manager changes one person and goes back to the rule', 'manager',
   await p.goto(`${d.url}/time-off?tab=leave`); const row = p.locator('tr[data-item]').filter({ hasText: 'Priya Nair' }).first(); await act(row, 'time.leave.change-person').click(); await p.getByRole('dialog').getByLabel(/Days this year/).fill('31'); await act(p, 'records.save-changes').click(); await row.getByText('31 *').waitFor()
   await act(row, 'time.leave.reset-person').click(); await p.getByRole('alertdialog').or(p.getByRole('dialog')).getByRole('button', { name: 'Remove' }).click(); await row.getByText('31 *').waitFor({ state: 'detached' })
 })
+step('expected at completion: figures say how they are made and open', 'owner', async (p) => {
+  await p.goto(`${d.url}/projects/${d.ids.project}?tab=budget`); const f = p.locator('li[data-item="cost_ahead"]'); await f.waitFor(); await f.getByText('cost rate').waitFor(); const v = await api(p, 'GET', `/projects/${d.ids.project}/expected`), n = Number(v.figures.find((x) => x.key === 'cost_ahead').value); is(n > 0, 'the bookings cost nothing')
+  await act(f, 'projects.expected.open').click(); await p.getByText('Booking').first().waitFor(); await p.keyboard.press('Escape'); await phone(p, () => fits(p)); await p.goto(`${d.url}/reports/expected`); await p.getByText('Expected margin').first().waitFor()
+})
+step('expected at completion: hours only without rights to money', 'member', async (p) => { await p.goto(`${d.url}/projects/${d.ids.project}?tab=budget`); await p.locator('li[data-item="hours_end"]').waitFor(); is(!(await p.locator('li[data-item="cost_ahead"]').count()), 'a member sees costs') })
 run()

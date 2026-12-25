@@ -171,6 +171,32 @@ async fn what_to_send_and_what_to_chase() {
 }
 async fn keystead_server_count(tx: &mut keystead_server::ctx::Tx, q: &str) -> i32 { sqlx::query_scalar(q).fetch_one(&mut *tx.c).await.unwrap() }
 
+#[tokio::test]
+async fn what_a_project_will_come_to() {
+    let t = boot().await; let today = t.today().await; let mon = today + Days::new(7 - u64::from(today.weekday().num_days_from_monday())); let mia = t.member("mia", "member", &[]).await; price(&t, &mia, 90, 40).await; let (p, co) = site(&t, "time_materials", json!({"budget_hours": 50, "budget_amount": 4000})).await; let path = format!("/projects/{}/expected", id(&p));
+    let fig = |v: &Value, k: &str| list(&v["figures"]).iter().find(|f| f["key"] == k).cloned().unwrap_or(Value::Null); let v = t.get(&path).await; num!(fig(&v, "margin_end")["value"], 0); assert_eq!(list(&v["notes"]).len(), 1);
+    mia.post("/r/time_entries", json!({"date": today - Days::new(8), "minutes": 600, "project_id": p["id"]})).await;
+    // Six hours a day for a week, less a holiday and half a day off; eight are planned on Thursday, two more than booked.
+    let book = |x: Value| { let t = &t; async move { t.post("/r/bookings", x).await } }; book(json!({"user_id": mia.user, "project_id": p["id"], "start_date": mon, "end_date": plus(mon, 4), "hours_per_day": 6})).await; t.post("/r/holidays", json!({"name": "Fair", "date": plus(mon, 1)})).await;
+    t.sql(&format!("insert into time_off (user_id, start_date, end_date, half_day, status) values ('{}', '{2}', '{2}', true, 'approved'); insert into time_entries (user_id, project_id, date, minutes, status, billable) values ('{0}', '{1}', '{3}', 480, 'planned', true)", mia.user, id(&p), plus(mon, 2), plus(mon, 3))).await;
+    book(json!({"user_id": mia.user, "project_id": p["id"], "start_date": plus(mon, 7), "end_date": plus(mon, 7), "hours_per_day": 5, "tentative": true})).await;
+    // An order of 500 of which 200 has been billed.
+    let s = t.company("Printer").await; let po = t.doc("purchase_order", &s, &[("Paper", 1.0, 500.0, 0.0)]).await; t.patch(&format!("/r/documents/{}", id(&po)), json!({"project_id": p["id"]})).await; t.act(&po, "send", json!({"silent": true})).await;
+    let bill = t.doc("bill", &s, &[("Paper", 1.0, 200.0, 0.0)]).await; t.patch(&format!("/r/documents/{}", id(&bill)), json!({"project_id": p["id"]})).await; t.act(&bill, "mark-received", json!({})).await; t.sql(&format!("update documents set source_id = '{}' where id = '{}'", id(&po), id(&bill))).await;
+    let v = t.get(&path).await; let want = [("hours_end", 33.0), ("budget", 4000.0), ("cost", 600.0), ("cost_ahead", 1220.0), ("cost_end", 1820.0), ("revenue_end", 2970.0), ("margin_end", 1150.0), ("margin_end_pct", 38.72)];
+    for (k, n) in want { let f = fig(&v, k); assert!((biz::n(&f["value"]) - n).abs() < 1e-9, "{k}: {f}"); assert!(f["formula"].as_str().unwrap().len() > 15);
+        if !list(&f["parts"]).is_empty() { let s: f64 = list(&f["parts"]).iter().map(|x| biz::n(&x["value"]) * if x["minus"] == true { -1.0 } else { 1.0 }).sum(); assert!((s - n).abs() < 1e-9, "{k}: the parts don't add up: {f}"); }
+        if let Some(d) = f["drill"].as_object() { let r = t.post("/reports/expected/drill", json!({"report": {"project_id": d["project_id"]}, "column": d["column"], "path": d["path"], "limit": 100})).await; assert!((biz::n(&r["value"]) - n).abs() < 0.005, "{k} opens to {}", r["value"]); assert!(!list(&r["rows"]).is_empty()); } }
+    num!(v["tentative"]["hours"], 5); num!(v["tentative"]["cost"], 200); let r = t.get("/reports/expected").await; let row = list(&r["rows"]).iter().find(|r| r["id"] == p["id"]).unwrap().clone(); num!(row["margin_end"], 1150); num!(row["hours_ahead"], 23);
+    // A fixed price brings in the rest of it, whatever the hours.
+    let fixed = t.post("/r/projects", json!({"name": "Brand", "company_id": co["id"], "billing": "fixed", "budget_amount": "999.99"})).await; book(json!({"user_id": mia.user, "project_id": fixed["id"], "start_date": plus(mon, 14), "end_date": plus(mon, 14), "hours_per_day": 1})).await;
+    let v = t.get(&format!("/projects/{}/expected", id(&fixed))).await; num!(fig(&v, "revenue_end")["value"], 999.99); num!(fig(&v, "margin_end")["value"], 959.99);
+    // Who runs the project without rights to money, and everybody else who may see it, gets hours and nothing to work a rate out from.
+    let pm = t.member("pam", "member", &[]).await; t.patch(&format!("/r/projects/{}", id(&p)), json!({"manager_id": pm.user})).await; let (boss, fin, guest) = (t.member("bo", "manager", &[]).await, t.member("fin", "member", &["finance:read"]).await, t.member("gus", "guest", &[]).await); let ana = portal(&t, &co).await;
+    for w in [&pm, &mia] { let v = w.get(&path).await; assert_eq!(list(&v["figures"]).iter().map(|f| f["key"].as_str().unwrap()).collect::<Vec<_>>(), ["hours_end"]); let s = v.to_string(); for x in ["cost", "margin", "revenue", "1220", "4000", "EUR"] { assert!(!s.contains(x), "{x}: {s}"); } w.fails(Method::GET, "/reports/expected", Value::Null, 403).await; w.fails(Method::POST, "/reports/expected/drill", json!({"column": "cost_ahead"}), 403).await; }
+    for w in [&boss, &fin] { num!(fig(&w.get(&path).await, "margin_end")["value"], 1150); } for w in [&guest, &ana] { w.fails(Method::GET, &path, Value::Null, 403).await; w.fails(Method::GET, "/reports/expected", Value::Null, 403).await; }
+}
+
 /// Somebody at the client, with their own sign-in to the portal, allowed to see its invoices.
 async fn portal(t: &T, company: &Value) -> T {
     let inv = t.post(&format!("/companies/{}/portal/people", id(company)), json!({"email": "ana@globex.test", "finance": true})).await; let token = inv["url"].as_str().unwrap().rsplit('/').next().unwrap().to_string();

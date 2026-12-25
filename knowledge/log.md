@@ -246,3 +246,5 @@ Ready to invoice and the draft use the same lines and rates, so they come to the
 Finance writes the promised day on the document and what was said as a comment, so both show wherever the invoice does, and automations can wait for the day. Neither is in the client's copy. The page prepares a reminder and never sends one.
 ## [2026-12-25] leave | Balances are worked out, never stored
 Allowance, taken, booked and left come from the rules, the working hours and the approved time off each time, so changing any of them is right at once. Rules start with a year, so past years keep theirs. Two requests of one person wait for each other before they are checked.
+## [2026-12-25] projects | What is expected comes from bookings, not from a guess
+Cost and revenue at completion add the work that is booked or planned to what happened, at the rates logged time would get: both use the SQL function `work_rates`. Each booking, entry and order is one row of `project_ahead`, so every figure opens to the records it is made of. Tentative bookings are shown apart and never added.

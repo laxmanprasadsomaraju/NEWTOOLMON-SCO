@@ -75,6 +75,16 @@ pub async fn search_h(ctx: Ctx, Query(q): Query<SearchQ>) -> Result<Json<Value>>
 
 /// The date an item is due, unless its column is hidden from the caller.
 fn due(b: &Board, r: &Row, sub: bool) -> Option<NaiveDate> { b.dates(sub).and_then(|(s, e)| { let v = r.cell(&e.unwrap_or(s).key); if !s.visible { return None; } (if s.ty == T::Timeline { &v["end"] } else { &v["date"] }).as_str().and_then(parse_date).or_else(|| r.cell(&s.key)["date"].as_str().and_then(parse_date)) }) }
+/// Moves the date an item is due. A clock time in the cell stays, and a start after the new date comes along.
+pub async fn set_due(tx: &mut Tx, id: Uuid, to: NaiveDate) -> Result<Value> {
+    let b = super::items::board_for(tx, id).await?; let row = Row::find(tx, id, false).await?; let sub = row.parent_id.is_some();
+    let Some((s, e)) = b.dates(sub).filter(|(s, e)| s.visible && e.is_none_or(|e| e.visible)) else { return crate::error::field("date", format!("{} has no date column to change", b.name)) };
+    let day = |v: &Value| v.as_str().and_then(parse_date); let moved = |c: &Value| { let mut v = c.as_object().cloned().unwrap_or_default(); v.insert("date".into(), json!(to)); Value::Object(v) }; let mut cells = Map::new(); let at = row.cell(&s.key);
+    if s.ty == T::Timeline { let mut v = at.as_object().cloned().unwrap_or_default(); v.insert("start".into(), json!(day(&at["start"]).filter(|d| *d <= to).unwrap_or(to))); v.insert("end".into(), json!(to)); cells.insert(s.key.clone(), Value::Object(v)); }
+    else if let Some(e) = e { cells.insert(e.key.clone(), moved(row.cell(&e.key))); if day(&at["date"]).is_some_and(|d| d > to) { cells.insert(s.key.clone(), moved(at)); } }
+    else { cells.insert(s.key.clone(), moved(at)); }
+    super::items::update(tx, id, json!({"cells": cells})).await
+}
 /// Unfinished items among `ids` or on `on_boards`, with their dates: {type, id, title, due, url}.
 pub async fn open_items(tx: &mut Tx, ids: &[Uuid], on_boards: &[Uuid]) -> Result<Vec<Value>> {
     let boards = open_boards(tx).await?; let bids: Vec<Uuid> = boards.keys().copied().collect();
@@ -106,7 +116,7 @@ pub async fn my_work(tx: &mut Tx) -> Result<Value> {
         let b = &boards[&bid]; compute::compute(tx, b, &mut items, None, &clock, super::lookup::DEPTH).await?; compute::counts(tx, &mut items, b).await?;
         for i in &items {
             let sub = i.sub(); let when = due(b, &i.row, sub);
-            let st = b.status(sub, None); let mut v = i.json(b); v["board_name"] = b.name.clone().into(); v["date"] = json!(when);
+            let st = b.status(sub, None); let mut v = i.json(b); v["board_name"] = b.name.clone().into(); v["date"] = json!(when); v["can_set_date"] = json!(b.need_items().is_ok() && b.dates(sub).is_some_and(|(s, _)| s.visible));
             v["status"] = st.map_or(Value::Null, |c| json!({"column": c.key, "option": i.row.cell(&c.key)})); v["columns"] = st.iter().map(|c| json!({"id": c.id, "key": c.key, "name": c.name, "type": "status", "settings": c.settings})).collect();
             found.push((when, i.row.name.to_lowercase(), v));
         }
@@ -115,6 +125,22 @@ pub async fn my_work(tx: &mut Tx) -> Result<Value> {
     let mut out: Map<String, Value> = ["overdue", "today", "this_week", "next_week", "later", "no_date"].iter().map(|k| (k.to_string(), json!([]))).collect(); let total = found.len();
     for (d, _, v) in found { let k = match d { None => "no_date", Some(d) if d < today => "overdue", Some(d) if d == today => "today", Some(d) if d < next => "this_week", Some(d) if d < after => "next_week", _ => "later" }; if let Some(l) = out.get_mut(k).and_then(Value::as_array_mut) { l.push(v); } }
     Ok(json!({"buckets": out, "total": total}))
+}
+
+/// Open items on boards the caller can see that these people are on, with a date in the period: {id, name, board_id, board_name, users, start, time, end, end_time, timeline}.
+pub async fn dated(tx: &mut Tx, users: &[Uuid], from: NaiveDate, to: NaiveDate) -> Result<Vec<Value>> {
+    let boards = open_boards(tx).await?; let teams: Vec<(Uuid, Uuid)> = sqlx::query_as("select m.team_id, m.user_id from team_members m join teams t on t.id = m.team_id and t.deleted_at is null where m.user_id = any($1)").bind(users).fetch_all(&mut *tx.c).await?;
+    let mut who: Vec<Uuid> = users.to_vec(); who.extend(teams.iter().map(|t| t.0)); who.sort(); who.dedup();
+    let mut keys: Vec<&str> = boards.values().flat_map(|b| b.cols.iter()).filter(|c| c.visible && c.ty == T::People).map(|c| c.key.as_str()).collect(); keys.sort(); keys.dedup();
+    let probes: Vec<Value> = keys.iter().flat_map(|k| who.iter().map(move |i| json!({*k: [{"id": i}]}))).collect(); let bids: Vec<Uuid> = boards.keys().copied().collect();
+    let rows: Vec<Row> = sqlx::query_as(&format!("select {ROW} from items t left join groups g on g.id = t.group_id where t.cells @> any($1) and t.board_id = any($2) and t.deleted_at is null and t.archived_at is null")).bind(&probes).bind(&bids).fetch_all(&mut *tx.c).await?;
+    Ok(rows.iter().filter_map(|r| {
+        let b = &boards[&r.board_id]; let sub = r.parent_id.is_some(); if b.is_done(r) { return None; } let (s, e) = b.dates(sub)?; if !s.visible { return None; }
+        let (a, z) = (r.cell(&s.key), e.filter(|e| e.visible).map(|e| r.cell(&e.key))); let timeline = s.ty == T::Timeline; let day = |v: &Value| v.as_str().and_then(parse_date);
+        let start = day(if timeline { &a["start"] } else { &a["date"] })?; let end = if timeline { day(&a["end"]) } else { z.as_ref().and_then(|z| day(&z["date"])) }.unwrap_or(start); if start > to || end < from { return None; }
+        let on: Vec<Uuid> = b.seen(sub).filter(|c| c.ty == T::People).flat_map(|c| ids(r.cell(&c.key))).collect(); let users: Vec<Uuid> = users.iter().filter(|u| on.contains(u) || teams.iter().any(|(t, m)| m == *u && on.contains(t))).copied().collect(); if users.is_empty() { return None; }
+        Some(json!({"id": r.id, "name": r.name, "board_id": b.id, "board_name": b.name, "users": users, "start": start, "time": a["time"], "end": end, "end_time": z.map(|z| z["time"].clone()), "timeline": timeline || e.is_some()}))
+    }).collect())
 }
 
 /// Deleted things the caller could bring back, newest first.

@@ -92,7 +92,7 @@ pub async fn after_delete(tx: &mut Tx, line: Uuid, old: &Value) -> Result<()> {
 
 /// Makes the time and expenses billed on these lines billable again.
 pub async fn release(tx: &mut Tx, lines: &[Uuid]) -> Result<()> {
-    sqlx::query("update time_entries e set document_line_id = null, status = case when exists (select 1 from timesheets s where s.user_id = e.user_id and s.status = 'approved' and s.deleted_at is null and e.date between s.week_start and s.week_start + 6) then 'approved' else 'confirmed' end where document_line_id = any($1)").bind(lines).execute(&mut *tx.c).await?;
+    sqlx::query("update time_entries e set document_line_id = null, status = case when exists (select 1 from timesheets s where s.user_id = e.user_id and s.status = 'approved' and s.deleted_at is null and e.date between s.week_start and s.period_end) then 'approved' else 'confirmed' end where document_line_id = any($1)").bind(lines).execute(&mut *tx.c).await?;
     sqlx::query("update expenses set document_line_id = null where document_line_id = any($1)").bind(lines).execute(&mut *tx.c).await?;
     Ok(())
 }

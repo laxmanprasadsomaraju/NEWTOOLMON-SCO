@@ -1,0 +1,30 @@
+'use client'
+import { ChevronDown, Plus } from 'lucide-react'
+import { useDeferredValue, useState } from 'react'
+import { KINDS, colorOf, spot, time } from '@/lib/calendar'
+import { cn, date, iso, shortDate } from '@/lib/format'
+import { shift } from '@/lib/planner'
+import { Button, Checkbox, SearchInput } from '@/components/ui'
+import { useCalendar, useSearch, useSources, type Prefs } from './use-calendar'
+
+const dayName = (d: string, today: string) => (d === today ? 'Today' : d === shift(today, 1) ? 'Tomorrow' : date(d, 'EEE d MMM'))
+/** What comes next, and which calendars are shown. */
+export function Upcoming({ tz, now, user, hidden, onDay }: { tz: string; now: Date; user: string; hidden: string[]; onDay: (d: string) => void }) {
+  const today = spot(now, tz).date, q = useCalendar({ from: today, to: shift(today, 7), user_ids: user, layers: 'meetings,events,tasks,time' })
+  const next = (q.data?.blocks ?? []).filter((b) => b.start && b.end && !b.all_day && b.kind !== 'time' && !hidden.includes(String(b.source_id)) && new Date(b.end) > now).sort((a, b) => a.start!.localeCompare(b.start!)).slice(0, 3)
+  return <section aria-label="Coming up"><h2 className="mb-1.5 text-base">Coming up</h2>{!q.data ? <p className="text-xs text-ink-3">Loading</p> : !next.length ? <p className="text-xs text-ink-3">Nothing in the next seven days</p> : <ul className="grid gap-px">{next.map((b) => { const d = spot(b.start!, tz).date, on = new Date(b.start!) <= now; return <li key={b.id} data-item={b.id}><button type="button" data-action="calendar.side-panel.next" onClick={() => onDay(d)} className="flex w-full items-start gap-2 rounded-md px-1.5 py-1 text-left hover:bg-hover"><span aria-hidden className="mt-1.5 size-2 shrink-0 rounded-full" style={{ background: colorOf(b) }} /><span className="min-w-0"><span className="block truncate text-sm font-medium">{b.title}</span><span className="block truncate text-xs text-ink-3">{on ? `Now, until ${time(b.end!, tz)}` : `${dayName(d, today)}, ${time(b.start!, tz)}`}</span></span></button></li> })}</ul>}</section>
+}
+/** Every connected calendar under the account it comes from, with a tick to show or hide it. */
+export function Calendars({ prefs, setPrefs, onConnect }: { prefs: Prefs; setPrefs: (p: Partial<Prefs>) => void; onConnect: () => void }) {
+  const list = (useSources().data ?? []).filter((s) => s.enabled), hidden = prefs.hidden ?? [], [shut, setShut] = useState<string[]>([]); const accounts = [...new Set(list.map((s) => s.account ?? 'Other calendars'))]
+  const show = (ids: string[], on: boolean) => setPrefs({ hidden: on ? hidden.filter((h) => !ids.includes(h)) : [...new Set([...hidden, ...ids])] })
+  return <section aria-label="Calendars"><div className="mb-1 flex items-center"><h2 className="flex-1 text-base">Calendars</h2><Button data-action="calendar.side-panel.connect" variant="ghost" size="icon" className="size-7" aria-label="Connect a calendar" icon={Plus} onClick={onConnect} /></div>
+    {accounts.map((a) => { const own = list.filter((s) => (s.account ?? 'Other calendars') === a), ids = own.map((s) => s.id), some = own.some((s) => !hidden.includes(s.id)), open = !shut.includes(a); return <div key={a} data-item={a} className="mb-1"><div className="flex items-center gap-2 py-1"><Checkbox data-action="calendar.side-panel.account" checked={some} label={`Show everything from ${a}`} onChange={(v) => show(ids, v)} /><button type="button" data-action="calendar.side-panel.fold" aria-expanded={open} onClick={() => setShut(open ? [...shut, a] : shut.filter((x) => x !== a))} className="flex min-w-0 flex-1 items-center gap-1 text-left text-xs font-medium text-ink-2"><span className="truncate" title={a}>{a}</span><ChevronDown className={cn('ml-auto size-3.5 shrink-0 transition-transform', !open && '-rotate-90')} /></button></div>
+      {open && <ul className="grid gap-1 pl-2">{own.map((s) => <li key={s.id} data-item={s.id}><label className="flex items-center gap-2 py-0.5 text-sm"><Checkbox data-action="calendar.side-panel.calendar" checked={!hidden.includes(s.id)} label={s.name} onChange={(v) => show([s.id], v)} /><span aria-hidden className="size-2.5 shrink-0 rounded-sm" style={{ background: s.color }} /><span className="truncate">{s.name}</span>{s.last_error && <span className="ml-auto shrink-0 text-2xs text-danger">Not read</span>}</label></li>)}</ul>}</div> })}
+    <label className="flex items-center gap-2 py-1 text-sm"><Checkbox data-action="calendar.side-panel.team-time-off" checked={!!prefs.away} label="Team time off" onChange={(v) => setPrefs({ away: v })} /><span aria-hidden className="size-2.5 rounded-sm" style={{ background: KINDS.away!.color }} />Team time off</label></section>
+}
+/** Finds your own things by their words. */
+export function Find({ tz, onDay }: { tz: string; onDay: (d: string) => void }) {
+  const [text, setText] = useState(''), q = useDeferredValue(text.trim()), hits = useSearch(q)
+  return <div className="relative"><SearchInput data-action="calendar.side-panel.search" className="w-full" placeholder="Search your calendar" value={text} onChange={setText} />{q.length > 1 && text.trim() && <div data-region="calendar.search" className="mt-1.5 max-h-72 overflow-y-auto rounded-md border border-line bg-raised p-1">{!hits.data ? <p className="p-2 text-xs text-ink-3">Loading</p> : !hits.data.length ? <p className="p-2 text-xs text-ink-3">Nothing found</p> : <ul>{hits.data.map((h) => <li key={h.id} data-item={h.id}><button type="button" data-action="calendar.side-panel.hit" onClick={() => { onDay(h.date); setText('') }} className="flex w-full items-start gap-2 rounded px-1.5 py-1 text-left hover:bg-hover"><span aria-hidden className="mt-1.5 size-2 shrink-0 rounded-full" style={{ background: h.color ?? KINDS[h.kind]?.color }} /><span className="min-w-0"><span className="block truncate text-sm">{h.title}</span><span className="block truncate text-xs text-ink-3">{h.date.slice(0, 4) === iso(new Date()).slice(0, 4) ? shortDate(h.date) : date(h.date)}{h.start ? `, ${time(h.start, tz)}` : ''}{h.with ? ` · ${h.with}` : ''}</span></span></button></li>)}</ul>}</div>}</div>
+}

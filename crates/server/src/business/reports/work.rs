@@ -23,10 +23,10 @@ fn dated(p: &Params) -> bool { matches!(p.group, "date" | "week" | "month") }
 
 /// `fields` are SQL aggregates over `w`: one row per person and day of capacity, one per time entry.
 async fn run(tx: &mut Tx, p: &Params, fields: &str, sort: &str) -> Result<Vec<Value>> {
-    let (key, label) = dim(p);
+    let (key, label) = dim(p); let hours = if p.contracted { "contract" } else { "capacity" };
     let sql = format!("with w as (
             select user_id, project_id, company_id, work_type_id, item_id, date, minutes, billable_minutes, value, cost, 0::numeric capacity, document_line_id from work_ledger where source = 'time' and ($1::date is null or date >= $1) and ($2::date is null or date <= $2)
-            union all select user_id, null, null, null, null, day, 0, 0, 0, 0, capacity, null from people_capacity(coalesce($1, org_today()), coalesce($2, org_today())) where $6 and capacity > 0),
+            union all select user_id, null, null, null, null, day, 0, 0, 0, 0, {hours}, null from people_days(coalesce($1, org_today()), coalesce($2, org_today())) where $6 and {hours} > 0),
         g as (select {key} as id, {label} as name, w.* from w where ($3::uuid is null or w.project_id = $3) and ($4::uuid is null or w.company_id = $4) and ($5::uuid is null or w.user_id = $5))
         select jsonb_build_object('id', id, 'name', name, '_hours', sum(minutes) / 60.0, '_billable_hours', sum(billable_minutes) / 60.0, '_non_billable_hours', (sum(minutes) - sum(billable_minutes)) / 60.0, '_capacity_hours', sum(capacity)) || {fields} from g w group by id, name order by {sort}, name");
     let capacity = matches!(p.group, "user" | "team" | "role" | "week" | "month") && p.project.is_none() && p.company.is_none();

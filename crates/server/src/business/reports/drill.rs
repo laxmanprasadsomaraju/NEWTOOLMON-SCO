@@ -99,7 +99,8 @@ fn worked(p: &Params, capacity: bool) -> Vec<String> {
     let mut out = vec![sel("time_entries", "w.id", &[("name", ENTRY), ("date", "w.date"), ("user_id", "w.user_id"), ("project_id", "w.project_id"), ("company_id", "w.company_id"), ("phase_id", "w.phase_id"), ("work_type_id", "w.work_type_id"), ("item_id", "w.item_id"), ("n", "1"), ("minutes", "w.minutes"), ("billable", "w.billable_minutes"), ("value", "w.value"), ("labor", "w.cost"), ("invoiced", "case when exists (select 1 from ledger_lines l where l.id = w.document_line_id) then w.value else 0 end")],
         &format!("work_ledger w where w.source = 'time'{}{}{}{}", between("w.date", p.from, p.to), only("w.project_id", p.project), only("w.company_id", p.company), only("w.user_id", p.user)))];
     if capacity && matches!(p.group, "user" | "team" | "role" | "week" | "month") && p.project.is_none() && p.company.is_none() {
-        out.push(sel("capacity", "null", &[("name", "'Available that day'"), ("date", "c.day"), ("user_id", "c.user_id"), ("capacity", "c.capacity")], &format!("people_capacity(coalesce({}, org_today()), coalesce({}, org_today())) c where c.capacity > 0{}", date_lit(p.from), date_lit(p.to), only("c.user_id", p.user))));
+        let h = if p.contracted { "c.contract" } else { "c.capacity" };
+        out.push(sel("capacity", "null", &[("name", if p.contracted { "'Agreed for that day'" } else { "'Available that day'" }), ("date", "c.day"), ("user_id", "c.user_id"), ("capacity", h)], &format!("people_days(coalesce({}, org_today()), coalesce({}, org_today())) c where {h} > 0{}", date_lit(p.from), date_lit(p.to), only("c.user_id", p.user))));
     }
     out
 }

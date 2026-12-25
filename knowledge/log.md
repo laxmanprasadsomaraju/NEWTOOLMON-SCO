@@ -199,6 +199,14 @@ The records behind a report figure are read from the same rows the report adds u
 
 ## [2026-12-24] dashboards | One description for people, agents and links
 A dashboard is one piece of JSON. The gallery, the editor, the API, MCP and the CLI all read and write it, and the engine works out which filter reaches which widget, so all of them show the same figures. Viewing, changing and sharing are separate rights; the default stays "everyone in the organisation may change it", and the web app asks when a dashboard is made.
+## [2026-12-24] time | A suggestion isn't stored
+What could be logged is worked out from meetings, connected calendars, bookings and plans each time somebody looks, and becomes an entry only when they confirm it. The entry keeps its origin, unique per person, so two clicks or two agents can't log the same meeting twice. A stored "suggested" entry would have had to be kept in step with every calendar and left out of every sum.
+
+## [2026-12-24] time | An answer covers what it was given for
+Each conflict has a key made from the entries and minutes it is about. When those change the key changes, and an earlier "both were real" no longer counts.
+
+## [2026-12-24] time | Holidays come from a data file
+The holidays of 246 countries and their regions are computed ahead from an openly licensed library (`tools/make-holidays.py`) and shipped with the engine, so nobody's country is asked of an outside service. Each organisation gets its own editable copy, extended every year without bringing back what was removed.
 ## [2026-12-24] bundles | Rights are worked out from inside the organisation
 A trigger that recalculated rights ran while an invitation was being accepted, before the transaction belonged to the organisation. Row security hid the bundles, so everyone's rights and limits were emptied. `refresh_access` now sets the organisation itself. A trigger that reads other tables must never rely on its caller's scope.
 
@@ -222,3 +230,5 @@ A design is data: settings, two rich texts and the words of the mail. One descri
 Tables that belong together were already folders of boards with an object type, so the tabs under a table and the Schema canvas read that. There is no second store, no second set of rights, and moving a table in the sidebar moves it between databases. How a column is totalled stays with the board: two tables of one type may want different answers.
 ## [2026-12-25] reports | Own project statuses are names, not new maths
 Grouping by project status shows an organisation's own statuses with their colours. A filter on a built-in status still finds everything that counts as it, so existing reports and dashboards keep their figures.
+## [2026-12-24] booking | A public page works with its owner's rights
+A booking link reads what is taken as the system, so it is right even for an owner who can't see everything, and hands out starting times only. It writes the meeting and the contact as the owner, so it ends when they leave or lose access. The time stands on the meeting alone: moved or deleted anywhere, the visitor is told. Bookings for one owner wait for each other, so a time can't be given away twice.

@@ -75,6 +75,7 @@ locked = Whether it is protected from changes
 [teams] A group of people who work together | Used to share work, dashboards and access with several people at once | departments, squads
 [job_roles] A role with its usual hourly prices, such as Designer | Sets what an hour of someone's work costs and what clients pay for it | positions, roles
 [people_profiles] What is planned for one member: role, hours, rates and skills | Feeds capacity planning and the cost of tracked time | employees, staff, team members
+end_date = Last day here; empty while they work here
 weekly_hours = Hours a week the person normally works
 billable_target = Share of their time that should be billable, in percent
 skills = What the person is good at
@@ -84,6 +85,8 @@ bio = A few words about the person
 start_date = First day in the organisation
 manager_id = The person they report to
 [holidays] A public or company holiday | Days nobody is expected to work; planning leaves them out | public holidays, days off
+calendar_id = The holiday calendar it belongs to
+half_day = Whether only half the day is off
 region = Where the holiday applies; everywhere if empty
 [users] A person with an account in the organisation | Owners, assignees and authors everywhere point here | people, colleagues, users, team members
 # ── work ──
@@ -162,6 +165,7 @@ closed_at < deals.stage_id = When it was won or lost; empty while it is open
 lost_reason = Why it was lost
 source = Where it came from
 [activities] A call, meeting, email, note or task with a client | The history and next steps with a client | calls, meetings, touchpoints, interactions
+attendee_ids = Colleagues who take part
 kind = Call, meeting, email, note or task
 subject = What it was about
 body = What was said
@@ -199,6 +203,8 @@ status = Requested, approved or rejected
 [work_types] A kind of work, such as design or meetings | Splits tracked time and says whether it is normally billable | activity types
 billable = Whether clients normally pay for it
 [time_entries] Time one person spent on one thing on one day | The record behind timesheets, invoices for hours, cost and utilisation | hours, timesheets, tracked time, logged time, worklogs
+origin = What it was logged from, such as a meeting; empty when typed in
+review_note = What the person approving it said
 minutes = How long, in minutes; divide by 60 for hours
 started_at = When the timer started, if one was used
 ended_at = When the timer stopped
@@ -209,8 +215,9 @@ status = Planned time is not work done; confirmed and approved is; invoiced has 
 bill_rate < rates.hourly project_members.bill_rate people_profiles.bill_rate = What the client pays for an hour, fixed when the time was logged
 cost_rate < people_profiles.cost_rate job_roles.cost_rate = What the hour cost you, fixed when the time was logged
 document_line_id = The invoice line it was billed on; empty until billed
-[timesheets] One person's week of time, for approval | Says whether a week was handed in and approved | weekly sheets
-week_start = First day of the week
+[timesheets] One person's week or month of time, for approval | Says whether it was handed in and approved | weekly sheets
+period_end = Last day it covers
+week_start = First day it covers
 submitted_at = When it was handed in
 reviewed_at = When it was approved or sent back
 # ── finance ──
@@ -443,3 +450,26 @@ email_subject = Subject of the mail it is sent with
 email_message = Text of the mail it is sent with
 reminder_subject = Subject of a payment reminder
 reminder_message = Text of a payment reminder
+[holiday_calendars] A set of holidays people share, such as those of a country | Decides who is off on which day; people without one of their own or their team's have the usual ones | public holidays
+country = The country its holidays are for
+region = The part of the country its holidays are for
+source = Kept by hand, kept up to date for a country, or read from a file
+[time_blocks] Time taken out of the calendar of everybody or some people | Company days, trainings and the like, so nothing is planned then | company days, blocked time
+start_date = First day
+end_date = Last day
+start_time = When it starts; all day if empty
+end_time = When it ends; all day if empty
+team_ids = Teams it is for; everybody if no team and no person is named
+user_ids = People it is for; everybody if no team and no person is named
+lowers_hours = Whether people are expected to work fewer hours then
+[work_schedules] The hours one person works on each weekday, from a day on | Tells what can be expected of someone; the latest one that has started counts | working hours, part time
+starts_on = The day it starts to hold
+hours = Hours for each weekday, Monday first
+day_start = When their day starts
+[time_policies] Rules for logging time, for everybody, a team or a project | Says what an entry needs and what is refused; a team or project can only be stricter | rules for timesheets
+settings = Required fields, rounding, limits and lock
+[timesheet_reminders] A reminder for people whose time is missing | Goes out by itself so time is in before it is needed |
+enabled = Whether it goes out
+about = Sheets not handed in, or days with hours missing
+recipients = Who is reminded
+settings = When it goes out

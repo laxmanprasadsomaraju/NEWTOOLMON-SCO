@@ -17,7 +17,7 @@ pub fn routes() -> Router<App> { Router::new().route("/reports", get(index_h)).r
 struct Def { name: &'static str, title: &'static str, /** How the figure is worked out, for whoever reads it. */ how: &'static str, need: Need, span: Span, groups: &'static [&'static str] }
 
 const DEFS: &[Def] = &[
-    Def { name: "utilization", title: "Utilisation", how: "Hours logged ÷ hours available. Available hours are working hours less holidays and time off; planned time doesn't count.", need: Need::Own, span: Span::Month, groups: &["user", "team", "role", "week", "month"] },
+    Def { name: "utilization", title: "Utilisation", how: "Hours logged ÷ hours available. Available hours are working hours less holidays and time off; planned time doesn't count. Your organisation can measure against agreed hours instead.", need: Need::Own, span: Span::Month, groups: &["user", "team", "role", "week", "month"] },
     Def { name: "team-performance", title: "Team performance", how: "Value is billable hours × the billing rate, cost is all hours × the cost rate. Margin is value less cost.", need: Need::Money, span: Span::Month, groups: &["team", "user", "role", "month"] },
     Def { name: "time", title: "Time", how: "All time logged in the period, without planned time. Value is billable hours × the billing rate.", need: Need::Own, span: Span::Month, groups: &["user", "project", "company", "work_type", "item", "date", "week", "month"] },
     Def { name: "billable", title: "Billable time", how: "Billable hours ÷ all hours logged. Value is billable hours × the billing rate, and counts as invoiced once it is on an issued invoice.", need: Need::Money, span: Span::Month, groups: &["user", "project", "company", "work_type", "month"] },
@@ -36,7 +36,7 @@ const DEFS: &[Def] = &[
 ];
 
 /// What was asked for, after defaults.
-pub struct Params { from: Option<NaiveDate>, to: Option<NaiveDate>, week_start: i32, group: &'static str, project: Option<Uuid>, company: Option<Uuid>, user: Option<Uuid>, /** The caller may see rates and margins. */ money: bool }
+pub struct Params { from: Option<NaiveDate>, to: Option<NaiveDate>, week_start: i32, group: &'static str, project: Option<Uuid>, company: Option<Uuid>, user: Option<Uuid>, /** Shares are of agreed hours, not of available ones. */ contracted: bool, /** The caller may see rates and margins. */ money: bool }
 
 type Col = (&'static str, &'static str, &'static str);
 #[derive(Default)]
@@ -62,11 +62,11 @@ async fn index_h(ctx: Ctx) -> Result<Json<Value>> {
 }
 
 #[derive(Default, Clone, Deserialize)] #[serde(default)]
-pub struct Q { from: Option<NaiveDate>, to: Option<NaiveDate>, group_by: Option<String>, project_id: Option<Uuid>, company_id: Option<Uuid>, user_id: Option<Uuid>, format: Option<String>, evidence: bool }
+pub struct Q { from: Option<NaiveDate>, to: Option<NaiveDate>, group_by: Option<String>, project_id: Option<Uuid>, company_id: Option<Uuid>, user_id: Option<Uuid>, /** `available` (default) or `contracted` hours as the whole. */ basis: Option<keystead_core::timesheet::Basis>, format: Option<String>, evidence: bool }
 
 /// One person, project or client to look at.
 #[derive(Default, Clone)] pub struct Only { pub user: Option<Uuid>, pub project: Option<Uuid>, pub company: Option<Uuid> }
-impl Q { pub fn of(span: Option<(NaiveDate, NaiveDate)>, group_by: Option<&str>, only: &Only) -> Q { Q { from: span.map(|s| s.0), to: span.map(|s| s.1), group_by: group_by.map(Into::into), project_id: only.project, company_id: only.company, user_id: only.user, format: None, evidence: false } } }
+impl Q { pub fn of(span: Option<(NaiveDate, NaiveDate)>, group_by: Option<&str>, only: &Only) -> Q { Q { basis: None, from: span.map(|s| s.0), to: span.map(|s| s.1), group_by: group_by.map(Into::into), project_id: only.project, company_id: only.company, user_id: only.user, format: None, evidence: false } } }
 type Known = (&'static str, &'static str, &'static [&'static str], &'static str);
 /// The reports the reader may open: (name, title, groupings, how it is worked out).
 pub fn readable(tx: &Tx) -> Vec<Known> { DEFS.iter().filter(|d| may(tx, d.need)).map(|d| (d.name, d.title, d.groups, d.how)).collect() }
@@ -100,7 +100,8 @@ async fn params(tx: &mut Tx, name: &str, q: Q) -> Result<(&'static Def, Params, 
     let (from, to) = match (from, to, d.span) { (_, _, Span::Any) => (from, to), (Some(f), None, _) => (from, f.checked_add_days(Days::new(365))), (None, Some(t), _) => (t.checked_sub_days(Days::new(365)), to), _ => (from, to) };
     if let (Some(f), Some(t)) = (from, to) { if t < f { return field("to", "The end can't be before the start"); }
         if (t - f).num_days() > 3700 { return bad("Choose a period of up to ten years"); } }
-    let p = Params { from, to, week_start: o.week_start, group, project: q.project_id, company: q.company_id, user, money };
+    let contracted = q.basis.unwrap_or(crate::business::rules::org_policy(tx).await?.basis) == keystead_core::timesheet::Basis::Contracted;
+    let p = Params { from, to, week_start: o.week_start, group, project: q.project_id, company: q.company_id, user, contracted, money };
     Ok((d, p, o))
 }
 async fn compute(tx: &mut Tx, name: &str, p: &Params) -> Result<Report> {

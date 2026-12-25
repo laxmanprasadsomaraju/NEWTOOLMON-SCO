@@ -9,6 +9,8 @@ pub enum Error {
     #[error("{0}")] Forbidden(String),
     #[error("{0} not found")] NotFound(String),
     #[error("{0}")] Conflict(String),
+    /// Time that can't be submitted until these are settled.
+    #[error("Settle the open conflicts first")] Unsettled(serde_json::Value),
     #[error("Too many attempts. Try again later.")] TooMany,
     /// Carries the short name of the organisation whose provider the person has to use.
     #[error("Your organisation asks you to sign in with single sign-on")] Sso(String),
@@ -31,6 +33,7 @@ impl Error {
             Error::Forbidden(m) => (S::FORBIDDEN, "forbidden", m.clone(), None),
             Error::NotFound(_) => (S::NOT_FOUND, "not_found", self.to_string(), None),
             Error::Conflict(m) => (S::CONFLICT, "conflict", m.clone(), None),
+            Error::Unsettled(_) => (S::CONFLICT, "unsettled", self.to_string(), None),
             Error::Sso(org) => (S::FORBIDDEN, "sso_required", self.to_string(), Some(org.clone())),
             Error::TooMany => (S::TOO_MANY_REQUESTS, "rate_limited", self.to_string(), None),
             Error::Db(sqlx::Error::RowNotFound) => (S::NOT_FOUND, "not_found", "Not found".into(), None),
@@ -52,6 +55,8 @@ impl IntoResponse for Error {
     fn into_response(self) -> Response {
         let (status, code, message, field) = self.parts();
         if status.is_server_error() { tracing::error!(error = ?self, "request failed"); }
-        (status, Json(json!({"error": {"code": code, "message": message, "field": field}}))).into_response()
+        let mut body = json!({"error": {"code": code, "message": message, "field": field}});
+        if let Error::Unsettled(list) = self { body["error"]["issues"] = list; }
+        (status, Json(body)).into_response()
     }
 }

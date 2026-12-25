@@ -18,7 +18,7 @@ static ALL: LazyLock<HashMap<&'static str, TableWords>> = LazyLock::new(|| {
 pub fn table(key: &str) -> Option<&'static TableWords> { ALL.get(key).filter(|_| key != "*") }
 /// The meaning of a field and the fields it is worked out from.
 pub fn field(table: &str, key: &str) -> Option<(&'static str, &'static [&'static str])> {
-    [table, "*"].iter().find_map(|t| ALL.get(t)?.fields.get(key)).map(|(t, f)| (*t, f.as_slice()))
+    let of = |t: &str| -> Option<&'static (&'static str, Vec<&'static str>)> { ALL.get(t)?.fields.get(key) }; of(table).or_else(|| of("*")).map(|(t, f)| (*t, f.as_slice()))
 }
 
 #[cfg(test)]

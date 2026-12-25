@@ -191,3 +191,6 @@ A guest's seat has a scope. `assigned` works out the visible items once per tran
 
 ## [2026-12-24] tabs | Side pages are the real pages
 A page beside another is the same component with its own address, not a frame or a special preview. `usePlace()` gives a page its own address and keys; reading `location` or listening on `window` without it breaks as soon as two pages are open. Breakpoints follow the width of the pane. Every new page is listed in `components/shell/routes.tsx`, and a test compares that list with the files.
+
+## [2026-12-25] graph | Edges are read, never stored
+The graph has no table of its own: every edge is worked out on request from the column, link, cell, attachment or text that holds the connection, and names it. So it can't go stale and can't say more than the record does. A far end is checked against the reader's rights before anything is counted, and long lists are counted inside the same query that hides rows, so "12 more" never includes a hidden one. A file in a restricted column is now as hidden in the graph as its cell. Paths avoid people first, because two records sharing a manager is seldom the answer.

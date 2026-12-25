@@ -26,6 +26,13 @@ impl Cli {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn the_graph_is_walked() {
+    let t = boot().await; let c = cli(&t, "read").await; let g = t.post("/r/companies", json!({"name": "Globex"})).await; let p = t.post("/r/projects", json!({"name": "Website", "company_id": g["id"]})).await; let (g, p) = (g["id"].as_str().unwrap(), p["id"].as_str().unwrap());
+    let o = c.run(&["graph", "show", "company", g]).await; assert!(o.code == 0 && o.out.contains("Website (project)") && o.out.contains("project.company_id"), "{} {}", o.out, o.err); assert_eq!(c.json(&["graph", "show", "company", g, "--kinds", "deal"]).await["edges"], json!([]));
+    assert_eq!(c.json(&["graph", "path", &format!("project:{p}"), &format!("company:{g}")]).await["steps"], 1); assert!(c.run(&["graph", "find", "webs"]).await.out.contains(p)); assert!(c.run(&["graph", "recent"]).await.out.contains("Globex"));
+    assert_ne!(c.run(&["graph", "show", "company", p]).await.code, 0);
+}
+#[tokio::test(flavor = "multi_thread")]
 async fn duplicates_are_found_and_merged() {
     let t = boot().await; let c = cli(&t, "write").await; let r = cli(&t, "read").await;
     let a = c.json(&["create", "companies", "name=Globex", "website=globex.example"]).await; let b = c.json(&["create", "companies", "name=Globex Ltd", "website=www.globex.example", "phone=0113 496 0000"]).await; let (a, b) = (a["id"].as_str().unwrap(), b["id"].as_str().unwrap());

@@ -71,7 +71,7 @@ async fn a_figure_comes_with_what_was_before_and_what_is_behind() {
 #[tokio::test]
 async fn a_public_link_shows_what_its_maker_may_see() {
     let t = boot().await; t.company("Globex").await; let ann = t.member("ann", "manager", &[]).await; let d = ann.post("/dashboards/build", json!({"name": "Out", "widgets": [{"type": "number", "title": "Clients", "settings": {"query": {"source": "companies"}}}, {"type": "list", "settings": {"source": "companies"}}]})).await;
-    let l = ann.post("/share-links", json!({"object_type": "dashboard", "object_id": d["id"]})).await; let v = t.post(&format!("/public/share/{}", l["token"].as_str().unwrap()), json!({})).await; let w = &v["object"]["widgets"]; num!(w[0]["data"]["rows"][0]["value"], 1); assert_eq!(w[1]["data"]["rows"][0]["name"], "Globex"); assert!(w[1]["data"]["rows"][0].get("_record").is_none(), "{w}"); assert!(w[0].get("ask").is_none());
+    let l = ann.post("/share-links", json!({"object_type": "dashboard", "object_id": d["id"]})).await; let v = t.post(&format!("/public/share/{}", l["token"].as_str().unwrap()), json!({})).await; assert_eq!(v["object"]["dashboard"]["currency"], t.get("/me").await["org"]["base_currency"], "{v}"); assert!(v["object"]["dashboard"]["currency"].is_string()); let w = &v["object"]["widgets"]; num!(w[0]["data"]["rows"][0]["value"], 1); assert_eq!(w[1]["data"]["rows"][0]["name"], "Globex"); assert!(w[1]["data"]["rows"][0].get("_record").is_none(), "{w}"); assert!(w[0].get("ask").is_none());
 }
 
 #[tokio::test]

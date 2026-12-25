@@ -498,6 +498,14 @@
     "at": "calendar.calendar-page.log"
    },
    {
+    "text": "Find a time that suits several colleagues at once.",
+    "at": "calendar.calendar-page.find-time"
+   },
+   {
+    "text": "Make a page on which clients pick a free time themselves.",
+    "at": "calendar.booking-links.new"
+   },
+   {
     "text": "Choose what is shown, and add a second time zone.",
     "at": "calendar.calendar-page.show"
    }

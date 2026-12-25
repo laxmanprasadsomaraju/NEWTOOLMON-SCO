@@ -173,8 +173,7 @@ async fn reenter(s: &Mcp, headers: &HeaderMap, method: &str, path: &str, body: O
     let mut r = r.body(body).map_err(|e| internal(e.to_string()))?;
     // The inner request comes from wherever this one did.
     if let Some(p) = crate::security::peer() { r.extensions_mut().insert(p); }
-    r.extensions_mut().insert(crate::security::Agent);
-    let res = s.api.clone().oneshot(r).await.map_err(|e| internal(e.to_string()))?;
+    let res = crate::security::as_agent(s.api.clone().oneshot(r)).await.map_err(|e| internal(e.to_string()))?;
     let st = res.status();
     let bytes = to_bytes(res.into_body(), 50 * 1024 * 1024).await.map_err(|_| internal("The result is too large".into()))?;
     Ok((st, serde_json::from_slice(&bytes).unwrap_or_else(|_| if bytes.is_empty() { Value::Null } else { json!({"error": {"message": String::from_utf8_lossy(&bytes)}}) })))

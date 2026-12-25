@@ -148,6 +148,8 @@ pub fn table(w: &Widget) -> Option<Table> {
     match w.kind.as_str() {
         "list" | "calendar" => {
             let cols = d["columns"].as_array()?.iter().map(|c| { let k = c["key"].as_str().unwrap_or_default(); let f = match c["kind"].as_str() { Some("number") => Some(c["format"].as_str().unwrap_or("number")), Some("date") => Some("date"), _ => None }; col(k, c["label"].as_str().unwrap_or(k), f) }).collect::<Vec<_>>();
+            // Money and time add up, as long as all of it is here and in one currency.
+            let mut cols = cols; if rows?.len() as u64 >= d["total"].as_u64().unwrap_or(0) && rows?.iter().all(|r| r["currency"] == rows.unwrap()[0]["currency"]) { for c in &mut cols { c.adds = matches!(c.format.as_deref(), Some("money" | "minutes")); } }
             let list = rows?.iter().map(|r| cols.iter().map(|c| (c.key.clone(), if c.numeric || c.format.is_some() { r[&c.key].clone() } else { cell(r, &c.key) })).collect()).collect(); let (n, all) = (rows?.len(), d["total"].as_u64().unwrap_or(0) as usize);
             return Some(finish(w, cols, list, None, (all > n).then(|| format!("The first {n} of {all} records.")))) }
         "report" => {

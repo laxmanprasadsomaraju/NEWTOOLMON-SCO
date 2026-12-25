@@ -41,12 +41,11 @@ async fn sweep(app: &App) -> Result<()> {
 /// Kept beside the request, so the security log knows it wherever an entry is written.
 #[derive(Debug, Clone)] pub struct Origin { pub ip: String, pub agent: Option<String>, pub token: Option<String> }
 tokio::task_local! { static ORIGIN: OnceLock<Origin>; static PEER: Option<ConnectInfo<SocketAddr>>; static AGENT: bool; }
-/// Marks a request the tool server makes for an agent.
-#[derive(Clone, Copy)] pub struct Agent;
+/// Whatever happens in here is done by an agent through the tool server.
+pub async fn as_agent<F: Future>(f: F) -> F::Output { AGENT.scope(true, f).await }
 pub async fn origin(r: Request, next: Next) -> Response {
     let peer = r.extensions().get::<ConnectInfo<SocketAddr>>().copied();
-    let agent = r.extensions().get::<Agent>().is_some();
-    AGENT.scope(agent, ORIGIN.scope(OnceLock::new(), PEER.scope(peer, next.run(r)))).await
+    ORIGIN.scope(OnceLock::new(), PEER.scope(peer, next.run(r))).await
 }
 pub fn peer() -> Option<ConnectInfo<SocketAddr>> { PEER.try_with(|p| *p).ok().flatten() }
 pub fn remember(c: &Client, token: Option<&str>) { let _ = ORIGIN.try_with(|o| o.set(Origin { ip: c.ip.clone(), agent: c.agent.clone(), token: token.map(Into::into) })); }

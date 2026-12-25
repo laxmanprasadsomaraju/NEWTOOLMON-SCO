@@ -215,6 +215,10 @@
     "at": "dashboards.dashboard-page.add-widget"
    },
    {
+    "text": "Take it with you as a PDF, Excel file or picture, with the filters you see.",
+    "at": "export.open"
+   },
+   {
     "text": "Under Dashboard settings, choose colours, space and the period to start with.",
     "at": "dashboards.dashboard-options"
    },
@@ -226,7 +230,9 @@
   "cases": [
    "management-overview",
    "dashboard-look",
-   "chart-from-data"
+   "chart-from-data",
+   "dashboard-send",
+   "dashboard-tables"
   ]
  },
  "/dashboards/gallery": {
@@ -746,13 +752,14 @@
     "at": "reports.builder.email-it"
    },
    {
-    "text": "Take it with you as a picture, a drawing or a spreadsheet.",
-    "at": "reports.builder.more"
+    "text": "Take it with you as a PDF, Excel file, CSV or picture.",
+    "at": "export.open"
    }
   ],
   "cases": [
    "report-look",
-   "chart-from-data"
+   "chart-from-data",
+   "dashboard-send"
   ]
  },
  "/agreements": {
@@ -1073,6 +1080,14 @@
   "cases": [
    "duplicates",
    "bring-data"
+  ]
+ },
+ "/d/[name]": {
+  "title": "Dashboard or report",
+  "what": "A page with an address of its own. It opens for people who have access.",
+  "steps": [],
+  "cases": [
+   "dashboard-send"
   ]
  }
 }

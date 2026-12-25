@@ -16,7 +16,7 @@ fn over(on: &mut Value, with: &Value) {
 }
 /// Short forms are spelled out first, so `{"query": {"measure": "sum:value"}}` replaces the measure and nothing else.
 fn settings(old: &Value, new: &Value) -> Value {
-    let mut n = new.as_object().cloned().unwrap_or_default(); let measured = n.get("query").is_some_and(|q| q.get("measure").is_some()); dashboards::spell_out(&mut n); let mut n = Value::Object(n); if !measured && let Some(q) = n["query"].as_object_mut() { q.remove("measure"); }
+    let mut n = new.as_object().cloned().unwrap_or_default(); let measured = n.get("query").is_some_and(|q| q.get("measure").is_some()); dashboards::spell_out(&mut n); let mut n = Value::Object(n); if !measured && let Some(q) = n.get_mut("query").and_then(Value::as_object_mut) { q.remove("measure"); }
     let mut out = old.clone(); for p in ["/query/measure", "/query/filter", "/filter", "/content", "/second/measure", "/third/measure"] { if n.pointer(p).is_some_and(|v| !v.is_null()) && let Some((a, k)) = p.rsplit_once('/') && let Some(m) = out.pointer_mut(a).and_then(Value::as_object_mut) { m.remove(k); } }
     over(&mut out, &n); out
 }

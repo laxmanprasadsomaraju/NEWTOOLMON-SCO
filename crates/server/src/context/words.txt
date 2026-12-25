@@ -124,6 +124,7 @@ type = How it is drawn
 every = How often it is mailed
 recipients = Who gets it by mail
 next_send = Next day it goes out
+attach = The file that goes with the mail
 [templates] A ready-made starting point | New boards, projects and documents can start from it |
 [recurring_rules] A rule that makes a new item or document again and again | Makes repeating work and invoices by itself | repeating tasks
 template = What is made each time

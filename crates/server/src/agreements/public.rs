@@ -1,6 +1,6 @@
 //! What a signer sees and does through their personal link. Nobody here has an account; the link, and whatever the sender
 //! asked for on top of it, is what lets them in. Payloads are built field by field.
-use super::{access::{self, Agreement, Recipient, set_status}, evidence::{self, Entry}, fields::{self, Answers}, freeze, paper, plain::{self, Get}, send::{Person, replace, stop}, settings::{self, Settings}, texts};
+use super::{access::{self, Agreement, Recipient, set_status}, content, evidence::{self, Entry}, fields::{self, Answers}, freeze, paper, plain::{self, Get}, send::{Person, replace, stop}, settings::{self, Settings}, texts};
 use crate::{boards::files, business::documents, ctx::{App, Ctx, Tx, Who, hash_token, new_token}, error::{Error, Result, field, not_found}, platform::{account, limits::Client, mail::{self, Mail}}};
 use axum::{Json, extract::{FromRef, FromRequestParts, Multipart, Path, Query, State}, http::{HeaderMap, HeaderValue, StatusCode, header, request::Parts}, response::{IntoResponse, Response}};
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -203,6 +203,17 @@ async fn file(app: App, token: String, client: Client, h: HeaderMap, q: Get, wha
     let Some(id) = id else { return Err(Error::Conflict(if d.a.status == "completed" { "The signed copy is being made. Try again in a moment." } else { "Not everyone has signed yet" }.into())) };
     if q.yes() { d.log("downloaded", json!({"file": what}), None).await?; }
     let r = plain::pdf(files::bytes(&mut d.tx, &app, id).await?, &plain::file_name(&d.a, name), q.yes())?; d.tx.commit().await?; Ok(r)
+}
+/// A picture in the text, for the page where the text is read. Only those that the version being signed really shows.
+pub async fn picture_h(State(app): State<App>, client: Client, h: HeaderMap, Path((token, id)): Path<(String, Uuid)>) -> Result<Response> {
+    let mut d = Door::open(&app, &token, client, &h).await?; d.need_reading()?;
+    let v = freeze::version(&mut d.tx, d.a.id, d.a.version).await?;
+    let there = content::nodes(&v.snapshot["content"], "image").iter().any(|n| n["attrs"]["src"].as_str().and_then(content::picture) == Some(id));
+    let mime: Option<String> = if there { sqlx::query_scalar("select mime from files where id = $1 and mime in ('image/png','image/jpeg')").bind(id).fetch_optional(&mut *d.tx.c).await? } else { None };
+    let mime = mime.ok_or_else(|| Error::NotFound("There is no such picture in this document".into()))?; let b = files::bytes(&mut d.tx, &app, id).await?; d.tx.commit().await?;
+    let mut r = Response::new(axum::body::Body::from(b));
+    for (k, v) in [(header::CONTENT_TYPE, mime.as_str()), (header::CACHE_CONTROL, "private, max-age=3600"), (header::CONTENT_SECURITY_POLICY, "default-src 'none'; sandbox"), (header::REFERRER_POLICY, "no-referrer"), (header::X_CONTENT_TYPE_OPTIONS, "nosniff")] { r.headers_mut().insert(k, HeaderValue::from_str(v).map_err(|e| Error::Internal(e.into()))?); }
+    Ok(r)
 }
 pub async fn file_h(State(app): State<App>, client: Client, h: HeaderMap, Path(token): Path<String>, Query(q): Query<Get>) -> Result<Response> { file(app, token, client, h, q, "file").await }
 pub async fn signed_h(State(app): State<App>, client: Client, h: HeaderMap, Path(token): Path<String>, Query(q): Query<Get>) -> Result<Response> { file(app, token, client, h, q, "signed").await }

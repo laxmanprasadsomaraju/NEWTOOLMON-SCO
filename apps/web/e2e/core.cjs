@@ -35,7 +35,7 @@ step('a change shows on a colleague’s screen without reload', 'member', async 
 step('open an item and comment', 'owner', async (p) => {
   const it = (await api(p, 'POST', `/boards/${d.ids.board}/items/query`, { q: 'Typed live' })).data[0]; await p.goto(`${d.url}/boards/${d.ids.board}?item=${it.id}`)
   await p.getByText(/write an update/i).last().click(); await p.locator('[contenteditable=true]').last().waitFor()
-  await p.keyboard.type('Looks good to me'); await p.getByRole('button', { name: /^(post|send|update|comment)/i }).last().click(); await p.getByText('Looks good to me').first().waitFor(); for (let n = 0; !(await api(p, 'GET', `/updates?object_type=item&object_id=${it.id}`)).data.length; n++) { if (n > 20) throw new Error('the comment was not saved'); await p.waitForTimeout(250) }
+  await p.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Post update'); await p.keyboard.type('Looks good to me'); await p.getByRole('button', { name: /^(post|send|update|comment)/i }).last().click(); await p.getByText('Looks good to me').first().waitFor(); for (let n = 0; !(await api(p, 'GET', `/updates?object_type=item&object_id=${it.id}`)).data.length; n++) { if (n > 20) throw new Error('the comment was not saved'); await p.waitForTimeout(250) }
 })
 let link
 step('client accepts a quote from a link', 'visitor', async (p, page) => {

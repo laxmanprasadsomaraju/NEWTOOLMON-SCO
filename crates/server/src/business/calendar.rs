@@ -13,11 +13,13 @@ use uuid::Uuid;
 pub fn routes() -> Router<App> { Router::new().route("/calendar", get(calendar_h)).route("/calendar/search", get(search_h)) }
 
 pub const LAYERS: &[&str] = &["meetings", "events", "bookings", "tasks", "time", "time_off", "holidays", "blocks", "deadlines", "suggestions"];
-#[derive(Deserialize)] struct Q { from: Option<NaiveDate>, to: Option<NaiveDate>, /** Ids with commas between them; your own when empty. */ user_ids: Option<String>, team_id: Option<Uuid>, /** Which kinds, with commas between them; all when empty. */ layers: Option<String>, /** When colleagues are away, in your own days. */ #[serde(default)] team_time_off: bool }
+#[derive(Default, Deserialize)] pub(super) struct Q { pub from: Option<NaiveDate>, pub to: Option<NaiveDate>, /** Ids with commas between them; your own when empty. */ pub user_ids: Option<String>, pub team_id: Option<Uuid>, /** Which kinds, with commas between them; all when empty. */ pub layers: Option<String>, /** When colleagues are away, in your own days. */ #[serde(default)] pub team_time_off: bool }
 
-async fn calendar_h(ctx: Ctx, Query(q): Query<Q>) -> Result<Json<Value>> {
-    let mut tx = ctx.tx().await?; tx.who.need(Module::Time, Access::Read)?; let me = ctx.user;
-    let (from, to) = Range { from: q.from, to: q.to }.days(&mut tx).await?;
+async fn calendar_h(ctx: Ctx, Query(q): Query<Q>) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; Ok(Json(look(&mut tx, &q).await?)) }
+/// The answer of `/calendar`; My week shows the caller's own.
+pub(super) async fn look(tx: &mut Tx, q: &Q) -> Result<Value> {
+    tx.who.need(Module::Time, Access::Read)?; let me = tx.who.uid()?;
+    let (from, to) = Range { from: q.from, to: q.to }.days(tx).await?;
     let layers: HashSet<&str> = match q.layers.as_deref().filter(|l| !l.is_empty()) { Some(l) => l.split(',').map(str::trim).collect(), None => LAYERS.iter().copied().collect() };
     if let Some(l) = layers.iter().find(|l| !LAYERS.contains(l)) { return field("layers", format!("`{l}` isn't one of {}", LAYERS.join(", "))); }
     let mut asked: Vec<Uuid> = vec![]; for i in q.user_ids.iter().flat_map(|s| s.split(',')).map(str::trim).filter(|s| !s.is_empty()) { match i.parse() { Ok(u) => asked.push(u), Err(_) => return field("user_ids", "These must be ids") } }
@@ -28,10 +30,10 @@ async fn calendar_h(ctx: Ctx, Query(q): Query<Q>) -> Result<Json<Value>> {
     let people: Vec<Face> = sqlx::query_as("select u.id, u.name, u.color, u.avatar_url, u.timezone from users u join memberships m on m.user_id = u.id and m.org_id = cur_org() and m.active and m.role <> 'guest' where u.id = any($1) order by u.id <> cur_user(), u.name").bind(&asked).fetch_all(&mut *tx.c).await?;
     let users: Vec<Uuid> = people.iter().map(|p| p.0).collect();
     let mut blocks: Vec<Value> = vec![]; let on = |l: &str| layers.contains(l);
-    let tz = rules::zone(&mut tx, me).await?; let (a, z) = suggest::window(tz, from, to);
-    if on("meetings") { meetings(&mut tx, me, &users, a, z, &mut blocks).await?; }
-    if on("events") { events(&mut tx, me, &users, a, z, &mut blocks).await?; }
-    if on("time") { time(&mut tx, me, &users, a, z, from, to, &mut blocks).await?; }
+    let tz = rules::zone(tx, me).await?; let (a, z) = suggest::window(tz, from, to);
+    if on("meetings") { meetings(tx, me, &users, a, z, &mut blocks).await?; }
+    if on("events") { events(tx, me, &users, a, z, &mut blocks).await?; }
+    if on("time") { time(tx, me, &users, a, z, from, to, &mut blocks).await?; }
     if on("bookings") && tx.who.can(Module::Resourcing, Access::Read) {
         let v: Vec<Value> = sqlx::query_scalar("select jsonb_build_object('id', 'booking:' || b.id, 'row_id', b.id, 'kind', 'booking', 'user_id', b.user_id, 'title', coalesce(p.name, nullif(b.note, ''), 'Booked'), 'all_day', true, 'start_date', b.start_date, 'end_date', b.end_date, 'hours_per_day', b.hours_per_day, 'tentative', b.tentative, 'project_id', b.project_id, 'project_name', p.name, 'color', p.color, 'note', b.note, 'editable', $4) from bookings b left join projects p on p.id = b.project_id where b.user_id = any($1) and b.deleted_at is null and b.start_date <= $3 and b.end_date >= $2 order by b.start_date").bind(&users).bind(from).bind(to).bind(tx.who.can(Module::Resourcing, Access::Write)).fetch_all(&mut *tx.c).await?; blocks.extend(v);
     }
@@ -53,24 +55,24 @@ async fn calendar_h(ctx: Ctx, Query(q): Query<Q>) -> Result<Json<Value>> {
             let clock = |t: &Option<String>| t.as_deref().and_then(|t| NaiveTime::parse_from_str(t, "%H:%M").ok());
             match (clock(&s), clock(&e)) {
                 // Clock times mean the organisation's own.
-                (Some(s), Some(e)) => { let (otz, _) = crate::platform::local_day(&mut tx).await?; for d in a.max(from).iter_days().take_while(|d| *d <= z.min(to)) { let mut v = base.clone(); v["id"] = json!(format!("block:{id}:{d}")); v["start"] = json!(ical::local(otz, d.and_time(s))); v["end"] = json!(ical::local(otz, d.and_time(e))); blocks.push(v); } }
+                (Some(s), Some(e)) => { let (otz, _) = crate::platform::local_day(tx).await?; for d in a.max(from).iter_days().take_while(|d| *d <= z.min(to)) { let mut v = base.clone(); v["id"] = json!(format!("block:{id}:{d}")); v["start"] = json!(ical::local(otz, d.and_time(s))); v["end"] = json!(ical::local(otz, d.and_time(e))); blocks.push(v); } }
                 _ => { let mut v = base; v["id"] = json!(format!("block:{id}")); v["all_day"] = json!(true); v["start_date"] = json!(a); v["end_date"] = json!(z); blocks.push(v); }
             }
         }
     }
-    if (on("tasks") || on("deadlines")) && tx.who.can(Module::Work, Access::Read) { tasks(&mut tx, &users, from, to, on("tasks"), on("deadlines"), &mut blocks).await?; }
+    if (on("tasks") || on("deadlines")) && tx.who.can(Module::Work, Access::Read) { tasks(tx, &users, from, to, on("tasks"), on("deadlines"), &mut blocks).await?; }
     if on("deadlines") && tx.who.can(Module::Projects, Access::Read) {
         let v: Vec<Value> = sqlx::query_scalar("select jsonb_build_object('id', 'project:' || p.id, 'row_id', p.id, 'kind', 'deadline', 'title', p.name || ' is due', 'all_day', true, 'start_date', p.due_date, 'end_date', p.due_date, 'project_id', p.id, 'project_name', p.name, 'color', p.color, 'url', '/projects/' || p.id, 'user_ids', u.ids) from projects p cross join lateral (select array_agg(x) ids from unnest($1::uuid[]) x where p.manager_id = x or exists (select 1 from project_members m where m.project_id = p.id and m.user_id = x and m.deleted_at is null)) u where p.deleted_at is null and p.status not in ('completed','cancelled') and p.due_date between $2 and $3 and cardinality(u.ids) > 0
             union all select jsonb_build_object('id', 'phase:' || f.id, 'row_id', f.id, 'kind', 'deadline', 'title', f.name, 'all_day', true, 'start_date', f.due_date, 'end_date', f.due_date, 'milestone', f.is_milestone, 'project_id', p.id, 'project_name', p.name, 'color', p.color, 'url', '/projects/' || p.id, 'user_ids', u.ids) from project_phases f join projects p on p.id = f.project_id and p.deleted_at is null cross join lateral (select array_agg(x) ids from unnest($1::uuid[]) x where p.manager_id = x or exists (select 1 from project_members m where m.project_id = p.id and m.user_id = x and m.deleted_at is null)) u where f.deleted_at is null and f.status <> 'completed' and f.due_date between $2 and $3 and cardinality(u.ids) > 0").bind(&users).bind(from).bind(to).fetch_all(&mut *tx.c).await?; blocks.extend(v);
     }
     if on("suggestions") && users.contains(&me) {
         // Which meetings aren't on the timesheet yet, with the project they probably belong to.
-        let found = suggest::suggestions(&mut tx, me, from, to).await?; let found = suggest::named(&mut tx, &found).await?; let by: HashMap<&str, &Value> = found.iter().filter_map(|f| Some((f["origin"].as_str()?, f))).collect();
+        let found = suggest::suggestions(tx, me, from, to).await?; let found = suggest::named(tx, &found).await?; let by: HashMap<&str, &Value> = found.iter().filter_map(|f| Some((f["origin"].as_str()?, f))).collect();
         for b in blocks.iter_mut().filter(|b| b["user_id"] == json!(me)) { if let Some(f) = b["origin"].as_str().and_then(|o| by.get(o)) { b["suggestion"] = (*f).clone(); } }
     }
     let days: Vec<Value> = sqlx::query_scalar("select jsonb_build_object('user_id', d.user_id, 'date', d.day, 'contract', d.contract, 'expected', d.capacity, 'holiday', d.holiday_name, 'off', d.off > 0, 'day_start', coalesce((select s.day_start from work_schedules s where s.user_id = d.user_id and s.starts_on <= d.day and s.deleted_at is null order by s.starts_on desc limit 1), '09:00')) || case when $4 or d.user_id = cur_user() then jsonb_build_object('minutes', coalesce((select sum(minutes) from time_entries t where t.user_id = d.user_id and t.date = d.day and t.deleted_at is null and t.status <> 'planned'), 0)) else '{}' end from people_days($2, $3) d where d.user_id = any($1) order by d.user_id, d.day").bind(&users).bind(from).bind(to).bind(tx.who.manages() || tx.who.can(Module::Finance, Access::Read)).fetch_all(&mut *tx.c).await?;
     let people: Vec<Value> = people.into_iter().map(|(id, name, color, avatar, zone)| json!({"id": id, "name": name, "color": color, "avatar_url": avatar, "timezone": zone})).collect();
-    Ok(Json(json!({"from": from, "to": to, "timezone": tz.name(), "people": people, "days": days, "blocks": blocks})))
+    Ok(json!({"from": from, "to": to, "timezone": tz.name(), "people": people, "days": days, "blocks": blocks}))
 }
 
 #[derive(Deserialize)] struct Find { #[serde(default)] q: String }

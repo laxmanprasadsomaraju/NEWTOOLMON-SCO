@@ -1,6 +1,6 @@
 //! From figures to files. Nothing here reads the database or the network, so it can run beside other work.
 use super::{File, Made};
-use crate::{agreements::paper::wrong, boards::export::{quote, safe}, error::{Error, Result, bad}};
+use crate::{agreements::paper::wrong, boards::export::safe, error::{Error, Result, bad}, wire::format::csv_line};
 use chrono::NaiveDate;
 use keystead_charts::{Table, Widget, draw, figures::{LEVEL, long_day}, page::{self, Place, tint}, table};
 use keystead_paper::{self as lib, Block, Brand, Card, Grid, Paper, Report};
@@ -25,7 +25,7 @@ pub fn file(s: &Sheet, m: &Made) -> Result<File> {
     let (bytes, mime, ext) = match m.format {
         Format::Pdf => (pdf(s, m)?, "application/pdf", "pdf"), Format::Xlsx => (xlsx(s).map_err(|e| Error::Internal(e.into()))?, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "xlsx"),
         Format::Csv => { let mut l = sheets(s); if l.is_empty() { return bad("There are no figures here to put in a CSV"); }
-        if s.single { (csv(&l.remove(0).1).into_bytes(), "text/csv; charset=utf-8", "csv") } else { let mut files: Vec<(String, Vec<u8>)> = l.iter().map(|(n, t)| (format!("{n}.csv"), csv(t).into_bytes())).collect(); files.push(("Filters.csv".into(), about(s).iter().map(|(k, v)| format!("{},{}\r\n", quote(&safe(k)), quote(&safe(v)))).collect::<String>().into_bytes())); (zipped(files)?, "application/zip", "zip") } }
+        if s.single { (csv(&l.remove(0).1).into_bytes(), "text/csv; charset=utf-8", "csv") } else { let mut files: Vec<(String, Vec<u8>)> = l.iter().map(|(n, t)| (format!("{n}.csv"), csv(t).into_bytes())).collect(); files.push(("Filters.csv".into(), about(s).iter().map(|(k, v)| csv_line([safe(k), safe(v)].into_iter())).collect::<String>().into_bytes())); (zipped(files)?, "application/zip", "zip") } }
         Format::Svg => (picture(s, m.dark).0.into_bytes(), "image/svg+xml", "svg"),
         Format::Png => { let (svg, w, h) = picture(s, m.dark); let scale = (24_000_000.0 / (w * h)).sqrt().min(12_000.0 / h).min(2.0); (lib::to_png(&svg, scale as f32).map_err(wrong)?, "image/png", "png") }
     };
@@ -52,8 +52,8 @@ if s.filters.is_empty() { l.push(("Filters".into(), "None".into())); } l.extend(
     for p in &s.parts { for n in p.said.iter().chain(if let Content::Said(n) = &p.content { Some(n) } else { None }) { l.push((if p.title.is_empty() { "Widget".into() } else { p.title.clone() }, n.clone())); } } l }
 fn csv(t: &Table) -> String {
     let raw = |c: usize, v: &Value| match v { Value::Number(n) => n.to_string(), Value::String(x) if t.cols[c].numeric && x.parse::<f64>().is_ok() => x.clone(), v => safe(&t.text(c, v)) };
-    let line = |l: Vec<String>| l.iter().map(|c| quote(c)).collect::<Vec<_>>().join(",") + "\r\n"; let mut o = String::from("\u{feff}"); o += &line(t.cols.iter().map(|c| safe(&c.label)).collect());
-    for r in t.rows.iter().chain(&t.foot) { o += &line(r.iter().enumerate().map(|(i, v)| raw(i, v)).collect()); } o
+    let mut o = String::from("\u{feff}"); o += &csv_line(t.cols.iter().map(|c| safe(&c.label)));
+    for r in t.rows.iter().chain(&t.foot) { o += &csv_line(r.iter().enumerate().map(|(i, v)| raw(i, v))); } o
 }
 /// How a column is written in a spreadsheet, and what its figures are divided by for that.
 fn excel(c: &keystead_charts::figures::Col, currency: &str) -> (Cell, f64) {

@@ -41,9 +41,9 @@ async fn sane(ctx: &Ctx, tx: &mut Tx, dash: Uuid, p: &mut Plan) -> Result<()> {
     let known: i64 = sqlx::query_scalar("select count(*) from memberships where org_id = cur_org() and active and role <> 'guest' and user_id = any($1)").bind(&p.recipients).fetch_one(&mut *tx.c).await?; if known != p.recipients.len() as i64 { return field("recipients", "Everyone here must be in your team. Put other people’s addresses under `outside`"); }
     if !p.outside.is_empty() {
         ctx.may("links")?; if dashboards::level(tx, dash).await? != "share" { return Err(Error::Forbidden("Only people who may share this dashboard can send it outside the organisation".into())); }
-        if let Some(bad) = p.outside.iter().find(|a| a.parse::<lettre::Address>().is_err()) { return field("outside", &format!("{bad} isn’t an email address")); }
+        if let Some(bad) = p.outside.iter().find(|a| a.parse::<lettre::Address>().is_err()) { return field("outside", format!("{bad} isn’t an email address")); }
         // Somebody with an account gets their own figures, not somebody else's.
-        let inside: Option<String> = sqlx::query_scalar("select u.email from users u join memberships m on m.user_id = u.id and m.org_id = cur_org() and m.active where lower(u.email) = any($1) limit 1").bind(&p.outside).fetch_optional(&mut *tx.c).await?; if let Some(e) = inside { return field("outside", &format!("{e} has an account here. Choose them under people")); }
+        let inside: Option<String> = sqlx::query_scalar("select u.email from users u join memberships m on m.user_id = u.id and m.org_id = cur_org() and m.active where lower(u.email) = any($1) limit 1").bind(&p.outside).fetch_optional(&mut *tx.c).await?; if let Some(e) = inside { return field("outside", format!("{e} has an account here. Choose them under people")); }
     }
     Ok(())
 }

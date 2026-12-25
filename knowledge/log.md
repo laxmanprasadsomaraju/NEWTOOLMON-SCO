@@ -1,5 +1,11 @@
 # Log
 
+## [2026-12-25] history | An old version is read with today's rights
+Whoever may change a page may not have been there when it showed something else. So a version that names a record or board they may not open comes without its content, and restoring it is refused: the restored page would tell them. Names typed as text (colour keys, titles) can't be checked, so people limited to certain clients find only their own changes and the state right before them.
+
+## [2026-12-25] share | Websites for embedding are exact
+No `*.example.com`: whoever gets a subdomain later would get the figures with it.
+
 ## [2026-12-25] exports | Files are made by the engine
 A picture of the screen has no text to search and needs a browser. The engine draws charts itself (`crates/charts`) by the rules in `docs/CHARTS.md`, so PDF, Excel and pictures also work for tools, the command line and mail. Both sides answer the same cases in `rules.json`; a rule changed on one side only fails a test.
 
@@ -244,8 +250,29 @@ Tables that belong together were already folders of boards with an object type, 
 Grouping by project status shows an organisation's own statuses with their colours. A filter on a built-in status still finds everything that counts as it, so existing reports and dashboards keep their figures.
 ## [2026-12-24] booking | A public page works with its owner's rights
 A booking link reads what is taken as the system, so it is right even for an owner who can't see everything, and hands out starting times only. It writes the meeting and the contact as the owner, so it ends when they leave or lose access. The time stands on the meeting alone: moved or deleted anywhere, the visitor is told. Bookings for one owner wait for each other, so a time can't be given away twice.
+## [2026-12-25] api | One layer translates, handlers keep speaking JSON
+Formats, lenient reading, `Idempotency-Key`, `ETag` and the pace of a token sit in `wire/`, around the router, so a new route has all of it. A value with two meanings (01/02/2026, 1.234, two people of one name) is refused with what to send instead; nothing is guessed. A name written exactly the same wins over one that differs in capitals. That is also the lookup an index can answer: row security keeps Postgres from using an index on `lower(…)`.
+## [2026-12-25] bulk | A load is quiet, and holds a lock instead of a timer
+Rows of a large file write their events, but automations, webhooks and live pages hear of the load once, at its end. Ids count up from the job's own start, so undoing and resuming find them without a list. Whoever works on a job holds an advisory lock on its own connection; when a server dies the lock goes with it and the next one carries on after the last saved rows. Duplicates aren't blocked during a load, they are found afterwards.
+## [2026-12-25] api | openapi.json learns from the tests
+The contract in `docs/API.md` says which calls exist, and a test fails when a route is missing there. What they take and answer is recorded from the calls the tests make (`KEYSTEAD_RECORD`) and folded into `platform/shapes.json` by `tools/openapi-shapes.mjs`. Run both after changing what an endpoint answers.
 
 ## [2026-12-25] charts | One look, checked in one place
 How a chart or table is drawn is one description, `settings.look`, listed once in `insight/look.rs`. The same list checks it, explains it to agents and refuses what it doesn't know. Whatever changes a figure (order, the largest ones, `Other`, hidden columns) happens in the engine; colours, labels and axes in the browser, so picking a colour loads nothing. Places in a palette come from the unfiltered question: a client keeps its colour when a filter takes the others away.
 ## [2026-12-25] charts | Suggestions and findings are rules, not a model
 Suggestions count what the answer holds: kinds of fields, distinct values, gaps, signs, shares. Each has its reason, unsuitable kinds say why and can still be used. Findings use the median, the usual distance from it and a rank test for direction, need at least ten records, carry their numbers and lead to the records. They say that something is so, never why.
+
+## [2026-12-25] time | My week proposes, the person decides
+My week joins what already exists: the calendar, the suggestions, the checks and the timesheet. It writes nothing. A suggestion becomes an entry only when its person logs it, one by one or all at once, and always their own.
+## [2026-12-25] invoices | What is shown as ready is worked out by what writes the invoice
+Ready to invoice and the draft use the same lines and rates, so they come to the same amount. Only approved time counts. A fixed price is invoiced by its completed phases, capped by the agreed price less everything invoiced on the project, drafts included. Quote and project share locks, so one price can't go out twice by two roads.
+## [2026-12-25] invoices | A promise is a date on the invoice, a note is a comment
+Finance writes the promised day on the document and what was said as a comment, so both show wherever the invoice does, and automations can wait for the day. Neither is in the client's copy. The page prepares a reminder and never sends one.
+## [2026-12-25] leave | Balances are worked out, never stored
+Allowance, taken, booked and left come from the rules, the working hours and the approved time off each time, so changing any of them is right at once. Rules start with a year, so past years keep theirs. Two requests of one person wait for each other before they are checked.
+## [2026-12-25] projects | What is expected comes from bookings, not from a guess
+Cost and revenue at completion add the work that is booked or planned to what happened, at the rates logged time would get: both use the SQL function `work_rates`. Each booking, entry and order is one row of `project_ahead`, so every figure opens to the records it is made of. Tentative bookings are shown apart and never added.
+## [2026-12-25] bulk | A job has its person's rights, not its token's
+A job is written with the rights its maker has when it runs, asked anew at its start. Tokens only know read and write today, and a job can only be made by one that may write, so nothing is widened. Once agents get limits of their own, a job must keep the limits of whoever started it and apply them to every row, or a file becomes the way round them. What a program may never do is therefore refused for every file already: certifying a figure.
+## [2026-12-25] api | "Not there" and "not yours" read the same
+A record someone may not open is answered like one that doesn't exist, by id and by outside id, before anything about it is compared. Its outside id can't be used for another record either, or a load would quietly take it over. So an upsert under such an id is refused where an unused one makes a record: that an outside id is taken can be learned, as with any unique name, but nothing of what it stands for.

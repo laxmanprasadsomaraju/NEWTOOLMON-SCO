@@ -19,16 +19,16 @@ fn url(app: &App, token: &str) -> String { format!("{}/s/{token}", app.cfg.publi
 async fn list(ctx: Ctx, Query(q): Query<ListQ>) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?;
     // The list contains working links, so seeing it takes the same right as making one.
-    super::can_edit(&mut tx, &q.object_type, q.object_id).await?;
+    super::can_edit(&mut tx, &q.object_type, q.object_id).await?; if q.object_type == "dashboard" { crate::insight::dashboards::need(&mut tx, q.object_id, "share").await?; }
     let rows: Vec<Value> = sqlx::query_scalar("select to_jsonb(s) - 'org_id' - 'custom' - 'password_hash' - 'deleted_at' || jsonb_build_object('has_password', password_hash is not null, 'url', $3 || token) from share_links s where object_type = $1 and object_id = $2 and deleted_at is null order by created_at desc")
         .bind(&q.object_type).bind(q.object_id).bind(url(&ctx.app, "")).fetch_all(&mut *tx.c).await?;
     Ok(Json(json!({"total": rows.len(), "data": rows})))
 }
 #[derive(Deserialize)] struct NewLink { object_type: String, object_id: Uuid, #[serde(default)] access: Option<String>, #[serde(default)] password: Option<String>, #[serde(default)] expires_at: Option<DateTime<Utc>>, #[serde(default)] view_id: Option<Uuid>, /** The part people can read, before the random one. */ #[serde(default)] name: Option<String>, /** Websites whose pages may show it. */ #[serde(default)] embed: Vec<String> }
-/// `https://example.com` or `https://*.example.com`, as a browser compares it. Nothing else gets into the header.
+/// `https://example.com`, as a browser compares it. One exact address each, never a pattern: nobody can say who gets a subdomain later.
 fn site(s: &str) -> Option<String> {
     let s = s.trim().to_lowercase(); let h = s.strip_prefix("https://").unwrap_or(&s); let h = h.strip_suffix('/').unwrap_or(h); let (host, port) = h.split_once(':').map_or((h, None), |(a, b)| (a, Some(b))); if port.is_some_and(|p| p.parse::<u16>().is_err()) { return None; }
-    let bare = host.strip_prefix("*.").unwrap_or(host); let good = bare.len() <= 200 && bare.contains('.') && bare.split('.').all(|l| !l.is_empty() && l.len() <= 63 && !l.starts_with('-') && !l.ends_with('-') && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')) && !bare.chars().all(|c| c.is_ascii_digit() || c == '.') && (host == bare || bare.contains('.'));
+    let good = host.len() <= 200 && host.contains('.') && host.split('.').all(|l| !l.is_empty() && l.len() <= 63 && !l.starts_with('-') && !l.ends_with('-') && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')) && !host.chars().all(|c| c.is_ascii_digit() || c == '.');
     good.then(|| format!("https://{h}"))
 }
 async fn create(ctx: Ctx, Json(b): Json<NewLink>) -> Result<(StatusCode, Json<Value>)> {
@@ -42,7 +42,7 @@ async fn create(ctx: Ctx, Json(b): Json<NewLink>) -> Result<(StatusCode, Json<Va
     if password.as_ref().is_some_and(|p| p.chars().count() < 4 || p.len() > 256) { return field("password", "Use 4 characters or more"); }
     if !b.embed.is_empty() && !matches!(b.object_type.as_str(), "dashboard" | "saved_report") { return field("embed", "Only dashboards and reports can be shown inside other websites"); }
     if b.embed.len() > 20 { return field("embed", "Name at most 20 websites"); }
-    let mut embed = vec![]; for s in &b.embed { match site(s) { Some(x) => if !embed.contains(&x) { embed.push(x) }, None => return field("embed", &format!("“{}” isn’t a website. Write it like https://www.example.com", s.trim())) } }
+    let mut embed = vec![]; for s in &b.embed { match site(s) { Some(x) => if !embed.contains(&x) { embed.push(x) }, None => return field("embed", format!("“{}” isn’t a website. Write it like https://www.example.com", s.trim())) } }
     let name = crate::insight::addresses::readable(b.name.as_deref().unwrap_or_default());
     let mut tx = ctx.tx().await?;
     super::can_edit(&mut tx, &b.object_type, b.object_id).await?;
@@ -247,6 +247,6 @@ async fn decide(State(app): State<App>, client: Client, Path(token): Path<String
 #[cfg(test)]
 mod tests {
     #[test] fn websites_for_embedding() {
-        for (a, b) in [("https://Www.Example.com/", Some("https://www.example.com")), ("example.com", Some("https://example.com")), ("*.example.com", Some("https://*.example.com")), ("https://example.com:8443", Some("https://example.com:8443")), ("*", None), ("https://*", None), ("*.com", None), ("http://example.com", None), ("https://example.com/page", None), ("example.com; script-src *", None), ("https://a.com 'self'", None), ("10.0.0.1", None), ("localhost", None)] { assert_eq!(super::site(a).as_deref(), b, "{a}"); }
+        for (a, b) in [("https://Www.Example.com/", Some("https://www.example.com")), ("example.com", Some("https://example.com")), ("*.example.com", None), ("https://*.example.com", None), ("https://*", None), ("https://example.com:8443", Some("https://example.com:8443")), ("*", None), ("https://*", None), ("*.com", None), ("http://example.com", None), ("https://example.com/page", None), ("example.com; script-src *", None), ("https://a.com 'self'", None), ("10.0.0.1", None), ("localhost", None)] { assert_eq!(super::site(a).as_deref(), b, "{a}"); }
     }
 }

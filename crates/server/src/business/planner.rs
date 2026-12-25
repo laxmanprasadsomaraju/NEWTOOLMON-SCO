@@ -20,7 +20,7 @@ pub async fn time_off_rules(tx: &mut Tx, b: &mut Body, old: Option<&Value>) -> R
         // A decision covers the dates that were asked for, not whatever they become later.
         if ["start_date", "end_date", "kind", "half_day"].iter().any(|k| changes(b, old, k)) { b.insert("status".into(), "requested".into()); b.insert("reviewed_by".into(), Value::Null); }
     }
-    Ok(())
+    super::leave::enough(tx, b, old).await
 }
 pub fn booking_rules(b: &mut Body, old: Option<&Value>) -> Result<()> {
     in_order(b, old, "start_date", "end_date")?;

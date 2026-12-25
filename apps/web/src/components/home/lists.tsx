@@ -1,14 +1,18 @@
 'use client'
 import { Check, X } from 'lucide-react'
+import Link from 'next/link'
 import { type Row } from '@/lib/api'
 import { useApprovals } from '@/lib/approvals'
 import { useList, useMe } from '@/lib/data'
-import { ago, compactMoney, money, shortDate } from '@/lib/format'
+import { ago, compactMoney, hm, money, shortDate } from '@/lib/format'
 import { useRows } from '@/lib/rows'
 import { Icon } from '@/components/icon'
 import { useBoards } from '@/components/shell'
 import { IconButton, StatusPill, UserAvatar } from '@/components/ui'
 import { RowLink, Rows, Section } from './section'
+import { useFinance } from '@/components/business'
+import { useChase } from '@/components/finance/chase'
+import { useReady } from '@/components/finance/ready'
 import type { Note } from '@/components/inbox/types'
 
 const isWarn = { and: [{ field: 'status', op: 'in' as const, value: ['active', 'planned'] }, { field: 'health', op: 'in' as const, value: ['at_risk', 'off_track'] }] }
@@ -30,13 +34,18 @@ export function Approvals() {
   return <Section title="Waiting for your approval" href="/inbox?tab=approvals" end={a.rows.length > 0 && <span className="text-xs text-ink-3">{a.rows.length}</span>}><Rows q={{ data: a.loading ? undefined : a.rows.slice(0, 5), isPending: a.loading, error: a.error, refetch: a.retry }} empty="Nothing needs your sign-off." count={2}>{(r) => <li key={r.key} data-item={r.key} className="flex items-center pr-1.5"><div className="min-w-0 flex-1"><RowLink href={r.url}><UserAvatar id={r.who} size={20} /><span className="min-w-0 truncate">{r.title}</span><span className="truncate text-xs text-ink-3">{r.detail}</span></RowLink></div><IconButton data-action="home.lists.approve" label="Approve" icon={Check} disabled={a.decide.isPending} onClick={() => a.decide.mutate({ a: r, ok: true })} /><IconButton data-action="home.lists.reject" label="Reject" icon={X} disabled={a.decide.isPending} onClick={() => a.decide.mutate({ a: r, ok: false })} /></li>}</Rows></Section>
 }
 export function Overdue() {
-  const cur = useMe().data?.org.base_currency, q = useList('documents', { filter: { and: [{ field: 'kind', op: 'in', value: ['invoice', 'prepayment_invoice'] }, { field: 'status', op: 'eq', value: 'overdue' }] }, sort: 'due_date', limit: 200 }); const rows = q.data?.data ?? []
-  const byCurrency = rows.reduce<Record<string, number>>((s, r) => { const c = r.currency ?? cur ?? 'USD'; s[c] = (s[c] ?? 0) + Number(r.balance ?? 0); return s }, {})
-  return <Section title="Overdue invoices" href="/invoices" end={rows.length > 0 && <span className="text-xs text-danger">{Object.entries(byCurrency).map(([c, v]) => compactMoney(v, c)).join(' + ')}</span>}><Rows q={{ ...q, data: q.data && rows.slice(0, 5) }} empty="No invoice is past its due date." count={3}>{(r: Row) => <li key={r.id}><RowLink href={`/documents/${r.id}`}><span className="shrink-0 font-medium">{r.number}</span><span className="min-w-0 flex-1 truncate text-ink-2">{r._labels?.company_id}</span><span className="text-xs text-ink-3">{shortDate(r.due_date)}</span><span>{money(r.balance, r.currency ?? cur)}</span></RowLink></li>}</Rows></Section>
+  const q = useChase(), v = q.data, rows = v?.late ?? []
+  return <Section title="Overdue invoices" href="/to-chase" end={<span className="flex gap-2 text-xs">{!!v?.send.length && <span className="text-ink-2">{v.send.length} to send</span>}{rows.length > 0 && <span className="text-danger">{compactMoney(v!.totals.late, v!.currency)}</span>}</span>}><Rows q={{ ...q, data: v && rows.slice(0, 5) }} empty="No invoice is past its due date." count={3}>{(r: Row) => <li key={r.id}><RowLink href={`/documents/${r.id}`}><span className="shrink-0 font-medium">{r.number}</span><span className="min-w-0 flex-1 truncate text-ink-2">{r.company_name}</span><span className="text-xs text-ink-3">{r.promise === 'broken' ? 'promise passed' : shortDate(r.due_date)}</span><span>{money(r.balance, r.currency)}</span></RowLink></li>}</Rows></Section>
 }
+/** For whoever invoices, and for people who run a project. Nobody else has rows here, so nobody else sees it. */
+export function ReadyToInvoice() {
+  const q = useReady(), v = q.data, rows = v?.projects ?? []; if (v ? !rows.length : !q.error) return null
+  return <Section title="Ready to invoice" href="/ready-to-invoice" end={v?.money && <span className="text-xs text-ink-2">{compactMoney(v.totals.amount, v.currency)}</span>}><Rows q={{ ...q, data: rows.slice(0, 5) }} empty="Nothing to invoice." count={3}>{(r) => <li key={r.project_id}><RowLink href="/ready-to-invoice"><span className="min-w-0 flex-1 truncate font-medium">{r.name}</span>{r.blocked.length > 0 && <span className="shrink-0 text-xs text-warn">{r.blocked.length} in the way</span>}<span className="shrink-0">{!r.ready.any ? '–' : v!.money ? money(r.ready.amount, r.currency) : hm(r.ready.minutes)}</span></RowLink></li>}</Rows></Section>
+}
+function ExpectedLink() { return useFinance().see ? <Link data-action="home.lists.expected" href="/reports/expected" className="text-xs text-ink-2 hover:underline">Expected margins</Link> : null }
 export function AtRisk() {
   const q = useList('projects', { filter: isWarn, sort: 'due_date', limit: 6 })
-  return <Section title="Projects to watch" href="/projects"><Rows q={{ ...q, data: q.data?.data }} empty="Every running project is on track." count={3}>{(r) => <li key={r.id}><RowLink href={`/projects/${r.id}`}><span className="min-w-0 flex-1 truncate font-medium">{r.name}</span><span className="text-xs text-ink-3">{shortDate(r.due_date)}</span><StatusPill status={r.health} /></RowLink></li>}</Rows></Section>
+  return <Section title="Projects to watch" href="/projects" end={<ExpectedLink />}><Rows q={{ ...q, data: q.data?.data }} empty="Every running project is on track." count={3}>{(r) => <li key={r.id}><RowLink href={`/projects/${r.id}`}><span className="min-w-0 flex-1 truncate font-medium">{r.name}</span><span className="text-xs text-ink-3">{shortDate(r.due_date)}</span><StatusPill status={r.health} /></RowLink></li>}</Rows></Section>
 }
 /** The projects someone runs, was put on, or has open work in, with what they are there for. */
 export function MyProjects() {

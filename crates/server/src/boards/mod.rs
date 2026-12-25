@@ -3,7 +3,7 @@
 //! `model` loads a board with the caller's rights; `items` is the only writer of cells; `compute`
 //! fills calculated cells; `query` finds items. Other modules use the functions re-exported here.
 #![allow(clippy::possible_missing_else, clippy::type_complexity)] // guards read best one per phrase, on one line
-mod agile; pub(crate) mod board; pub(crate) mod column; pub mod compute; pub(crate) mod export; pub mod files; mod forms; mod groups; pub mod items; mod links; pub mod lookup; pub mod model; pub mod query; pub mod outside; pub mod schedule; pub mod search; pub use search::roles; mod templates; pub mod transfer; mod views;
+mod agile; pub(crate) mod board; pub(crate) mod column; pub mod compute; pub(crate) mod export; pub mod files; mod forms; mod groups; pub mod items; pub mod links; pub mod lookup; pub mod model; pub mod query; pub mod outside; pub mod schedule; pub mod search; pub use search::roles; mod templates; pub mod transfer; mod views;
 
 use crate::ctx::App;
 use axum::{Router, extract::DefaultBodyLimit, routing::{get, patch, post, put}};
@@ -32,7 +32,9 @@ pub fn routes() -> Router<App> {
         .route("/columns/{id}/restore", post(column::restore_h))
         .route("/boards/{id}/views", post(views::create_h))
         .route("/views/{id}", patch(views::update_h).delete(views::delete_h))
-        .route("/boards/{id}/items", post(items::create_h))
+        .route("/boards/{id}/items", get(query::list_h).post(items::create_h))
+        .route("/boards/{id}/items/bulk", post(crate::wire::batch::items_h))
+        .route("/boards/{id}/items/external/{source}/{external_id}", get(crate::wire::batch::get_item_h).put(crate::wire::batch::put_item_h).delete(crate::wire::batch::delete_item_h))
         .route("/boards/{id}/items/query", post(query::query_h))
         .route("/boards/{id}/summary", get(query::summary_h))
         .route("/boards/{id}/reorder", post(transfer::reorder_h))

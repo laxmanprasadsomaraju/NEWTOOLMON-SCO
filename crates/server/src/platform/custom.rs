@@ -19,9 +19,9 @@ pub fn check_definition(body: &Map<String, Value>, old: Option<&Value>) -> Resul
 /// Options are plain strings or `{id,label,color?}`; the id is what gets stored.
 fn options(settings: &Value) -> Vec<String> { settings["options"].as_array().into_iter().flatten().filter_map(|o| o.as_str().or_else(|| o["id"].as_str())).map(str::to_string).collect() }
 
-type Def = (String, String, String, Value, bool);
-async fn definitions(tx: &mut Tx, resource: &str) -> Result<Vec<Def>> {
-    Ok(sqlx::query_as("select key, name, type, settings, required from custom_fields where resource = $1 and deleted_at is null").bind(resource).fetch_all(&mut *tx.c).await?)
+pub type Def = (String, String, String, Value, bool);
+pub async fn definitions(tx: &mut Tx, resource: &str) -> Result<Vec<Def>> {
+    crate::wire::memo::once(|| format!("custom:{resource}"), async { Ok(sqlx::query_as("select key, name, type, settings, required from custom_fields where resource = $1 and deleted_at is null").bind(resource).fetch_all(&mut *tx.c).await?) }).await
 }
 
 pub async fn validate(tx: &mut Tx, resource: &str, v: &mut Value) -> Result<()> {

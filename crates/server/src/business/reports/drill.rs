@@ -49,6 +49,9 @@ fn made(report: &str, group: &str, col: &str) -> Option<Sum> {
         ("wip", "wip") => plain("(case when fact.side > 0 then fact.revenue - fact.invoiced else 0 end)"), ("wip", "deferred") => plain("(case when fact.side < 0 then fact.invoiced - fact.revenue else 0 end)"), ("wip", "net") => plain("(fact.revenue - fact.invoiced)"), ("wip", "progress_pct") if group == "project" => Some(Max("fact.progress")),
         ("quoted-vs-actual", "quoted") => plain("fact.quoted"), ("quoted-vs-actual", "quoted_hours") => plain("fact.quoted_hours"), ("quoted-vs-actual", "hours_difference") => plain("(fact.quoted_hours - fact.minutes / 60.0)"), ("quoted-vs-actual", "actual_value") => plain("fact.value"), ("quoted-vs-actual", "hours_used_pct") => Some(Ratio("fact.minutes", "fact.quoted_hours", " / 0.6", 2, ["Actual hours", "Quoted hours"], H)),
         ("revenue-recognition", "difference") => plain("(fact.revenue - fact.invoiced)"), ("revenue-recognition", "balance") if group == "month" => Some(Running("(fact.revenue - fact.invoiced)")), ("revenue-recognition", "balance") => plain("(fact.revenue - fact.invoiced)"),
+        ("expected", "budget") => plain("fact.quoted"), ("expected", "revenue") => plain("fact.revenue"), ("expected", "cost") => plain("(fact.labor + fact.expenses + fact.bills)"), ("expected", "hours_ahead") => plain("fact.hours_ahead"), ("expected", "revenue_ahead") => plain("fact.value_ahead"), ("expected", "cost_ahead") => plain("fact.cost_ahead"),
+        ("expected", "revenue_end") => plain("(fact.revenue + fact.value_ahead)"), ("expected", "cost_end") => plain("(fact.labor + fact.expenses + fact.bills + fact.cost_ahead)"), ("expected", "margin_end") => plain("(fact.revenue + fact.value_ahead - fact.labor - fact.expenses - fact.bills - fact.cost_ahead)"),
+        ("expected", "margin_end_pct") => Some(Ratio("(fact.revenue + fact.value_ahead - fact.labor - fact.expenses - fact.bills - fact.cost_ahead)", "(fact.revenue + fact.value_ahead)", " * 100.0", 2, ["Margin", "Revenue"], "")),
         ("revenue-forecast", "total") => plain("fact.value"), ("revenue-forecast", "invoiced") => plain("(case when fact.part = 'invoiced' then fact.value else 0 end)"), ("revenue-forecast", "drafts") => plain("(case when fact.part = 'drafts' then fact.value else 0 end)"), ("revenue-forecast", "retainers") => plain("(case when fact.part = 'retainers' then fact.value else 0 end)"), ("revenue-forecast", "backlog") => plain("(case when fact.part = 'backlog' then fact.value else 0 end)"), ("revenue-forecast", "pipeline") => plain("(case when fact.part = 'pipeline' then fact.value else 0 end)"),
         ("receivables-aging", "total") => plain("fact.value"), ("receivables-aging", "current") => plain("(case when fact.part = '0' then fact.value else 0 end)"), ("receivables-aging", "d30") => plain("(case when fact.part = '1' then fact.value else 0 end)"), ("receivables-aging", "d60") => plain("(case when fact.part = '2' then fact.value else 0 end)"), ("receivables-aging", "d90") => plain("(case when fact.part = '3' then fact.value else 0 end)"), ("receivables-aging", "older") => plain("(case when fact.part = '4' then fact.value else 0 end)"),
         ("cash-flow", "received") => plain("(case when fact.part = 'received' then fact.value else 0 end)"), ("cash-flow", "paid") => plain("(case when fact.part = 'paid' then fact.value else 0 end)"), ("cash-flow", "expected_in") => plain("(case when fact.part = 'expected_in' then fact.value else 0 end)"), ("cash-flow", "expected_out") => plain("(case when fact.part = 'expected_out' then fact.value else 0 end)"),
@@ -70,7 +73,7 @@ pub fn opens(report: &str, group: &str, col: &str) -> bool { made(report, group,
 const TEXTS: &[&str] = &["name", "number", "status", "account", "type", "source", "part"];
 const IDS: &[&str] = &["user_id", "project_id", "company_id", "phase_id", "work_type_id", "item_id", "supplier_id", "owner_id", "stage_id", "target_id", "document_id", "ref"];
 const DATES: &[&str] = &["date", "due"];
-const FIGURES: &[&str] = &["n", "minutes", "billable", "capacity", "value", "labor", "revenue", "invoiced", "expenses", "bills", "quoted", "quoted_hours", "days"];
+const FIGURES: &[&str] = &["n", "minutes", "billable", "capacity", "value", "labor", "revenue", "invoiced", "expenses", "bills", "quoted", "quoted_hours", "days", "hours_ahead", "value_ahead", "cost_ahead"];
 /// One SELECT of facts: the kind of record, its id, what is known about it, and where it comes from.
 fn sel(kind: &str, id: &str, set: &[(&str, &str)], from: &str) -> String {
     debug_assert!(set.iter().all(|s| s.0 == "progress" || s.0 == "early" || TEXTS.contains(&s.0) || IDS.contains(&s.0) || DATES.contains(&s.0) || FIGURES.contains(&s.0)), "{set:?}");
@@ -138,6 +141,14 @@ fn facts(report: &str, p: &Params, running: bool) -> Facts {
         "utilization" | "team-performance" => (worked(p, true), &["user", "team", "role", "month", "week", "date", "project", "company", "work_type", "kind"]), "time" | "billable" => (worked(p, false), TIME),
         "profitability" => (earned(p, &span(p.from, p.to), &["work", "lines", "fixed", "docs"], "false"), MONEY),
         "wip" => { let r = earned(p, &span(None, p.to), &["work", "lines", "fixed", "docs"], "false"); return Facts { from: format!("(select r.*, sum(r.revenue - r.invoiced) over (partition by r.project_id) as side from ({}) r) fact", r.join(" union all ")), groups: MONEY }; }
+        "expected" => {
+            let (one, of) = (id_lit(p.project), id_lit(p.company)); let mut r = earned(p, &span(None, None), &["work", "lines", "fixed", "quote"], "false");
+            for (kind, name) in [("bookings", "coalesce((select nullif(k.note, '') from bookings k where k.id = a.id), 'Booking')"), ("time_entries", "coalesce((select nullif(k.note, '') from time_entries k where k.id = a.id), 'Planned time')"), ("documents", "(select coalesce(nullif(k.title, ''), k.number, 'Order') from documents k where k.id = a.id)")] {
+                r.push(sel(kind, "a.id", &[("name", name), ("date", "a.date"), ("user_id", "a.user_id"), ("project_id", "a.project_id"), ("company_id", "pr.company_id"), ("hours_ahead", "a.hours"), ("value_ahead", "case when pr.billing = 'fixed' then 0 else a.value end"), ("cost_ahead", "a.cost")], &format!("project_ahead({one}, {of}) a join projects pr on pr.id = a.project_id where a.kind = '{kind}' and not a.tentative{}", only("pr.manager_id", p.user))));
+            }
+            r.push(sel("projects", "pr.id", &[("name", "pr.name || ': rest of the agreed price'"), ("number", "pr.number"), ("status", PR_STATUS), ("date", "coalesce(pr.due_date, org_today())"), ("project_id", "pr.id"), ("company_id", "pr.company_id"), ("value_ahead", "coalesce(f.contract_value - f.revenue, 0)")], &format!("project_financials({one}, {of}, null, null) f join projects pr on pr.id = f.project_id where pr.billing = 'fixed' and pr.status <> 'cancelled'{}", only("pr.manager_id", p.user))));
+            return Facts { from: format!("(select r.* from ({}) r join projects g on g.id = r.project_id{}) fact", r.join(" union all "), if p.project.is_some() { "" } else { " and g.status not in ('completed','cancelled')" }), groups: MONEY };
+        }
         "quoted-vs-actual" if p.group == "phase" => {
             let of = format!("project_phases h join projects pr on pr.id = h.project_id and pr.deleted_at is null{}{}{}", only("pr.id", p.project), only("pr.company_id", p.company), only("pr.manager_id", p.user));
             (vec![
@@ -228,7 +239,7 @@ fn dim(report: &str, p: &Params, g: &str) -> Option<(String, String)> {
         _ => None,
     }
 }
-const KINDS: &[(&str, &str)] = &[("time_entries", "Time entry"), ("capacity", "Available hours"), ("expenses", "Expense"), ("documents", "Document"), ("payments", "Payment"), ("projects", "Project"), ("project_phases", "Phase"), ("retainers", "Retainer"), ("deals", "Deal"), ("budget_targets", "Target")];
+const KINDS: &[(&str, &str)] = &[("time_entries", "Time entry"), ("capacity", "Available hours"), ("expenses", "Expense"), ("documents", "Document"), ("payments", "Payment"), ("projects", "Project"), ("project_phases", "Phase"), ("retainers", "Retainer"), ("bookings", "Booking"), ("deals", "Deal"), ("budget_targets", "Target")];
 fn kind_label(e: &str) -> String { format!("case {e} {} end", KINDS.iter().map(|k| format!("when '{}' then '{}'", k.0, k.1)).collect::<Vec<_>>().join(" ")) }
 
 /// What can be shown, filtered and sorted of the facts, plus every field of the records themselves the reader may see.
@@ -284,7 +295,7 @@ pub async fn open(tx: &mut Tx, name: &str, q: Q, column: Option<&str>, ask: &Ask
         parts.push((if running && i == 0 && group == "month" { format!("(fact.early or ({key})::text <= ") } else { format!("(({key})::text is not distinct from ") }, v));
     }
     // A report leaves out groups with nothing to say, so its totals do too.
-    let listed: Option<(String, Vec<String>, bool)> = (matches!(name, "wip" | "profitability" | "quoted-vs-actual") && !ask.path.iter().any(|s| s.field == p.group)).then(|| { let ids: Vec<&Value> = report.rows.iter().map(|r| &r["id"]).collect(); (dim(name, &p, p.group).unwrap().0, ids.iter().filter_map(|v| v.as_str().map(String::from)).collect(), ids.iter().any(|v| v.is_null())) });
+    let listed: Option<(String, Vec<String>, bool)> = (matches!(name, "wip" | "profitability" | "quoted-vs-actual" | "expected") && !ask.path.iter().any(|s| s.field == p.group)).then(|| { let ids: Vec<&Value> = report.rows.iter().map(|r| &r["id"]).collect(); (dim(name, &p, p.group).unwrap().0, ids.iter().filter_map(|v| v.as_str().map(String::from)).collect(), ids.iter().any(|v| v.is_null())) });
     let amount: Vec<(&'static str, String, &'static str, String)> = match &sum {
         Add(e, w) => vec![("amount", col.1.into(), col.2, format!("({e}{w})"))], Running(e) => vec![("amount", col.1.into(), col.2, e.to_string())],
         Ratio(a, b, _, _, [la, lb], w) => { let f = |l: &str| if l.contains("ours") || l == "Capacity" { "hours" } else if l == "Won" || l == "Closed" || l == "Deals" || l == "Days" || l.contains("inutes") { "number" } else { "money" }; vec![("amount", la.to_string(), f(la), format!("({a}{w})")), ("whole", lb.to_string(), f(lb), format!("({b}{})", if *lb == "Hours" { w } else { "" }))] }

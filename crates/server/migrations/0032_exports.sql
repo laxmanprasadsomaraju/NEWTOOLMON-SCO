@@ -35,7 +35,8 @@ select set_config('app.system', '', true);
 create table report_opens (object_type text not null check (object_type in ('dashboard','saved_report')), object_id uuid not null, user_id uuid references users on delete cascade, link_id uuid references share_links on delete cascade, source text not null default 'user' check (source in ('user','token','agent','link','embed')), through text,
   day date not null default org_today(), times int not null default 1, last_at timestamptz not null default now(), org_id uuid not null default cur_org() references orgs on delete cascade, id uuid primary key default gen_random_uuid());
 select secure('report_opens'); create unique index on report_opens (object_type, object_id, day, source, coalesce(user_id, link_id), coalesce(through, '')); create index on report_opens (org_id, day);
-insert into report_opens (org_id, object_type, object_id, user_id, day, times, last_at) select org_id, 'dashboard', dashboard_id, user_id, day, times, last_at from (select set_config('app.system', 'on', true)) on_, dashboard_opens;
+select set_config('app.system', 'on', true);
+insert into report_opens (org_id, object_type, object_id, user_id, day, times, last_at) select org_id, 'dashboard', dashboard_id, user_id, day, times, last_at from dashboard_opens;
 select set_config('app.system', '', true);
 drop table dashboard_opens;
 

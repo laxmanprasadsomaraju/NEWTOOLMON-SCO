@@ -118,7 +118,7 @@ async fn change(tx: &mut Tx, b: &mut Body, old: &Value) -> Result<()> {
     let d = load(tx, id(&old["id"]).ok_or(Error::Unauthorized)?).await?;
     if changes(b, Some(old), "kind") { return field("kind", "A document can't change kind. Convert it instead."); }
     let edits: Vec<String> = b.keys().filter(|k| changes(b, Some(old), k)).cloned().collect();
-    if edits.iter().any(|k| !matches!(k.as_str(), "status" | "owner_id" | "deal_id" | "due_date" | "custom")) { need_draft(&d)?; }
+    if edits.iter().any(|k| !matches!(k.as_str(), "status" | "owner_id" | "deal_id" | "due_date" | "promised_on" | "custom")) { need_draft(&d)?; }
     if edits.iter().any(|k| k == "number") {
         if d.statutory() && tx.who.source != "import" { return field("number", "Numbers are assigned when the document is issued"); }
         if text(b, "number").is_none_or(|n| n.trim().is_empty()) { return field("number", "Enter a number"); }

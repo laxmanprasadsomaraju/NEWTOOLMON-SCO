@@ -12,14 +12,19 @@ type Key = (&'static str, String);
 type Window = (u32, Instant);
 impl Limits {
     pub fn take(&self, kind: &'static str, key: &str, max: u32, secs: u64) -> Result<()> {
+        match self.hit(kind, key, max, secs) { (Some(_), _) => Ok(()), (None, wait) => Err(Error::TooMany(wait)) }
+    }
+    /// Counts one: how many are left (`None` = one too many) and the seconds until the count starts again.
+    pub fn hit(&self, kind: &'static str, key: &str, max: u32, secs: u64) -> (Option<u32>, u64) {
         let mut m = self.0.lock().unwrap_or_else(|e| e.into_inner());
         let now = Instant::now();
         if m.len() > 20_000 { m.retain(|_, (_, until)| *until > now); }
         let e = m.entry((kind, key.into())).or_insert((0, now + Duration::from_secs(secs)));
         if e.1 <= now { *e = (0, now + Duration::from_secs(secs)); }
-        if e.0 >= max { return Err(Error::TooMany); }
+        let wait = (e.1 - now).as_secs() + 1;
+        if e.0 >= max { return (None, wait); }
         e.0 += 1;
-        Ok(())
+        (Some(max - e.0), wait)
     }
     /// Gives one back: used when the attempt turned out to be legitimate.
     pub fn refund(&self, kind: &'static str, key: &str) {

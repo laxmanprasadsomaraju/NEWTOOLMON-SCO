@@ -5,4 +5,4 @@ export const csp = (frame: string) => [
   "connect-src 'self' ws: wss:", "worker-src 'self' blob:", 'frame-src https: blob:', "media-src 'self' blob: https:", "object-src 'none'", "base-uri 'self'", "form-action 'self'", `frame-ancestors ${frame}`,
 ].join('; ')
 /** One website as the header takes it. Whatever else arrives is dropped, so nothing can add a rule of its own. */
-export const sites = (l: unknown) => { const ok = (Array.isArray(l) ? l : []).filter((s): s is string => typeof s === 'string' && /^https:\/\/(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)+(:\d{1,5})?$/.test(s)); return ok.length ? ok.join(' ') : "'none'" }
+export const sites = (l: unknown) => { const ok = (Array.isArray(l) ? l : []).filter((s): s is string => typeof s === 'string' && /^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+(:\d{1,5})?$/.test(s)); return ok.length ? ok.join(' ') : "'none'" }

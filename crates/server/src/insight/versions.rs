@@ -1,10 +1,11 @@
 //! What dashboards and saved reports were before: one version per change, who made it and through what, in words, to compare and to go back to.
 use super::dashboards;
 use crate::{ctx::{App, Ctx, Tx}, error::{Error, Result, not_found}, platform, security};
+use keystead_core::registry::REGISTRY;
 use axum::{Json, Router, extract::{Path, Query}, routing::{get, post}};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use uuid::Uuid;
 
 pub fn routes() -> Router<App> { Router::new().route("/history/{kind}/{id}", get(list_h)).route("/history/{kind}/{id}/{n}", get(one_h)).route("/history/{kind}/{id}/{n}/restore", post(restore_h)) }
@@ -55,26 +56,41 @@ fn said(a: &Value, b: &Value) -> (Vec<String>, bool) {
     if out.len() > 12 { let n = out.len() - 12; out.truncate(12); out.push(format!("and {n} more")); } (out, only)
 }
 
-/// History shows what was taken out again, so it is for people who may change the page.
+/// History shows what was taken out again, so it is for people who may change the page. Someone who works with some clients only finds what they made
+/// themselves and what it was right before: anything else may name clients they never see.
+const OWN: &str = "(not $4 or created_by = cur_user() or exists (select 1 from report_versions y where y.object_type = v.object_type and y.object_id = v.object_id and y.n = v.n + 1 and y.created_by = cur_user()))";
+fn ids(v: &Value, out: &mut HashSet<Uuid>) { match v { Value::String(s) => out.extend(s.split(|c: char| !c.is_ascii_hexdigit() && c != '-').filter_map(|p| p.parse::<Uuid>().ok())), Value::Array(l) => l.iter().for_each(|x| ids(x, out)), Value::Object(m) => for (k, x) in m { ids(&json!(k), out); ids(x, out); }, _ => {} } }
+fn named(v: &Value) -> HashSet<Uuid> { let mut s = HashSet::new(); ids(&v["settings"], &mut s); for w in v["widgets"].as_array().into_iter().flatten() { ids(&w["settings"], &mut s); } s }
+/// Does an old version lead to a record, board or list the caller may not open, that the page of today doesn't name?
+async fn closed(tx: &mut Tx, old: &Value, now: &Value) -> Result<bool> {
+    let there = named(now); let l: Vec<Uuid> = named(old).into_iter().filter(|i| !there.contains(i)).collect(); if l.is_empty() || tx.who.system { return Ok(false); }
+    let tables = REGISTRY.iter().map(|r| r.key).chain(["boards", "items", "groups", "columns", "views"]).collect::<BTreeSet<_>>(); let sql = tables.iter().map(|t| format!("select '{t}'::text, id from {t} where id = any($1)")).collect::<Vec<_>>().join(" union all ");
+    let found: Vec<(String, Uuid)> = sqlx::query_as(&sql).bind(&l).fetch_all(&mut *tx.c).await?; for (k, i) in found { if !platform::visible_in_history(tx, &k, i).await? { return Ok(true); } } Ok(false)
+}
 async fn may(tx: &mut Tx, kind: &str, id: Uuid) -> Result<&'static str> { let k = match kind { "dashboard" => "dashboard", "saved_report" => "saved_report", _ => return Err(not_found("History")) }; platform::can_edit(tx, k, id).await?; Ok(k) }
 #[derive(Deserialize)] struct Page { #[serde(default)] before: Option<i32>, #[serde(default)] limit: Option<i64> }
 async fn list_h(ctx: Ctx, Path((kind, id)): Path<(String, Uuid)>, Query(p): Query<Page>) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?; let k = may(&mut tx, &kind, id).await?;
-    let l: Vec<Value> = sqlx::query_scalar("select jsonb_build_object('n', n, 'at', updated_at, 'by', created_by, 'by_name', (select name from users u where u.id = v.created_by), 'source', source, 'through', through, 'action', action, 'words', words) from report_versions v where object_type = $1 and object_id = $2 and ($3::int is null or n < $3) order by n desc limit $4").bind(k).bind(id).bind(p.before).bind(p.limit.unwrap_or(50).clamp(1, 200)).fetch_all(&mut *tx.c).await?;
-    Ok(Json(json!({"data": l, "kept": {"versions": MOST, "days": DAYS}})))
+    let l: Vec<Value> = sqlx::query_scalar(&format!("select jsonb_build_object('n', n, 'at', updated_at, 'by', created_by, 'by_name', (select name from users u where u.id = v.created_by), 'source', source, 'through', through, 'action', action, 'words', words) from report_versions v where object_type = $1 and object_id = $2 and ($3::int is null or n < $3) and {OWN} order by n desc limit $5")).bind(k).bind(id).bind(p.before).bind(tx.who.limited()).bind(p.limit.unwrap_or(50).clamp(1, 200)).fetch_all(&mut *tx.c).await?;
+    let now: Option<i32> = sqlx::query_scalar("select max(n) from report_versions where object_type = $1 and object_id = $2").bind(k).bind(id).fetch_one(&mut *tx.c).await?;
+    Ok(Json(json!({"data": l, "now": now, "kept": {"versions": MOST, "days": DAYS}})))
 }
-async fn at(tx: &mut Tx, k: &str, id: Uuid, n: i32) -> Result<Value> { sqlx::query_scalar("select snapshot from report_versions where object_type = $1 and object_id = $2 and n = $3").bind(k).bind(id).bind(n).fetch_optional(&mut *tx.c).await?.ok_or_else(|| not_found("Version")) }
+async fn at(tx: &mut Tx, k: &str, id: Uuid, n: i32) -> Result<Value> { sqlx::query_scalar(&format!("select snapshot from report_versions v where object_type = $1 and object_id = $2 and n = $3 and {OWN}")).bind(k).bind(id).bind(n).bind(tx.who.limited()).fetch_optional(&mut *tx.c).await?.ok_or_else(|| not_found("Version")) }
 #[derive(Deserialize)] struct Against { /** Another version, or left out for how it is now. */ #[serde(default)] with: Option<i32> }
 /// One version, and what is different from it to another one or to now.
 async fn one_h(ctx: Ctx, Path((kind, id, n)): Path<(String, Uuid, i32)>, Query(a): Query<Against>) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?; let k = may(&mut tx, &kind, id).await?; let v = at(&mut tx, k, id, n).await?;
-    let other = match a.with { Some(m) => at(&mut tx, k, id, m).await?, None => sqlx::query_scalar::<_, Option<Value>>("select report_snapshot($1, $2)").bind(k).bind(id).fetch_one(&mut *tx.c).await?.unwrap_or_default() };
-    Ok(Json(json!({"n": n, "snapshot": v, "with": a.with, "changes": said(&v, &other).0})))
+    let now = today(&mut tx, k, id).await?; let other = match a.with { Some(m) => at(&mut tx, k, id, m).await?, None => now.clone() }; let changes = said(&v, &other).0;
+    if closed(&mut tx, &v, &now).await? { return Ok(Json(json!({"n": n, "snapshot": null, "closed": CLOSED, "with": a.with, "changes": changes}))); }
+    Ok(Json(json!({"n": n, "snapshot": v, "with": a.with, "changes": changes})))
 }
+const CLOSED: &str = "This version shows or filters by something you may not open. Somebody who may can go back to it.";
+async fn today(tx: &mut Tx, k: &str, id: Uuid) -> Result<Value> { Ok(sqlx::query_scalar::<_, Option<Value>>("select report_snapshot($1, $2)").bind(k).bind(id).fetch_one(&mut *tx.c).await?.unwrap_or_default()) }
 /// Makes the page what it was. That is a new version itself, so it can be undone the same way.
 async fn restore_h(ctx: Ctx, Path((kind, id, n)): Path<(String, Uuid, i32)>) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?; let k = may(&mut tx, &kind, id).await?; let v = at(&mut tx, k, id, n).await?; let now: i32 = sqlx::query_scalar("select max(n) from report_versions where object_type = $1 and object_id = $2").bind(k).bind(id).fetch_one(&mut *tx.c).await?;
-    if n == now && sqlx::query_scalar::<_, Option<Value>>("select report_snapshot($1, $2)").bind(k).bind(id).fetch_one(&mut *tx.c).await?.as_ref() == Some(&v) { return Err(Error::Bad("It is like that already".into())); }
+    let is = today(&mut tx, k, id).await?; if closed(&mut tx, &v, &is).await? { return Err(Error::Forbidden(CLOSED.into())); }
+    if n == now && is == v { return Err(Error::Bad("It is like that already".into())); }
     if k == "dashboard" {
         sqlx::query("update dashboards set name = $2, description = $3, settings = $4 where id = $1").bind(id).bind(v["name"].as_str()).bind(v["description"].as_str()).bind(&v["settings"]).execute(&mut *tx.c).await?;
         let ids: Vec<Uuid> = v["widgets"].as_array().into_iter().flatten().filter_map(|w| w["id"].as_str()?.parse().ok()).collect(); sqlx::query("update widgets set deleted_at = now() where dashboard_id = $1 and deleted_at is null and id <> all($2)").bind(id).bind(&ids).execute(&mut *tx.c).await?;

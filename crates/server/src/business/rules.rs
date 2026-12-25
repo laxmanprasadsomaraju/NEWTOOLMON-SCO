@@ -13,7 +13,7 @@ use uuid::Uuid;
 pub fn routes() -> Router<App> { Router::new().route("/time/policy", get(show).put(set)) }
 
 /// Everything that holds for one person.
-pub struct Set { pub own: Policy, projects: HashMap<Uuid, Rules>, pub week_start: i32 }
+#[derive(Clone)] pub struct Set { pub own: Policy, projects: HashMap<Uuid, Rules>, pub week_start: i32 }
 impl Set {
     pub fn of(&self, project: Option<Uuid>) -> Policy { match project.and_then(|p| self.projects.get(&p)) { Some(r) => self.own.clone().stricter(r), None => self.own.clone() } }
     pub fn of_text(&self, project: Option<&str>) -> Policy { self.of(project.and_then(|p| p.parse().ok())) }
@@ -24,7 +24,8 @@ pub async fn org_policy(tx: &mut Tx) -> Result<Policy> {
     let v: Option<Value> = sqlx::query_scalar("select settings from time_policies where team_id is null and project_id is null and deleted_at is null").fetch_optional(&mut *tx.c).await?;
     Ok(Policy::new(&v.map(read).unwrap_or_default()))
 }
-pub async fn load(tx: &mut Tx, user: Uuid) -> Result<Set> {
+pub async fn load(tx: &mut Tx, user: Uuid) -> Result<Set> { crate::wire::memo::once(|| format!("time-rules:{user}"), read_for(tx, user)).await }
+async fn read_for(tx: &mut Tx, user: Uuid) -> Result<Set> {
     let rows: Vec<(Option<Uuid>, Value)> = sqlx::query_as("select project_id, settings from time_policies p where deleted_at is null and team_id is null and project_id is not null
         union all select null, settings from time_policies p where deleted_at is null and team_id in (select team_id from team_members where user_id = $1)").bind(user).fetch_all(&mut *tx.c).await?;
     let mut own = org_policy(tx).await?; let mut projects = HashMap::new();

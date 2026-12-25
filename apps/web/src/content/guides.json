@@ -396,6 +396,54 @@
    "get-paid"
   ]
  },
+ "/ready-to-invoice": {
+  "title": "Ready to invoice",
+  "what": "For each project, what is approved and not invoiced yet, and what is in the way.",
+  "steps": [
+   {
+    "text": "Ready is what can go on an invoice now: approved hours, approved expenses and finished phases of a fixed price."
+   },
+   {
+    "text": "In the way says what is missing and who it waits for. Click it to go there.",
+    "at": "finance.ready.blocked"
+   },
+   {
+    "text": "Make the draft. It holds exactly what you see here, and nothing can be billed twice.",
+    "at": "finance.ready.make-draft"
+   },
+   {
+    "text": "Pick a period or other hours yourself.",
+    "at": "finance.ready.choose"
+   }
+  ],
+  "cases": [
+   "bill-work"
+  ]
+ },
+ "/to-chase": {
+  "title": "To send and to chase",
+  "what": "Invoices that haven’t gone out yet, and the ones that are late.",
+  "steps": [
+   {
+    "text": "Send what waits. You read the mail before it goes."
+   },
+   {
+    "text": "Look at how late: pick an age to see only those.",
+    "at": "finance.chase.age"
+   },
+   {
+    "text": "Write down what was said and the day they promised to pay.",
+    "at": "finance.chase.write-note"
+   },
+   {
+    "text": "The reminder is written for you. It goes out when you press Send.",
+    "at": "finance.chase.remind"
+   }
+  ],
+  "cases": [
+   "get-paid"
+  ]
+ },
  "/documents/[id]": {
   "title": "Quote, order or invoice",
   "what": "Draft it, send it, and follow what happens to it. Costs and margin are only for your team.",
@@ -519,7 +567,7 @@
     "at": "projects.project-page.number-completed.plan"
    },
    {
-    "text": "See budget against real time and cost.",
+    "text": "See budget against real time and cost, and what the project will come to.",
     "at": "projects.project-page.number-completed.budget"
    },
    {
@@ -565,6 +613,29 @@
   ],
   "cases": [
    "retainer"
+  ]
+ },
+ "/my-week": {
+  "title": "My week",
+  "what": "What was planned for each day, beside the hours you logged. Nothing counts until you log it.",
+  "steps": [
+   {
+    "text": "Each day shows your bookings, meetings and tasks, what is logged, and what is still missing. Holidays and days off ask for nothing."
+   },
+   {
+    "text": "Suggestions come from your calendar, bookings and plans. Change the project or the time if you need to, then log them one by one or all at once."
+   },
+   {
+    "text": "Add something that isn’t suggested.",
+    "at": "time.my-week.add"
+   },
+   {
+    "text": "Hand the week in. What doesn’t add up can be settled right there.",
+    "at": "time.my-week.submit"
+   }
+  ],
+  "cases": [
+   "log-time"
   ]
  },
  "/calendar": {
@@ -632,6 +703,10 @@
    {
     "text": "Ask for time off.",
     "at": "time.time-off-page.request-time-off"
+   },
+   {
+    "text": "Managers set how many days a year gives, and see what everybody has left, under Allowances.",
+    "at": "time.time-off-page.tabs.leave"
    }
   ],
   "cases": [
@@ -860,6 +935,10 @@
    {
     "text": "Choose a file.",
     "at": "import.source.choose-a-file"
+   },
+   {
+    "text": "For hundreds of thousands of rows, load a large file instead.",
+    "at": "import.large.load-a-large-file"
    }
   ],
   "cases": [
@@ -946,6 +1025,27 @@
    }
   ],
   "cases": []
+ },
+ "/settings/try-api": {
+  "title": "Try the API",
+  "what": "Every call other programs can make here, in your language and with your own records in it.",
+  "steps": [
+   {
+    "text": "Choose what the call is about, then the call.",
+    "at": "settings.try-api.call"
+   },
+   {
+    "text": "Copy it in the language you write in.",
+    "at": "settings.try-api.language.curl"
+   },
+   {
+    "text": "Send it as yourself and read the answer.",
+    "at": "settings.try-api.send"
+   }
+  ],
+  "cases": [
+   "connect-agents"
+  ]
  },
  "/settings/protection": {
   "title": "Security",

@@ -108,7 +108,7 @@ pub fn backoff(attempts: i32) -> f64 { 30.0 * 2f64.powi(attempts.clamp(1, 12) - 
 async fn load(app: &App, ids: &[Uuid]) -> anyhow::Result<Vec<(String, String, Vec<u8>)>> {
     if ids.is_empty() { return Ok(vec![]); }
     let mut c = Tx::all_orgs(&app.pool).await.map_err(|e| anyhow::anyhow!("{e}"))?;
-    let rows: Vec<(String, String, Option<String>, Option<Vec<u8>>)> = sqlx::query_as("select coalesce(f.name, e.name), coalesce(f.mime, e.mime), f.storage_key, e.body from unnest($1::uuid[]) with ordinality x(id, n) left join files f on f.id = x.id left join export_files e on e.id = x.id where f.id is not null or e.id is not null order by x.n").bind(ids).fetch_all(&mut *c).await?;
+    type File = (String, String, Option<String>, Option<Vec<u8>>); let rows: Vec<File> = sqlx::query_as("select coalesce(f.name, e.name), coalesce(f.mime, e.mime), f.storage_key, e.body from unnest($1::uuid[]) with ordinality x(id, n) left join files f on f.id = x.id left join export_files e on e.id = x.id where f.id is not null or e.id is not null order by x.n").bind(ids).fetch_all(&mut *c).await?;
     if rows.len() != ids.len() { anyhow::bail!("An attached file is gone"); }
     let mut out = vec![]; for (name, mime, key, body) in rows { let body = match (body, key) { (Some(b), _) => b, (None, Some(k)) => tokio::fs::read(std::path::Path::new(&app.cfg.data_dir).join("files").join(k)).await?, _ => anyhow::bail!("An attached file is gone") }; out.push((name, mime, body)); }
     Ok(out)

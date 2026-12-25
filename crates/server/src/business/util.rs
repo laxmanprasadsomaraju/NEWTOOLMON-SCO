@@ -37,10 +37,12 @@ pub fn in_order(b: &Body, old: Option<&Value>, from: &str, to: &str) -> Result<(
     Ok(())
 }
 
-pub struct Org { pub base: String, pub week_start: i32, pub locked_until: Option<NaiveDate>, pub today: NaiveDate, pub name: String }
+#[derive(Clone)] pub struct Org { pub base: String, pub week_start: i32, pub locked_until: Option<NaiveDate>, pub today: NaiveDate, pub name: String }
 pub async fn org(tx: &mut Tx) -> Result<Org> {
-    let (base, week_start, locked_until, today, name) = sqlx::query_as("select base_currency, week_start, time_locked_until, org_today(), name from orgs where id = cur_org()").fetch_one(&mut *tx.c).await?;
-    Ok(Org { base, week_start, locked_until, today, name })
+    crate::wire::memo::once(|| "org".into(), async {
+        let (base, week_start, locked_until, today, name) = sqlx::query_as("select base_currency, week_start, time_locked_until, org_today(), name from orgs where id = cur_org()").fetch_one(&mut *tx.c).await?;
+        Ok(Org { base, week_start, locked_until, today, name })
+    }).await
 }
 /// First day of the week containing `d`. `week_start` is an ISO weekday (Monday = 1); 0 also means Sunday.
 pub fn week_of(d: NaiveDate, week_start: i32) -> NaiveDate {

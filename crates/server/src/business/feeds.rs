@@ -82,7 +82,8 @@ async fn fetch(app: &App, provider: &str, address: &str, etag: Option<&str>, mod
     let mut at = address.to_string();
     for _ in 0..4 {
         let mut r = Req::new(reqwest::Method::GET, &at).header("accept", "text/calendar, text/plain;q=0.8, */*;q=0.5"); r.timeout = std::time::Duration::from_secs(30); r.max_bytes = 10 << 20;
-        if let Some(e) = etag { r = r.header("if-none-match", e); } if let Some(m) = modified { r = r.header("if-modified-since", m); }
+        if let Some(e) = etag { r = r.header("if-none-match", e); }
+        if let Some(m) = modified { r = r.header("if-modified-since", m); }
         let res = egress::send(app, r).await?; let head = |k: &str| res.headers.get(k).and_then(|v| v.to_str().ok()).map(str::to_string);
         match res.status {
             200 => return Ok(Got::New { etag: head("etag"), modified: head("last-modified"), text: String::from_utf8_lossy(&res.body).into_owned() }),

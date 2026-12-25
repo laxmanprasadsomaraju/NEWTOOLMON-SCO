@@ -120,7 +120,8 @@ pub fn issues(entries: &[Entry], meetings: &[Meeting], days: &[Day], org: &Polic
         } }
         let mut m: Vec<&Meeting> = meetings.iter().collect(); m.sort_by_key(|x| (x.start, x.end, x.origin.clone()));
         for (i, a) in m.iter().enumerate() { for b in &m[i + 1..] {
-            if b.start >= a.end { break; } if a.logged && b.logged { continue; }
+            if b.start >= a.end { break; }
+            if a.logged && b.logged { continue; }
             let shared = (a.end.min(b.end) - b.start).num_minutes(); if shared < 1 { continue; }
             let (x, y) = if a.origin < b.origin { (a, b) } else { (b, a) }; let one = |m: &Meeting| json!({"origin": m.origin, "title": m.title, "start": m.start, "end": m.end, "logged": m.logged});
             add(a.date, "meetings", format!("{}|{}|{shared}", x.origin, y.origin), org.conflicts, format!("You accepted “{}” and “{}” for the same time. Which one were you in?", a.title, b.title), vec![one(a), one(b)], &["keep_one", "both_real"]);

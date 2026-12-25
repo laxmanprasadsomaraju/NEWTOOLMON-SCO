@@ -223,10 +223,12 @@ async fn rule_remove(ctx: Ctx, Path(id): Path<Uuid>) -> Result<StatusCode> { let
 
 /// A timer that ran past midnight belongs to both days. Called once it has stopped; the rest of the entry is copied as it is.
 pub async fn past_midnight(tx: &mut Tx, entry: Uuid) -> Result<()> {
-    let row: Option<(Uuid, Option<DateTime<Utc>>, Option<DateTime<Utc>>)> = sqlx::query_as("select user_id, started_at, ended_at from time_entries where id = $1").bind(entry).fetch_optional(&mut *tx.c).await?;
+    type Span = (Uuid, Option<DateTime<Utc>>, Option<DateTime<Utc>>);
+    let row: Option<Span> = sqlx::query_as("select user_id, started_at, ended_at from time_entries where id = $1").bind(entry).fetch_optional(&mut *tx.c).await?;
     let Some((user, Some(a), Some(b))) = row else { return Ok(()) }; let tz = rules::zone(tx, user).await?; let parts = by_day(a, b, tz); if parts.len() < 2 { return Ok(()); }
     for (i, (day, a, b)) in parts.into_iter().enumerate() {
-        let minutes = ((b - a).num_seconds() as f64 / 60.0).round() as i64; if i == 0 { system_update(tx, "time_entries", entry, json!({"date": day, "ended_at": b, "minutes": minutes})).await?; continue; } if minutes < 1 { continue; }
+        let minutes = ((b - a).num_seconds() as f64 / 60.0).round() as i64; if i == 0 { system_update(tx, "time_entries", entry, json!({"date": day, "ended_at": b, "minutes": minutes})).await?; continue; }
+        if minutes < 1 { continue; }
         sqlx::query("insert into time_entries (user_id, item_id, project_id, phase_id, company_id, work_type_id, billable, note, bill_rate, cost_rate, status, created_by, date, started_at, ended_at, minutes) select user_id, item_id, project_id, phase_id, company_id, work_type_id, billable, note, bill_rate, cost_rate, status, created_by, $2, $3, $4, $5 from time_entries where id = $1").bind(entry).bind(day).bind(a).bind(b).bind(minutes as i32).execute(&mut *tx.c).await?;
     }
     Ok(())

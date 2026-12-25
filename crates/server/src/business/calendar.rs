@@ -22,8 +22,10 @@ async fn calendar_h(ctx: Ctx, Query(q): Query<Q>) -> Result<Json<Value>> {
     if let Some(l) = layers.iter().find(|l| !LAYERS.contains(l)) { return field("layers", format!("`{l}` isn't one of {}", LAYERS.join(", "))); }
     let mut asked: Vec<Uuid> = vec![]; for i in q.user_ids.iter().flat_map(|s| s.split(',')).map(str::trim).filter(|s| !s.is_empty()) { match i.parse() { Ok(u) => asked.push(u), Err(_) => return field("user_ids", "These must be ids") } }
     if let Some(t) = q.team_id { asked.extend(sqlx::query_scalar::<_, Uuid>("select user_id from team_members where team_id = $1").bind(t).fetch_all(&mut *tx.c).await?); }
-    if asked.is_empty() { asked.push(me); } if asked.len() > 60 { return field("user_ids", "Look at up to 60 people at a time"); }
-    let people: Vec<(Uuid, String, Option<String>, Option<String>, Option<String>)> = sqlx::query_as("select u.id, u.name, u.color, u.avatar_url, u.timezone from users u join memberships m on m.user_id = u.id and m.org_id = cur_org() and m.active and m.role <> 'guest' where u.id = any($1) order by u.id <> cur_user(), u.name").bind(&asked).fetch_all(&mut *tx.c).await?;
+    if asked.is_empty() { asked.push(me); }
+    if asked.len() > 60 { return field("user_ids", "Look at up to 60 people at a time"); }
+    type Face = (Uuid, String, Option<String>, Option<String>, Option<String>);
+    let people: Vec<Face> = sqlx::query_as("select u.id, u.name, u.color, u.avatar_url, u.timezone from users u join memberships m on m.user_id = u.id and m.org_id = cur_org() and m.active and m.role <> 'guest' where u.id = any($1) order by u.id <> cur_user(), u.name").bind(&asked).fetch_all(&mut *tx.c).await?;
     let users: Vec<Uuid> = people.iter().map(|p| p.0).collect();
     let mut blocks: Vec<Value> = vec![]; let on = |l: &str| layers.contains(l);
     let tz = rules::zone(&mut tx, me).await?; let (a, z) = suggest::window(tz, from, to);

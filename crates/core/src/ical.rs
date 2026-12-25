@@ -141,7 +141,8 @@ impl Rule {
             let mut set: Vec<NaiveDateTime> = a.iter_days().take_while(|d| *d < z).filter(|d| self.fits(*d, s)).flat_map(|d| or(&self.hours, start.hour()).into_iter().flat_map(move |h| or(&self.minutes, start.minute()).into_iter().filter_map(move |m| d.and_hms_opt(h, m, start.second())))).collect();
             set.sort();
             if !self.pos.is_empty() { let len = set.len() as i32; let keep: Vec<i32> = self.pos.iter().map(|p| if *p < 0 { len + p } else { p - 1 }).collect(); let mut i = -1; set.retain(|_| { i += 1; keep.contains(&i) }); }
-            for t in set { if t < start { continue; } if t > to || self.count.is_some_and(|c| out.len() >= c) || out.len() >= limit { return out; } out.push(t); }
+            for t in set { if t < start { continue; }
+            if t > to || self.count.is_some_and(|c| out.len() >= c) || out.len() >= limit { return out; } out.push(t); }
         }
         out
     }
@@ -164,7 +165,8 @@ pub fn read(text: &str, w: &Window) -> Result<Feed, String> {
     for p in lines.iter().filter_map(|l| prop(l)) {
         let v = p.value.trim().to_uppercase();
         match p.name.as_str() {
-            "BEGIN" => { if matches!(v.as_str(), "VEVENT" | "STANDARD" | "DAYLIGHT") { part = Raw::default(); } if v == "VTIMEZONE" { tz = Default::default(); } at.push(v); }
+            "BEGIN" => { if matches!(v.as_str(), "VEVENT" | "STANDARD" | "DAYLIGHT") { part = Raw::default(); }
+                if v == "VTIMEZONE" { tz = Default::default(); } at.push(v); }
             "END" => { at.pop(); match v.as_str() {
                 "VEVENT" => raws.push(std::mem::take(&mut part)),
                 "STANDARD" | "DAYLIGHT" => { let off = part.text("TZOFFSETTO"); let n = |r: std::ops::Range<usize>| off.get(r).and_then(|x| x.parse::<i32>().ok()).unwrap_or(0); let secs = (n(1..3) * 3600 + n(3..5) * 60) * if off.starts_with('-') { -1 } else { 1 };

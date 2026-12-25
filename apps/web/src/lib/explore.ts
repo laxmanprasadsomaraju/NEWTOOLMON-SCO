@@ -53,14 +53,17 @@ export function place(nodes: { id: string; type: string }[], edges: { from: stri
   }
   grow()
   // Records that hang on nothing placed yet: the best connected first, each with its own around it.
-  const rest = nodes.filter((n) => !at[n.id]).sort((a, b) => next.get(b.id)!.length - next.get(a.id)!.length); let k = Object.keys(at).length ? 1 : 0
-  for (const n of rest) { if (at[n.id]) continue; const r = 420 * Math.sqrt(k), t = k * 2.4; at[n.id] = { x: Math.cos(t) * r * 1.25, y: Math.sin(t) * r * 0.8 }; k++; queue.push(n.id); grow() }
+  const alone = from ? [] : nodes.filter((n) => !at[n.id] && !next.get(n.id)!.length).map((n) => n.id), rest = nodes.filter((n) => !at[n.id] && !alone.includes(n.id)).sort((a, b) => next.get(b.id)!.length - next.get(a.id)!.length); let k = Object.keys(at).length ? 1 : 0
+  for (const n of rest) { if (at[n.id]) continue; const r = 300 * Math.sqrt(k), t = k * 2.4; at[n.id] = { x: Math.cos(t) * r * 1.25, y: Math.sin(t) * r * 0.8 }; k++; queue.push(n.id); grow() }
   // Move apart what came to lie on top of each other, gently enough that the slices stay.
-  type N = { id: string; x: number; y: number; fx?: number; fy?: number }; const ns: N[] = nodes.map((n) => { const p = at[n.id]!, still = keep[n.id] || n.id === from; return { id: n.id, x: p.x, y: p.y * 1.3, ...(still ? { fx: p.x, fy: p.y * 1.3 } : {}) } })
+  type N = { id: string; x: number; y: number; fx?: number; fy?: number }; const ns: N[] = nodes.filter((n) => at[n.id]).map((n) => { const p = at[n.id]!, still = keep[n.id] || n.id === from; return { id: n.id, x: p.x, y: p.y * 1.3, ...(still ? { fx: p.x, fy: p.y * 1.3 } : {}) } })
   const links = from ? [] : edges.filter((e) => by.has(e.from) && by.has(e.to) && e.from !== e.to).map((e) => ({ source: e.from, target: e.to }))
-  const s = forceSimulation(ns).force('hit', forceCollide<N>(COL / 2).strength(0.9).iterations(2)).force('x', forceX<N>((n) => at[n.id]!.x).strength(from ? 0.12 : 0.03)).force('y', forceY<N>((n) => at[n.id]!.y * 1.3).strength(from ? 0.12 : 0.03))
-  if (links.length) s.force('link', forceLink<N, { source: string; target: string }>(links).id((n) => n.id).distance(140).strength(0.12)); s.stop().tick(nodes.length > 250 ? 60 : 120)
-  return Object.fromEntries(ns.map((n) => [n.id, keep[n.id] ?? { x: Math.round(n.x), y: Math.round(n.y / 1.3) }]))
+  const s = forceSimulation(ns).force('hit', forceCollide<N>(COL / 2).strength(0.9).iterations(2)).force('x', forceX<N>((n) => at[n.id]!.x).strength(from ? 0.12 : 0.05)).force('y', forceY<N>((n) => at[n.id]!.y * 1.3).strength(from ? 0.12 : 0.03))
+  if (links.length) s.force('link', forceLink<N, { source: string; target: string }>(links).id((n) => n.id).distance(120).strength(0.25)); s.stop().tick(nodes.length > 250 ? 60 : 120)
+  const out = Object.fromEntries(ns.map((n) => [n.id, keep[n.id] ?? { x: Math.round(n.x), y: Math.round(n.y / 1.3) }]))
+  // Records without any connection stand in rows underneath, instead of floating far off.
+  if (alone.length) { const l = Object.values(out), low = l.length ? Math.max(...l.map((q) => q.y)) + ROW * 1.5 : 0, mid = l.length ? (Math.min(...l.map((q) => q.x)) + Math.max(...l.map((q) => q.x))) / 2 : 0, per = Math.max(6, Math.ceil(Math.sqrt(nodes.length) * 1.4)); alone.forEach((id, i) => { const row = Math.floor(i / per), n = Math.min(per, alone.length - row * per); out[id] = { x: Math.round(mid + ((i % per) - (n - 1) / 2) * COL), y: Math.round(low + row * ROW) } }) }
+  return out
 }
 /** The nearest record in a direction, for the arrow keys: straight ahead counts more than close by. */
 export function towards(at: Record<string, Pos>, id: string, dx: number, dy: number): string | null {

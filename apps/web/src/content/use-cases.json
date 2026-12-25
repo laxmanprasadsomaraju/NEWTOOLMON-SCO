@@ -118,21 +118,29 @@
   "group": "Getting started",
   "title": "Let an AI assistant or a script work with your data",
   "who": "everyone",
-  "result": "Your assistant, the command line and your own scripts work as you, with your access and no more.",
-  "minutes": 3,
+  "result": "Your assistant works for you within limits you chose, asks before anything that is hard to take back, and stops when you say so.",
+  "minutes": 4,
   "steps": [
    {
-    "text": "Open API, CLI and AI tools. The page shows how to connect each kind of tool.",
-    "href": "/settings/api",
+    "text": "Open Agents. Each helper gets a key, limits and a history of its own.",
+    "href": "/settings/agents",
     "shot": "connect-agents-1.webp"
    },
    {
-    "text": "Make a token. Give it only reading rights if it only has to look, and an end date.",
+    "text": "Pick a ready-made job. Each says what it may see, add, change and delete, and what it asks first.",
     "shot": "connect-agents-2.webp"
    },
    {
-    "text": "Create it and copy it once. Revoke it here at any time; everything it did is in the audit log under your name.",
+    "text": "Give it a name and an end. Change what it may do if the job is not quite yours, and look through its eyes before you create it.",
     "shot": "connect-agents-3.webp"
+   },
+   {
+    "text": "Make its key and paste the settings into your assistant, your editor or the command line. The page shows its first call arriving.",
+    "shot": "connect-agents-4.webp"
+   },
+   {
+    "text": "See what it did, and switch it off at any time. What it asks waits in your inbox under Approvals.",
+    "shot": "connect-agents-5.webp"
    }
   ]
  },

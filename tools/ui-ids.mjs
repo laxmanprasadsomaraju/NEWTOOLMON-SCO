@@ -110,7 +110,7 @@ const tagOf2 = (n) => (n?.tagName ? tagOf(n) : '')
 const facts = (id, kind) => {
   const n = at.get(id), t = told.get(id); if (!n) return {}; const calls = t.calls.filter((c) => !/ \?| \{|\{path\}/.test(c)), out = {}
   if (calls.length) out.calls = calls.slice(0, CAP); if (t.goes.length) out.goes = [...new Set(t.goes.map((g) => (g === '*' ? 'the page of the record' : g.replace(/\{\w+\}/g, '{id}'))))]
-  if (t.opens.length) out.opens = t.opens.filter((x) => x !== id).slice(0, 40); if (t.options?.length) out.options = t.options
+  const opened = t.opens.filter((x) => x !== id).slice(0, 40); if (opened.length) out.opens = opened; if (t.options?.length) out.options = t.options
   if (kind === 'dialog') { const el = n.kind === K.JsxOpeningElement ? n.parent : n; const inn = R.holds(el, ids).filter((x) => x !== id); if (inn.length) out.opens = inn.slice(0, 60) }
   if (['field', 'choice', 'switch', 'cell', 'option'].includes(kind) && !calls.some(writes) && !out.opens && !out.goes) { const s = savers(n).filter((x) => x !== id); if (s.length) out.saved_by = s.slice(0, 4) }
   const said = reasons[id]; if (typeof said === 'string') out.why = said; else if (said) Object.assign(out, said)

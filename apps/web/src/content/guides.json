@@ -1035,12 +1035,10 @@
     "at": "nav.inbox"
    },
    {
-    "text": "Open an agent to see what it did and what it can see, or to change its limits.",
-    "at": "agents.list.open"
+    "text": "Open an agent to see what it did and what it can see, or to change its limits."
    },
    {
-    "text": "Switch it off here. Everything it set up stops with it.",
-    "at": "agents.on-off"
+    "text": "Switch it off here. Everything it set up stops with it."
    }
   ],
   "cases": [

@@ -75,6 +75,16 @@ pub async fn search_h(ctx: Ctx, Query(q): Query<SearchQ>) -> Result<Json<Value>>
 
 /// The date an item is due, unless its column is hidden from the caller.
 fn due(b: &Board, r: &Row, sub: bool) -> Option<NaiveDate> { b.dates(sub).and_then(|(s, e)| { let v = r.cell(&e.unwrap_or(s).key); if !s.visible { return None; } (if s.ty == T::Timeline { &v["end"] } else { &v["date"] }).as_str().and_then(parse_date).or_else(|| r.cell(&s.key)["date"].as_str().and_then(parse_date)) }) }
+/// Moves the date an item is due. A clock time in the cell stays, and a start after the new date comes along.
+pub async fn set_due(tx: &mut Tx, id: Uuid, to: NaiveDate) -> Result<Value> {
+    let b = super::items::board_for(tx, id).await?; let row = Row::find(tx, id, false).await?; let sub = row.parent_id.is_some();
+    let Some((s, e)) = b.dates(sub).filter(|(s, e)| s.visible && e.is_none_or(|e| e.visible)) else { return crate::error::field("date", format!("{} has no date column to change", b.name)) };
+    let day = |v: &Value| v.as_str().and_then(parse_date); let moved = |c: &Value| { let mut v = c.as_object().cloned().unwrap_or_default(); v.insert("date".into(), json!(to)); Value::Object(v) }; let mut cells = Map::new(); let at = row.cell(&s.key);
+    if s.ty == T::Timeline { let mut v = at.as_object().cloned().unwrap_or_default(); v.insert("start".into(), json!(day(&at["start"]).filter(|d| *d <= to).unwrap_or(to))); v.insert("end".into(), json!(to)); cells.insert(s.key.clone(), Value::Object(v)); }
+    else if let Some(e) = e { cells.insert(e.key.clone(), moved(row.cell(&e.key))); if day(&at["date"]).is_some_and(|d| d > to) { cells.insert(s.key.clone(), moved(at)); } }
+    else { cells.insert(s.key.clone(), moved(at)); }
+    super::items::update(tx, id, json!({"cells": cells})).await
+}
 /// Unfinished items among `ids` or on `on_boards`, with their dates: {type, id, title, due, url}.
 pub async fn open_items(tx: &mut Tx, ids: &[Uuid], on_boards: &[Uuid]) -> Result<Vec<Value>> {
     let boards = open_boards(tx).await?; let bids: Vec<Uuid> = boards.keys().copied().collect();
@@ -82,6 +92,13 @@ pub async fn open_items(tx: &mut Tx, ids: &[Uuid], on_boards: &[Uuid]) -> Result
     Ok(rows.iter().filter_map(|r| { let b = &boards[&r.board_id]; if b.is_done(r) { return None; } let d = due(b, r, r.parent_id.is_some()); (d.is_some() || ids.contains(&r.id)).then(|| json!({"type": "item", "id": r.id, "title": r.name, "due": d, "url": format!("/boards/{}?item={}", r.board_id, r.id)})) }).collect())
 }
 
+/// Every unfinished item with this person on it, with the cells that name them, on boards the reader may open.
+pub async fn open_with(tx: &mut Tx, user: Uuid) -> Result<Vec<(Uuid, Vec<(String, Value)>)>> {
+    let boards = open_boards(tx).await?; let mut keys: Vec<&str> = boards.values().flat_map(|b| b.cols.iter()).filter(|c| c.ty == T::People).map(|c| c.key.as_str()).collect(); keys.sort(); keys.dedup();
+    let probes: Vec<Value> = keys.iter().map(|k| json!({*k: [{"id": user}]})).collect(); let bids: Vec<Uuid> = boards.keys().copied().collect();
+    let rows: Vec<Row> = sqlx::query_as(&format!("select {ROW} from items t left join groups g on g.id = t.group_id where t.cells @> any($1) and t.board_id = any($2) and t.deleted_at is null and t.archived_at is null order by t.created_at")).bind(&probes).bind(&bids).fetch_all(&mut *tx.c).await?;
+    Ok(rows.into_iter().filter(|r| !boards[&r.board_id].is_done(r)).map(|r| { let sub = r.parent_id.is_some(); let cells = boards[&r.board_id].cols.iter().filter(|c| c.ty == T::People && c.sub == sub && ids(r.cell(&c.key)).contains(&user)).map(|c| (c.key.clone(), r.cell(&c.key).clone())).collect::<Vec<_>>(); (r.id, cells) }).filter(|x| !x.1.is_empty()).collect())
+}
 /// Unfinished items the caller, or a team of theirs, is on.
 pub async fn my_work_h(ctx: Ctx) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; Ok(Json(my_work(&mut tx).await?)) }
 /// Open items assigned to the reader or a team of theirs, sorted into when they are due.
@@ -99,7 +116,7 @@ pub async fn my_work(tx: &mut Tx) -> Result<Value> {
         let b = &boards[&bid]; compute::compute(tx, b, &mut items, None, &clock, 3).await?; compute::counts(tx, &mut items, b).await?;
         for i in &items {
             let sub = i.sub(); let when = due(b, &i.row, sub);
-            let st = b.status(sub, None); let mut v = i.json(b); v["board_name"] = b.name.clone().into(); v["date"] = json!(when);
+            let st = b.status(sub, None); let mut v = i.json(b); v["board_name"] = b.name.clone().into(); v["date"] = json!(when); v["can_set_date"] = json!(b.need_items().is_ok() && b.dates(sub).is_some_and(|(s, _)| s.visible));
             v["status"] = st.map_or(Value::Null, |c| json!({"column": c.key, "option": i.row.cell(&c.key)})); v["columns"] = st.iter().map(|c| json!({"id": c.id, "key": c.key, "name": c.name, "type": "status", "settings": c.settings})).collect();
             found.push((when, i.row.name.to_lowercase(), v));
         }

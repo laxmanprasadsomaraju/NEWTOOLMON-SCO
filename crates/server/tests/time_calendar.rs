@@ -197,3 +197,41 @@ async fn an_assistant_can_do_the_whole_week() {
     let f = tool(&m, "time_figures", json!({"from": mon, "to": mon})).await; num!(f["figures"].as_array().unwrap().iter().find(|f| f["key"] == "logged").unwrap()["value"], 1); assert!(tool(&m, "set_time_policy", json!({"settings": {}})).await.is_null()); // Only managers.
     tool(&t, "add_holiday_calendar", json!({"country": "FR", "is_default": true})).await; assert_eq!(rows(&tool(&t, "holiday_calendars", json!({})).await)[0]["name"], "France"); assert!(tool(&m, "calendar", json!({"from": mon, "to": mon})).await["blocks"].as_array().unwrap().len() >= 2);
 }
+
+#[tokio::test]
+async fn open_tasks_are_planned_or_moved() {
+    let t = boot().await; let m = t.member("mia", "member", &[]).await; let today = t.today().await; let b = t.post("/boards", json!({"name": "Launch"})).await; let full = t.get(&format!("/boards/{}", id(&b))).await;
+    let col = |ty: &str| full["columns"].as_array().unwrap().iter().find(|c| c["type"] == ty).map(|c| c["key"].as_str().unwrap().to_string()); let make = async |ty: &str| match col(ty) { Some(k) => k, None => t.post(&format!("/boards/{}/columns", id(&b)), json!({"name": ty, "type": ty})).await["key"].as_str().unwrap().to_string() };
+    let (who, when) = (make("people").await, make("date").await); let who = &who; let when = &when;
+    let item = async |name: &str, date: Option<Value>| { let mut c = json!({who.clone(): [{"id": m.user}]}); if let Some(d) = date { c[when.as_str()] = d; } t.post(&format!("/boards/{}/items", id(&b)), json!({"name": name, "cells": c})).await };
+    let late = item("Late", Some(json!({"date": today - Days::new(3)}))).await; let timed = item("Timed", Some(json!({"date": today + Days::new(2), "time": "15:00"}))).await; let none = item("Some day", None).await; t.post(&format!("/boards/{}/items", id(&b)), json!({"name": "Not mine"})).await;
+    let names = |v: &Value| rows(v).iter().map(|i| i["name"].as_str().unwrap().to_string()).collect::<Vec<_>>(); let v = m.get("/time/tasks").await;
+    assert_eq!(names(&v), ["Late", "Timed", "Some day"]); assert_eq!((&v["unplanned"], &rows(&v)[0]["overdue"], &rows(&v)[1]["overdue"]), (&json!(3), &json!(true), &json!(false)));
+    // Planned, it moves behind the others, stands in the calendar and isn't logged.
+    let s = at(today + Days::new(1), 10, 0); let p = m.post(&format!("/time/tasks/{}/plan", id(&late)), json!({"start": s, "minutes": 90})).await; assert_eq!((&p["planned"][0]["status"], &p["planned"][0]["minutes"]), (&json!("planned"), &json!(90)));
+    let v = m.get("/time/tasks").await; assert_eq!(names(&v), ["Timed", "Some day", "Late"]); assert_eq!(rows(&v)[2]["planned_minutes"], 90); let days = |a: NaiveDate, z: NaiveDate| format!("/calendar?from={a}&to={z}");
+    let c = m.get(&days(today, today + Days::new(2))).await; assert!(c["blocks"].as_array().unwrap().iter().any(|b| b["kind"] == "planned" && b["title"] == "Late"));
+    m.fails(Method::POST, &format!("/time/tasks/{}/plan", id(&late)), json!({"start": s, "end": s}), 422).await;
+    // A new date shows on that day; the clock time stays.
+    m.put(&format!("/time/tasks/{}/due", id(&none)), json!({"date": today + Days::new(1)})).await; let c = m.get(&days(today + Days::new(1), today + Days::new(1))).await; assert!(c["blocks"].as_array().unwrap().iter().any(|b| b["kind"] == "deadline" && b["title"] == "Some day"));
+    let v = m.put(&format!("/time/tasks/{}/due", id(&timed)), json!({"date": today + Days::new(4)})).await; assert_eq!(v["cells"][when.as_str()], json!({"date": today + Days::new(4), "time": "15:00"}));
+    // Who can't see the board can neither plan nor move, and who may only look can't move.
+    let o = t.member("oli", "member", &[]).await; t.patch(&format!("/boards/{}", id(&b)), json!({"visibility": "private"})).await; o.fails(Method::POST, &format!("/time/tasks/{}/plan", id(&late)), json!({"start": s}), 404).await; o.fails(Method::PUT, &format!("/time/tasks/{}/due", id(&late)), json!({"date": today}), 404).await; assert!(rows(&o.get("/time/tasks").await).is_empty());
+    t.sql(&format!("insert into board_members (org_id, board_id, user_id, access) select org_id, id, '{}', 'viewer' from boards where id = '{}' on conflict do nothing", o.user, id(&b))).await; o.fails(Method::PUT, &format!("/time/tasks/{}/due", id(&late)), json!({"date": today}), 403).await;
+}
+
+/// Somebody from outside on a board has no calendar, stands in nobody's, and is never reminded or counted.
+#[tokio::test]
+async fn people_from_outside_stay_outside() {
+    let t = boot().await; let g = t.member("gil", "guest", &[]).await; let mon = monday(&t).await; let end = mon + Days::new(6); let team = t.post("/r/teams", json!({"name": "All"})).await;
+    t.sql(&format!("insert into team_members (org_id, team_id, user_id) select org_id, id, '{}' from teams where id = '{}'", g.user, id(&team))).await;
+    t.post("/r/activities", json!({"kind": "meeting", "subject": "Hush", "starts_at": at(mon, 9, 0), "ends_at": at(mon, 10, 0), "attendee_ids": [g.user]})).await;
+    let span = format!("from={mon}&to={end}");
+    for p in [format!("/calendar?{span}"), format!("/calendar?{span}&team_id={}", id(&team)), "/calendar/sources".into(), format!("/time/suggestions?{span}"), "/time/tasks".into(), format!("/time/week?start={mon}"), format!("/timesheets/check?start={mon}"), format!("/timesheets/overview?start={mon}"), format!("/time/figures?{span}"), "/time/policy".into(), "/time/rules".into(), "/holiday-calendars".into(), "/planner".into(), "/r/time_blocks".into(), "/r/activities".into(), "/r/timesheet_reminders".into()] {
+        let (s, v) = g.req(Method::GET, &p, Value::Null).await; assert!(s.is_client_error() && !v.to_string().contains("Hush"), "{p}: {s} {v}");
+    }
+    for p in [format!("/calendar?{span}&user_ids={}", g.user), format!("/calendar?{span}&team_id={}", id(&team)), format!("/timesheets/overview?start={mon}"), format!("/time/figures?{span}")] { let v = t.get(&p).await; let seen = v["people"].as_array().or(v["data"].as_array()).cloned().unwrap_or_default(); assert!(!seen.iter().any(|x| x["id"] == json!(g.user) || x["user_id"] == json!(g.user)), "{p}: {v}"); }
+    let count = "select count(*) from notifications where user_id = '".to_string() + &g.user.to_string() + "'"; t.post("/timesheets/nudge", json!({"start": mon})).await;
+    t.post("/r/timesheet_reminders", json!({"name": "Weekly", "recipients": [], "settings": {"at": "00:00", "after_days": 1, "times": 2, "repeat_days": 1, "periods_back": 1, "email": false}})).await; reminders::run_due(&t.app).await.unwrap();
+    let n: i64 = { let mut x = t.system().await; sqlx::query_scalar(&count).fetch_one(&mut *x.c).await.unwrap() }; assert_eq!(n, 0);
+}

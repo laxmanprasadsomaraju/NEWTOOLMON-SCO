@@ -188,3 +188,14 @@ Each conflict has a key made from the entries and minutes it is about. When thos
 
 ## [2026-12-24] time | Holidays come from a data file
 The holidays of 246 countries and their regions are computed ahead from an openly licensed library (`tools/make-holidays.py`) and shipped with the engine, so nobody's country is asked of an outside service. Each organisation gets its own editable copy, extended every year without bringing back what was removed.
+## [2026-12-24] bundles | Rights are worked out from inside the organisation
+A trigger that recalculated rights ran while an invitation was being accepted, before the transaction belonged to the organisation. Row security hid the bundles, so everyone's rights and limits were emptied. `refresh_access` now sets the organisation itself. A trigger that reads other tables must never rely on its caller's scope.
+
+## [2026-12-24] projects | Own statuses count as a built-in one
+`project_statuses` holds an organisation's own names and colours; each counts as planned, active, on hold, completed or cancelled. `projects.status` stays the built-in one and is kept in step in the database, so reports, alerts and capacity need no change. Managers add and change custom fields; removing one stays with admins.
+
+## [2026-12-24] outside-people | Part of a board, enforced in the database
+A guest's seat has a scope. `assigned` works out the visible items once per transaction (`enter_outside`) and restrictive policies on items, comments, files and events do the rest, so no endpoint can forget it. Tagging a guest on an item shows it to them. Asking for access always answers the same, so it can't reveal what exists.
+
+## [2026-12-24] tabs | Side pages are the real pages
+A page beside another is the same component with its own address, not a frame or a special preview. `usePlace()` gives a page its own address and keys; reading `location` or listening on `window` without it breaks as soon as two pages are open. Breakpoints follow the width of the pane. Every new page is listed in `components/shell/routes.tsx`, and a test compares that list with the files.

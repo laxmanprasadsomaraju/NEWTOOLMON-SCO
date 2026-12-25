@@ -7,10 +7,13 @@ import { days, type Block, type Calendar, type Suggestion } from '@/lib/calendar
 import { dragSpan } from '@/lib/planner'
 
 /** What a change to anybody's time can touch. */
-export const TOUCHED = ['calendar', 'time_entries', 'timesheets', 'activities', 'bookings', 'planner', 'time_off', 'time_blocks', 'reports', 'projects', 'suggestions']
+export const TOUCHED = ['calendar', 'time_entries', 'timesheets', 'activities', 'bookings', 'planner', 'time_off', 'time_blocks', 'reports', 'projects', 'suggestions', 'my-tasks']
 export const useCalendar = (p: { from: string; to: string; user_ids?: string; team_id?: string; layers?: string }, enabled = true) => useQuery({ queryKey: ['calendar', p], enabled, placeholderData: keepPreviousData, refetchInterval: 120_000, queryFn: () => api.get<Calendar>(`/calendar${qs(p)}`) })
 export const useSuggestions = (from: string, to: string, enabled = true) => useQuery({ queryKey: ['suggestions', from, to], enabled, queryFn: () => api.get<{ data: Suggestion[] }>(`/time/suggestions${qs({ from, to })}`).then((r) => r.data) })
-export type Prefs = { off: string[]; zone2?: string | null }
+/** An open task of mine; `planned_*` is time ahead. */
+export type Task = { id: string; key: string; name: string; board_name: string; url: string; due: string | null; overdue: boolean; can_set_due: boolean; planned_date: string | null; planned_start: string | null; planned_minutes: number }
+export const useTasks = (enabled = true) => useQuery({ queryKey: ['my-tasks'], enabled, queryFn: () => api.get<{ data: Task[]; unplanned: number }>('/time/tasks') })
+export type Prefs = { /** Whether my open tasks stand beside the calendar. */ tasks?: boolean; off: string[]; zone2?: string | null }
 export function usePrefs(): [Prefs, (p: Partial<Prefs>) => void] {
   const saved = (useMe().data?.user.settings?.calendar ?? {}) as Partial<Prefs>; const [now, setNow] = useState<Partial<Prefs>>({}); const save = useAction((v: Prefs) => api.patch('/auth/me', { settings: { calendar: v } }), ['me'], true); const v: Prefs = { off: [], ...saved, ...now }
   return [v, (p) => { const next = { ...v, ...p }; setNow(next); save.mutate(next) }]

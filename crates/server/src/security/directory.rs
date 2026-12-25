@@ -13,7 +13,7 @@ pub async fn use_invite(tx: &mut Tx, invite: Uuid, user: Uuid) -> Result<()> {
     sqlx::query("insert into bundle_holders (bundle_id, user_id) select b.id, $2 from invites i join access_bundles b on b.id = any(i.bundle_ids) and b.deleted_at is null where i.id = $1 on conflict do nothing").bind(invite).bind(user).execute(&mut *tx.c).await?;
     sqlx::query("insert into portal_people (user_id, company_id, finance, decide, project_ids, invited_by) select $2, c.id, coalesce((i.portal->>'finance')::boolean, false), coalesce((i.portal->>'decide')::boolean, false), case when jsonb_typeof(i.portal->'project_ids') = 'array' then array(select jsonb_array_elements_text(i.portal->'project_ids')::uuid) end, i.invited_by
         from invites i join companies c on c.id::text = i.portal->>'company_id' where i.id = $1 on conflict (org_id, user_id, company_id) do nothing").bind(invite).bind(user).execute(&mut *tx.c).await?;
-    Ok(())
+    crate::boards::outside::use_invite(tx, invite, user).await
 }
 /// Brings somebody the provider vouched for into the organisation. A waiting invitation decides the role; otherwise the default does.
 pub async fn join(tx: &mut Tx, user: Uuid, email: &str, active: bool, how: &str) -> Result<()> {

@@ -174,7 +174,7 @@ async fn log_h(ctx: Ctx, Json(b): Json<Log>) -> Result<Json<Value>> {
     tx.commit().await?; Ok(Json(json!({"logged": logged, "skipped": left})))
 }
 /// One entry, or one per day when the time goes past midnight.
-async fn write(tx: &mut Tx, user: Uuid, mut row: Map<String, Value>, origin: Option<&str>, tz: Tz) -> Result<Vec<Value>> {
+pub(super) async fn write(tx: &mut Tx, user: Uuid, mut row: Map<String, Value>, origin: Option<&str>, tz: Tz) -> Result<Vec<Value>> {
     let r = crud::resource("time_entries")?; row.insert("user_id".into(), json!(user));
     let at = |k: &str| row.get(k).and_then(Value::as_str).and_then(|s| DateTime::parse_from_rfc3339(s).ok()).map(|d| d.with_timezone(&Utc));
     let parts = match (at("started_at"), at("ended_at")) { (Some(a), Some(b)) if b > a => { if b - a > TimeDelta::days(31) { return field("ended_at", "That is more than a month"); } by_day(a, b, tz) } _ => vec![] };

@@ -322,13 +322,18 @@
     "shot": "log-time-1.webp"
    },
    {
-    "text": "Or fill in the week. Add a row for each project and type hours like 1:30 or 1.5.",
-    "href": "/time",
+    "text": "My week puts what was planned beside what you logged. Log a suggestion as it is, or change it first.",
+    "href": "/my-week",
     "shot": "log-time-2.webp"
    },
    {
-    "text": "Send the week for approval. Your manager approves it, or sends it back with a note.",
+    "text": "Or fill in the week. Add a row for each project and type hours like 1:30 or 1.5.",
+    "href": "/time",
     "shot": "log-time-3.webp"
+   },
+   {
+    "text": "Send the week for approval. Your manager approves it, or sends it back with a note.",
+    "shot": "log-time-4.webp"
    }
   ]
  },
@@ -351,9 +356,13 @@
     "shot": "watch-margin-2.webp"
    },
    {
+    "text": "Under it, “Expected at completion” adds booked and planned hours. Every figure shows its sum and opens the records behind it.",
+    "shot": "watch-margin-3.webp"
+   },
+   {
     "text": "The profitability report compares clients, projects or people over any period.",
     "href": "/reports/profitability",
-    "shot": "watch-margin-3.webp"
+    "shot": "watch-margin-4.webp"
    }
   ]
  },
@@ -473,21 +482,26 @@
   "minutes": 3,
   "steps": [
    {
-    "text": "Choose “Invoice from work” and pick the project and dates. You see what is still unbilled.",
-    "href": "/invoices",
+    "text": "Ready to invoice shows, for each project, what is approved and what is in the way. One click makes the draft.",
+    "href": "/ready-to-invoice",
     "shot": "bill-work-1.webp"
    },
    {
-    "text": "Check the draft. The hours in it are reserved, so nobody else can bill them.",
+    "text": "Or choose “Invoice from work” and pick the project and dates yourself.",
+    "href": "/invoices",
     "shot": "bill-work-2.webp"
    },
    {
-    "text": "“Preview” shows the page your client gets. Pick another design there if you like.",
+    "text": "Check the draft. The hours in it are reserved, so nobody else can bill them.",
     "shot": "bill-work-3.webp"
    },
    {
-    "text": "Send it. The email is already written, and the PDF is attached.",
+    "text": "“Preview” shows the page your client gets. Pick another design there if you like.",
     "shot": "bill-work-4.webp"
+   },
+   {
+    "text": "Send it. The email is already written, and the PDF is attached.",
+    "shot": "bill-work-5.webp"
    }
   ]
  },
@@ -534,13 +548,18 @@
     "shot": "get-paid-1.webp"
    },
    {
-    "text": "Open an invoice to see payments and what is left. Record a payment, or send a reminder.",
+    "text": "To send and to chase lists drafts that wait and late invoices by age, with what was promised. The reminder is written for you; you press Send.",
+    "href": "/to-chase",
     "shot": "get-paid-2.webp"
+   },
+   {
+    "text": "Open an invoice to see payments and what is left. Record a payment, or send a reminder.",
+    "shot": "get-paid-3.webp"
    },
    {
     "text": "The overdue report shows who to call, and can arrive by email every Monday.",
     "href": "/reports",
-    "shot": "get-paid-3.webp"
+    "shot": "get-paid-4.webp"
    }
   ]
  },

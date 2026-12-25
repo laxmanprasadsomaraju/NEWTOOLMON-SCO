@@ -35,6 +35,8 @@ impl Used {
     fn own_left(self, days: Decimal, carried: Decimal) -> Decimal { days - (self.before - carried).max(Decimal::ZERO) - self.after }
 }
 #[derive(Default, Clone, Copy)] struct Days { taken: Used, booked: Used, requested: Used, asked: Used }
+/// (person, kind, year, days, carried, note)
+type Own = (Uuid, String, i32, Option<Decimal>, Option<Decimal>, Option<String>);
 /// (person, day, share of a working day, kind, status, still to come)
 type Off = (Uuid, NaiveDate, Decimal, String, String, bool);
 
@@ -45,7 +47,7 @@ async fn balances(tx: &mut Tx, people: &[Uuid], year: i32, ask: Option<&Ask>) ->
     let today = org(tx).await?.today;
     let rules: Vec<Policy> = sqlx::query_as("select kind, from_year, days, carry_max, carry_until, over from leave_policies where deleted_at is null and from_year <= $1 order by from_year desc").bind(year).fetch_all(&mut *tx.c).await?;
     let first = rules.iter().map(|p| p.from_year).min().unwrap_or(year); let (from, to) = (NaiveDate::from_ymd_opt(first, 1, 1), NaiveDate::from_ymd_opt(year, 12, 31)); let (Some(from), Some(to)) = (from, to) else { return field("year", "Choose a year") };
-    let own: Vec<(Uuid, String, i32, Option<Decimal>, Option<Decimal>, Option<String>)> = sqlx::query_as("select user_id, kind, year, days, carried, note from leave_allowances where deleted_at is null and user_id = any($1) and year between $2 and $3").bind(people).bind(first).bind(year).fetch_all(&mut *tx.c).await?;
+    let own: Vec<Own> = sqlx::query_as("select user_id, kind, year, days, carried, note from leave_allowances where deleted_at is null and user_id = any($1) and year between $2 and $3").bind(people).bind(first).bind(year).fetch_all(&mut *tx.c).await?;
     // Working days of each person beside those of the organisation: half the days of the week give half the leave, a start in July half a year's.
     let share: Vec<(Uuid, i32, i64, i64)> = sqlx::query_as("select user_id, extract(year from day)::int, count(*) filter (where contract > 0), count(*) filter (where extract(isodow from day)::int = any((select workdays from orgs where id = cur_org())::int[])) from people_days($1, $2) where user_id = any($3) group by 1, 2").bind(from).bind(to).bind(people).fetch_all(&mut *tx.c).await?;
     let a = ask.cloned().unwrap_or_default();
@@ -55,7 +57,7 @@ async fn balances(tx: &mut Tx, people: &[Uuid], year: i32, ask: Option<&Ask>) ->
             from people_days($1, $2) d join o on o.user_id = d.user_id and d.day between o.start_date and o.end_date where d.contract > 0 group by d.user_id, d.day, d.contract, d.holiday, o.kind, o.status, o.half_day)
         select user_id, day, round(max(open * case when half then 0.5 else 1 end), 4), kind, status, day > $11 from d where open > 0 and (kind <> 'vacation' or not ill) group by user_id, day, kind, status").bind(from).bind(to).bind(people).bind(a.instead_of).bind(a.user).bind(&a.kind).bind(a.start).bind(a.end).bind(a.half).bind(ask.is_some()).bind(today).fetch_all(&mut *tx.c).await?;
     let last = |k: &str, y: i32| rules.iter().find(|p| p.kind == k && p.from_year <= y); let until = |k: &str, y: i32| last(k, y).and_then(|p| p.carry_until.as_deref()).and_then(|m| { let d: Vec<u32> = m.split('-').filter_map(|x| x.parse().ok()).collect(); NaiveDate::from_ymd_opt(y, *d.first()?, *d.get(1)?).or_else(|| NaiveDate::from_ymd_opt(y, 2, 28)) });
-    let mut seen: HashMap<(Uuid, NaiveDate, &str), Vec<(&str, Decimal)>> = HashMap::new(); for x in &off { seen.entry((x.0, x.1, x.3.as_str())).or_default().push((x.4.as_str(), x.2)); }
+    let mut seen: HashMap<_, Vec<(&str, Decimal)>> = HashMap::new(); for x in &off { seen.entry((x.0, x.1, x.3.as_str())).or_default().push((x.4.as_str(), x.2)); }
     let mut used: BTreeMap<(Uuid, &str, i32), Days> = BTreeMap::new();
     for (who, day, n, kind, status, ahead) in &off {
         // Asked for and already agreed on the same day is one day off, not two.

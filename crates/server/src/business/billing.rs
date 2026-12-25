@@ -80,7 +80,8 @@ pub async fn from_work(tx: &mut Tx, b: &Work) -> Result<Value> {
     let look = Look { ids: &ids, from: b.from, to: b.to, by: b.group_by.as_deref().unwrap_or("person"), approved: b.ready, lock: true };
     let mut entries = hours(tx, &look).await?; let expenses = if b.include_expenses { spent(tx, &look).await? } else { vec![] };
     let mut parts = vec![];
-    if b.ready { for p in &projects { if p.3 != "time_materials" { entries.retain(|e| e.project_id != p.0); } if p.3 == "fixed" { parts.push((p.0, fixed::of(tx, p.0).await?.ready)); } } }
+    if b.ready { for p in &projects { if p.3 != "time_materials" { entries.retain(|e| e.project_id != p.0); }
+    if p.3 == "fixed" { parts.push((p.0, fixed::of(tx, p.0).await?.ready)); } } }
     if entries.is_empty() && expenses.is_empty() && parts.iter().all(|p| p.1.is_empty()) { return Err(Error::Conflict(if b.ready { "Nothing is ready to invoice here any more. It may just have been put on another draft.".into() } else { "There is no unbilled work in this period".into() })); }
 
     let made = crud::insert(tx, crud::resource("documents")?, json!({"kind": "invoice", "company_id": projects[0].2, "project_id": (projects.len() == 1).then_some(projects[0].0), "title": projects.iter().map(|p| p.1.as_str()).collect::<Vec<_>>().join(", ").chars().take(200).collect::<String>(), "design_id": b.design_id})).await?;

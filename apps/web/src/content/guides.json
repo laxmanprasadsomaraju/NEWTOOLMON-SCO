@@ -419,8 +419,7 @@
   "what": "Invoices that haven’t gone out yet, and the ones that are late.",
   "steps": [
    {
-    "text": "Send what waits. You read the mail before it goes.",
-    "at": "finance.chase.send"
+    "text": "Send what waits. You read the mail before it goes."
    },
    {
     "text": "Look at how late: pick an age to see only those.",
@@ -618,8 +617,7 @@
     "text": "Each day shows your bookings, meetings and tasks, what is logged, and what is still missing. Holidays and days off ask for nothing."
    },
    {
-    "text": "Suggestions come from your calendar, bookings and plans. Change the project or the time if you need to, then log them one by one or all at once.",
-    "at": "time.my-week.log-all"
+    "text": "Suggestions come from your calendar, bookings and plans. Change the project or the time if you need to, then log them one by one or all at once."
    },
    {
     "text": "Add something that isn’t suggested.",

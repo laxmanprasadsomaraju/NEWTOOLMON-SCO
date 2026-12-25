@@ -149,7 +149,7 @@ pub async fn changed_by(tx: &mut Tx, t: &super::catalogue::Table) -> Result<Vec<
 pub fn lineage(c: &Catalogue, at: &str, changed: &[Flow]) -> Value {
     let mut nodes: Vec<Value> = vec![]; let mut edges: Vec<Value> = vec![];
     let node = |nodes: &mut Vec<Value>, id: &str, kind: &str, name: &str, url: Option<&str>, more: Option<&str>| if !nodes.iter().any(|n| n["id"] == id) { let mut n = json!({"id": id, "kind": kind, "name": name}); if let Some(u) = url { n["url"] = u.into(); } if let Some(m) = more { n["detail"] = m.into(); } nodes.push(n); };
-    let (tref, key) = match at.split_once('.') { Some((t, k)) => (t, Some(k)), None => (at, None) };
+    let (_, key) = match at.split_once('.') { Some((t, k)) => (t, Some(k)), None => (at, None) };
     let metric = at.strip_prefix("metric:").and_then(|k| c.metric(k)); let mine = c.name(at).unwrap_or_default();
     node(&mut nodes, at, if metric.is_some() { "metric" } else if key.is_some() { "field" } else { "table" }, &mine, None, None);
     // Up: what a field is worked out from, as far back as it goes.

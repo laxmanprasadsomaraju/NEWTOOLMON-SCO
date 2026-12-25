@@ -2,7 +2,7 @@
 use super::{dashboards::{self, need}, versions};
 use crate::{crud, ctx::{App, Ctx, Tx}, error::{Result, bad, field}, platform};
 use axum::{Json, Router, extract::Path, http::StatusCode, routing::{patch, post}};
-use keystead_core::caps::{Access, Module};
+use keystead_core::caps::Access;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
@@ -64,7 +64,7 @@ fn settle(w: &mut [Value], fixed: &[bool]) {
 #[derive(Deserialize, Default)] struct Copy { #[serde(default)] name: Option<String> }
 /// A copy is the caller's own and private until they share it.
 async fn copy_h(ctx: Ctx, Path(id): Path<Uuid>, b: Option<Json<Copy>>) -> Result<(StatusCode, Json<Value>)> {
-    let mut tx = ctx.tx().await?; tx.who.need(Module::Work, Access::Write)?; let (d, widgets) = dashboards::load(&mut tx, id).await?; let name = b.and_then(|b| b.0.name).filter(|n| !n.trim().is_empty()).unwrap_or_else(|| format!("{} copy", d["name"].as_str().unwrap_or_default()));
+    let mut tx = ctx.tx().await?; tx.who.need_on(crud::resource("dashboards")?, Access::Write)?; let (d, widgets) = dashboards::load(&mut tx, id).await?; let name = b.and_then(|b| b.0.name).filter(|n| !n.trim().is_empty()).unwrap_or_else(|| format!("{} copy", d["name"].as_str().unwrap_or_default()));
     let new = crud::insert(&mut tx, crud::resource("dashboards")?, json!({"name": name, "description": d["description"], "visibility": "private", "settings": d["settings"]})).await?; let to: Uuid = new["id"].as_str().and_then(|i| i.parse().ok()).unwrap_or_default();
     for mut w in widgets { w.as_object_mut().unwrap().remove("id"); w["dashboard_id"] = json!(to); crud::insert(&mut tx, crud::resource("widgets")?, w).await?; }
     tx.commit().await?; Ok((StatusCode::CREATED, Json(json!({"id": to, "name": name, "visibility": "private", "url": platform::mail::absolute(&platform::path_of("dashboard", to, None))}))))

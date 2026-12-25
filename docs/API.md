@@ -145,6 +145,8 @@ An act set to `ask` answers `202 {approval:{id,status,summary,…}, message}` an
 
 What an agent sets up to act later (automations, webhooks, alerts, schedules, links, booking pages, calendar addresses, large files) keeps its limits and stands still while it is paused, expired or ended. Once a person saves such a thing themselves, it is theirs.
 
+Dashboards and reports, for agents: `Export` for files, schedules and sending now; `Automations` for anything that goes out by itself, and `Send` as well when it names people outside; `Share outside` for public links and pages in other websites; `Delete` for going back to an old version; `Settings` for the palettes of the organisation. Every one of the ready-made limits that has these asks a person first, except where its description says otherwise. A schedule is checked each time it is due: if the agent is off, or may no longer do this alone, nothing goes out and `last_result` says why.
+
 `GET /operations?q&limit` finds a call in this contract by what it does.
 - Command line: `keystead agents list|show|templates|new|change|pause|resume|end|sees|log|requests|withdraw|ask-more`. A command that waits for a person's yes ends with code 6, never as if it were done.
 

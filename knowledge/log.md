@@ -288,3 +288,7 @@ A request keeps what would happen, in words. It is worked out again when somebod
 Recurring rules, saved reports, alerts, automations, metrics and widgets belong to no project, so an agent held to one client could read another's name in them. `names_outside` hides from such an agent whatever names a client, project, board, deal or contact outside its limits. It looks with the person's rights, or it couldn't tell. Words alone, such as a client's name typed into a title, can't be recognised.
 ## [2026-12-25] access | Deleting and reports apart from editing
 `useCan(area, 'delete')` hides delete where the level is only edit, and reports open for `analytics` alone. The menu shows Reports to whoever may see the totals of any area.
+## [2026-12-25] agents | A schedule asks for its right every time
+Mail set up by an agent stands still when the agent is off, and also when it or its person lost the right it was set up with, or has to ask for it now. `agents::later::still` puts the first call before the present limits again, so a schedule can't outlive a right that was taken away. A public link an agent made is closed while the agent is off.
+## [2026-12-25] agents | Old versions show both sides of a change
+An agent held to some clients sees a version only when neither it nor the one before names anything outside its limits, because the words of a change quote both.

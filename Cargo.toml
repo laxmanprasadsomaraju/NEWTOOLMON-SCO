@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/core", "crates/paper", "crates/server", "crates/cli"]
+members = ["crates/core", "crates/charts", "crates/paper", "crates/server", "crates/cli"]
 
 [workspace.package]
 version = "0.1.0"
@@ -9,6 +9,7 @@ license = "Apache-2.0"
 
 [workspace.dependencies]
 keystead-core = { path = "crates/core" }
+keystead-charts = { path = "crates/charts" }
 keystead-paper = { path = "crates/paper" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }

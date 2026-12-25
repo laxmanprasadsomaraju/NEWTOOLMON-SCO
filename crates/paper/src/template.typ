@@ -276,4 +276,43 @@
   })
 }
 
-#if d.mode == "bill" { bill() } else if d.mode == "agreement" { agreement() } else if d.mode == "certificate" { evidence() } else { overlay() }
+// A dashboard or report: rows of cards that never break, and tables that may.
+#let data-table(t, size) = table(
+  columns: t.columns.map(c => if c.wide { 1fr } else { auto }), align: (x, _) => (if t.columns.at(x).end { end } else { start }) + horizon,
+  inset: (x: size * .55, y: size * .48), stroke: (_, y) => (bottom: if y == 0 { 0.8pt + rgb("#9a9fa8") } else { 0.4pt + line-color }),
+  table.header(..t.columns.map(c => text(size: size * .92, fill: muted, weight: "bold", c.label))),
+  ..t.rows.enumerate().map(((i, r)) => { let k = t.kinds.at(i); r.enumerate().map(((x, c)) => {
+    let body = text(size: size, weight: if k == 1 { "bold" } else { "regular" }, c.s)
+    table.cell(fill: if c.fill != none { rgb(c.fill) } else if k == 1 { luma(246) }, if c.fill != none { text(fill: rgb(c.ink), body) } else if k == 2 and x == 0 { pad(left: size, text(fill: muted, body)) } else { body }) }) }).flatten(),
+  ..if t.foot != none { t.foot.map(c => table.cell(stroke: (top: 0.8pt + rgb("#9a9fa8"), bottom: none), text(size: size, weight: "bold", c))) })
+#let said(notes, size: 7pt) = for n in notes { block(above: 3pt, below: 0pt, text(size: size, fill: muted, n)) }
+#let titled(c, size: 9.5pt) = {
+  if c.title != "" { block(above: 0pt, below: if c.subtitle != "" { 3pt } else { 6pt }, align(if c.center { center } else { start }, text(size: size, weight: "bold", c.title))) }
+  if c.subtitle != "" { block(above: 0pt, below: 6pt, align(if c.center { center } else { start }, text(size: 8pt, fill: muted, c.subtitle))) }
+}
+#let card(c) = block(width: 100%, height: 100%, radius: if c.frame { 4pt } else { 0pt }, stroke: if c.frame { 0.6pt + line-color }, inset: 8pt, clip: true, {
+  titled(c)
+  if c.svg != none { image(files.at(c.svg), width: c.w * 1pt - 16pt, format: "svg", alt: c.alt) }
+  if c.words != none { set text(size: 9pt); blocks(c.words) }
+  if c.table != none { data-table(c.table, c.table.size * 1pt) }
+  if c.big != "" { v(1fr); text(size: 22pt, weight: "bold", c.big); v(2fr) }
+  said(c.said)
+})
+#let dashboard() = {
+  let r = d.report
+  set page(paper: d.paper, flipped: r.landscape, margin: (x: 36pt, top: 34pt, bottom: 40pt), footer: context text(size: 7.5pt, fill: muted, grid(columns: (1fr, auto), d.footer, str(counter(page).get().first()) + " / " + str(counter(page).final().first()))))
+  set par(spacing: .8em)
+  grid(columns: (1fr, auto), column-gutter: 16pt, align: (start, end), {
+      show heading: x => block(below: 5pt, text(size: 17pt, weight: "bold", x.body)); heading(level: 1, d.title)
+      if r.subtitle != "" { block(above: 0pt, below: 5pt, text(size: 9pt, fill: muted, r.subtitle)) }
+      text(size: 8.5pt, fill: muted, r.facts.join("  ·  ")) },
+    if d.logo != none { picture("logo", height: 24pt) } else { text(size: 9pt, fill: muted, weight: "bold", d.brand) })
+  block(above: 7pt, below: 10pt, line(length: 100%, stroke: 0.6pt + line-color))
+  for b in r.blocks {
+    if b.t == "row" { block(breakable: false, width: 100%, height: b.h * 1pt, below: 9pt, above: 0pt, for c in b.cards { place(top + left, dx: c.x * 1pt, dy: c.y * 1pt, box(width: c.w * 1pt, height: c.h * 1pt, card(c))) }) }
+    else if b.t == "table" { block(width: 100%, above: 4pt, below: 14pt, { block(sticky: true, below: 4pt, titled(b)); data-table(b.table, b.table.size * 1pt); said(b.said, size: 7.5pt) }) }
+    else { block(width: 100%, below: 12pt, { titled(b); set text(size: 9.5pt); blocks(b.words) }) }
+  }
+}
+
+#if d.mode == "report" { dashboard() } else if d.mode == "bill" { bill() } else if d.mode == "agreement" { agreement() } else if d.mode == "certificate" { evidence() } else { overlay() }

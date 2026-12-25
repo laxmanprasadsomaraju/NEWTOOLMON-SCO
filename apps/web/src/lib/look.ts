@@ -109,10 +109,10 @@ export const back = <T,>(h: History<T>): History<T> => (h.past.length ? { past: 
 export const forth = <T,>(h: History<T>): History<T> => (h.next.length ? { past: [...h.past, h.now], now: h.next[0]!, next: h.next.slice(1) } : h)
 
 const HOURS = [1, 2, 5, 10, 15, 30, 60, 120, 180, 300, 600]
-/** Round steps between two figures. Time goes in whole hours, not in hundreds of minutes. */
-export function ticks(lo: number, hi: number, n = 5, format?: string): number[] {
-  if (!(hi > lo)) return [lo]; const raw = (hi - lo) / n, unit = format === 'minutes' && raw > 600 ? 60 : 1, r = raw / unit, p = 10 ** Math.floor(Math.log10(r)), s = (format === 'minutes' && raw <= 600 ? HOURS.find((x) => x >= raw)! : [1, 2, 2.5, 5, 10].map((x) => x * p).find((x) => x >= r)! * unit), out: number[] = []
+/** Round steps between two figures. Time goes in whole hours, not in hundreds of minutes; what can only be counted goes in whole numbers. */
+export function ticks(lo: number, hi: number, n = 5, format?: string, whole = false): number[] {
+  if (!(hi > lo)) return [lo]; const raw = (hi - lo) / n, unit = format === 'minutes' && raw > 600 ? 60 : 1, r = raw / unit, p = 10 ** Math.floor(Math.log10(r)), s = (format === 'minutes' && raw <= 600 ? HOURS.find((x) => x >= raw)! : ([1, 2, 2.5, 5, 10].map((x) => x * p).find((x) => x >= r && (!whole || Number.isInteger(x))) ?? (whole ? 1 : 10 * p)) * unit), out: number[] = []
   for (let v = Math.ceil(lo / s) * s; v <= hi + s * 1e-6; v += s) out.push(Math.abs(v) < s * 1e-6 ? 0 : +v.toPrecision(12)); return out
 }
 /** The same steps, reaching around both ends, for an axis that starts and stops on one. */
-export function around(lo: number, hi: number, n = 5, format?: string): number[] { const t = ticks(lo, hi, n, format), s = t.length > 1 ? t[1]! - t[0]! : hi - lo || 1; if (t[0]! > lo) t.unshift(+(t[0]! - s).toPrecision(12)); if (t.at(-1)! < hi) t.push(+(t.at(-1)! + s).toPrecision(12)); return t }
+export function around(lo: number, hi: number, n = 5, format?: string, whole = false): number[] { const t = ticks(lo, hi, n, format, whole), s = t.length > 1 ? t[1]! - t[0]! : hi - lo || 1; if (t[0]! > lo) t.unshift(+(t[0]! - s).toPrecision(12)); if (t.at(-1)! < hi) t.push(+(t.at(-1)! + s).toPrecision(12)); return t }

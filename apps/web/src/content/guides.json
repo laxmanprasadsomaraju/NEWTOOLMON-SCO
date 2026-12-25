@@ -215,12 +215,18 @@
     "at": "dashboards.dashboard-page.add-widget"
    },
    {
+    "text": "Under Dashboard settings, choose colours, space and the period to start with.",
+    "at": "dashboards.dashboard-options"
+   },
+   {
     "text": "Decide who may look or change, and see who opened it.",
     "at": "dashboards.share"
    }
   ],
   "cases": [
-   "management-overview"
+   "management-overview",
+   "dashboard-look",
+   "chart-from-data"
   ]
  },
  "/dashboards/gallery": {
@@ -688,14 +694,28 @@
  },
  "/reports/new": {
   "title": "Report builder",
-  "what": "Choose the data, what to count and how to show it. The report changes as you go.",
+  "what": "Choose the data. You see the charts that suit it, drawn from your own figures, and can change everything about them.",
   "steps": [
+   {
+    "text": "Choose the data first.",
+    "at": "source-picker.data-source"
+   },
+   {
+    "text": "Or choose the kind of chart yourself.",
+    "at": "reports.builder.open-label"
+   },
+   {
+    "text": "Under Look, set colours, labels, titles and axes.",
+    "at": "reports.builder.tabs"
+   },
    {
     "text": "Save it, for you or for the team.",
     "at": "reports.builder.save-report"
    }
   ],
   "cases": [
+   "chart-from-data",
+   "report-look",
    "management-overview"
   ]
  },
@@ -709,7 +729,30 @@
    }
   ],
   "cases": [
+   "report-look",
    "management-overview"
+  ]
+ },
+ "/reports/saved/[id]": {
+  "title": "Saved report",
+  "what": "A report of your own. It is worked out anew every time, from the records the reader may open.",
+  "steps": [
+   {
+    "text": "Press Edit to change its data, colours, labels and column names.",
+    "at": "reports.builder.done-editing"
+   },
+   {
+    "text": "Have it emailed every week or month.",
+    "at": "reports.builder.email-it"
+   },
+   {
+    "text": "Take it with you as a picture, a drawing or a spreadsheet.",
+    "at": "reports.builder.more"
+   }
+  ],
+  "cases": [
+   "report-look",
+   "chart-from-data"
   ]
  },
  "/agreements": {

@@ -18,7 +18,7 @@ pub const STAYS: &[(&str, &str)] = &[
     ("doc_versions.*", "old versions stay as written"), ("baselines.*", "a plan as it was"),
     ("legal_holds.*", "a held record can't be merged; a lifted hold is history"), ("calendar_events.*", "another program's calendar"), ("restricted_records.*", "a restricted record can't be merged"),
     ("duplicate_index.*", "kept by its trigger"), ("duplicate_keys.*", "kept by its trigger"), ("duplicate_pairs.*", "handled by the merge"), ("duplicate_rules.*", "names fields"), ("merges.*", "leads old ids to new ones"),
-    ("companies.address", "an address"), ("documents.kept_company", "details as they were"), ("signing_settings.*", "a certificate"), ("security_log.*", "a chained log can't change"), ("sso_connections.*", "how people sign in"), ("org_security.*", "rules"),
+    ("booking_links.hours", "times of the week"), ("companies.address", "an address"), ("documents.kept_company", "details as they were"), ("signing_settings.*", "a certificate"), ("security_log.*", "a chained log can't change"), ("sso_connections.*", "how people sign in"), ("org_security.*", "rules"),
 ];
 /// Columns without a foreign key in which ids are replaced.
 pub const MOVES: &[&str] = &[

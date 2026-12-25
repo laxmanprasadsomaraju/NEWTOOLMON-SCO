@@ -1,6 +1,6 @@
 //! What dashboards and saved reports were before: one version per change, who made it and through what, in words, to compare and to go back to.
 use super::dashboards;
-use crate::{ctx::{App, Ctx, Tx}, error::{Error, Result, not_found}, platform, security};
+use crate::{ctx::{App, Ctx, Tx, Who}, error::{Error, Result, not_found}, platform, security};
 use keystead_core::registry::REGISTRY;
 use axum::{Json, Router, extract::{Path, Query}, routing::{get, post}};
 use serde::Deserialize;
@@ -65,7 +65,8 @@ fn named(v: &Value) -> HashSet<Uuid> { let mut s = HashSet::new(); ids(&v["setti
 async fn closed(tx: &mut Tx, old: &Value, now: &Value) -> Result<bool> {
     let there = named(now); let l: Vec<Uuid> = named(old).into_iter().filter(|i| !there.contains(i)).collect(); if l.is_empty() || tx.who.system { return Ok(false); }
     let tables = REGISTRY.iter().map(|r| r.key).chain(["boards", "items", "groups", "columns", "views"]).collect::<BTreeSet<_>>(); let sql = tables.iter().map(|t| format!("select '{t}'::text, id from {t} where id = any($1)")).collect::<Vec<_>>().join(" union all ");
-    let found: Vec<(String, Uuid)> = sqlx::query_as(&sql).bind(&l).fetch_all(&mut *tx.c).await?; for (k, i) in found { if !platform::visible_in_history(tx, &k, i).await? { return Ok(true); } } Ok(false)
+    // Looked for with the organisation's eyes: a private board doesn't even exist for those outside it.
+    let me = platform::become_who(tx, Who::system(tx.who.org, "system")).await?; let found: Vec<(String, Uuid)> = sqlx::query_as(&sql).bind(&l).fetch_all(&mut *tx.c).await?; platform::become_who(tx, me).await?; for (k, i) in found { if !platform::visible_in_history(tx, &k, i).await? { return Ok(true); } } Ok(false)
 }
 async fn may(tx: &mut Tx, kind: &str, id: Uuid) -> Result<&'static str> { let k = match kind { "dashboard" => "dashboard", "saved_report" => "saved_report", _ => return Err(not_found("History")) }; platform::can_edit(tx, k, id).await?; Ok(k) }
 #[derive(Deserialize)] struct Page { #[serde(default)] before: Option<i32>, #[serde(default)] limit: Option<i64> }

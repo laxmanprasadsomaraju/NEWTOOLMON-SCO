@@ -27,15 +27,15 @@ async fn a_public_link_tells_what_it_shows_and_nothing_else() {
     let ann = t.member("ann", "member", &["crm:write"]).await; t.put(&format!("/dashboards/{me}/access"), json!({"people": [{"user_id": ann.user, "level": "edit"}]})).await; let at = format!("/share-links?object_type=dashboard&object_id={me}"); ann.fails(Method::GET, &at, Value::Null, 403).await; ann.fails(Method::POST, "/share-links", new(json!([])), 403).await; assert_eq!(t.get(&at).await["data"][0]["views"], 1);
     // The list of openings names the link by its number, never by its secret, and is for admins.
     let o = t.get(&format!("/report-opens?object_id={me}&source=embed")).await; assert_eq!((&o["total"], &o["data"][0]["link_id"], &o["data"][0]["user_id"]), (&json!(1), &l["id"], &Value::Null)); assert!(!o.to_string().contains(&token)); ann.fails(Method::GET, "/report-opens", Value::Null, 403).await; assert!(!ann.get(&format!("/dashboards/{me}/opens")).await.to_string().contains(&token));
-    assert_eq!(count(&t, &format!("select count(*) from security_events where data::text like '%{token}%'")).await, 0, "the secret is not in the log");
+    assert_eq!(count(&t, &format!("select count(*) from security_log where detail::text like '%{token}%'")).await, 0, "the secret is not in the log");
     // Taken back, or not allowed any more: gone, and no website may show it.
-    t.patch("/org/security", json!({"links": "nobody"})).await; assert_eq!(t.get(&format!("/public/share/{token}/frame")).await, json!({"sites": []})); t.fails(Method::POST, &format!("/public/share/{token}"), json!({"password": "tide-1"}), 404).await; t.patch("/org/security", json!({"links": "everyone"})).await;
+    t.patch("/org/security", json!({"links": "nobody"})).await; assert_eq!(t.get(&format!("/public/share/{token}/frame")).await, json!({"sites": []})); t.fails(Method::POST, &format!("/public/share/{token}"), json!({"password": "tide-1"}), 404).await; t.patch("/org/security", json!({"links": "anyone"})).await;
     t.del(&format!("/share-links/{}", id(&l))).await; assert_eq!(t.get(&format!("/public/share/{token}/frame")).await, json!({"sites": []})); t.fails(Method::POST, &format!("/public/share/{token}"), json!({"password": "tide-1"}), 404).await;
 }
 
 #[tokio::test]
 async fn old_versions_keep_what_the_reader_may_not_open() {
-    let t = boot().await; let (a, b) = (t.company("Harbour").await, t.company("Quiet client").await); let secret = t.post("/boards", json!({"name": "Board of the board", "kind": "private"})).await; let secret = secret["board"]["id"].as_str().or(secret["id"].as_str()).unwrap().to_string();
+    let t = boot().await; let (a, b) = (t.company("Harbour").await, t.company("Quiet client").await); let secret = t.post("/boards", json!({"name": "Board of the board", "visibility": "private"})).await; let secret = secret["board"]["id"].as_str().or(secret["id"].as_str()).unwrap().to_string();
     let q = json!({"query": {"source": "deals", "measure": "sum:value", "group_by": ["source"]}}); let d = t.post("/dashboards/build", json!({"name": "Ours", "visibility": "main", "widgets": [{"type": "bar", "title": "Deals", "settings": q}]})).await; let me = id(&d).to_string(); let w = t.get(&format!("/dashboards/{me}/definition")).await["widgets"][0]["id"].as_str().unwrap().to_string();
     let ann = t.member("ann", "member", &["crm:write"]).await; t.put(&format!("/dashboards/{me}/access"), json!({"people": [{"user_id": ann.user, "level": "edit"}]})).await; let h = format!("/history/dashboard/{me}");
     // The owner narrows it to something private for a while, and takes that out again.
@@ -65,14 +65,14 @@ async fn mails_stop_with_the_rights_behind_them() {
     let (ann, bob) = (t.member("ann", "manager", &[]).await, t.member("bob", "manager", &[]).await); let give = async |level: &str| { t.put(&format!("/dashboards/{me}/access"), json!({"people": [{"user_id": ann.user, "level": level}, {"user_id": bob.user, "level": "view"}]})).await; };
     let run = async || -> Vec<(String, bool)> { t.sql("delete from email_outbox").await; t.sql("update dashboard_schedules set next_at = now() - interval '1 minute' where enabled").await; keystead_server::insight::schedules::run_due(&t.app).await.unwrap(); sqlx::query_as("select to_email, file_ids <> '{}' from email_outbox order by 1").fetch_all(&mut *t.system().await.c).await.unwrap() };
     let make = async || -> String { t.sql("delete from dashboard_schedules").await; let s = ann.post(&format!("/dashboards/{me}/schedules"), json!({"every": "day", "recipients": [bob.user], "outside": ["client@else.example"]})).await; id(&s).to_string() };
-    let (inside, outside) = (("bob@example.com".to_string(), true), ("client@else.example".to_string(), true)); let state = async |s: &str| t.get(&format!("/dashboards/{me}/schedules")).await["data"].as_array().unwrap().iter().find(|x| x["id"] == s).unwrap().clone();
+    let (inside, outside) = (("bob@example.com".to_string(), true), ("client@else.example".to_string(), true)); let only = [inside.clone()]; let state = async |s: &str| t.get(&format!("/dashboards/{me}/schedules")).await["data"].as_array().unwrap().iter().find(|x| x["id"] == s).unwrap().clone();
     give("share").await; let s = make().await; assert_eq!(run().await, [inside.clone(), outside.clone()]);
     // May no longer share it: people inside go on with their own rights, addresses outside are taken off for good.
-    give("edit").await; assert_eq!(run().await, [inside.clone()]); let x = state(&s).await; assert_eq!((&x["outside"], &x["enabled"]), (&json!([]), &json!(true))); assert!(x["last_result"].as_str().unwrap().contains("taken off")); give("share").await; assert_eq!(run().await, [inside.clone()], "and it doesn't come back by itself");
+    give("edit").await; assert_eq!(run().await, only); let x = state(&s).await; assert_eq!((&x["outside"], &x["enabled"]), (&json!([]), &json!(true))); assert!(x["last_result"].as_str().unwrap().contains("taken off")); give("share").await; assert_eq!(run().await, only, "and it doesn't come back by itself");
     // May no longer export: the same outside. People inside who may not either are told where to look, without a file.
-    make().await; t.patch("/org/security", json!({"exports": "admins"})).await; assert_eq!(run().await, [("bob@example.com".to_string(), false)]); t.patch("/org/security", json!({"exports": "everyone"})).await;
+    make().await; t.patch("/org/security", json!({"exports": "admins"})).await; assert_eq!(run().await, [("bob@example.com".to_string(), false)]); t.patch("/org/security", json!({"exports": "anyone"})).await;
     // Left the organisation.
-    let s = make().await; t.patch(&format!("/org/members/{}", ann.user), json!({"active": false})).await; assert_eq!(run().await, [inside.clone()]); assert_eq!(state(&s).await["outside"], json!([]));
+    let s = make().await; t.patch(&format!("/org/members/{}", ann.user), json!({"active": false})).await; assert_eq!(run().await, only); assert_eq!(state(&s).await["outside"], json!([]));
     // A reader who left or may no longer open it gets nothing.
     t.put(&format!("/dashboards/{me}/access"), json!({"visibility": "private", "people": []})).await; assert_eq!(run().await, []); assert!(state(&s).await["last_result"].as_str().unwrap().contains("got nothing")); t.put(&format!("/dashboards/{me}/access"), json!({"visibility": "main"})).await; t.patch(&format!("/org/members/{}", bob.user), json!({"active": false})).await; assert_eq!(run().await, []);
 }

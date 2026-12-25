@@ -45,6 +45,8 @@ Whole jobs, step by step. Every picture is taken by `apps/web/e2e/use-cases.cjs`
 - [Let your data suggest the chart](chart-from-data.md): A chart that suits the data, chosen in a minute, with the reason why.
 - [Give a report your colours and your words](report-look.md): A report that reads the way your team or client talks, and stays right when the figures change.
 - [Set how a dashboard looks](dashboard-look.md): One style for the whole page, and every client or person in the same colour on every chart.
+- [Send or share a dashboard](dashboard-send.md): The right people get the right figures, as a file, by mail or behind a link.
+- [Find what you need in a table](dashboard-tables.md): The rows you need, in the order and groups you need, for you or for everyone.
 - [Set goals that measure themselves](goals.md): Progress comes from your real figures, so a check-in takes a minute.
 - [Write down how you work](knowledge-base.md): Answers are in one place, next to the work they are about.
 

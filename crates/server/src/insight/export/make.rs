@@ -145,9 +145,9 @@ fn pdf(s: &Sheet, m: &Made) -> Result<Vec<u8>> {
             if again.len() == cards.len() { cards = again; } } } blocks.push(Block::Row { h, cards }); }
             blocks.append(long); i = n; }
     };
-    if s.single { for p in &s.parts { match card(p, rw, (rw * 0.62).min(rh - 70.0), s) { Made1::Card(c) => blocks.push(Block::Row { h: c.h, cards: vec![*c] }), Made1::Long(b) => blocks.push(b) }
+    if s.single { for p in &s.parts { match card(p, rw, (rw * 0.62).min(rh - 70.0), s) { Made1::Card(mut c) => match c.table.take() { Some(grid) => blocks.push(Block::Table { title: c.title, subtitle: c.subtitle, grid, said: c.said }), None => blocks.push(Block::Row { h: c.h, cards: vec![*c] }) }, Made1::Long(b) => blocks.push(b) }
         // One report also gives its figures, for which there is room here.
-        if let Content::Figures(w) = &p.content && matches!(blocks.last(), Some(Block::Row { .. })) && !matches!(w.kind.as_str(), "number" | "progress" | "gauge" | "list" | "goal" | "table" | "pivot") && let Some(t) = table(w) && !t.rows.is_empty() { blocks.push(Block::Table { title: "Figures".into(), subtitle: String::new(), grid: grid(&t), said: t.note.clone().into_iter().collect() }); } } }
+        if let Content::Figures(w) = &p.content && matches!(blocks.last(), Some(Block::Row { .. })) && !matches!(w.kind.as_str(), "number" | "progress" | "gauge") && let Some(t) = table(w) && !t.rows.is_empty() { blocks.push(Block::Table { title: "Figures".into(), subtitle: String::new(), grid: grid(&t), said: t.note.clone().into_iter().collect() }); } } }
     else if !landscape { let l: Vec<(&Part, f64)> = s.parts.iter().map(|p| (p, narrow(p.w))).collect(); flow(&l, &mut blocks, &mut long); }
     else {
         let mut i = 0; for (top, end, many) in bands(&s.parts) { let n = i + many;

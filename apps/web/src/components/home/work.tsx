@@ -1,12 +1,14 @@
 'use client'
 import { useQuery } from '@tanstack/react-query'
 import { Play, Square } from 'lucide-react'
+import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { api, type Row } from '@/lib/api'
 import { useAction, useList, useMe } from '@/lib/data'
-import { cn, hm, iso, shortDate } from '@/lib/format'
+import { cn, date, hm, human, iso, shortDate } from '@/lib/format'
 import { Button, Input } from '@/components/ui'
 import { RefPicker } from '@/components/records'
+import { useMyWeek } from '@/components/time/my-week-page'
 import { RowLink, Rows, Section } from './section'
 
 type Buckets = Record<'overdue' | 'today' | 'this_week' | 'next_week' | 'later' | 'no_date', Row[]>
@@ -22,6 +24,11 @@ export function Today() {
 }
 export function Upcoming() { const q = useMyWork(); return <Section title="Coming up" href="/my-work" more="My work"><Rows q={{ ...q, data: q.data && [...(q.data.this_week ?? []), ...(q.data.next_week ?? [])].slice(0, 8) }} empty="Nothing dated in the next two weeks.">{(r) => <Work key={r.id} row={r} />}</Rows></Section> }
 
+/** The week in seven columns: what is logged of what is expected, and where something is missing. */
+export function WeekCard() {
+  const q = useMyWeek(), w = q.data; const n = w?.missing_days.length ?? 0; const status = w?.timesheet?.status as string | undefined
+  return <Section title="My week" href="/my-week" more="Open" end={w && <span className={cn('text-xs', n ? 'text-warn' : 'text-ink-3')}>{n ? `${n === 1 ? 'One day' : `${n} days`} missing` : status && status !== 'open' ? human(status) : `${hm(w.minutes)} of ${hm(w.expected_minutes)}`}</span>}><Rows q={{ data: w ? [w] : undefined, error: q.error, isPending: q.isPending, refetch: q.refetch }} empty="" count={2}>{(w) => <li key={w.start} data-item={w.start}><Link data-action="home.work.my-week" href="/my-week" className="grid grid-cols-7 gap-px bg-line hover:opacity-90">{w.days.map((d) => <span key={d.date} className={cn('grid gap-0.5 bg-surface px-1 py-2 text-center text-xs', d.date === w.today && 'bg-accent-soft')}><span className="text-ink-3">{date(d.date, 'EEE')}</span><span className={cn('font-medium', d.missing_minutes > 0 && 'text-warn')}>{d.minutes || d.expected_minutes ? hm(d.minutes) : '–'}</span></span>)}</Link>{w.suggested.count > 0 && <Link data-action="home.work.suggestions" href="/my-week" className="block border-t border-line px-3 py-2 text-sm hover:bg-hover">{w.suggested.count === 1 ? 'One suggestion' : `${w.suggested.count} suggestions`} to log, {hm(w.suggested.minutes)}</Link>}</li>}</Rows></Section>
+}
 export function TimerCard() {
   const me = useMe().data, today = iso(new Date()); const cur = useQuery({ queryKey: ['time_entries', 'current'], queryFn: () => api.get<Row | null>('/time/current') }); const run = cur.data?.id ? cur.data : null
   const list = useList('time_entries', { filter: { and: [{ field: 'date', op: 'eq', value: today }, { field: 'user_id', op: 'eq', value: me?.user.id }] }, limit: 200 }, !!me)

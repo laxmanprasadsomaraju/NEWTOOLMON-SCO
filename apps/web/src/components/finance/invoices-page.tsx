@@ -9,6 +9,7 @@ import { Designs } from './designs-page'
 import { DocumentTable } from './document-table'
 import { FromWork, Unbilled, type WorkTarget } from './from-work'
 import { NewDocument } from './new-document'
+import { ReadyList } from './ready'
 import { RecurringTable } from './recurring'
 
 const SALES = { field: 'kind', op: 'in', value: ['invoice', 'prepayment_invoice'] }, OPEN = { field: 'status', op: 'in', value: ['sent', 'viewed', 'partially_paid', 'overdue'] }
@@ -21,7 +22,7 @@ const TABS = ['invoice', 'prepayment_invoice', 'credit_note', 'order', 'contract
 function Invoices() {
   const [t, setTab] = useParam('tab', 'invoice'); const tab = TABS.includes(t) ? t : 'invoice'; const fin = useFinance(); const [add, setAdd] = useState<Kind | null>(null); const [work, setWork] = useState<WorkTarget | true | null>(null); const isKind = tab in KINDS
   return <PageFrame title="Invoices" icon={Receipt} actions={fin.edit && <Button data-action="finance.invoices-page.invoice-from-work" onClick={() => setWork(true)}>Invoice from work</Button>}><Receivables /><Tabs data-action="finance.invoices-page.tabs" className="mb-4" value={tab} onChange={setTab} tabs={[{ value: 'invoice', label: 'Invoices' }, { value: 'unbilled', label: 'Ready to invoice' }, { value: 'prepayment_invoice', label: 'Prepayments' }, { value: 'credit_note', label: 'Credit notes' }, { value: 'order', label: 'Orders' }, { value: 'contract', label: 'Contracts' }, { value: 'recurring', label: 'Recurring' }, { value: 'designs', label: 'Designs' }]} />
-    {isKind ? <DocumentTable kind={tab as Kind} onNew={tab === 'credit_note' || tab === 'prepayment_invoice' ? undefined : () => setAdd(tab as Kind)} /> : tab === 'unbilled' ? <Unbilled onPick={setWork} /> : tab === 'designs' ? <Designs /> : <RecurringTable canEdit={fin.edit} />}
+    {isKind ? <DocumentTable kind={tab as Kind} onNew={tab === 'credit_note' || tab === 'prepayment_invoice' ? undefined : () => setAdd(tab as Kind)} /> : tab === 'unbilled' ? <><ReadyList /><details className="mt-6"><summary data-action="finance.invoices-page.several" className="cursor-pointer text-sm text-ink-2">Bill several projects of a client on one invoice, also with hours that aren’t approved</summary><div className="mt-3"><Unbilled onPick={setWork} /></div></details></> : tab === 'designs' ? <Designs /> : <RecurringTable canEdit={fin.edit} />}
     {add && <NewDocument kind={add} open onOpenChange={() => setAdd(null)} />}<FromWork open={!!work} project={work && work !== true ? work : undefined} onOpenChange={() => setWork(null)} /></PageFrame>
 }
 export function InvoicesPage() { return <Gate module="finance" title="Invoices"><Invoices /></Gate> }

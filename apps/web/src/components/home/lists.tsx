@@ -3,12 +3,13 @@ import { Check, X } from 'lucide-react'
 import { type Row } from '@/lib/api'
 import { useApprovals } from '@/lib/approvals'
 import { useList, useMe } from '@/lib/data'
-import { ago, compactMoney, money, shortDate } from '@/lib/format'
+import { ago, compactMoney, hm, money, shortDate } from '@/lib/format'
 import { useRows } from '@/lib/rows'
 import { Icon } from '@/components/icon'
 import { useBoards } from '@/components/shell'
 import { IconButton, StatusPill, UserAvatar } from '@/components/ui'
 import { RowLink, Rows, Section } from './section'
+import { useReady } from '@/components/finance/ready'
 import type { Note } from '@/components/inbox/types'
 
 const isWarn = { and: [{ field: 'status', op: 'in' as const, value: ['active', 'planned'] }, { field: 'health', op: 'in' as const, value: ['at_risk', 'off_track'] }] }
@@ -33,6 +34,11 @@ export function Overdue() {
   const cur = useMe().data?.org.base_currency, q = useList('documents', { filter: { and: [{ field: 'kind', op: 'in', value: ['invoice', 'prepayment_invoice'] }, { field: 'status', op: 'eq', value: 'overdue' }] }, sort: 'due_date', limit: 200 }); const rows = q.data?.data ?? []
   const byCurrency = rows.reduce<Record<string, number>>((s, r) => { const c = r.currency ?? cur ?? 'USD'; s[c] = (s[c] ?? 0) + Number(r.balance ?? 0); return s }, {})
   return <Section title="Overdue invoices" href="/invoices" end={rows.length > 0 && <span className="text-xs text-danger">{Object.entries(byCurrency).map(([c, v]) => compactMoney(v, c)).join(' + ')}</span>}><Rows q={{ ...q, data: q.data && rows.slice(0, 5) }} empty="No invoice is past its due date." count={3}>{(r: Row) => <li key={r.id}><RowLink href={`/documents/${r.id}`}><span className="shrink-0 font-medium">{r.number}</span><span className="min-w-0 flex-1 truncate text-ink-2">{r._labels?.company_id}</span><span className="text-xs text-ink-3">{shortDate(r.due_date)}</span><span>{money(r.balance, r.currency ?? cur)}</span></RowLink></li>}</Rows></Section>
+}
+/** For whoever invoices, and for people who run a project. Nobody else has rows here, so nobody else sees it. */
+export function ReadyToInvoice() {
+  const q = useReady(), v = q.data, rows = v?.projects ?? []; if (v ? !rows.length : !q.error) return null
+  return <Section title="Ready to invoice" href="/ready-to-invoice" end={v?.money && <span className="text-xs text-ink-2">{compactMoney(v.totals.amount, v.currency)}</span>}><Rows q={{ ...q, data: rows.slice(0, 5) }} empty="Nothing to invoice." count={3}>{(r) => <li key={r.project_id}><RowLink href="/ready-to-invoice"><span className="min-w-0 flex-1 truncate font-medium">{r.name}</span>{r.blocked.length > 0 && <span className="shrink-0 text-xs text-warn">{r.blocked.length} in the way</span>}<span className="shrink-0">{!r.ready.any ? '–' : v!.money ? money(r.ready.amount, r.currency) : hm(r.ready.minutes)}</span></RowLink></li>}</Rows></Section>
 }
 export function AtRisk() {
   const q = useList('projects', { filter: isWarn, sort: 'due_date', limit: 6 })

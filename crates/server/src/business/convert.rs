@@ -65,7 +65,7 @@ async fn used(tx: &mut Tx, lines: &[Uuid], to: &str) -> Result<HashMap<Uuid, (De
 }
 
 /// The first document in the chain. Conversions of one family take turns by locking it.
-async fn lock_family(tx: &mut Tx, doc: Uuid) -> Result<Uuid> {
+pub(super) async fn lock_family(tx: &mut Tx, doc: Uuid) -> Result<Uuid> {
     let root: Uuid = sqlx::query_scalar("with recursive up(id, source, depth) as (select id, source_id, 0 from documents where id = $1 union all select d.id, d.source_id, up.depth + 1 from up join documents d on d.id = up.source where up.depth < 50) select id from up order by depth desc limit 1").bind(doc).fetch_optional(&mut *tx.c).await?.ok_or_else(|| crate::error::not_found("document"))?;
     sqlx::query("select pg_advisory_xact_lock(hashtextextended($1, 41))").bind(root.to_string()).execute(&mut *tx.c).await?;
     Ok(root)
@@ -156,6 +156,9 @@ pub async fn convert(tx: &mut Tx, id: Uuid, to: &str, line_ids: Option<&[Uuid]>,
         }
         if buying { for n in &mut new { n.unit_price = n.unit_cost; n.unit_cost = Decimal::ZERO; n.discount_pct = Decimal::ZERO; } }
     }
+
+    // Parts of a fixed price are also invoiced straight from the project. Together they can't come to more than was agreed.
+    if matches!(to, "invoice" | "prepayment_invoice") && let Some(p) = d.project_id { super::fixed::room_for(tx, p, new.iter().map(|n| money::net_of(money::round2(n.quantity * n.unit_price), if to == "invoice" { d.discount_pct } else { Decimal::ZERO }).unwrap_or_default()).sum(), &d.currency).await?; }
 
     let mut company = d.company_id;
     if buying {

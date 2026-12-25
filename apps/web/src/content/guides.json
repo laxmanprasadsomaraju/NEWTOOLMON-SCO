@@ -390,6 +390,30 @@
    "get-paid"
   ]
  },
+ "/ready-to-invoice": {
+  "title": "Ready to invoice",
+  "what": "For each project, what is approved and not invoiced yet, and what is in the way.",
+  "steps": [
+   {
+    "text": "Ready is what can go on an invoice now: approved hours, approved expenses and finished phases of a fixed price."
+   },
+   {
+    "text": "In the way says what is missing and who it waits for. Click it to go there.",
+    "at": "finance.ready.blocked"
+   },
+   {
+    "text": "Make the draft. It holds exactly what you see here, and nothing can be billed twice.",
+    "at": "finance.ready.make-draft"
+   },
+   {
+    "text": "Pick a period or other hours yourself.",
+    "at": "finance.ready.choose"
+   }
+  ],
+  "cases": [
+   "bill-work"
+  ]
+ },
  "/documents/[id]": {
   "title": "Quote, order or invoice",
   "what": "Draft it, send it, and follow what happens to it. Costs and margin are only for your team.",
@@ -559,6 +583,30 @@
   ],
   "cases": [
    "retainer"
+  ]
+ },
+ "/my-week": {
+  "title": "My week",
+  "what": "What was planned for each day, beside the hours you logged. Nothing counts until you log it.",
+  "steps": [
+   {
+    "text": "Each day shows your bookings, meetings and tasks, what is logged, and what is still missing. Holidays and days off ask for nothing."
+   },
+   {
+    "text": "Suggestions come from your calendar, bookings and plans. Change the project or the time if you need to, then log them one by one or all at once.",
+    "at": "time.my-week.log-all"
+   },
+   {
+    "text": "Add something that isn’t suggested.",
+    "at": "time.my-week.add"
+   },
+   {
+    "text": "Hand the week in. What doesn’t add up can be settled right there.",
+    "at": "time.my-week.submit"
+   }
+  ],
+  "cases": [
+   "log-time"
   ]
  },
  "/calendar": {

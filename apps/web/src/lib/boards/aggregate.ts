@@ -3,9 +3,11 @@ import { asList, asPeople, bucketsFor, groupKeys, isDateLike, isEmpty, isNumeric
 import { bucket, dayNum } from './dates'
 import type { ChartSettings, Column, Footer, Item, Names, PersonRef } from './types'
 
+/** A list adds up when something in it is a number; a list of names has no sum. */
+const listed = (v: unknown[]) => { const l = v.map((x) => typeof x === 'object' && x && 'value' in x ? x.value : x).filter((x) => x !== null && x !== '').map(Number).filter((n) => !Number.isNaN(n)); return l.length ? l.reduce((a, b) => a + b, 0) : NaN }
 export function numberOf(v: unknown): number | null {
   if (isEmpty(v)) return null
-  const n = typeof v === 'object' && v && 'minutes' in v ? Number(v.minutes) : Array.isArray(v) ? v.reduce((a: number, x) => a + (Number(typeof x === 'object' && x ? x.value : x) || 0), 0) : Number(v); return Number.isNaN(n) ? null : n
+  const n = typeof v === 'object' && v && 'minutes' in v ? Number(v.minutes) : Array.isArray(v) ? listed(v) : Number(v); return Number.isNaN(n) ? null : n
 }
 export function reduce(values: number[], how: Footer): number | null {
   if (how === 'none') return null

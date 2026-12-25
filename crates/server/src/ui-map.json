@@ -949,6 +949,7 @@
 {"id":"boards.table-tabs.add","kind":"button","label":"Add a table","pages":["/boards/[id]"]},
 {"id":"boards.table-tabs.create","kind":"button","label":"Create table","pages":["/boards/[id]"]},
 {"id":"boards.table-tabs.name","kind":"field","label":"Suppliers","pages":["/boards/[id]"]},
+{"id":"boards.table-tabs.one","kind":"field","label":"","pages":["/boards/[id]"]},
 {"id":"boards.table-tabs.open","kind":"link","label":"","pages":["/boards/[id]"]},
 {"id":"boards.table.add-group","kind":"button","label":"Add group","pages":["/boards/[id]","/s/[token]"]},
 {"id":"boards.table.add-group-2","kind":"button","label":"Add group","pages":["/boards/[id]","/s/[token]"]},

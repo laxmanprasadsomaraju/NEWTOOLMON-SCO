@@ -130,7 +130,7 @@ fn pdf(s: &Sheet, m: &Made) -> Result<Vec<u8>> {
     let (rw, rh) = Report::room(paper, landscape); let gap = 9.0;
     // A little lower, when that leaves no page half empty: rows never break, so one that just misses would.
     let tops: Vec<f64> = if s.single { vec![] } else if landscape { bands(&s.parts).iter().map(|(a, z, _)| z - a).collect() } else { let mut out: Vec<(f64, f64)> = vec![]; for p in &s.parts { let w = narrow(p.w); match out.last_mut() { Some(l) if l.0 + w <= 12.0 => { l.0 += w; l.1 = l.1.max(p.h); } _ => out.push((w, p.h)) } } out.into_iter().map(|b| b.1).collect() };
-    let pages = |k: f64| { let (mut n, mut y) = (1, 66.0); for b in &tops { let h = (b * 88.0 * PX * k - gap).min(rh - 70.0); if y + h > rh { n += 1; y = 0.0; } y += h + gap; } n }; let least = pages(0.8); let unit = 88.0 * PX * [1.0, 0.95, 0.9, 0.85, 0.8].into_iter().find(|k| pages(*k) == least).unwrap_or(1.0); let tall = |h: f64| (h * unit - gap).min(rh - 70.0); let mut blocks = vec![]; let mut long: Vec<Block> = vec![];
+    let pages = |k: f64| { let (mut n, mut y) = (1, 66.0); for b in &tops { let h = (b * 88.0 * PX * k - gap).min(rh - 70.0); if y + h > rh { n += 1; y = 0.0; } y += h + gap; } n }; let least = pages(0.7); let unit = 88.0 * PX * [1.0, 0.95, 0.9, 0.85, 0.8, 0.75, 0.7].into_iter().find(|k| pages(*k) == least).unwrap_or(1.0); let tall = |h: f64| (h * unit - gap).min(rh - 70.0); let mut blocks = vec![]; let mut long: Vec<Block> = vec![];
     // Set next to each other in reading order, as wide as the paper allows.
     let flow = |l: &[(&Part, f64)], blocks: &mut Vec<Block>, long: &mut Vec<Block>| {
         let mut i = 0; while i < l.len() { let mut n = i; let mut sum = 0.0; while n < l.len() && (n == i || sum + l[n].1 <= 12.0) { sum += l[n].1; n += 1; } let k = if sum >= 6.0 { 12.0 / sum } else { 1.0 }; let h = l[i..n].iter().map(|p| tall(p.0.h)).fold(0.0, f64::max);
@@ -147,6 +147,8 @@ fn pdf(s: &Sheet, m: &Made) -> Result<Vec<u8>> {
             let band = &s.parts[i..n]; let h = (end - top) * unit - gap; let cards: Vec<Option<Card>> = if h > rh - 70.0 { vec![None] } else { band.iter().map(|p| match card(p, (rw + gap) * p.w / 12.0 - gap, p.h * unit - gap, s) { Made1::Card(mut c) => { c.x = (rw + gap) * p.x / 12.0; c.y = (p.y - top) * unit; Some(*c) } Made1::Long(_) => None }).collect() };
             if cards.iter().all(Option::is_some) { blocks.push(Block::Row { h, cards: cards.into_iter().flatten().collect() }); } else { let l: Vec<(&Part, f64)> = band.iter().map(|p| (p, p.w)).collect(); flow(&l, &mut blocks, &mut long); } i = n; }
     }
+    // A row of nothing but tables ends with the longest of them.
+    for b in &mut blocks { if let Block::Row { h, cards } = b && !cards.is_empty() && cards.iter().all(|c| c.table.is_some() && c.y == 0.0) { let need = cards.iter().map(|c| { let g = c.table.as_ref().unwrap(); 60.0 + (g.rows.len() + 1 + g.foot.is_some() as usize) as f64 * 8.5 * 2.3 + c.said.len() as f64 * 12.0 }).fold(0.0, f64::max); if need < *h { *h = need; for c in cards { c.h = c.h.min(need); } } } }
     let mut facts = s.facts(); if s.parts.len() > 1 { facts.push(format!("{} widgets", s.parts.len())); }
     lib::report(&Report { title: s.name.clone(), subtitle: s.about.chars().take(400).collect(), facts, footer: format!("{}, {}", s.org, s.today.format("%-d %B %Y")), landscape, paper, blocks }, &s.brand).map_err(wrong)
 }

@@ -303,7 +303,7 @@
   set page(paper: d.paper, flipped: r.landscape, margin: (x: 36pt, top: 34pt, bottom: 40pt), footer: context text(size: 7.5pt, fill: muted, grid(columns: (1fr, auto), d.footer, str(counter(page).get().first()) + " / " + str(counter(page).final().first()))))
   set par(spacing: .8em)
   grid(columns: (1fr, auto), column-gutter: 16pt, align: (start, end), {
-      show heading: x => block(below: 5pt, text(size: 17pt, weight: "bold", x.body)); heading(level: 1, d.title)
+      show heading: x => block(below: 10pt, text(size: 17pt, weight: "bold", x.body)); heading(level: 1, d.title)
       if r.subtitle != "" { block(above: 0pt, below: 5pt, text(size: 9pt, fill: muted, r.subtitle)) }
       text(size: 8.5pt, fill: muted, r.facts.join("  ·  ")) },
     if d.logo != none { picture("logo", height: 24pt) } else { text(size: 9pt, fill: muted, weight: "bold", d.brand) })

@@ -138,7 +138,8 @@ fn finish(w: &Widget, cols: Vec<Col>, rows: Vec<Map<String, Value>>, totals: Opt
         match c.total.as_deref().unwrap_or("auto") { "none" => Value::Null, "auto" => match totals { Some(t) => t[&c.key].clone(), None if c.adds => json!(sum), None => Value::Null }, _ if v.is_empty() => Value::Null, "sum" => json!(sum), "avg" => json!(sum / v.len() as f64), "min" => json!(v.iter().copied().fold(f64::INFINITY, f64::min)), _ => json!(v.iter().copied().fold(f64::NEG_INFINITY, f64::max)) } }).collect() };
     let foot = under(&rows, totals); let mut cut: Vec<(usize, Vec<Value>)> = heads.into_iter().map(|(a, name, n)| { let mut u = under(&rows[a..a + n], None); if let Some(f) = u.first_mut() { *f = if f.is_null() { json!(name) } else { f.clone() }; } (a, u) }).collect();
     let mut kinds = vec![]; let mut lines: Vec<Vec<Value>> = vec![]; cut.reverse(); for (i, mut r) in rows.into_iter().enumerate() { while cut.last().is_some_and(|c| c.0 == i) { lines.push(cut.pop().unwrap().1); kinds.push(LEVEL); } lines.push(out.iter().map(|c| r.remove(&c.key).unwrap_or(Value::Null)).collect()); kinds.push(if grouped { UNDER } else { PLAIN }); } let rows = lines;
-    Table { foot: foot.iter().any(|v| !v.is_null()).then_some(foot), cols: out, rows, kinds, note, from, number: l["number"].clone(), currency: w.currency.clone() }
+    let mut foot = foot; let summed = foot.iter().any(|v| !v.is_null()); if summed && let (Some(f), Some(c)) = (foot.first_mut(), out.first()) && f.is_null() && !c.numeric { *f = json!("Total"); }
+    Table { foot: summed.then_some(foot), cols: out, rows, kinds, note, from, number: l["number"].clone(), currency: w.currency.clone() }
 }
 /// The words a drill row or record shows for a field.
 fn cell(r: &Value, k: &str) -> Value { let l = &r[format!("{k}_label")]; if l.is_null() { r[k].clone() } else { l.clone() } }
@@ -200,6 +201,6 @@ fn pivot(w: &Widget) -> Option<Table> {
     let line = |name: &str, keep: &dyn Fn(&Path) -> bool, figures: bool| { let mut r = vec![json!(name)]; for c in &across { let hit = rows.iter().any(|x| keep(&x.0) && x.0[last].0 == c.0); r.push(if hit && figures { json!(add(&|p| keep(p) && p[last].0 == c.0)) } else { Value::Null }); } if sums { r.push(json!(add(keep))); } r };
     let (mut out, mut kinds) = (vec![], vec![]);
     for t in order(uniq(0, &|_| true), 0, &|_| true) { let mine = |p: &Path| p[0].0 == t.0; out.push(line(&t.1, &mine, !deep || adds)); kinds.push(if deep { LEVEL } else { PLAIN }); if deep { for s in order(uniq(1, &mine), 1, &mine) { out.push(line(&s.1, &|p| p[0].0 == t.0 && p[1].0 == s.0, true)); kinds.push(UNDER); } } }
-    let mut foot = line("Total", &|_| true, true); foot[0] = Value::Null; for c in cols.iter_mut().skip(1) { c.rules = l["rules"].clone(); }
+    let mut foot = line("Total", &|_| true, true); foot[0] = json!("Total"); for c in cols.iter_mut().skip(1) { c.rules = l["rules"].clone(); }
     Some(Table { cols, rows: out, kinds, from: vec![], foot: sums.then_some(foot), note: (lost > 0).then(|| format!("{lost} more columns are left out.")), number: l["number"].clone(), currency: w.currency.clone() })
 }

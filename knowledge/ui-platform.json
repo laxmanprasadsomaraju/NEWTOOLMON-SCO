@@ -134,6 +134,10 @@
       "code": [
         "apps/web/src/components/dashboards",
         "apps/web/src/components/charts-more.tsx",
+        "apps/web/src/components/color-pick.tsx",
+        "apps/web/src/components/data-table.tsx",
+        "apps/web/src/lib/look.ts",
+        "apps/web/src/lib/undo.ts",
         "apps/web/src/lib/widgets.ts",
         "apps/web/src/lib/shapes.ts",
         "apps/web/src/lib/slides.ts",
@@ -144,6 +148,7 @@
       "tables": [],
       "tests": [
         "apps/web/src/lib/widgets.test.ts",
+        "apps/web/src/lib/look.test.ts",
         "apps/web/src/lib/shapes.test.ts",
         "apps/web/src/lib/slides.test.ts",
         "apps/web/src/lib/grid.test.ts"
@@ -228,6 +233,43 @@
       "tables": [],
       "tests": [
         "apps/web/src/lib/import-map.test.ts"
+      ]
+    },
+    {
+      "id": "ui-graph",
+      "name": "Connections page and view",
+      "depends_on": [
+        "ui-kit-platform",
+        "object-graph"
+      ],
+      "code": [
+        "apps/web/src/components/graph",
+        "apps/web/src/lib/explore.ts"
+      ],
+      "routes": [],
+      "tables": [],
+      "tests": [
+        "apps/web/src/lib/explore.test.ts",
+        "apps/web/e2e/graph.cjs"
+      ]
+    },
+    {
+      "id": "ui-context",
+      "name": "Context page",
+      "depends_on": [
+        "context-catalogue",
+        "ui-kit-platform"
+      ],
+      "code": [
+        "apps/web/src/components/context",
+        "apps/web/src/lib/context.ts",
+        "apps/web/src/app/(app)/(main)/context"
+      ],
+      "routes": [],
+      "tables": [],
+      "tests": [
+        "apps/web/src/lib/context.test.ts",
+        "apps/web/e2e/context.cjs"
       ]
     },
     {

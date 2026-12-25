@@ -4,17 +4,16 @@ What is being built, on which branch, and what still has to be retried. `main` o
 
 | Branch | What | State | Next |
 |---|---|---|---|
-| `wip/guide` | Quotes, agreements, templates, clauses, rooms and dates on one page; block palette and pictures in the agreement editor; making a quote from an agreement | Done, every walk passed | On `main` |
-| `wip/schema` | Custom tables that link and look up into each other, table tabs, schema canvas, totals | Being built | Review, then merge first |
-| `wip/time` | Calendar beside open tasks, left panel, find a time, booking links (migration 0029) | Calendar and task list ready at 393663c, rest being built | Review, merge after schema |
-| `wip/reports` | Drill-down, global filters, dashboards per role | Being built | Review, merge after schema |
-| `wip/context` | Graph of how everything connects, for people and for agents with evidence | Started | Finish graph service, then the page |
-| `wip/api` | REST for any language, fast bulk import and export | Paused | Resume after schema is merged |
+| `wip/schema`, `wip/reports`, `wip/time` | Data models, dashboards that open to their records, calendar with booking links and holidays | Done, tested | On `main` |
+| `wip/guide` | Invoice designs, preview, PDF, Word and web page, email to the client; merges | Done, tested | On `main` |
+| `wip/context` | Context catalogue and graph of connections, for people and for agents with evidence | Done, tested | On `main` |
+| `wip/reports` | Premium charts: colours, labels, renamed columns, settings, chart library, suggestions that fit the data (migration 0031) | Being built | Review, then merge |
+| `wip/api` | REST for any language, fast bulk import and export | Being built | Review, then merge |
 | `wip/agents` | Agents with their own access, templates per role | Paused | Resume after the API |
 
 ## Not started, in this order
 
-1. Invoice builder: several designs, columns, grouping of hours, own text and HTML blocks, live preview, PDF, Word and HTML files, hours list attached, email templates with CC and BCC.
+1. Invoice lines made from hours show dates as 2026-12-16 on the invoice page; show them in the reader's style, as the PDF does.
 2. Three daily pages: my week (employees), ready to invoice (project managers), to send and to chase (finance).
 3. Leave allowance and balance, week filled in from bookings and meetings.
 4. Expected cost and margin at the end of a project, capped contracts, milestone billing, client orders with drawdown.
@@ -29,3 +28,6 @@ What is being built, on which branch, and what still has to be retried. `main` o
 | Automatic check of 5dff5f7, "a changed layout becomes a view of its own" | The test clicked while a menu was closing | Fixed in 24a4148, that step passed |
 | Automatic check of 24a4148, "open an item and comment" | The test typed before the text box was ready | Fixed, passes |
 | `access.cjs`, "the team answers and previews what the client sees" | Failed once in about six runs, cause unknown | Watch it; keep the picture if it happens again |
+| `ids.cjs` on 77d0478 | Totals of several groups shared one address | Fixed in 1c5fb93 |
+| `guides.cjs` on 77d0478 | Six hints pointed at controls that are not on the page | Fixed in 1c5fb93 |
+| Engine tests on 1c5fb93, `automation_engine` | One long test needed slightly more than 2 MB of stack | Server threads and tests now get 8 MB |

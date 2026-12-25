@@ -17,7 +17,7 @@ const LEGACY: [&str; 3] = ["2025-11-25", "2025-06-18", "2025-03-26"];
 const META: &str = "io.modelcontextprotocol/";
 /// Larger results would flood a model's context; the error says how to narrow them.
 const MAX_RESULT: usize = 400_000;
-const INSTRUCTIONS: &str = "Keystead runs an organisation's work and business: boards and items, CRM, projects, time, quotes, invoices and reporting on one connected data model. Start with whoami and search. Read get_board before touching items (cells use column keys and option ids) and get_schema before touching records. Prefer query_data or run_report to listing rows and counting. Destructive tools change or remove existing data; confirm bulk changes and anything sent outside the organisation with the user.";
+const INSTRUCTIONS: &str = "Keystead runs an organisation's work and business: boards and items, CRM, projects, time, quotes, invoices and reporting on one connected data model. Start with whoami and search. Read get_board before touching items (cells use column keys and option ids) and get_schema before touching records. For a question about the data call find_context first: it names the right tables, metrics and rules. Prefer query_data or run_report to listing rows and counting; ask for evidence and cite its definition, count and records, and use traverse_graph to show how records are connected. If the data doesn't answer it, say so. Destructive tools change or remove existing data; confirm bulk changes and anything sent outside the organisation with the user.";
 
 #[derive(Clone, FromRef)]
 struct Mcp { app: App, api: Router }
@@ -110,16 +110,18 @@ async fn dispatch(s: &Mcp, headers: &HeaderMap, method: &str, p: &Value, modern:
         "tools/list" => cached(json!({"tools": TOOLS.iter().map(tool).collect::<Vec<_>>()}), false),
         "tools/call" => call_tool(s, headers, p).await?,
         "resources/list" => cached(json!({"resources": [
+            {"uri": "keystead://context", "name": "context", "title": "What the data means", "description": "Tables, links, metrics, words and rules of the organisation, as you may see them", "mimeType": "application/json"},
             {"uri": "keystead://ontology", "name": "ontology", "title": "Business ontology", "description": "Object types, synonyms and how they link", "mimeType": "application/json"},
             {"uri": "keystead://schema", "name": "schema", "title": "Record types and fields", "description": "Every record type with its fields and your access", "mimeType": "application/json"}]}), false),
         "resources/templates/list" => cached(json!({"resourceTemplates": [
+            {"uriTemplate": "keystead://context/{ref}", "name": "context-table", "title": "One table in full", "description": "Fields, meanings, links, rules and use of a table, e.g. deals", "mimeType": "application/json"},
             {"uriTemplate": "keystead://board/{id}", "name": "board", "title": "Board structure", "description": "Groups, columns and views of a board", "mimeType": "application/json"},
             {"uriTemplate": "keystead://record/{resource}/{id}", "name": "record", "title": "Record", "description": "One record of any type", "mimeType": "application/json"}]}), false),
         "resources/read" => {
             let uri = p["uri"].as_str().unwrap_or_default();
             let parts: Vec<&str> = uri.strip_prefix("keystead://").unwrap_or_default().split('/').collect();
             let safe = parts.iter().all(|x| !x.is_empty() && x.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'));
-            let path = match parts[..] { ["ontology"] => "/ontology".to_string(), ["schema"] => "/schema".into(), ["board", id] if safe => format!("/boards/{id}"), ["record", r, id] if safe => format!("/r/{r}/{id}"), _ => return err(if modern { -32602 } else { -32002 }, format!("Unknown resource `{uri}`")) };
+            let path = match parts[..] { ["context"] => "/context".to_string(), ["context", r] if r.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | ':')) => format!("/context/table?ref={r}"), ["ontology"] => "/ontology".to_string(), ["schema"] => "/schema".into(), ["board", id] if safe => format!("/boards/{id}"), ["record", r, id] if safe => format!("/r/{r}/{id}"), _ => return err(if modern { -32602 } else { -32002 }, format!("Unknown resource `{uri}`")) };
             let (st, v) = reenter(s, headers, "GET", &path, None).await?;
             if !st.is_success() { return err(if modern { -32602 } else { -32002 }, explain(&v, st)); }
             cached(json!({"contents": [{"uri": uri, "mimeType": "application/json", "text": v.to_string()}]}), true)

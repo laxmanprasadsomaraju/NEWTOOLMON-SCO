@@ -94,7 +94,7 @@ async fn ontology_links_and_graph() {
 
     let ct = t.post("/r/contacts", json!({"first_name": "Ada", "company_id": c1["id"]})).await; let q = t.doc("quote", &c1, &[]).await;
     let g = t.get(&format!("/graph/company/{}?depth=2", id(&c1))).await; let ids = |g: &Value| g["nodes"].as_array().unwrap().iter().map(|n| n["id"].as_str().unwrap().to_string()).collect::<Vec<_>>();
-    assert_eq!(g["nodes"][0], json!({"id": c1["id"], "type": "company", "title": "Globex"})); for x in [id(&ct), id(&q), &p2, &b] { assert!(ids(&g).contains(&x.to_string()), "{x} missing in {g}"); }
+    { let n = &g["nodes"][0]; assert_eq!((&n["id"], &n["type"], &n["title"], &n["url"]), (&c1["id"], &json!("company"), &json!("Globex"), &json!(format!("/companies/{}", id(&c1))))); } for x in [id(&ct), id(&q), &p2, &b] { assert!(ids(&g).contains(&x.to_string()), "{x} missing in {g}"); }
     assert_eq!(g["nodes"].as_array().unwrap().iter().find(|x| x["id"] == *p2).unwrap()["type"], "press");
     let e = g["edges"].as_array().unwrap(); assert!(e.iter().any(|e| e["from"] == *p2 && e["to"] == c1["id"] && e["key"] == "leased_to" && e["name"] == "Leased to")); assert!(e.iter().all(|e| ids(&g).contains(&e["from"].as_str().unwrap().to_string()) && ids(&g).contains(&e["to"].as_str().unwrap().to_string())));
     // Someone without finance access or the board sees neither, nor any trace of them.

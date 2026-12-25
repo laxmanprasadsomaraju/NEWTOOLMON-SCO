@@ -124,10 +124,28 @@ Base `/api/v1/scim/v2`, `Authorization: Bearer ks_scim_…`, errors in SCIM's ow
 `GET /health` the process runs · `GET /ready` → `{ok,database,files}`, 503 when it can't serve · `GET /metrics` Prometheus text with `Authorization: Bearer <METRICS_TOKEN>`; 404 while that isn't set
 
 ### Access bundles
-A bundle is a named set of rights: `grants` (`"crm:read"`, `"finance:write"`…) and optionally `reach` (`all`, `team`, `assigned`) with extra `reach_companies` and `reach_projects`. Rights add up over a person's role, their bundles and their teams' bundles; the widest reach wins; without one, `org.default_reach` applies. Owners and admins always see everything. Row security enforces reach in every endpoint, report, search and export. The role `custom` has only what bundles give.
+A bundle is a named set of rights: `grants` (`"crm:read"`, `"finance:write"`…; per area `analytics` opens its reports and figures only, `read` the records, `edit` adds and changes, `write` also deletes) and optionally `reach` (`all`, `team`, `assigned`) with extra `reach_companies` and `reach_projects`. Rights add up over a person's role, their bundles and their teams' bundles; the widest reach wins; without one, `org.default_reach` applies. Owners and admins always see everything. Row security enforces reach in every endpoint, report, search and export. The role `custom` has only what bundles give.
 - `GET|POST /org/bundles`, `PATCH|DELETE /org/bundles/{id}` (409 while someone holds it), `PUT /org/bundles/{id}/holders`, `PUT /org/members/{user_id}/bundles`: admins.
 - `GET /org/members/{user_id}/open-work` → `{total,work:[{kind,label,count}],on_private_boards}` · `POST /org/members/{user_id}/hand-over {to,kinds?}` → `{moved,total,left:[{kind,id,why}]}`: puts a colleague in their place on everything unfinished. Admins.
 - `GET /org/members/{user_id}/access`: what they may do and a count and sample of what they see.
+
+### Agents
+An agent works for one person with a key of its own (`ks_agt_…`), over REST, MCP and the CLI alike. It never may do more than its person may at that moment, and `rules` narrow that further:
+`{areas:{<area>:none|view|create|change|delete}, acts:{<act>:no|ask|yes}, tools:[…]|null, companies:[id], projects:[id], boards:[id], daily_calls:n|null, daily_changes:n|null}`. Areas and acts, with what each covers, come with `GET /agent-templates`; what isn't named is closed. With any client, project or board chosen, everything outside them is out of sight. Changing a password, keys, sign-in and an agent's own limits always takes a person (`403 person_only`).
+- `GET /agents?all&ended`, `POST /agents {name, template? | rules, description?, color?, expires_at?, approver_id?}`, `GET|PATCH|DELETE /agents/{id}` (`status: active|paused` stops and resumes it at once; deleting ends it for good). People see their own agents; admins see and may narrow or stop everybody's, but only the person can widen theirs. Each answer has `words` (`view`, `change`, `delete`, what it asks for, in plain words) and `lacks` (areas where the person themselves may do less).
+- `POST /agents/check {template|rules, sees?}` tries limits out: words, tools, and with `sees` how many records they show and which. `GET /agents/{id}/sees` is the same for an agent as it is now.
+- `POST /agents/{id}/key` (signed in only) → `{key, connect:[{key,name,about,language,text}]}`, shown once; it replaces the key before. `GET /agents/{id}/connect` gives the same settings without the key.
+- `GET /agents/{id}/calls?outcome=ok|failed|refused|asked&before&after&limit` → `{data, next_before, days, changes}`: every call, every refusal and every change. Kept for 90 days; changes stay in the history, where `agent_id` names the agent.
+- `GET /agent-templates?q` and, for people, `GET /bundle-templates?q`: ready-made limits to search, use and change.
+
+An act set to `ask` answers `202 {approval:{id,status,summary,…}, message}` and nothing has happened. The person (or `approver_id`) sees what would happen, not just the address, and answers. After a yes it is done once, with the rights that hold then; downloads are handed over when the agent repeats the call. If what would happen has changed in the meantime, they are asked again.
+- `GET /agent-requests?status&mine&agent_id&limit`, `GET /agent-requests/{id}` (with `answer` once done), `POST /agent-requests/{id}/withdraw`.
+- `POST /agent-requests/{id}/decide {decision:approve|decline, note?}`: signed in only, never with a key.
+- `POST /agent-requests {why, areas?, acts?, tools?, companies?, projects?, boards?, daily_calls?, daily_changes?}`: an agent asks its person for wider limits. Nobody else can answer that one.
+
+What an agent sets up to act later (automations, webhooks, alerts, schedules, links, booking pages, calendar addresses, large files) keeps its limits and stands still while it is paused, expired or ended. Once a person saves such a thing themselves, it is theirs.
+
+`GET /operations?q&limit` finds a call in this contract by what it does.
 
 ### Client portal
 A seat ties a guest to one company: `finance` (sees sent quotes and invoices), `decide` (may accept quotes), `project_ids` (null = every shared project). A project shows nothing until `PUT /projects/{id}/portal {shares: ["tasks","messages","budget","time"] | null}`. Clients never get people, custom columns, descriptions, health, prices or cost.
@@ -144,7 +162,7 @@ A guest's seat on a board has `access` (`editor`, `viewer`) and `scope`: `all`, 
 `GET /setup` → `{org:[{key,done}]|null,mine:[{key,done}]}` what is still to be set up; `org` is for admins. `GET /guides?q` → `{data:[{kind:use_case|page,title,steps,url?}]}` the same step-by-step guides people read in the app.
 
 ### Where to click
-`GET /ui-map?q&page&limit` → `{data:[{id,kind,label,pages,selector}],hint}` finds any control of the web app by what it says or does. Ids are permanent: see "Identifiers" in `docs/FRONTEND.md`.
+`GET /ui-map?q&page&limit` → `{data:[{id,kind,label,pages,selector,calls?:[{method,path,tool}],opens?,goes_to?,options?,saved_by?,screen_only?,why_no_call?}],hint}` finds any control of the web app by what it says or does, what appears after a click, and the call or tool that does the same without the screen. Ids are permanent: see "Identifiers" in `docs/FRONTEND.md`.
 
 ## Boards (module `boards`)
 `GET /boards?workspace_id&archived` · `POST /boards {name,workspace_id,folder_id?,template?:key|id,visibility?,item_name?,object_type_id?}` · `GET /boards/{id}` → `{board,access:owner|editor|viewer,can:{structure,items,manage},groups,columns,views,members}` · `PATCH|DELETE /boards/{id}` · `POST /boards/{id}/duplicate {with_items,name?}` · `POST /boards/{id}/archive|unarchive|restore` · `PUT /boards/{id}/members [{user_id,access}]` · `POST /boards/{id}/save-as-template {name,with_items?,category?}` · `GET /board-templates`. `template:"blank"` makes a board with nothing in it. `PATCH` merges `settings` (null removes): `dependency_mode:none|flexible|strict`, `skip_weekends`, `date_column`, `end_column`, `points_column`; `permissions:edit|content|assigned|view`.

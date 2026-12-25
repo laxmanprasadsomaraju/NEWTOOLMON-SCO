@@ -116,6 +116,7 @@ graph LR
   bulk["Files of any size in, whole lists out"]
   try-api["The API tried from the app"]
   agent-tools["Agent tool table"]
+  agents["Agents with limits of their own, asking first"]
   mcp["MCP server"]
   cli["Command line client"]
   ui-agreements["Agreements list, editor, sending and tracking"]
@@ -465,6 +466,12 @@ graph LR
   try-api --> agent-tools
   try-api --> wire
   agent-tools --> registry
+  agents --> registry
+  agents --> agent-tools
+  agents --> auth
+  agents --> access-bundles
+  agents --> events
+  agents --> mcp
   mcp --> agent-tools
   mcp --> tenancy
   mcp --> auth
@@ -664,11 +671,11 @@ graph LR
 | **Context catalogue** (`context-catalogue`) | ontology | ui-context | `crates/server/src/context`<br>`crates/cli/src/catalogue.rs` |
 | **Finding, merging and unmerging duplicates** (`duplicates`) | registry, tenancy, events, crm | ui-duplicates, import, bulk | `crates/core/src/dedupe.rs`<br>`crates/server/src/duplicates`<br>`crates/server/migrations/0016_duplicates.sql` |
 | **Duplicates screen and the warning on create** (`ui-duplicates`) | duplicates, ui-kit-platform | — | `apps/web/src/components/duplicates`<br>`apps/web/src/lib/duplicates.ts`<br>`apps/web/src/app/(app)/(main)/duplicates` |
-| **Resource registry & generic CRUD** (`registry`) | tenancy, events, filters | agreements, boards, agile, files, search, crm, projects, people, saved-reports, query, ontology, lookups, duplicates, dashboards, goals, personal, handover, visibility, docs, custom-fields, openapi, automations, workflows, recurring-items, import, wire, try-api, agent-tools, cli, ui-board-core, ui-board-index, ui-business-kit, ui-kit-platform, ui-browse | `crates/core/src/registry.rs`<br>`crates/server/src/crud.rs`<br>`crates/server/src/hooks.rs` |
+| **Resource registry & generic CRUD** (`registry`) | tenancy, events, filters | agreements, boards, agile, files, search, crm, projects, people, saved-reports, query, ontology, lookups, duplicates, dashboards, goals, personal, handover, visibility, docs, custom-fields, openapi, automations, workflows, recurring-items, import, wire, try-api, agent-tools, agents, cli, ui-board-core, ui-board-index, ui-business-kit, ui-kit-platform, ui-browse | `crates/core/src/registry.rs`<br>`crates/server/src/crud.rs`<br>`crates/server/src/hooks.rs` |
 | **Tenant isolation & permissions** (`tenancy`) | — | boards, money, duplicates, registry, events, auth, account, access-bundles, organisation, visibility, email, personal-data-map, privacy-places, sealed-secrets, security-policy, operations, import, wire, mcp, content-cms | `crates/server/src/ctx.rs`<br>`crates/core/src/caps.rs` |
-| **Event spine** (`events`) | tenancy | boards, items, agile, files, documents, duplicates, registry, organisation, updates, activity, automations, webhooks, privacy-person, security-log, import | `crates/server/src/events.rs` |
+| **Event spine** (`events`) | tenancy | boards, items, agile, files, documents, duplicates, registry, organisation, updates, activity, automations, webhooks, privacy-person, security-log, import, agents | `crates/server/src/events.rs` |
 | **Filter language** (`filters`) | — | column_types, items, query, registry, share, automations, ui-board-core, ui-kit-platform | `crates/core/src/filter.rs`<br>`crates/server/src/sqlfilter.rs` |
-| **Sign-in & sessions** (`auth`) | tenancy | account, activity, security-policy, passkeys, wire, mcp, content-cms | `crates/server/src/auth.rs` |
+| **Sign-in & sessions** (`auth`) | tenancy | account, activity, security-policy, passkeys, wire, agents, mcp, content-cms | `crates/server/src/auth.rs` |
 | **Charts: how they look, which ones suit the data, and what stands out** (`charts`) | query, reports, drill, saved-reports, dashboards | — | `crates/server/src/insight/look.rs`<br>`crates/server/src/insight/suggest.rs`<br>`crates/server/src/insight/findings.rs`<br>`crates/cli/src/charts.rs` |
 | **Dashboards: definition, figures, ready-made ones, access and kept filters** (`dashboards`) | registry, query, reports, drill, saved-reports, metrics | charts, ui-dashboards | `crates/server/src/insight/dashboards.rs`<br>`crates/server/src/insight/gallery.rs`<br>`crates/server/src/insight/gallery.json`<br>`crates/cli/src/dashboards.rs`<br>`crates/server/migrations/0022_dashboards.sql` |
 | **Goals & key results data** (`goals`) | registry | — | `crates/core/src/registry.rs` |
@@ -676,7 +683,7 @@ graph LR
 | **Demo data & browser journeys** (`demo`) | boards, documents, time, expenses, share | — | `tools/demo.mjs` |
 | **PDF pages, stamping, sealing and checking** (`paper`) | — | agreement-send, evidence | `crates/paper/src/certs.rs`<br>`crates/paper/src/csc.rs`<br>`crates/paper/src/der.rs`<br>`crates/paper/src/fonts.rs`<br>`crates/paper/src/identity.rs`<br>`crates/paper/src/image.rs`<br>`crates/paper/src/labels.rs`<br>`crates/paper/src/lib.rs`<br>`crates/paper/src/pdf/inspect.rs`<br>`crates/paper/src/pdf/merge.rs`<br>`crates/paper/src/pdf/mod.rs`<br>`crates/paper/src/pdf/object.rs`<br>`crates/paper/src/pdf/read.rs`<br>`crates/paper/src/pdf/write.rs`<br>`crates/paper/src/render.rs`<br>`crates/paper/src/seal.rs`<br>`crates/paper/src/stamp.rs`<br>`crates/paper/src/template.typ`<br>`crates/paper/src/tsa.rs`<br>`crates/paper/src/types.rs`<br>`crates/paper/src/verify.rs`<br>`crates/paper/data/labels.json`<br>`crates/paper/fonts/README.md` |
 | **Accounts, 2FA, tokens & invitations** (`account`) | auth, tenancy, email, rate-limits | guides, ui-map, organisation, calendar-feed, sso, passkeys, ui-auth, ui-settings | `crates/server/src/platform/account.rs` |
-| **Access bundles and reach (who may do what, and to which clients and projects)** (`access-bundles`) | tenancy, organisation | client-portal, directory-groups | `crates/server/src/platform/access.rs`<br>`crates/server/migrations/0010_access_bundles.sql` |
+| **Access bundles and reach (who may do what, and to which clients and projects)** (`access-bundles`) | tenancy, organisation | client-portal, directory-groups, agents | `crates/server/src/platform/access.rs`<br>`crates/server/migrations/0010_access_bundles.sql` |
 | **Client portal: one view for people outside** (`client-portal`) | access-bundles, projects, documents, share, email, boards, agreements | ui-portal | `crates/server/src/portal.rs`<br>`crates/server/migrations/0011_client_portal.sql` |
 | **Setup status, page guides and use cases** (`guides`) | account, ui-map | ui-help | `crates/server/src/platform/guide.rs`<br>`apps/web/src/content/guides.json`<br>`apps/web/src/content/use-cases.json`<br>`apps/web/e2e/use-cases.cjs` |
 | **Permanent ids for every control, and a map to search** (`ui-map`) | account | guides | `crates/server/src/platform/ui_map.rs`<br>`crates/server/src/ui-map.json`<br>`tools/ui-ids.mjs` |
@@ -722,8 +729,9 @@ graph LR
 | **Formats, paging, repeats and pace of every API call** (`wire`) | registry, tenancy, auth, boards | bulk, try-api | `crates/server/src/wire/mod.rs`<br>`crates/server/src/wire/accept.rs`<br>`crates/server/src/wire/batch.rs`<br>`crates/server/src/wire/body.rs`<br>`crates/server/src/wire/format.rs`<br>`crates/server/src/wire/memo.rs`<br>`crates/server/src/wire/once.rs` |
 | **Files of any size in, whole lists out** (`bulk`) | wire, import, boards, time, duplicates | — | `crates/server/src/bulk/mod.rs`<br>`crates/server/src/bulk/read.rs`<br>`crates/server/src/bulk/load.rs`<br>`crates/server/src/bulk/dump.rs` |
 | **The API tried from the app** (`try-api`) | registry, agent-tools, wire | — | `crates/server/src/platform/shapes.json`<br>`tools/openapi-shapes.mjs`<br>`apps/web/src/lib/snippets.ts`<br>`apps/web/src/components/settings/try-api.tsx` |
-| **Agent tool table** (`agent-tools`) | registry | try-api, mcp, cli | `crates/core/src/tools.rs` |
-| **MCP server** (`mcp`) | agent-tools, tenancy, auth | cli | `crates/server/src/mcp.rs` |
+| **Agent tool table** (`agent-tools`) | registry | try-api, agents, mcp, cli | `crates/core/src/tools.rs` |
+| **Agents with limits of their own, asking first** (`agents`) | registry, agent-tools, auth, access-bundles, events, mcp | — | `crates/core/src/agents.rs`<br>`crates/server/src/agents/mod.rs`<br>`crates/server/src/agents/later.rs`<br>`crates/server/src/agents/manage.rs`<br>`crates/server/src/agents/preview.rs`<br>`crates/server/src/agents/requests.rs` |
+| **MCP server** (`mcp`) | agent-tools, tenancy, auth | agents, cli | `crates/server/src/mcp.rs` |
 | **Command line client** (`cli`) | agent-tools, mcp, import, registry | — | `crates/cli/src/main.rs`<br>`crates/cli/src/client.rs`<br>`crates/cli/src/import.rs`<br>`crates/cli/src/duplicates.rs`<br>`crates/cli/src/mcp.rs`<br>`crates/cli/src/show.rs` |
 | **Agreements list, editor, sending and tracking** (`ui-agreements`) | agreements, agreement-send | ui-agreement-library, ui-everything, ui-rooms, ui-signing | `apps/web/src/components/agreements/agreement-page.tsx`<br>`apps/web/src/components/agreements/list-page.tsx`<br>`apps/web/src/components/agreements/new-agreement.tsx`<br>`apps/web/src/components/agreements/editor-page.tsx`<br>`apps/web/src/components/agreements/doc-area.tsx`<br>`apps/web/src/components/agreements/nodes.tsx`<br>`apps/web/src/components/agreements/quote-table.tsx`<br>`apps/web/src/components/agreements/field-panel.tsx`<br>`apps/web/src/components/agreements/pdf-placer.tsx`<br>`apps/web/src/components/agreements/pdf-pages.tsx`<br>`apps/web/src/components/agreements/people.tsx`<br>`apps/web/src/components/agreements/details.tsx`<br>`apps/web/src/components/agreements/send-dialog.tsx`<br>`apps/web/src/components/agreements/tracking-page.tsx`<br>`apps/web/src/components/agreements/evidence.tsx`<br>`apps/web/src/components/agreements/use-agreement.ts`<br>`apps/web/src/lib/agreements/fields.ts`<br>`apps/web/src/lib/agreements/content.ts`<br>`apps/web/src/lib/agreements/status.ts` |
 | **Templates, bulk sending, clauses and contract calendar** (`ui-agreement-library`) | ui-agreements | — | `apps/web/src/components/agreements/templates-page.tsx`<br>`apps/web/src/components/agreements/template-page.tsx`<br>`apps/web/src/components/agreements/bulk.tsx`<br>`apps/web/src/components/agreements/clauses-page.tsx`<br>`apps/web/src/components/agreements/calendar-page.tsx`<br>`apps/web/src/lib/agreements/bulk.ts`<br>`apps/web/src/lib/agreements/calendar.ts` |

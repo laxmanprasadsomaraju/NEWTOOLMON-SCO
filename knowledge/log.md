@@ -185,3 +185,11 @@ The records behind a report figure are read from the same rows the report adds u
 
 ## [2026-12-24] dashboards | One description for people, agents and links
 A dashboard is one piece of JSON. The gallery, the editor, the API, MCP and the CLI all read and write it, and the engine works out which filter reaches which widget, so all of them show the same figures. Viewing, changing and sharing are separate rights; the default stays "everyone in the organisation may change it", and the web app asks when a dashboard is made.
+## [2026-12-24] bundles | Rights are worked out from inside the organisation
+A trigger that recalculated rights ran while an invitation was being accepted, before the transaction belonged to the organisation. Row security hid the bundles, so everyone's rights and limits were emptied. `refresh_access` now sets the organisation itself. A trigger that reads other tables must never rely on its caller's scope.
+
+## [2026-12-24] projects | Own statuses count as a built-in one
+`project_statuses` holds an organisation's own names and colours; each counts as planned, active, on hold, completed or cancelled. `projects.status` stays the built-in one and is kept in step in the database, so reports, alerts and capacity need no change. Managers add and change custom fields; removing one stays with admins.
+
+## [2026-12-24] outside-people | Part of a board, enforced in the database
+A guest's seat has a scope. `assigned` works out the visible items once per transaction (`enter_outside`) and restrictive policies on items, comments, files and events do the rest, so no endpoint can forget it. Tagging a guest on an item shows it to them. Asking for access always answers the same, so it can't reveal what exists.

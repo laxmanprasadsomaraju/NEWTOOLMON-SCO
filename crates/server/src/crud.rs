@@ -48,6 +48,8 @@ pub fn target(r: &Resource, name: &str) -> Option<Target> {
     })
 }
 
+/// Whoever runs the work decides what is tracked about it: managers add and change fields. Removing one takes its values off every record, so that stays with admins.
+pub fn may_write(who: &Who, r: &Resource) -> Result<()> { if r.key == "custom_fields" && who.manages() { return Ok(()); } who.need(r.module, Access::Write) }
 /// Teams and custom-field definitions are managed by admins, but every member needs them to fill in forms.
 pub fn may_read(who: &Who, r: &Resource) -> Result<()> { if matches!(r.key, "teams" | "custom_fields") && who.role != "guest" { return Ok(()); } who.need(r.module, Access::Read) }
 /// Rates and budgets the caller may neither see, filter, sort nor set.
@@ -234,7 +236,7 @@ pub async fn write_raw(tx: &mut Tx, r: &Resource, id: Option<Uuid>, body: &Map<S
 }
 
 pub async fn insert(tx: &mut Tx, r: &Resource, body: Value) -> Result<Value> {
-    tx.who.need(r.module, Access::Write)?;
+    may_write(&tx.who, r)?;
     let Value::Object(mut body) = body else { return bad("Send a JSON object") };
     body.retain(|_, v| !v.is_null()); // let column defaults apply
     validate(tx, r, &mut body, true).await?;
@@ -249,7 +251,7 @@ pub async fn insert(tx: &mut Tx, r: &Resource, body: Value) -> Result<Value> {
 }
 
 pub async fn update(tx: &mut Tx, r: &Resource, id: Uuid, body: Value) -> Result<Value> {
-    tx.who.need(r.module, Access::Write)?;
+    may_write(&tx.who, r)?;
     let Value::Object(mut body) = body else { return bad("Send a JSON object") };
     sqlx::query(&format!("select 1 from {} where id = $1 for update", r.key)).bind(id).execute(&mut *tx.c).await?;
     let old = fetch(tx, r, id).await?;
@@ -318,6 +320,6 @@ async fn bulk_h(ctx: Ctx, Path(res): Path<String>, Json(b): Json<Bulk>) -> Resul
 
 /// Machine-readable description of every resource the caller may read. Drives generic UI, CLI and MCP.
 pub async fn schema_h(ctx: Ctx) -> Json<Value> {
-    let rs: Vec<Value> = REGISTRY.iter().filter(|r| may_read(&ctx.who, r).is_ok()).map(|r| { let mut v = serde_json::to_value(r).unwrap(); if let Some(f) = v["fields"].as_array_mut() { f.retain(|f| !hides(&ctx.who, r, f["name"].as_str().unwrap_or_default())); } v["can_write"] = ctx.who.can(r.module, Access::Write).into(); v }).collect();
+    let rs: Vec<Value> = REGISTRY.iter().filter(|r| may_read(&ctx.who, r).is_ok()).map(|r| { let mut v = serde_json::to_value(r).unwrap(); if let Some(f) = v["fields"].as_array_mut() { f.retain(|f| !hides(&ctx.who, r, f["name"].as_str().unwrap_or_default())); } v["can_write"] = may_write(&ctx.who, r).is_ok().into(); v }).collect();
     Json(json!({"resources": rs, "modules": Module::ALL.iter().map(|m| json!({"key": m.key(), "read": ctx.who.can(*m, Access::Read), "write": ctx.who.can(*m, Access::Write)})).collect::<Vec<_>>()}))
 }

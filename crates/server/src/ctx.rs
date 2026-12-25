@@ -45,8 +45,9 @@ impl Who {
     /// Tells Postgres who is asking. Every change of identity inside a transaction goes through here.
     pub(crate) async fn enter(&self, c: &mut sqlx::PgConnection) -> Result<()> {
         // Row security stays on for system work: it is scoped to one org like everything else. `app.trusted` only opens that org's private boards to it.
-        sqlx::query("select set_config('app.system','',true), set_config('app.org_id',$1,true), set_config('app.user_id',$2,true), set_config('app.role',$3,true), set_config('app.trusted',$4,true), set_config('app.reach','',true)")
+        sqlx::query("select set_config('app.system','',true), set_config('app.org_id',$1,true), set_config('app.user_id',$2,true), set_config('app.role',$3,true), set_config('app.trusted',$4,true), set_config('app.reach','',true), set_config('app.partial','',true)")
             .bind(self.org.to_string()).bind(self.user.map(|u| u.to_string()).unwrap_or_default()).bind(self.sql_role()).bind(if self.system { "on" } else { "" }).execute(&mut *c).await?;
+        if self.role == "guest" && !self.system { sqlx::query("select enter_outside()").execute(&mut *c).await?; }
         if self.limited() { sqlx::query("select enter_reach($1, $2, $3)").bind(&self.reach.kind).bind(&self.reach.companies).bind(&self.reach.projects).execute(&mut *c).await?; }
         Ok(())
     }

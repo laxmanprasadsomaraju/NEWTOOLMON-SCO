@@ -52,7 +52,9 @@ impl Board {
     pub async fn load_many(tx: &mut Tx, ids: &[Uuid]) -> Result<HashMap<Uuid, Board>> {
         type Row = (Uuid, String, String, String, Value, bool, String);
         let rows: Vec<Row> = sqlx::query_as("select id, name, key_prefix, permissions, settings, archived_at is not null, case when $2 then 'owner' else board_access(id) end from boards where id = any($1) and deleted_at is null").bind(ids).bind(tx.who.system).fetch_all(&mut *tx.c).await?;
-        let mut out: HashMap<Uuid, Board> = rows.into_iter().map(|r| (r.0, Board { id: r.0, name: r.1, prefix: r.2, mode: r.3, settings: r.4, archived: r.5, level: Level::parse(&r.6), cols: vec![] })).filter(|(_, b)| b.level > Level::None).collect();
+        // People from outside never change how a board is built, and those who see part of it change only their part.
+        let partial: Vec<Uuid> = if tx.who.role == "guest" { sqlx::query_scalar("select board_id from board_members where user_id = cur_user() and scope = 'assigned'").fetch_all(&mut *tx.c).await? } else { vec![] };
+        let mut out: HashMap<Uuid, Board> = rows.into_iter().map(|r| (r.0, Board { id: r.0, name: r.1, prefix: r.2, mode: r.3, settings: r.4, archived: r.5, level: Level::parse(&r.6), cols: vec![] })).map(|(id, mut b)| { if tx.who.role == "guest" { if b.mode == "edit" { b.mode = "content".into(); } if b.mode == "content" && partial.contains(&id) { b.mode = "assigned".into(); } } (id, b) }).filter(|(_, b)| b.level > Level::None).collect();
         let ids: Vec<Uuid> = out.keys().copied().collect();
         let me = tx.who.user;
         for c in sqlx::query_as::<_, ColRow>(COLUMN_SQL).bind(&ids).fetch_all(&mut *tx.c).await? {

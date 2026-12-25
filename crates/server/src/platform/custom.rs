@@ -16,7 +16,7 @@ pub fn check_definition(body: &Map<String, Value>, old: Option<&Value>) -> Resul
     if matches!(ty.as_str(), Some("select" | "multi_select")) && options(&get("settings")).is_empty() { return field("settings", "Add at least one option"); }
     Ok(())
 }
-/// Options are plain strings or `{id,label}`; the id is what gets stored.
+/// Options are plain strings or `{id,label,color?}`; the id is what gets stored.
 fn options(settings: &Value) -> Vec<String> { settings["options"].as_array().into_iter().flatten().filter_map(|o| o.as_str().or_else(|| o["id"].as_str())).map(str::to_string).collect() }
 
 type Def = (String, String, String, Value, bool);

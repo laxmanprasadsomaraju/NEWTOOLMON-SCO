@@ -144,6 +144,7 @@ use('invoice-design', { group: 'Money', title: 'Give invoices and quotes your ow
 ])
 use('get-paid', { group: 'Money', title: 'Keep track of who still owes you', who: 'owners and finance', needs: 'finance', result: 'Late invoices are chased, and part payments are booked properly.', minutes: 3 }, [
   ['Invoices shows what is open, late and paid. Filter to see only what needs you.', '/invoices', async (p) => { await go(p, '/invoices'); await see(p, 'Harbour Coffee') }, 'finance.document-table.status'],
+  ['To send and to chase lists drafts that wait and late invoices by age, with what was promised. The reminder is written for you; you press Send.', '/to-chase', async (p) => { await go(p, '/to-chase'); await at(p, 'finance.chase.remind').first().waitFor() }, 'finance.chase.remind'],
   ['Open an invoice to see payments and what is left. Record a payment, or send a reminder.', undefined, async (p) => { await go(p, `/documents/${ids.invoice}`); await p.locator('[data-action="finance.document-page.run"]').first().waitFor(); await p.waitForTimeout(500) }, 'finance.document-page.run'],
   ['The overdue report shows who to call, and can arrive by email every Monday.', '/reports', async (p) => { await go(p, '/reports'); await p.getByText('Overdue invoices').first().click(); await at(p, 'reports.builder.save-report').or(at(p, 'reports.builder.more')).first().waitFor(); await p.waitForTimeout(600) }],
 ])

@@ -56,7 +56,7 @@ fn t(name: &'static str, label: &'static str, rows: Rows, cols: &'static str) ->
 }
 
 /// Lists, settings and counters that aren't about people.
-pub const NOTHING: &[&str] = &["counters", "exchange_rates", "taxes", "ledger_accounts", "job_roles", "work_types", "holidays", "holiday_calendars", "time_policies", "pipelines", "deal_stages", "link_types", "rate_cards", "file_orphans", "restricted_records", "duplicate_index", "duplicate_keys", "org_domains", "security_log_heads"];
+pub const NOTHING: &[&str] = &["counters", "exchange_rates", "taxes", "ledger_accounts", "job_roles", "work_types", "holidays", "holiday_calendars", "time_policies", "leave_policies", "pipelines", "deal_stages", "link_types", "rate_cards", "file_orphans", "restricted_records", "duplicate_index", "duplicate_keys", "org_domains", "security_log_heads"];
 /// Added to tenant tables by `std()`, so not repeated in every line below.
 pub const STANDARD: &[(&str, K)] = &[("custom", K::Json), ("created_by", K::User)];
 
@@ -137,6 +137,7 @@ pub static MAP: LazyLock<Vec<Table>> = LazyLock::new(|| { use Rows::*; vec![
     t("timesheets", "Timesheets", Clear("note = null, issues = '[]', reason = null"), "user_id:who status reviewed_by:user note:own issues:own reason:own"),
     t("timesheet_steps", "Who approves a timesheet", Scrub, "reviewer_id:user status decided_by:user"),
     t("timesheet_reminders", "Reminders for time", Scrub, "name:text about recipients:json settings:json ran"),
+    t("leave_allowances", "Leave somebody has", Delete, "user_id:who kind year days carried note:own"),
     t("timesheet_nudges", "Reminders sent", Delete, "user_id:who"),
     t("work_schedules", "Working hours", Delete, "user_id:who hours:own day_start:own note:own"),
     t("holiday_calendar_people", "Who has which holidays", Delete, "user_id:who"),

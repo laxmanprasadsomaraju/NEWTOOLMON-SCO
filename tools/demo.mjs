@@ -63,6 +63,9 @@ await kai.who.add('activities', { kind: 'meeting', subject: 'Harbour website wee
 // A fixed price: one phase is finished and can go on an invoice, the other can't yet.
 const menu = await owner.add('projects', { name: 'Menu redesign', company_id: fennel.id, billing: 'fixed', budget_amount: 7200, currency: 'EUR', manager_id: ada.id })
 for (const [name, budget_amount, status] of [['Concept', 2700, 'completed'], ['Production', 4500, 'planned']]) await owner.add('project_phases', { project_id: menu.id, name, budget_amount, status })
+await owner.patch(`/r/documents/${late.id}`, { promised_on: day(-2) }); await owner.post('/updates', { object_type: 'document', object_id: late.id, body_text: 'Jonas said it would be paid this week.' })
+const year = new Date().getFullYear(); await owner.add('leave_policies', { kind: 'vacation', from_year: year, days: 28, carry_max: 5, carry_until: '03-31' })
+await owner.add('time_off', { user_id: kai.id, kind: 'vacation', start_date: day(20), end_date: day(24), status: 'approved' })
 await owner.add('retainers', { name: 'Fennel care plan', company_id: fennel.id, amount: 1500, hours: 12, currency: 'EUR', period: 'month', start_date: day(-60) })
 await owner.add('products', { name: 'Hosting', price: 49, unit: 'month' })
 

@@ -41,4 +41,17 @@ step('ready to invoice says what is in the way and makes one draft', 'manager', 
   await api(p, 'DELETE', `/r/documents/${made}`)
 })
 step('somebody without money rights sees no amounts and no button', 'member', async (p) => { await p.goto(`${d.url}/ready-to-invoice`); await p.getByText('This page is for people who run a project').waitFor(); is(!(await act(p, 'finance.ready.make-draft').count()), 'a member can draft') })
+step('chase: a note and a promise are kept, the reminder is only prepared', 'owner', async (p) => {
+  await p.goto(`${d.url}/to-chase`); const row = p.locator('li[data-item]').filter({ hasText: 'days late' }).first(); await row.getByText('Promised for').waitFor(); const id = await row.getAttribute('data-item'), was = (await api(p, 'GET', `/r/documents/${id}`)).last_reminded_at
+  await act(row, 'finance.chase.write-note').click(); const day = new Date(Date.now() + 5 * 864e5).toISOString().slice(0, 10); await act(p, 'finance.chase.promised').fill(day); await act(p, 'finance.chase.note').fill('Paying on Friday'); await act(p, 'finance.chase.note-save').click(); await row.getByText('Paying on Friday').waitFor(); await row.getByText('Promised by').waitFor()
+  await act(row, 'finance.chase.remind').click(); await act(p, 'finance.doc-dialogs.message').waitFor(); await act(p, 'finance.doc-dialogs.cancel').click(); is((await api(p, 'GET', `/r/documents/${id}`)).last_reminded_at === was, 'opening the mail sent it'); await phone(p, () => fits(p))
+})
+step('leave: what is left, and a request that is too long is refused', 'member', async (p) => {
+  await p.goto(`${d.url}/time-off`); await p.getByText(/days left/).first().waitFor(); await act(p, 'time.time-off-page.request-time-off').click(); const f = p.getByRole('dialog'), y = new Date().getFullYear() + 1
+  await f.getByLabel(/Start date/).fill(`${y}-05-03`); await f.getByLabel(/End date/).fill(`${y}-05-07`); await f.getByText(/^Takes/).waitFor(); await f.getByLabel(/End date/).fill(`${y}-08-30`); await f.getByText(/more than is left/).waitFor(); await act(p, 'records.save-changes').click(); await f.getByRole('alert').waitFor(); await phone(p, () => fits(p))
+})
+step('leave: a manager changes one person and goes back to the rule', 'manager', async (p) => {
+  await p.goto(`${d.url}/time-off?tab=leave`); const row = p.locator('tr[data-item]').filter({ hasText: 'Priya Nair' }).first(); await act(row, 'time.leave.change-person').click(); await p.getByRole('dialog').getByLabel(/Days this year/).fill('31'); await act(p, 'records.save-changes').click(); await row.getByText('31 *').waitFor()
+  await act(row, 'time.leave.reset-person').click(); await p.getByRole('alertdialog').or(p.getByRole('dialog')).getByRole('button', { name: 'Remove' }).click(); await row.getByText('31 *').waitFor({ state: 'detached' })
+})
 run()

@@ -141,6 +141,36 @@ async fn who_sees_what_is_ready_to_invoice() {
     num!(fin.post("/invoices/ready", json!({"project_id": p["id"]})).await["subtotal"], 90);
 }
 
+#[tokio::test]
+async fn what_to_send_and_what_to_chase() {
+    let t = boot().await; let today = t.today().await; let co = t.company("Globex").await; let fin = t.member("fin", "member", &["finance:write"]).await;
+    let draft = t.doc("invoice", &co, &[("Work", 1.0, 100.0, 0.0)]).await; let empty = t.post("/r/documents", json!({"kind": "invoice", "company_id": co["id"]})).await;
+    let mut late = vec![]; for (days, price) in [(5, 10.10), (45, 20.20), (200, 0.3)] { let d = t.doc("invoice", &co, &[("Work", 1.0, price, 0.0)]).await; t.patch(&format!("/r/documents/{}", id(&d)), json!({"issue_date": today - Days::new(days + 14), "due_date": today - Days::new(days)})).await; t.act(&d, "send", json!({"silent": true})).await; late.push(d); }
+    let soon = t.doc("invoice", &co, &[("Work", 1.0, 7.0, 0.0)]).await; t.act(&soon, "send", json!({"silent": true})).await;
+    let v = fin.get("/invoices/chase").await; assert_eq!((list(&v["send"]).len(), list(&v["late"]).len(), list(&v["not_due"]).len()), (2, 3, 1)); let find = |v: &Value, k: &str, d: &Value| list(&v[k]).iter().find(|r| r["id"] == d["id"]).unwrap().clone();
+    assert_eq!((&find(&v, "send", &draft)["why_not"], &find(&v, "send", &empty)["why_not"]), (&Value::Null, &json!("It has no lines yet")));
+    assert_eq!(list(&v["late"]).iter().map(|r| r["age"].as_str().unwrap()).collect::<Vec<_>>(), ["over-90", "31-60", "1-30"]); assert_eq!(find(&v, "late", &late[1])["days_late"], 45);
+    // Three tenths and ten cents stay what they are.
+    assert_eq!(v["totals"]["late"], "30.60"); assert_eq!(v["ages"][0], json!({"key": "1-30", "count": 1, "amount": "10.10"}));
+    // A promise can be written on an invoice that has gone out, by finance only, and says when it was broken.
+    let path = |d: &Value| format!("/r/documents/{}", id(d)); fin.patch(&path(&late[0]), json!({"promised_on": today + Days::new(3)})).await; fin.patch(&path(&late[1]), json!({"promised_on": today - Days::new(1)})).await;
+    fin.post("/updates", json!({"object_type": "document", "object_id": late[1]["id"], "body_text": "They called"})).await;
+    let v = fin.get("/invoices/chase").await; assert_eq!((&find(&v, "late", &late[0])["promise"], &find(&v, "late", &late[1])["promise"], &find(&v, "late", &late[1])["note"]["text"]), (&json!("open"), &json!("broken"), &json!("They called"))); num!(v["totals"]["promised"], 10.10);
+    fin.patch(&format!("/r/companies/{}", id(&co)), json!({"email": "pay@globex.test"})).await; let mails = "select count(*)::int from email_outbox"; let count = async || -> i32 { let mut tx = t.system().await; keystead_server_count(&mut tx, mails).await };
+    // Looking and preparing send nothing; pressing does, once.
+    let before = count().await; let l = fin.get(&format!("/documents/{}/letter?reminder=true", id(&late[1]))).await; assert!(l["message"].as_str().unwrap().contains("20.20"), "{l}"); fin.get("/invoices/chase").await; assert_eq!(count().await, before);
+    fin.act(&late[1], "remind", json!({"attach": ["html"]})).await; assert_eq!(count().await, before + 1); assert!(!find(&fin.get("/invoices/chase").await, "late", &late[1])["last_reminded_at"].is_null());
+    // Paid, it is gone.
+    fin.act(&late[0], "payments", json!({"amount": 10.10})).await; assert_eq!(list(&fin.get("/invoices/chase").await["late"]).len(), 2);
+    let (mia, boss, reader, guest) = (t.member("mia", "member", &[]).await, t.member("bo", "manager", &[]).await, t.member("ria", "member", &["finance:read"]).await, t.member("gus", "guest", &[]).await); let ana = portal(&t, &co).await;
+    assert_eq!((&boss.get("/invoices/chase").await["can_edit"], &reader.get("/invoices/chase").await["can_edit"]), (&json!(true), &json!(false)));
+    for w in [&mia, &guest, &ana] { w.fails(Method::GET, "/invoices/chase", Value::Null, 403).await; } for w in [&mia, &guest, &ana, &reader] { w.fails(Method::POST, &format!("/documents/{}/remind", id(&late[1])), json!({}), 403).await; w.fails(Method::PATCH, &path(&late[1]), json!({"promised_on": today}), 403).await; }
+    // The client's own copy never says what was noted about them.
+    let s = t.post("/share-links", json!({"object_type": "document", "object_id": late[1]["id"], "access": "view"})).await; let token = s["url"].as_str().unwrap().rsplit('/').next().unwrap().to_string();
+    let seen = [t.post(&format!("/public/share/{token}"), json!({})).await.to_string(), ana.get("/portal").await.to_string()]; for v in seen { assert!(!v.contains("promised") && !v.contains("They called") && !v.contains("reminded"), "{v}"); }
+}
+async fn keystead_server_count(tx: &mut keystead_server::ctx::Tx, q: &str) -> i32 { sqlx::query_scalar(q).fetch_one(&mut *tx.c).await.unwrap() }
+
 /// Somebody at the client, with their own sign-in to the portal, allowed to see its invoices.
 async fn portal(t: &T, company: &Value) -> T {
     let inv = t.post(&format!("/companies/{}/portal/people", id(company)), json!({"email": "ana@globex.test", "finance": true})).await; let token = inv["url"].as_str().unwrap().rsplit('/').next().unwrap().to_string();

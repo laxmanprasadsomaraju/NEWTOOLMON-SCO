@@ -414,6 +414,31 @@
    "bill-work"
   ]
  },
+ "/to-chase": {
+  "title": "To send and to chase",
+  "what": "Invoices that haven’t gone out yet, and the ones that are late.",
+  "steps": [
+   {
+    "text": "Send what waits. You read the mail before it goes.",
+    "at": "finance.chase.send"
+   },
+   {
+    "text": "Look at how late: pick an age to see only those.",
+    "at": "finance.chase.age"
+   },
+   {
+    "text": "Write down what was said and the day they promised to pay.",
+    "at": "finance.chase.write-note"
+   },
+   {
+    "text": "The reminder is written for you. It goes out when you press Send.",
+    "at": "finance.chase.remind"
+   }
+  ],
+  "cases": [
+   "get-paid"
+  ]
+ },
  "/documents/[id]": {
   "title": "Quote, order or invoice",
   "what": "Draft it, send it, and follow what happens to it. Costs and margin are only for your team.",
@@ -674,6 +699,10 @@
    {
     "text": "Ask for time off.",
     "at": "time.time-off-page.request-time-off"
+   },
+   {
+    "text": "Managers set how many days a year gives, and see what everybody has left, under Allowances.",
+    "at": "time.time-off-page.tabs.leave"
    }
   ],
   "cases": [

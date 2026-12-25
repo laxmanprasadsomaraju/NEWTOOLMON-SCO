@@ -228,6 +228,7 @@ status = Where it stands; drafts and void ones don't count as invoiced
 source_id = The document it was made from, such as the quote behind an invoice
 retainer_id = The retainer it bills
 issue_date = The date on it; invoices count in the month of this date
+promised_on = The day the client said they would pay
 subtotal < document_lines.amount documents.discount_pct = Total before tax, in its own currency
 tax_total < document_lines.tax_amount = Tax
 total < documents.subtotal documents.tax_total = Total with tax, in its own currency
@@ -468,6 +469,16 @@ hours = Hours for each weekday, Monday first
 day_start = When their day starts
 [time_policies] Rules for logging time, for everybody, a team or a project | Says what an entry needs and what is refused; a team or project can only be stricter | rules for timesheets
 settings = Required fields, rounding, limits and lock
+[leave_policies] How many days of a kind of leave a full working year gives | Sets everybody's leave; the newest rule that has begun counts | holiday entitlement, vacation policy
+from_year = The first year it counts for
+days = Days for somebody who works a whole year, every working day
+carry_max = Unused days that move on to the next year, at most
+carry_until = Month and day carried days have to be used by, such as 03-31; the whole year if empty
+over = What happens when somebody asks for more than they have: refuse it, or say so and let them ask
+[leave_allowances] Leave that differs for one person in one year | Replaces what the rule would give them, or says what they brought along |
+year = The year it counts for
+days = Their days that year, instead of the rule's
+carried = Days brought from the year before, instead of the counted ones
 [timesheet_reminders] A reminder for people whose time is missing | Goes out by itself so time is in before it is needed |
 enabled = Whether it goes out
 about = Sheets not handed in, or days with hours missing

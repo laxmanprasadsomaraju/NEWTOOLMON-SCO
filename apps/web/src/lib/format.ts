@@ -16,6 +16,8 @@ export function parseDuration(s: string): number | null {
 }
 const d = (v?: string | Date | null) => { if (!v) return null; const x = typeof v === 'string' ? parseISO(v) : v; return isValid(x) ? x : null }
 export const date = (v?: string | Date | null, f = 'd MMM yyyy') => { const x = d(v); return x ? format(x, f) : '' }
+/** Dates inside a text, as lines made from hours have them, the way people write them. The text itself stays as it is. */
+export const datesIn = (v?: string | null) => (v ?? '').replace(/\b\d{4}-\d{2}-\d{2}\b/g, (x) => date(x) || x)
 export const shortDate = (v?: string | Date | null) => { const x = d(v); return x ? format(x, x.getFullYear() === new Date().getFullYear() ? 'd MMM' : 'd MMM yyyy') : '' }
 export const ago = (v?: string | null) => { const x = d(v); return x ? formatDistanceToNowStrict(x, { addSuffix: true }) : '' }
 export const iso = (x: Date) => format(x, 'yyyy-MM-dd')

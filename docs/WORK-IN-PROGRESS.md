@@ -7,18 +7,16 @@ What is being built, on which branch, and what still has to be retried. `main` o
 | `wip/schema`, `wip/reports`, `wip/time` | Data models, dashboards that open to their records, calendar with booking links and holidays | Done, tested | On `main` |
 | `wip/guide` | Invoice designs, preview, PDF, Word and web page, email to the client; merges | Done, tested | On `main` |
 | `wip/context` | Context catalogue and graph of connections, for people and for agents with evidence | Done, tested | On `main` |
-| `wip/reports` | Premium charts: colours, labels, renamed columns, settings, chart library, suggestions that fit the data (migration 0031) | Being built | Review, then merge |
+| `wip/reports` | Premium charts: colours, labels, renamed columns, settings, chart library, suggestions that fit the data | Done, tested | On `main` |
+| `wip/reports` (next) | My week, ready to invoice, to send and to chase, leave balance, expected cost and margin of a project (migration 0031) | Being built | Review, then merge |
 | `wip/api` | REST for any language, fast bulk import and export | Being built | Review, then merge |
 | `wip/agents` | Agents with their own access, templates per role | Paused | Resume after the API |
 
 ## Not started, in this order
 
-1. Invoice lines made from hours show dates as 2026-12-16 on the invoice page; show them in the reader's style, as the PDF does.
-2. Three daily pages: my week (employees), ready to invoice (project managers), to send and to chase (finance).
-3. Leave allowance and balance, week filled in from bookings and meetings.
-4. Expected cost and margin at the end of a project, capped contracts, milestone billing, client orders with drawdown.
-5. Approval rules by discount, margin or total. Role grid on quotes.
-6. Assistant with your own key. Mail connection for Gmail and Microsoft.
+1. Capped contracts, milestone billing, client orders with drawdown.
+2. Approval rules by discount, margin or total. Role grid on quotes.
+3. Assistant with your own key. Mail connection for Gmail and Microsoft.
 
 ## Failures to retry
 

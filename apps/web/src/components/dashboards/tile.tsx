@@ -3,6 +3,7 @@ import { ChartColumn, Copy, Download, Expand, Filter as FilterIcon, FilterX, Ima
 import { useContext, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import type { Row } from '@/lib/api'
+import type { TableView } from '@/lib/arrange'
 import { download, fileName, toCsv } from '@/lib/csv'
 import { useMe, useSchema } from '@/lib/data'
 import type { Drill } from '@/lib/drill'
@@ -15,7 +16,7 @@ import { savePng, saveSvg } from '@/lib/picture'
 import { WIDGETS, type DashFilters, type Result, type Widget } from '@/lib/widgets'
 import { Page, type Datum } from '@/components/charts'
 import { ColorPick } from '@/components/color-pick'
-import { Editing } from '@/components/data-table'
+import { Editing, Kept } from '@/components/data-table'
 import { DrillDrawer } from '@/components/reports/drill'
 import { Button, Dialog, Menu, MenuAt, Popover, Skeleton, Tip, type MenuItem } from '@/components/ui'
 import { WidgetBody } from './body'
@@ -27,7 +28,7 @@ import { titleOf, type ReportData } from './work-views'
 
 /** A widget with live data; also the preview while it is being set up. */
 export function LiveWidget({ widget, filters, table, plain }: { widget: Draft; filters: DashFilters; /** The figures instead of the picture. */ table?: boolean; /** A small picture without words, that opens nothing. */ plain?: boolean }) {
-  const [month, setMonth] = useState(() => new Date()), [open, setOpen] = useState<Drill | null>(null), [menu, setMenu] = useState<{ at: { x: number; y: number }; items: MenuItem[] } | null>(null), at = useRef({ x: 0, y: 0 }), { cross } = useContext(OnDashboard), edit = useContext(Editing), [paint, setPaint] = useState<{ at: { x: number; y: number }; label: string; box: 'series' | 'values'; key: string } | null>(null)
+  const [month, setMonth] = useState(() => new Date()), [open, setOpen] = useState<Drill | null>(null), [menu, setMenu] = useState<{ at: { x: number; y: number }; items: MenuItem[] } | null>(null), at = useRef({ x: 0, y: 0 }), { cross, table: keep } = useContext(OnDashboard), edit = useContext(Editing), [paint, setPaint] = useState<{ at: { x: number; y: number }; label: string; box: 'series' | 'values'; key: string } | null>(null)
   const q = useWidgetData(widget, filters, month), res = useSchema().data?.resources, week = useMe().data?.org.week_start ?? 1, s = widget.settings, ask = q.data?.ask, title = widget.title || WIDGETS[widget.type].label
   const goal = widget.type === 'goal' ? (q.data?.data as { key_results?: Row[] } | undefined)?.key_results ?? [] : [], live = useLiveKrs(goal)
   if (q.need) return <p className="grid h-full place-items-center text-sm text-ink-3">{q.need}</p>
@@ -43,8 +44,9 @@ export function LiveWidget({ widget, filters, table, plain }: { widget: Draft; f
     show({ ask: { query }, title: between ? `${title}: ${between.label}` : steps.length ? `${title}: ${steps.map((x) => x.label).join(', ')}` : title, path, filter }, steps.map((x, i) => ({ label: x.label, go: () => cross!({ key: `${widget.id ?? 'w'}-${groups[i]!.field}`, source: query.source, ...path[i]!, label: x.label, from: widget.id }) })), extra)
   }) as Clicked : undefined
   const onReport = !plain && ask && 'report' in ask ? (column: string, row?: Datum) => { const data = q.data!.data as ReportData, name = data.columns.find((c) => c.key === column)?.label ?? column, by = ask.report === 'targets' ? 'target' : ask.group_by ?? ''; setOpen({ ask: { ...ask, column }, title: `${title}: ${name}`, path: row ? [{ field: by, value: row.id ?? null }] : [] }) } : undefined
-  return <div className="h-full min-h-0" onPointerDownCapture={(e) => { at.current = { x: e.clientX, y: e.clientY } }} onKeyDownCapture={(e) => { const r = (e.target as HTMLElement).getBoundingClientRect(); at.current = { x: r.left + r.width / 2, y: r.bottom } }}><WidgetBody widget={widget} data={q.data?.data} prev={q.data?.before} trend={q.data?.trend} fields={q.fields} titleKey={q.titleKey} live={live} month={month} onMonth={setMonth} weekStart={week} onDrill={onDrill} onReport={onReport} slots={q.data?.slots} table={table} plain={plain} open={(r) => (r._record ? recordUrl(r._record.type, r._record.id, res) : null)} />
-    <MenuAt at={menu?.at ?? null} items={menu?.items ?? []} onClose={() => setMenu(null)} />{open && <DrillDrawer start={open} onClose={() => setOpen(null)} />}{paint && edit && <Popover open onOpenChange={(v) => !v && setPaint(null)} className="w-auto p-2" trigger={<span aria-hidden className="pointer-events-none fixed size-0" style={{ left: paint.at.x, top: paint.at.y }} />}><p className="mb-1.5 max-w-56 truncate px-1.5 text-sm font-medium">{paint.label}</p><ColorPick value={edit.look[paint.box]?.[paint.key]} onPick={(c) => edit.set(clean({ ...edit.look, [paint.box]: { ...edit.look[paint.box], [paint.key]: c } }))} /></Popover>}</div>
+  const spot = widget.id ?? 'report', asks = ask && 'query' in ask ? ask.query : undefined, tables = { view: filters.tables?.[spot], ...(keep && { set: (v: TableView | undefined) => keep(spot, v) }), ...(cross && asks && !plain && { page: (key: string, raw: unknown, label: string) => cross({ key: `${spot}-${key}`, source: asks.source, field: key, value: raw ?? null, label, from: widget.id }) }) }
+  return <Kept.Provider value={tables}><div className="h-full min-h-0" onPointerDownCapture={(e) => { at.current = { x: e.clientX, y: e.clientY } }} onKeyDownCapture={(e) => { const r = (e.target as HTMLElement).getBoundingClientRect(); at.current = { x: r.left + r.width / 2, y: r.bottom } }}><WidgetBody widget={widget} data={q.data?.data} prev={q.data?.before} trend={q.data?.trend} fields={q.fields} titleKey={q.titleKey} live={live} month={month} onMonth={setMonth} weekStart={week} onDrill={onDrill} onReport={onReport} slots={q.data?.slots} table={table} plain={plain} open={(r) => (r._record ? recordUrl(r._record.type, r._record.id, res) : null)} />
+    <MenuAt at={menu?.at ?? null} items={menu?.items ?? []} onClose={() => setMenu(null)} />{open && <DrillDrawer start={open} onClose={() => setOpen(null)} />}{paint && edit && <Popover open onOpenChange={(v) => !v && setPaint(null)} className="w-auto p-2" trigger={<span aria-hidden className="pointer-events-none fixed size-0" style={{ left: paint.at.x, top: paint.at.y }} />}><p className="mb-1.5 max-w-56 truncate px-1.5 text-sm font-medium">{paint.label}</p><ColorPick value={edit.look[paint.box]?.[paint.key]} onPick={(c) => edit.set(clean({ ...edit.look, [paint.box]: { ...edit.look[paint.box], [paint.key]: c } }))} /></Popover>}</div></Kept.Provider>
 }
 export function exportRows(data: unknown): string | null {
   const d = data as Result & { data?: Row[]; items?: Row[]; columns?: { key: string; label: string }[] }

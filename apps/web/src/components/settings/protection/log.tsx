@@ -16,7 +16,8 @@ import type { Overview } from '.'
 type Entry = { id: number; at: string; actor_id: string | null; actor_name: string | null; source: string; action: string; object_type: string; ok: boolean; erased: boolean; redacted?: boolean; title: string | null; data: Record<string, unknown>; ip: string | null; agent: string | null; token: string | null }
 const DAYS = [{ value: '1', label: 'Last 24 hours' }, { value: '7', label: 'Last 7 days' }, { value: '30', label: 'Last 30 days' }, { value: '90', label: 'Last 90 days' }]
 const REASON: Record<string, string> = { network: 'from a network that is not allowed', password: 'wrong password', code: 'wrong code' }
-const THING: Record<string, string> = { sso_connection: 'the single sign-on connection', scim_token: 'the provisioning token', security_policy: 'the security rules', security_log: 'the security log', api_token: 'access token', share_link: 'public link', org: 'the organisation' }
+const THING: Record<string, string> = { sso_connection: 'the single sign-on connection', scim_token: 'the provisioning token', security_policy: 'the security rules', security_log: 'the security log', api_token: 'access token', share_link: 'public link', org: 'the organisation', saved_report: 'the report' }
+const DID: Record<string, string> = { went_back: 'went back to an earlier version of', address_changed: 'changed the address of' }
 /** One entry as a sentence. */
 export function say(e: Entry) {
   const what = THING[e.object_type] ?? human(e.object_type).toLowerCase(), name = e.erased ? '(erased)' : e.redacted ? 'something private' : e.title, m = typeof e.data.method === 'string' ? METHOD[e.data.method] ?? e.data.method : null, why = typeof e.data.reason === 'string' ? REASON[e.data.reason] ?? ssoProblem(e.data.reason) ?? '' : ''
@@ -24,7 +25,7 @@ export function say(e: Entry) {
   if (e.action === 'sign_in_failed') return `couldn't sign in${why ? `: ${why}` : ''}`
   if (e.action === 'sign_in_refused' || e.action === 'refused') return `was refused${why ? `: ${why}` : ''}`
   if (e.object_type === 'session') return human(e.action).toLowerCase()
-  return `${human(e.action).toLowerCase()} ${what}${name ? ` ${name}` : ''}`
+  return `${DID[e.action] ?? human(e.action).toLowerCase()} ${what}${name ? ` ${name}` : ''}`
 }
 export function Log({ v }: { v: Overview }) {
   const [action, setAction] = useState<string | null>(null), [who, setWho] = useState<string | null>(null), [days, setDays] = useState<string | null>(null), [find, setFind] = useState(''), [bad, setBad] = useState(false), members = useMembers().data ?? []

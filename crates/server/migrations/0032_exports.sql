@@ -38,3 +38,8 @@ select secure('report_opens'); create unique index on report_opens (object_type,
 insert into report_opens (org_id, object_type, object_id, user_id, day, times, last_at) select org_id, 'dashboard', dashboard_id, user_id, day, times, last_at from (select set_config('app.system', 'on', true)) on_, dashboard_opens;
 select set_config('app.system', '', true);
 drop table dashboard_opens;
+
+-- Guests may pick from the organisation's chart colours too, so charts look the same to them.
+create or replace function org_outside(o orgs) returns jsonb language sql stable as $$
+  select jsonb_build_object('id', o.id, 'name', o.name, 'slug', o.slug, 'base_currency', o.base_currency, 'timezone', o.timezone, 'week_start', o.week_start, 'workdays', o.workdays, 'hours_per_day', o.hours_per_day,
+    'require_2fa', o.require_2fa, 'time_locked_until', null, 'settings', jsonb_strip_nulls(jsonb_build_object('branding', o.settings->'branding', 'brand_palettes', o.settings->'brand_palettes'))) $$;

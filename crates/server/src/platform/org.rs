@@ -30,7 +30,7 @@ async fn update(ctx: Ctx, Json(b): Json<Map<String, Value>>) -> Result<Json<Valu
             "workdays" => if !v.as_array().is_some_and(|a| !a.is_empty() && a.len() <= 7 && a.iter().all(|d| d.as_i64().is_some_and(|n| (0..=7).contains(&n)))) { return field(k, "Choose at least one weekday"); },
             "hours_per_day" => if !v.as_f64().is_some_and(|n| n > 0.0 && n <= 24.0) { return field(k, "Must be between 0 and 24"); },
             "time_locked_until" => if !(v.is_null() || s.is_some_and(|s| s.parse::<chrono::NaiveDate>().is_ok())) { return field(k, "Must be a date (YYYY-MM-DD)"); },
-            "settings" => if !v.is_object() || v.to_string().len() > 100_000 { return field(k, "Must be an object"); },
+            "settings" => if !v.is_object() || v.to_string().len() > 100_000 { return field(k, "Must be an object"); } else { crate::insight::look::check_brands(&v["brand_palettes"])?; },
             "default_reach" => if !matches!(s, Some("assigned" | "team" | "all")) { return field(k, "Use assigned, team or all"); },
             "require_2fa" => match v.as_bool() {
                 None => return field(k, "Must be true or false"),

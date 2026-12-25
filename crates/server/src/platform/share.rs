@@ -135,7 +135,7 @@ async fn shared_dashboard(tx: &mut Tx, link: Uuid, id: Uuid) -> Result<Value> {
     let me = super::become_who(tx, who).await?; sqlx::query("savepoint shared_figures").execute(&mut *tx.c).await?; let got = crate::insight::dashboards::figures(tx, id, Default::default()).await; if got.is_err() { sqlx::query("rollback to savepoint shared_figures").execute(&mut *tx.c).await?; } super::become_who(tx, me).await?;
     let figures = match got { Ok(f) => f, Err(e) if e.parts().0.is_server_error() => return Err(e), Err(_) => return Ok(out) };
     for w in out["widgets"].as_array_mut().into_iter().flatten() { let Some(f) = figures["widgets"].as_array().into_iter().flatten().find(|f| f["id"] == w["id"]) else { continue }; for k in ["data", "before", "trend", "slots"] { w[k] = f[k].clone(); } for r in w["data"]["rows"].as_array_mut().into_iter().flatten().filter_map(Value::as_object_mut) { r.remove("_record"); } }
-    only_shown(&mut out);
+    colours_and_views(tx, &mut out).await?; only_shown(&mut out);
     Ok(out)
 }
 /// A saved report as a page with one widget.
@@ -148,7 +148,16 @@ async fn shared_report(tx: &mut Tx, link: Uuid, id: Uuid) -> Result<Value> {
         if got.is_err() { sqlx::query("rollback to savepoint shared_figures").execute(&mut *tx.c).await?; } super::become_who(tx, me).await?;
         match got { Ok(a) => { for k in ["data", "before", "trend", "slots"] { w[k] = a[k].clone(); } for r in w["data"]["rows"].as_array_mut().into_iter().flatten().filter_map(Value::as_object_mut) { r.remove("_record"); } } Err(e) if e.parts().0.is_server_error() => return Err(e), Err(_) => {} }
     }
-    let mut out = json!({"dashboard": {"id": id, "name": r["name"], "description": r["description"], "currency": r["currency"], "look": null}, "widgets": [w]}); only_shown(&mut out); Ok(out)
+    let mut out = json!({"dashboard": {"id": id, "name": r["name"], "description": r["description"], "currency": r["currency"], "look": null}, "widgets": [w]}); colours_and_views(tx, &mut out).await?; only_shown(&mut out); Ok(out)
+}
+/// A visitor can't look up the organisation's palettes, and gets no rows or columns a table was set to leave out.
+async fn colours_and_views(tx: &mut Tx, out: &mut Value) -> Result<()> {
+    let brands = crate::insight::look::brands(tx).await?; crate::insight::look::with_brand(&mut out["dashboard"]["look"], &brands);
+    for w in out["widgets"].as_array_mut().into_iter().flatten() {
+        if !w["settings"].is_object() { continue; } crate::insight::look::with_brand(&mut w["settings"]["look"], &brands); let mut x = keystead_charts::Widget { kind: w["type"].as_str().unwrap_or_default().into(), settings: w["settings"].take(), data: w["data"].take(), before: w["before"].take(), trend: w["trend"].take(), ..Default::default() };
+        keystead_charts::figures::only_shown(&mut x); w["settings"] = x.settings; w["data"] = x.data; w["before"] = x.before; w["trend"] = x.trend;
+    }
+    Ok(())
 }
 /// What a figure is narrowed to stays inside: it can name clients and people a visitor never sees.
 fn without_filters(v: &mut Value) { match v { Value::Object(m) => { for k in ["filter", "filters", "reach", "controls", "second_filter"] { m.remove(k); } m.iter_mut().filter(|(k, _)| *k != "look").for_each(|(_, x)| without_filters(x)); } Value::Array(l) => l.iter_mut().for_each(without_filters), _ => {} } }
@@ -169,6 +178,7 @@ fn only_shown(out: &mut Value) {
         without_filters(&mut w["settings"]); let mut seen = std::collections::HashSet::new(); for k in ["data", "before", "trend"] { texts(&w[k], &mut seen); }
         for (i, v) in w["slots"].as_array_mut().into_iter().flatten().enumerate() { let known = match &*v { Value::Null => true, Value::String(s) => seen.contains(s), o => seen.contains(&o.to_string()) }; if !known { *v = Value::String(format!("hidden {i}")); } }
         for k in ["values", "series"] { if let Some(m) = w.pointer_mut(&format!("/settings/look/{k}")).and_then(Value::as_object_mut) { m.retain(|k, _| seen.contains(k)); } }
+        if let Some(o) = w.pointer_mut("/settings/look/order").and_then(Value::as_array_mut) { o.retain(|v| match v { Value::Null => true, Value::String(s) => seen.contains(s), o => seen.contains(&o.to_string()) }); }
         all.extend(seen);
     }
     if let Some(m) = out.pointer_mut("/dashboard/look/values").and_then(Value::as_object_mut) { m.retain(|k, _| all.contains(k)); }

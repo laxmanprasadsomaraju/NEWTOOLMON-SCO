@@ -1,6 +1,6 @@
 //! Changing a part of a dashboard or saved report without sending the whole, for people who do it by chat or script.
 use super::{dashboards::{self, need}, versions};
-use crate::{crud, ctx::{App, Ctx, Tx}, error::{Error, Result, bad, field}, platform};
+use crate::{crud, ctx::{App, Ctx, Tx}, error::{Result, bad, field}, platform};
 use axum::{Json, Router, extract::Path, http::StatusCode, routing::{patch, post}};
 use keystead_core::caps::{Access, Module};
 use serde::Deserialize;

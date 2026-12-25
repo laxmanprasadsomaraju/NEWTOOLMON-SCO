@@ -27,7 +27,7 @@ function check() {
   for (const f of features) for (const p of [...f.code, ...f.tests]) if (!existsSync(join(root, p))) errors.push(`${f.id}: missing file ${p}`)
   for (const f of features) if (!f.tests.length) errors.push(`${f.id}: no tests`)
   const sql = walk(join(root, 'crates/server/migrations'), '.sql').map((f) => readFileSync(f, 'utf8')).join('\n')
-  const tables = [...sql.matchAll(/create table (?:if not exists )?(\w+)/g)].map((m) => m[1])
+  const gone = new Set([...sql.matchAll(/^drop table (?:if exists )?(\w+)/gm)].map((m) => m[1])), tables = [...sql.matchAll(/create table (?:if not exists )?(\w+)/g)].map((m) => m[1]).filter((t) => !gone.has(t))
   const rust = walk(join(root, 'crates/server/src'), '.rs').map((f) => readFileSync(f, 'utf8')).join('\n')
   const routes = [...new Set([...rust.matchAll(/\.route\(\s*"([^"]+)"/g)].map((m) => m[1]))]
   const claim = (kind, all, key) => {

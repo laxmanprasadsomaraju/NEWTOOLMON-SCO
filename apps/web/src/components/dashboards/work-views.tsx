@@ -4,14 +4,14 @@ import { ChevronLeft, ChevronRight } from 'lucide-react'
 import Link from 'next/link'
 import { useMemo } from 'react'
 import type { Row } from '@/lib/api'
-import { useSchema } from '@/lib/data'
+import { useMembers, useSchema } from '@/lib/data'
 import { said } from '@/lib/drill'
 import type { FieldDef } from '@/lib/fields'
 import { ago, cn, date, human, iso, num, pct } from '@/lib/format'
 import { krProgress } from '@/lib/goals'
 import { recordUrl } from '@/lib/record-url'
 import type { Settings } from '@/lib/widgets'
-import { inkOn, ruleFor, type Look } from '@/lib/look'
+import type { Look } from '@/lib/look'
 import { Chart, Framed, useFormat, type ChartType, type Datum } from '@/components/charts'
 import { DataTable, type Col } from '@/components/data-table'
 import { IconButton, Meter, StatusPill, UserAvatar } from '@/components/ui'
@@ -21,11 +21,13 @@ import { Figure } from './measure-views'
 const None = ({ children }: { children: string }) => <p className="grid h-full place-items-center text-center text-sm text-ink-3">{children}</p>
 export const titleOf = (r: Row, titleKey = 'name') => String(r[titleKey] ?? r.name ?? r.title ?? r.subject ?? r.number ?? 'Untitled')
 export type Open = (r: Row) => string | null
-export function RecordsView({ rows, total, fields, columns, titleKey, open, look }: { rows: Row[]; total: number; fields: FieldDef[]; columns?: string[]; titleKey?: string; open?: Open; look?: Look }) {
-  if (!rows.length) return <None>No records match.</None>
+export function RecordsView({ rows, total, fields, columns, titleKey, open, look, title = 'Records' }: { title?: string; rows: Row[]; total: number; fields: FieldDef[]; columns?: string[]; titleKey?: string; open?: Open; look?: Look }) {
+  const members = useMembers().data ?? []; if (!rows.length) return <None>No records match.</None>
   const cols = (columns?.length ? columns : fields.filter((f) => f.key !== (titleKey ?? 'name') && ['option', 'user', 'date', 'number'].includes(f.kind) && !f.key.startsWith('created') && !f.key.startsWith('updated')).slice(0, 3).map((f) => f.key)).map((k) => fields.find((f) => f.key === k)).filter((f): f is FieldDef => !!f && f.key !== (titleKey ?? 'name'))
-  const by = new Map(look?.columns?.map((c) => [c.key, c])), key = titleKey ?? 'name', shown = cols.filter((c) => !by.get(c.key)?.hide), side = (k: string, num = false) => ({ left: 'text-left', center: 'text-center', right: 'text-right' })[by.get(k)?.align ?? (num ? 'right' : 'left')], wide = (k: string) => { const w = by.get(k)?.width; return w ? { width: w, minWidth: w, maxWidth: w } : undefined }, tall = { compact: 'h-6.5', normal: 'h-8', roomy: 'h-11' }[look?.density ?? 'normal']
-  return <Framed look={look}><div className="h-full overflow-auto"><table className="w-full text-sm"><thead className="sticky top-0 bg-surface text-xs text-ink-3"><tr className="border-b border-line"><th style={wide(key)} className={cn('h-8 px-2 font-medium', side(key))}>{by.get(key)?.label || 'Name'}</th>{shown.map((c) => <th key={c.key} style={wide(c.key)} className={cn('px-2 font-medium whitespace-nowrap', side(c.key, c.kind === 'number'))}>{by.get(c.key)?.label || c.label}</th>)}</tr></thead><tbody>{rows.map((r) => { const u = open?.(r); return <tr key={r.id} data-item={r.id} className={cn('border-b border-line last:border-0', tall)}><td className={cn('max-w-64 truncate px-2 font-medium', side(key))}>{u ? <Link data-action="dashboards.work-views.link" href={u} className="hover:underline">{titleOf(r, titleKey)}</Link> : titleOf(r, titleKey)}</td>{shown.map((c) => { const rule = c.kind === 'number' ? ruleFor(by.get(c.key)?.rules, rawOf(r, c.key)) : undefined; return <td key={c.key} title={rule?.label} style={rule && { background: rule.color, color: inkOn(rule.color) }} className={cn('max-w-48 truncate px-2', !rule && 'text-ink-2', side(c.key, c.kind === 'number'))}><FieldValue field={c} row={r} /></td> })}</tr> })}</tbody></table>{total > rows.length && <p className="px-2 py-2 text-xs text-ink-3">First {rows.length} of {total}</p>}</div></Framed>
+  const key = titleKey ?? 'name', field = new Map(cols.map((c) => [c.key, c])), plain = (r: Row, f: FieldDef): string => { const v = rawOf(r, f.key), label = r[`${f.key}_label`] ?? r._labels?.[f.key], ids = Array.isArray(v) ? v : [v]; if (v === null || v === undefined || v === '') return ''; return label ? String(label) : f.kind === 'bool' ? (v ? 'Yes' : 'No') : f.kind === 'date' ? date(dateOf(v)) : ids.map((x) => { const id = x && typeof x === 'object' ? (x as { id?: string }).id : x; return f.options?.find((o) => o.value === id)?.label ?? (f.kind === 'user' ? members.find((m) => m.user_id === id)?.name : undefined) ?? (f.kind === 'option' ? human(String(id)) : typeof x === 'object' ? String((x as { text?: string } | null)?.text ?? '') : String(x)) }).join(', ') }
+  const flat = rows.map((r): Datum => ({ ...r, id: r.id, [key]: titleOf(r, titleKey), ...Object.fromEntries(cols.map((c) => { const v = rawOf(r, c.key); return [c.key, c.kind === 'date' ? dateOf(v) : v] })), _row: r }))
+  return <Framed look={look}><DataTable title={title} look={look} rows={flat} cols={[{ key, label: 'Name' }, ...cols.map((c): Col => ({ key: c.key, label: c.label, numeric: c.kind === 'number', format: c.kind === 'number' ? c.format : c.kind === 'date' ? 'date' : undefined }))]} word={(c, r) => (c.key === key ? String(r[key]) : plain(r._row as Row, field.get(c.key)!))}
+    text={(c, r) => { const row = r._row as Row, u = c.key === key ? open?.(row) : undefined; return c.key === key ? u ? <Link data-action="dashboards.work-views.link" href={u} className="font-medium hover:underline">{String(r[key])}</Link> : <span className="font-medium">{String(r[key])}</span> : <FieldValue field={field.get(c.key)!} row={row} /> }} note={total > rows.length ? `First ${rows.length} of ${total}. Search and filters look through these.` : undefined} /></Framed>
 }
 export function CalendarView({ rows, dateField, titleKey, month, onMonth, weekStart = 1, open }: { rows: Row[]; dateField: string; titleKey?: string; month: Date; onMonth: (d: Date) => void; weekStart?: number; open?: Open }) {
   const w = { weekStartsOn: weekStart as 0 | 1 }, days = eachDayOfInterval({ start: startOfWeek(startOfMonth(month), w), end: endOfWeek(endOfMonth(month), w) }), today = iso(new Date())

@@ -2,16 +2,17 @@
 /** One screen for ready-made, saved and new reports: look at it, change it, keep it, send it. */
 import { CalendarClock, Globe, History, Link2, ChartNoAxesCombined, LayoutDashboard, MoreHorizontal, Pencil, Save, Sparkles, Trash2 } from 'lucide-react'
 import { useRouter } from 'next/navigation'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { api, qs, type Row } from '@/lib/api'
 import { useAction, useCan, useList, useMe, useMember, useMembers, useRemove, useRow, useSave } from '@/lib/data'
 import { useFields } from '@/lib/fields'
+import type { TableView } from '@/lib/arrange'
 import { cn } from '@/lib/format'
 import { clean } from '@/lib/look'
 import { useUndo, useUndoKeys } from '@/lib/undo'
 import { ready, type ReportSettings } from '@/lib/report-library'
-import { defaultDate, defaultPerson, missing, WIDGETS, type DashFilters, type Settings, type WidgetType } from '@/lib/widgets'
+import { defaultDate, defaultPerson, missing, USUAL, WIDGETS, type DashFilters, type Settings, type WidgetType } from '@/lib/widgets'
 import { useParam } from '@/components/business'
 import { AddressDialog } from '@/components/dashboards/address'
 import { HistoryDialog } from '@/components/dashboards/history'
@@ -20,7 +21,7 @@ import { ExportButton } from '@/components/export-button'
 import { Icon } from '@/components/icon'
 import { MultiSelect } from '@/components/filter-builder'
 import { SourcePicker } from '@/components/source-picker'
-import { useWidgetData } from '@/components/dashboards/data'
+import { OnDashboard, useWidgetData } from '@/components/dashboards/data'
 import { UndoButtons, WidgetForm } from '@/components/dashboards/config'
 import { Editing } from '@/components/data-table'
 import { canFind, Findings } from '@/components/dashboards/findings'
@@ -32,7 +33,7 @@ import { Avatar, Button, Confirm, Dialog, Empty, ErrorState, FormField, Input, M
 import { EVERY } from './reports-page'
 
 type Draft = { name: string; description: string; type: WidgetType; settings: ReportSettings }
-const SHOWN: WidgetType[] = ['bar', 'hbar', 'stacked_bar', 'grouped_bar', 'share_bar', 'line', 'area', 'combo', 'pie', 'donut', 'treemap', 'funnel', 'waterfall', 'change', 'heatmap', 'multiples', 'scatter', 'bullet', 'histogram', 'box', 'table', 'pivot', 'number', 'gauge', 'list', 'report']
+const SHOWN: WidgetType[] = ['bar', 'hbar', 'stacked_bar', 'grouped_bar', 'share_bar', 'line', 'area', 'combo', 'pie', 'donut', 'treemap', 'funnel', 'waterfall', 'change', 'heatmap', 'multiples', 'radar', 'scatter', 'bullet', 'histogram', 'box', 'table', 'pivot', 'number', 'gauge', 'list', 'report']
 const CRUMBS = [{ label: 'Reports', href: '/reports' }]
 /** Changing the kind of picture keeps the question, trimmed or stretched to the groupings the new one needs. */
 export function retype(d: Draft, type: WidgetType): Draft {
@@ -66,7 +67,9 @@ function Builder({ start, row, fresh, how }: { start: Draft; row?: Row; fresh?: 
   const pick = (o: Offered) => setD((x) => ({ ...x, name: x.name || (fresh ? o.title : ''), type: o.type, settings: { ...taken(x.settings, o), filters: x.settings.filters } }))
   const asked = (x: Draft) => JSON.stringify([x.type, { ...x.settings, filters: undefined, look: undefined }]), says = how && asked(d) === asked(start) ? how : null
   const update = () => save.mutate({ id: row!.id, name: d.name.trim() || row!.name, description: d.description, type: d.type, settings: full }, { onSuccess: () => { toast('Report saved'); setEdit(false) } })
-  return <PageFrame title={d.name || 'New report'} icon={ChartNoAxesCombined} crumbs={CRUMBS} actions={<>{edit && <UndoButtons undo={undo} redo={redo} />}
+  const table = useRef<(v: TableView | undefined) => void>(() => {}); useEffect(() => { table.current = (v) => { const { tables: _, ...f } = filters; setFilters(v ? { ...f, tables: { report: v } } : f) } })
+  const page = useMemo(() => ({ controls: USUAL, table: (_: string, v: TableView | undefined) => table.current(v) }), [])
+  return <OnDashboard.Provider value={page}><PageFrame title={d.name || 'New report'} icon={ChartNoAxesCombined} crumbs={CRUMBS} actions={<>{edit && <UndoButtons undo={undo} redo={redo} />}
     {can && !fresh && <Button data-action="reports.builder.done-editing" icon={Pencil} aria-pressed={edit} onClick={() => setEdit(!edit)}>{edit ? 'Done editing' : 'Edit'}</Button>}
     {row && can && <Button data-action="reports.builder.email-it" icon={CalendarClock} onClick={() => setAsk('mail')}>{row.every === 'never' ? 'Email it' : EVERY[row.every]}</Button>}
     {can && row && changed && <Button data-action="reports.builder.save-changes" variant="primary" icon={Save} loading={save.isPending} disabled={!!need} onClick={update}>Save changes</Button>}
@@ -85,7 +88,7 @@ function Builder({ start, row, fresh, how }: { start: Draft; row?: Row; fresh?: 
         <Tabs data-action="reports.builder.tabs" value={tab} onChange={setTab} tabs={[{ value: 'data', label: 'Data' }, { value: 'look', label: 'Look' }]}><TabPanel value="data" className="pt-4"><WidgetForm key={kind.shape} type={d.type} s={s} set={set} /></TabPanel><TabPanel value="look" className="pt-1">{plainLook ? <LookPanel draft={draft} filters={filters} set={set} /> : <p className="py-4 text-sm text-ink-2">First choose the data. {need}.</p>}</TabPanel></Tabs>
         {row && <><FormField label="Name">{(p) => <Input data-action="reports.builder.name" {...p} value={d.name} onChange={(e) => setD({ ...d, name: e.target.value })} />}</FormField><FormField label="Description">{(p) => <Textarea data-action="reports.builder.description" {...p} rows={2} value={d.description} onChange={(e) => setD({ ...d, description: e.target.value })} />}</FormField></>}</aside>}</div>
     {offer && s.query && <SuggestDialog query={s.query} filters={filters} now={d.type} onClose={() => setOffer(false)} onPick={(o) => { pick(o); setOffer(false) }} onType={(t) => { setD(retype(d, t)); setOffer(false) }} />}{ask === 'save' && <SaveDialog d={{ ...d, settings: full }} copy={!!row} onClose={() => setAsk(null)} onDone={(id) => router.push(`/reports/saved/${id}`)} />}{ask === 'mail' && row && <MailDialog row={row} onClose={() => setAsk(null)} />}{ask === 'address' && row && <AddressDialog type="saved_report" id={row.id} can={can} onClose={() => setAsk(null)} />}{ask === 'past' && row && <HistoryDialog type="saved_report" id={row.id} onClose={() => setAsk(null)} />}{row && <ShareDialog objectType="saved_report" objectId={row.id} open={ask === 'links'} onOpenChange={(v) => !v && setAsk(null)} />}{ask === 'dash' && <DashDialog d={d} onClose={() => setAsk(null)} />}
-    <Confirm data-action="reports.builder.delete-this-report" open={ask === 'delete'} onOpenChange={() => setAsk(null)} title="Delete this report?" body={row && row.every !== 'never' ? 'It also stops being emailed. The data it shows is not touched.' : 'The data it shows is not touched.'} action="Delete report" loading={remove.isPending} onConfirm={() => remove.mutate(row!.id, { onSuccess: () => router.push('/reports') })} /></PageFrame>
+    <Confirm data-action="reports.builder.delete-this-report" open={ask === 'delete'} onOpenChange={() => setAsk(null)} title="Delete this report?" body={row && row.every !== 'never' ? 'It also stops being emailed. The data it shows is not touched.' : 'The data it shows is not touched.'} action="Delete report" loading={remove.isPending} onConfirm={() => remove.mutate(row!.id, { onSuccess: () => router.push('/reports') })} /></PageFrame></OnDashboard.Provider>
 }
 const Share = ({ value, onChange }: { value: boolean; onChange: (v: boolean) => void }) => <div className="flex items-center gap-4"><div className="flex-1"><p className="text-sm font-medium">Share with the team</p><p className="text-sm text-ink-2">Everyone sees it worked out from what they may see themselves</p></div><Switch data-action="reports.builder.share-with-the-team" label="Share with the team" checked={value} onChange={onChange} /></div>
 function SaveDialog({ d, copy, onClose, onDone }: { d: Draft; copy: boolean; onClose: () => void; onDone: (id: string) => void }) {

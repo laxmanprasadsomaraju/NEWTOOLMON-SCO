@@ -8,6 +8,7 @@ import { num } from '@/lib/format'
 import { ErrorState, Skeleton, TabPanel, Tabs } from '@/components/ui'
 import { Access } from './access'
 import { Log } from './log'
+import { Opens } from './opens'
 import { Rules } from './rules'
 import { SignIn } from './sign-in'
 
@@ -44,6 +45,6 @@ export function Protection() {
     <TabPanel value="sign-in" className="pt-6"><SignIn owner={v.can_change} proven={(v.counts.domains ?? 0) > 0} outside={v.counts.outside_domains ?? 0} /></TabPanel>
     <TabPanel value="rules" className="pt-6"><Rules v={v} me={me} /></TabPanel>
     <TabPanel value="access" className="pt-6"><Access /></TabPanel>
-    <TabPanel value="log" className="pt-6"><Log v={v} /></TabPanel>
+    <TabPanel value="log" className="pt-6"><Log v={v} /><Opens /></TabPanel>
   </Tabs>
 }

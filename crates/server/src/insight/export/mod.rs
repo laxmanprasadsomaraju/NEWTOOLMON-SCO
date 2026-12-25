@@ -87,9 +87,11 @@ pub async fn gather(tx: &mut Tx, b: &Ask) -> Result<Sheet> {
         }
         _ => return field("what", "Choose dashboard, report or draft"),
     }
+    let brands = super::look::brands(tx).await?; super::look::with_brand(&mut s.look, &brands);
     if list.is_empty() { return bad("There is nothing on this dashboard yet, so there is nothing to export"); } if list.len() > 200 { return bad("Export at most 200 widgets at once. Name the ones you need in `widgets`"); }
+    if let Some(w) = super::look::views("filters.tables", &filters["tables"]).into_iter().next() { return field("filters", format!("{}: {}", w.at, if w.message.is_empty() { format!("Choose from {}", w.from.join(", ")) } else { w.message })); }
     dashboards::by_key(&mut filters, &controls); s.filters = in_words(tx, &filters, &controls, &o).await?;
-    for w in list { s.parts.push(part(tx, &w, &filters, &controls, &s).await?); }
+    for mut w in list { super::look::with_brand(&mut w["settings"]["look"], &brands); s.parts.push(part(tx, &w, &filters, &controls, &s).await?); }
     Ok(s)
 }
 fn text(v: &Value) -> String { v.as_str().unwrap_or_default().trim().into() }
@@ -110,7 +112,7 @@ async fn part(tx: &mut Tx, w: &Value, filters: &Value, controls: &Value, sheet: 
     let mut a = match dashboards::answer(tx, k, &set, &own, controls, false, &Value::Null).await { Ok(a) => a, Err(e) if e.parts().0.is_server_error() => return Err(e), Err(e) => { sqlx::query("rollback to savepoint export_widget").execute(&mut *tx.c).await?; p.content = Content::Said(e.parts().2); return Ok(p) } };
     let missed: Vec<String> = a["left_out"].as_array().into_iter().flatten().filter_map(|k| { let k = k.as_str()?; Some(controls.as_array()?.iter().find(|c| c["key"] == k).map_or("a selection".into(), |c| text(&c["label"]).to_lowercase())) }).collect(); if !missed.is_empty() { p.said.push(format!("Not filtered by {}.", missed.join(", "))); }
     if let (Some(n), Some(r)) = (a["data"]["total"].as_u64(), a["data"]["rows"].as_array()) && k.shape == Shape::Records && n as usize > r.len() { p.said.push(format!("The first {} of {n}.", r.len())); }
-    let title = p.title.clone(); p.content = Content::Figures(Box::new(Widget { kind, title, settings: Value::Object(set), data: a["data"].take(), before: a["before"].take(), trend: a["trend"].take(), slots: a["slots"].take(), page: sheet.look.clone(), currency: sheet.currency.clone(), week_start: sheet.week_start, dark: false })); Ok(p)
+    let title = p.title.clone(); p.content = Content::Figures(Box::new(Widget { kind, title, settings: Value::Object(set), data: a["data"].take(), before: a["before"].take(), trend: a["trend"].take(), slots: a["slots"].take(), page: sheet.look.clone(), currency: sheet.currency.clone(), week_start: sheet.week_start, dark: false, view: filters["tables"][w["id"].as_str().unwrap_or("report")].clone() })); Ok(p)
 }
 
 const PERIODS: &[(&str, &str)] = &[("this_week", "This week"), ("last_week", "Last week"), ("this_month", "This month"), ("last_month", "Last month"), ("this_quarter", "This quarter"), ("last_quarter", "Last quarter"), ("this_year", "This year"), ("last_30", "Last 30 days"), ("last_90", "Last 90 days"), ("next_30", "Next 30 days")];

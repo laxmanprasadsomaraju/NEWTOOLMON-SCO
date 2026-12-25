@@ -1,11 +1,11 @@
 //! Turns the engine's answer for a widget into rows, series and a table. The web app does the same in `lib/widgets.ts`.
-use crate::look::{key_of, written};
+use crate::{arrange::{self, arrange}, look::{key_of, written}};
 use chrono::{Datelike, Days, Months, NaiveDate};
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 
 /// One widget or report, with everything needed to draw it.
-#[derive(Clone, Default)] pub struct Widget { pub kind: String, pub title: String, pub settings: Value, pub data: Value, pub before: Value, pub trend: Value, pub slots: Value, /** What the dashboard sets for all its charts. */ pub page: Value, pub currency: String, pub week_start: u32, pub dark: bool }
+#[derive(Clone, Default)] pub struct Widget { pub kind: String, pub title: String, pub settings: Value, pub data: Value, pub before: Value, pub trend: Value, pub slots: Value, /** What the dashboard sets for all its charts. */ pub page: Value, pub currency: String, pub week_start: u32, pub dark: bool, /** What the reader did with its table, as in the web app's `TableView`. */ pub view: Value }
 #[derive(Clone, Debug, Default, PartialEq)] pub struct Row { pub label: String, pub raw: Value, pub color: Option<String>, /** How many groups were put together. */ pub other: Option<u64>, pub vals: HashMap<String, f64> }
 impl Row { pub fn get(&self, k: &str) -> f64 { self.vals.get(k).copied().unwrap_or(0.0) } pub fn key(&self) -> String { key_of(&self.raw) } }
 #[derive(Clone, Debug, Default, PartialEq)] pub struct Series { pub key: String, pub label: String, pub color: Option<String>, pub raw: Option<Value>, /** Dashed and pale, for comparison. */ pub faint: bool, pub line: bool }
@@ -91,8 +91,10 @@ pub fn fill_time(rows: Vec<Row>, b: &str, zero: &[(String, f64)]) -> Vec<Row> {
     let mut keys: Vec<String> = rows.iter().filter_map(|r| r.raw.as_str().map(String::from)).collect(); keys.sort(); if keys.len() < 2 { return rows; } let (Some(mut d), Some(end)) = (day(&keys[0]), day(&keys[keys.len() - 1])) else { return rows };
     let key = |d: NaiveDate| match b { "month" => d.format("%Y-%m").to_string(), "quarter" => format!("{}-Q{}", d.year(), d.month0() / 3 + 1), "year" => d.year().to_string(), _ => d.to_string() };
     let (mut by, mut out): (HashMap<String, Row>, Vec<Row>) = (HashMap::new(), vec![]); for r in rows { match r.raw.as_str() { Some(k) => { by.insert(k.into(), r); } None => out.push(r) } }
-    for _ in 0..800 { if d > end { break; } let k = key(d); out.push(by.remove(&k).unwrap_or_else(|| Row { label: bucket_label(&k, b), raw: json!(k), vals: zero.iter().cloned().collect(), ..Default::default() }));
+    for _ in 0..5000 { if d > end { break; } let k = key(d); out.push(by.remove(&k).unwrap_or_else(|| Row { label: bucket_label(&k, b), raw: json!(k), vals: zero.iter().cloned().collect(), ..Default::default() }));
         let Some(n) = (match b { "day" => d.checked_add_days(Days::new(1)), "week" => d.checked_add_days(Days::new(7)), b => d.with_day(1).and_then(|d| d.checked_add_months(Months::new(match b { "month" => 1, "quarter" => 3, _ => 12 }))) }) else { break }; d = n; }
+    // Beyond a year a day alone says too little.
+    if matches!(b, "day" | "week") && day(&keys[0]).is_some_and(|a| (end - a).num_days() > 366) { for r in &mut out { if let Some(d) = r.raw.as_str().and_then(day) { r.label = d.format("%-d %b %y").to_string(); } } }
     out
 }
 
@@ -111,7 +113,7 @@ pub fn to_grid(w: &Widget, most: usize) -> Grid {
 // ── tables ──
 #[derive(Clone, Debug, Default)] pub struct Col { pub key: String, pub label: String, pub format: Option<String>, pub numeric: bool, pub adds: bool, pub align: Option<String>, pub width: Option<f64>, pub decimals: Option<u64>, pub rules: Value, pub bars: bool, total: Option<String> }
 /// Rows of real figures and dates with what stands under them. `kinds` marks headings of a level and subtotals.
-#[derive(Clone, Debug, Default)] pub struct Table { pub cols: Vec<Col>, pub rows: Vec<Vec<Value>>, pub kinds: Vec<u8>, pub foot: Option<Vec<Value>>, /** Said under the table. */ pub note: Option<String>, pub number: Value, pub currency: String }
+#[derive(Clone, Debug, Default)] pub struct Table { pub cols: Vec<Col>, pub rows: Vec<Vec<Value>>, pub kinds: Vec<u8>, pub foot: Option<Vec<Value>>, /** Said under the table. */ pub note: Option<String>, pub number: Value, pub currency: String, /** Which of the engine's rows are left, in this order. */ pub from: Vec<usize> }
 pub const PLAIN: u8 = 0; pub const LEVEL: u8 = 1; pub const UNDER: u8 = 2;
 impl Table {
     pub fn text(&self, c: usize, v: &Value) -> String {
@@ -126,7 +128,7 @@ fn finish(w: &Widget, cols: Vec<Col>, rows: Vec<Map<String, Value>>, totals: Opt
     let t = w.table_view(); let keys: Vec<(&str, bool)> = cols.iter().map(|c| (c.key.as_str(), c.numeric)).collect(); let words = Table { cols: cols.clone(), currency: w.currency.clone(), ..Default::default() };
     let parts = arrange(&keys, rows.len(), &|k, i| rows[i].get(&format!("~{k}")).or(rows[i].get(k)).cloned().unwrap_or_default(), &|k, i| { let c = cols.iter().position(|c| c.key == k).unwrap_or(0); if cols[c].numeric { rows[i].get(k).map(key_of).unwrap_or_default() } else { words.text(c, rows[i].get(k).unwrap_or(&Value::Null)) } }, t);
     let said = arrange::in_words(t, &|k| { let own = w.settings["look"]["columns"].as_array().into_iter().flatten().find(|c| c["key"] == k).and_then(|c| c["label"].as_str()).filter(|l| !l.is_empty()).map(String::from); own.or_else(|| cols.iter().find(|c| c.key == k).map(|c| c.label.clone())) }); let note = if said.is_empty() { note } else { Some([note.unwrap_or_default(), said.join(" ")].join(" ").trim().to_string()) }; let totals = if arrange::narrows(t) { None } else { totals };
-    let grouped = parts.iter().any(|p| p.title.is_some()); let mut heads: Vec<(usize, String, usize)> = vec![]; let mut at = 0; for p in &parts { if let Some(n) = &p.title { heads.push((at, n.clone(), p.rows.len())); } at += p.rows.len(); } let mut rows: Vec<Option<Map<String, Value>>> = rows.into_iter().map(Some).collect(); let rows: Vec<Map<String, Value>> = parts.iter().flat_map(|p| p.rows.iter()).filter_map(|i| rows[*i].take()).collect();
+    let from: Vec<usize> = parts.iter().flat_map(|p| p.rows.iter().copied()).collect(); let grouped = parts.iter().any(|p| p.title.is_some()); let mut heads: Vec<(usize, String, usize)> = vec![]; let mut at = 0; for p in &parts { if let Some(n) = &p.title { heads.push((at, n.clone(), p.rows.len())); } at += p.rows.len(); } let mut rows: Vec<Option<Map<String, Value>>> = rows.into_iter().map(Some).collect(); let rows: Vec<Map<String, Value>> = parts.iter().flat_map(|p| p.rows.iter()).filter_map(|i| rows[*i].take()).collect();
     let l = &w.settings["look"]; let want = l["columns"].as_array().cloned().unwrap_or_default(); let find = |k: &str| want.iter().find(|c| c["key"] == k);
     let mut out: Vec<Col> = want.iter().flat_map(|x| cols.iter().filter(move |c| x["key"] == c.key.as_str()).cloned()).collect(); out.extend(cols.iter().filter(|c| find(&c.key).is_none()).cloned());
     let away = t["hide"].as_array().cloned().unwrap_or_default(); out.retain(|c| find(&c.key).is_none_or(|l| l["hide"] != true) && !away.iter().any(|h| *h == c.key.as_str())); if out.is_empty() { out = cols.clone(); }
@@ -136,7 +138,7 @@ fn finish(w: &Widget, cols: Vec<Col>, rows: Vec<Map<String, Value>>, totals: Opt
         match c.total.as_deref().unwrap_or("auto") { "none" => Value::Null, "auto" => match totals { Some(t) => t[&c.key].clone(), None if c.adds => json!(sum), None => Value::Null }, _ if v.is_empty() => Value::Null, "sum" => json!(sum), "avg" => json!(sum / v.len() as f64), "min" => json!(v.iter().copied().fold(f64::INFINITY, f64::min)), _ => json!(v.iter().copied().fold(f64::NEG_INFINITY, f64::max)) } }).collect() };
     let foot = under(&rows, totals); let mut cut: Vec<(usize, Vec<Value>)> = heads.into_iter().map(|(a, name, n)| { let mut u = under(&rows[a..a + n], None); if let Some(f) = u.first_mut() { *f = if f.is_null() { json!(name) } else { f.clone() }; } (a, u) }).collect();
     let mut kinds = vec![]; let mut lines: Vec<Vec<Value>> = vec![]; cut.reverse(); for (i, mut r) in rows.into_iter().enumerate() { while cut.last().is_some_and(|c| c.0 == i) { lines.push(cut.pop().unwrap().1); kinds.push(LEVEL); } lines.push(out.iter().map(|c| r.remove(&c.key).unwrap_or(Value::Null)).collect()); kinds.push(if grouped { UNDER } else { PLAIN }); } let rows = lines;
-    Table { foot: foot.iter().any(|v| !v.is_null()).then_some(foot), cols: out, rows, kinds, note, number: l["number"].clone(), currency: w.currency.clone() }
+    Table { foot: foot.iter().any(|v| !v.is_null()).then_some(foot), cols: out, rows, kinds, note, from, number: l["number"].clone(), currency: w.currency.clone() }
 }
 /// The words a drill row or record shows for a field.
 fn cell(r: &Value, k: &str) -> Value { let l = &r[format!("{k}_label")]; if l.is_null() { r[k].clone() } else { l.clone() } }
@@ -150,7 +152,7 @@ pub fn table(w: &Widget) -> Option<Table> {
             return Some(finish(w, cols, list, None, (all > n).then(|| format!("The first {n} of {all} records.")))) }
         "report" => {
             let cols: Vec<Col> = columns(d, true).iter().map(|c| { let k = c["key"].as_str().unwrap_or_default(); let f = c["format"].as_str().filter(|f| is_num(Some(f)) || *f == "date"); Col { label: c["label"].as_str().unwrap_or(k).into(), ..col(k, "", f) } }).collect();
-            let list = rows?.iter().map(|r| cols.iter().map(|c| (c.key.clone(), if c.format.is_some() { r[&c.key].clone() } else { match r[&c.key].as_str() { Some(s) => json!(said(s)), None => r[&c.key].clone() } })).collect()).collect(); return Some(finish(w, cols, list, Some(&d["totals"]), None)) }
+            let list = rows?.iter().map(|r| { let mut m: Map<String, Value> = cols.iter().map(|c| (c.key.clone(), if c.format.is_some() { r[&c.key].clone() } else { match r[&c.key].as_str() { Some(s) => json!(said(s)), None => r[&c.key].clone() } })).collect(); for c in cols.iter().filter(|c| c.format.is_none()) { if let Some(s) = r[&c.key].as_str().filter(|s| s.len() >= 7 && day(s).is_some()) { m.insert(format!("~{}", c.key), json!(s)); } } m }).collect(); return Some(finish(w, cols, list, Some(&d["totals"]), None)) }
         "goal" => { let list = d["key_results"].as_array()?.iter().map(|k| map(json!({"name": k["name"], "start": k["start"], "current": k["current"], "target": k["target"]}))).collect(); return Some(finish(w, vec![col("name", "Key result", None), col("start", "Start", Some("number")), col("current", "Now", Some("number")), col("target", "Target", Some("number"))], list, None, None)) }
         "number" | "progress" | "gauge" => { let f = w.format(); let mut r = map(json!({"name": w.title, "value": total(d)})); let mut cols = vec![col("name", "Figure", None), col("value", "Value", Some(&f))]; if w.before.is_object() { cols.push(col("before", "Before", Some(&f))); r.insert("before".into(), json!(total(&w.before))); }
         if let Some(t) = w.settings["target"].as_f64() { cols.push(col("target", "Target", Some(&f))); r.insert("target".into(), json!(t)); } return Some(finish(w, cols, vec![r], None, None)) }
@@ -171,6 +173,17 @@ pub fn table(w: &Widget) -> Option<Table> {
         if change { m.insert("before".into(), r["before"].clone()); m.insert("change".into(), json!(num(&r[&v0]) - num(&r["before"]))); } m }).collect();
     Some(finish(w, cols, list, None, None))
 }
+/// The engine's answer with only what the table shows, for readers who should not learn of the rest: a view's filters and hidden columns are more than decoration there.
+pub fn only_shown(w: &mut Widget) {
+    let view = w.table_view().clone(); let l = &w.settings["look"]["columns"]; let mut away: Vec<String> = view["hide"].as_array().into_iter().flatten().filter_map(|k| k.as_str().map(String::from)).collect(); away.extend(l.as_array().into_iter().flatten().filter(|c| c["hide"] == true).filter_map(|c| c["key"].as_str().map(String::from)));
+    if !matches!(w.kind.as_str(), "table" | "list" | "report") { if let Some(m) = w.settings["look"].as_object_mut() { m.remove("table"); } return; }
+    if arrange::narrows(&view) && let Some(t) = table(w) {
+        let rows = w.data["rows"].as_array_mut().map(std::mem::take).unwrap_or_default(); let mut rows: Vec<Option<Value>> = rows.into_iter().map(Some).collect(); let kept: Vec<Value> = t.from.iter().filter_map(|i| rows.get_mut(*i)?.take()).collect(); let first = w.groups().into_iter().next(); let ids: Vec<String> = first.iter().flat_map(|g| kept.iter().map(move |r| key_of(&r[g]))).collect();
+        w.data["total"] = json!(kept.len()); w.data["rows"] = json!(kept); if let Some(m) = w.data.as_object_mut() { m.remove("totals"); } for k in ["second", "third"] { if let (Some(g), Some(l)) = (&first, w.data[k].as_array_mut()) { l.retain(|r| ids.contains(&key_of(&r[g]))); } } w.before = Value::Null; w.trend = Value::Null;
+    }
+    let keep = view["group"].as_str().unwrap_or_default(); away.retain(|k| k != keep); for r in w.data["rows"].as_array_mut().into_iter().flatten().filter_map(Value::as_object_mut) { for k in &away { r.remove(k); r.remove(&format!("{k}_label")); r.remove(&format!("{k}_color")); } } if let Some(t) = w.data["totals"].as_object_mut() { for k in &away { t.remove(k); } }
+    for k in ["columns", "all_columns"] { if let Some(c) = w.data[k].as_array_mut() { c.retain(|c| !away.iter().any(|a| c["key"] == a.as_str())); } } if let Some(m) = w.settings["look"]["table"].as_object_mut() { for k in ["q", "filters", "hide"] { m.remove(k); } if let Some(s) = m.get_mut("sort").and_then(Value::as_array_mut) { s.retain(|s| !away.iter().any(|a| s.as_str().is_some_and(|s| s.trim_start_matches('-') == a))); } }
+}
 /// A word or period as people write it.
 pub fn said(s: &str) -> String { match (s.len(), day(s)) { (7, Some(d)) => if s.as_bytes()[5] == b'Q' { format!("{} {}", &s[5..], &s[..4]) } else { d.format("%b %Y").to_string() }, (10, Some(d)) => d.format("%-d %b %Y").to_string(), _ if s.contains('_') && s.bytes().all(|b| b.is_ascii_lowercase() || b == b'_') => human(s), _ => s.into() } }
 /// Rows by columns. With three groupings the first two are rows, and every first one gets a subtotal.
@@ -186,5 +199,5 @@ fn pivot(w: &Widget) -> Option<Table> {
     let (mut out, mut kinds) = (vec![], vec![]);
     for t in order(uniq(0, &|_| true), 0, &|_| true) { let mine = |p: &Path| p[0].0 == t.0; out.push(line(&t.1, &mine, !deep || adds)); kinds.push(if deep { LEVEL } else { PLAIN }); if deep { for s in order(uniq(1, &mine), 1, &mine) { out.push(line(&s.1, &|p| p[0].0 == t.0 && p[1].0 == s.0, true)); kinds.push(UNDER); } } }
     let mut foot = line("Total", &|_| true, true); foot[0] = Value::Null; for c in cols.iter_mut().skip(1) { c.rules = l["rules"].clone(); }
-    Some(Table { cols, rows: out, kinds, foot: sums.then_some(foot), note: (lost > 0).then(|| format!("{lost} more columns are left out.")), number: l["number"].clone(), currency: w.currency.clone() })
+    Some(Table { cols, rows: out, kinds, from: vec![], foot: sums.then_some(foot), note: (lost > 0).then(|| format!("{lost} more columns are left out.")), number: l["number"].clone(), currency: w.currency.clone() })
 }

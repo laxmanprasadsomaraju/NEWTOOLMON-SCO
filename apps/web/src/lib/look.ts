@@ -1,4 +1,5 @@
 /** How a chart is drawn. The engine checks the same description (`insight/look.rs`); this turns it into colours, labels and numbers. */
+import type { TableView } from './arrange'
 import { hm, money, num } from './format'
 
 export type Rule = { op: 'gt' | 'gte' | 'lt' | 'lte' | 'eq' | 'between'; value: number; to?: number; color: string; label?: string }
@@ -9,17 +10,17 @@ export type Density = 'compact' | 'normal' | 'roomy'
 export type AxisLook = { show?: boolean; title?: string; grid?: boolean }
 export type Look = {
   title?: string; subtitle?: string; note?: string; align?: 'left' | 'center' | 'right'
-  palette?: PaletteKey; own?: string[]; color?: string; color_by?: 'auto' | 'one' | 'group' | 'status' | 'rules'; series?: Record<string, string>; values?: Record<string, string>; rules?: Rule[]
+  palette?: PaletteKey | `brand:${string}`; own?: string[]; color?: string; color_by?: 'auto' | 'one' | 'group' | 'status' | 'rules'; series?: Record<string, string>; values?: Record<string, string>; rules?: Rule[]
   labels?: { show?: 'auto' | 'all' | 'ends' | 'largest' | 'off'; value?: boolean; share?: boolean; name?: boolean; place?: 'auto' | 'end' | 'inside' | 'base' | 'center'; size?: 'small' | 'normal' | 'large' }
   number?: { format?: NumberFormat; decimals?: number; compact?: boolean; prefix?: string; suffix?: string }
   legend?: { place?: 'auto' | 'top' | 'bottom' | 'left' | 'right' | 'off'; align?: 'left' | 'center' | 'right' }
   group_axis?: AxisLook & { angle?: 'auto' | 'flat' | 'slanted' | 'upright' }; value_axis?: AxisLook & { min?: number; max?: number; scale?: 'linear' | 'log' }
   sort?: 'auto' | 'value' | '-value' | 'name' | '-name'; order?: unknown[]; top?: number; rest?: 'other' | 'hide'; most_series?: number
   curve?: 'straight' | 'smooth' | 'steps'; points?: boolean; gaps?: 'zero' | 'gap' | 'join'; totals?: boolean; bars?: 'thin' | 'normal' | 'wide'; corners?: 'round' | 'square'; bins?: number
-  columns?: ColumnLook[]; density?: Density
+  columns?: ColumnLook[]; density?: Density; /** What its table opens with. */ table?: TableView
 }
 /** What a dashboard sets for all its widgets. */
-export type PageLook = { palette?: PaletteKey; own?: string[]; values?: Record<string, string>; density?: Density; titles?: 'left' | 'center'; frames?: 'lines' | 'none' | 'shadow' }
+export type PageLook = { palette?: PaletteKey | `brand:${string}`; own?: string[]; values?: Record<string, string>; density?: Density; titles?: 'left' | 'center'; frames?: 'lines' | 'none' | 'shadow' }
 
 /** [light, dark]. Each was checked by calculation in both themes: neighbours stay apart for people who see fewer colours, and every colour has 3:1 to the page. The order is part of that, so never cycle or reorder. */
 export const PALETTES: Record<Exclude<PaletteKey, 'own'>, { label: string; about: string; colors: [string[], string[]] }> = {
@@ -31,8 +32,13 @@ export const PALETTES: Record<Exclude<PaletteKey, 'own'>, { label: string; about
   one: { label: 'One colour', about: 'Shades of one colour, for steps that have an order', colors: [['#0e3d7e', '#1b64be', '#338ced', '#84b9f3'], ['#cce3fd', '#84b9f3', '#338ced', '#1b64be']] },
 }
 export const OTHER = '#8b8d98', PAPER = ['#ffffff', '#0a0a0a'] as const
+/** What the organisation calls its own. Admins define them once; the page hands them over when it learns who is here. */
+export type Brand = { key: string; name: string; colors: string[] }
+const brands = new Map<string, Brand>()
+let known: Brand[] | undefined
+export const setBrands = (l: Brand[] | undefined) => { if (l === known) return; known = l; brands.clear(); for (const b of l ?? []) brands.set(`brand:${b.key}`, b) }
 /** The colours to take from, in order. A short list of one's own is filled up from the standard ones. */
-export const paletteOf = (l: Pick<Look, 'palette' | 'own'>, dark: boolean): string[] => { const base = PALETTES.standard.colors[dark ? 1 : 0]; if (l.palette === 'own' && l.own?.length) return [...l.own, ...base.slice(0, Math.max(0, base.length - l.own.length))]; return PALETTES[(l.palette ?? 'standard') as 'standard']?.colors[dark ? 1 : 0] ?? base }
+export const paletteOf = (l: Pick<Look, 'palette' | 'own'>, dark: boolean): string[] => { const base = PALETTES.standard.colors[dark ? 1 : 0], own = l.palette === 'own' ? l.own : l.palette?.startsWith('brand:') ? brands.get(l.palette)?.colors : undefined; if (own?.length) return [...own.map((c) => visible(c, dark, 3)), ...base.filter((c) => !own.includes(c)).slice(0, Math.max(0, base.length - own.length))]; return PALETTES[(l.palette ?? 'standard') as 'standard']?.colors[dark ? 1 : 0] ?? base }
 
 const channels = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)), light = (h: string) => { const [r, g, b] = channels(h).map((c) => { const x = c / 255; return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4 }); return 0.2126 * r! + 0.7152 * g! + 0.0722 * b! }
 export const isHex = (s: unknown): s is string => typeof s === 'string' && /^#[0-9a-f]{6}$/i.test(s)
@@ -51,6 +57,15 @@ export const mix = (c: string, dark: boolean, share: number) => { const [a, b] =
 export function seats(l: Look, dark: boolean): string[] { const p = paletteOf(l, dark), n = l.most_series ?? 0; return n <= p.length ? p : [...p, ...Array.from({ length: n - p.length }, (_, i) => mix(p[i % p.length]!, dark, 0.55))] }
 /** Picked colours that are hard to see on one of the two pages, in words. */
 export const faint = (c: string): string | null => { if (!isHex(c)) return null; const [l, d] = PAPER.map((p) => contrast(c, p) < 3); return l && d ? 'Hard to see on any page' : l ? 'Hard to see on a light page' : d ? 'Hard to see on a dark page' : null }
+
+/** Most points a line is drawn with. More would only paint over each other. */
+export const POINTS = 400
+/** Which of many points to draw: the first, the last, and the lowest and highest of every line in each stretch, so no peak is lost. */
+export function thin(n: number, lines: (number | null | undefined)[][], most = POINTS): number[] {
+  if (n <= Math.max(4, most)) return Array.from({ length: n }, (_, i) => i); const parts = Math.max(1, Math.floor((most - 2) / (2 * Math.max(1, lines.length)))), inner = n - 2, keep = new Set([0, n - 1])
+  for (let k = 0; k < parts; k++) { const a = 1 + Math.floor((inner * k) / parts), z = 1 + Math.floor((inner * (k + 1)) / parts); for (const l of lines) { let lo = -1, hi = -1; for (let i = a; i < z; i++) { const v = l[i]; if (v === null || v === undefined) continue; if (lo < 0 || v < l[lo]!) lo = i; if (hi < 0 || v > l[hi]!) hi = i } if (lo >= 0) keep.add(lo).add(hi) } }
+  return [...keep].sort((a, b) => a - b)
+}
 
 export const keyOf = (raw: unknown) => (raw === null || raw === undefined ? '' : String(raw))
 export const fits = (r: Rule, v: number) => (r.op === 'gt' ? v > r.value : r.op === 'gte' ? v >= r.value : r.op === 'lt' ? v < r.value : r.op === 'lte' ? v <= r.value : r.op === 'eq' ? v === r.value : v >= r.value && v <= (r.to ?? r.value))

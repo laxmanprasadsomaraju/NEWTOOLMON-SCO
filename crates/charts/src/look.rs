@@ -25,9 +25,11 @@ pub fn contrast(a: &str, b: &str) -> f64 { let (x, y) = (light(a), light(b)); (x
 pub fn ink_on(c: &str) -> &'static str { if contrast(c, "#ffffff") >= contrast(c, "#0a0a0a") { "#ffffff" } else { "#0a0a0a" } }
 fn between(a: [f64; 3], b: [f64; 3], k: f64) -> String { let c = |i: usize| (a[i] + (b[i] - a[i]) * k + 0.5).floor() as u8; format!("#{:02x}{:02x}{:02x}", c(0), c(1), c(2)) }
 /// A picked colour, moved towards the ink only as far as it takes to be seen on this page at all.
-pub fn visible(c: &str, dark: bool) -> String {
+pub fn visible(c: &str, dark: bool) -> String { lifted(c, dark, 1.6) }
+/// The same until it has `least` to the page.
+pub fn lifted(c: &str, dark: bool, least: f64) -> String {
     let to = if dark { [255.0; 3] } else { [0.0; 3] }; let mut out = c.to_string(); let mut k = 0.0;
-    while k <= 1.0 && contrast(&out, paper(dark)) < 1.6 { out = between(channels(c), to, k); k += 0.05; }
+    while k <= 1.0 && contrast(&out, paper(dark)) < least { out = between(channels(c), to, k); k += 0.05; }
     out
 }
 /// `share` of the way from the page to a colour, for steps of one hue.
@@ -35,13 +37,23 @@ pub fn mix(c: &str, dark: bool, share: f64) -> String { between(channels(paper(d
 /// The colours to take from, in order. A short list of one's own is filled up from the standard ones.
 pub fn palette(l: &Value, dark: bool) -> Vec<String> {
     let of = |k: &str| PALETTES.iter().find(|p| p.0 == k).unwrap_or(&PALETTES[0]); let list = |p: &(&str, Shades, Shades)| if dark { p.2 } else { p.1 }.iter().map(|s| s.to_string()).collect::<Vec<_>>(); let base = list(&PALETTES[0]);
-    if l["palette"] == "own" && let Some(own) = l["own"].as_array().filter(|o| !o.is_empty()) { let mut v: Vec<String> = own.iter().filter_map(|c| c.as_str().map(String::from)).collect(); let n = base.len().saturating_sub(v.len()); v.extend(base.into_iter().take(n)); return v; }
+    if l["palette"] == "own" && let Some(own) = l["own"].as_array().filter(|o| !o.is_empty()) { let mut v: Vec<String> = own.iter().filter_map(|c| c.as_str().map(|c| if is_hex(c) { lifted(c, dark, 3.0) } else { c.into() })).collect(); let n = base.len().saturating_sub(v.len()); let rest: Vec<String> = base.into_iter().filter(|c| !own.contains(&json!(c))).take(n).collect(); v.extend(rest); return v; }
     list(of(l["palette"].as_str().unwrap_or("standard")))
 }
 /// One colour for every series asked for. Beyond the palette come paler versions, never the same colour twice.
 pub fn seats(l: &Value, dark: bool) -> Vec<String> {
     let mut p = palette(l, dark); let (n, own) = (l["most_series"].as_u64().unwrap_or(0) as usize, p.clone());
     for i in 0..n.saturating_sub(own.len()) { p.push(mix(&own[i % own.len()], dark, 0.55)); } p
+}
+
+/// Most points a line is drawn with. More would only paint over each other.
+pub const POINTS: usize = 400;
+/// Which of many points to draw: the first, the last, and the lowest and highest of every line in each stretch, so no peak is lost.
+pub fn thin(n: usize, lines: &[Vec<Option<f64>>], most: usize) -> Vec<usize> {
+    if n <= most.max(4) { return (0..n).collect(); } let parts = (most.saturating_sub(2) / (2 * lines.len().max(1))).max(1); let inner = n - 2; let mut keep = std::collections::BTreeSet::from([0, n - 1]);
+    for k in 0..parts { let (a, z) = (1 + inner * k / parts, 1 + inner * (k + 1) / parts); for l in lines { let (mut lo, mut hi): (Option<usize>, Option<usize>) = (None, None); for i in a..z { let Some(v) = l.get(i).copied().flatten() else { continue }; if lo.is_none_or(|j| v < l[j].unwrap_or(0.0)) { lo = Some(i); }
+        if hi.is_none_or(|j| v > l[j].unwrap_or(0.0)) { hi = Some(i); } } keep.extend(lo); keep.extend(hi); } }
+    keep.into_iter().collect()
 }
 
 /// A value as the key colours are kept under.

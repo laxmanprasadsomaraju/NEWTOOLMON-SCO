@@ -1,5 +1,17 @@
 # Log
 
+## [2026-12-25] exports | Files are made by the engine
+A picture of the screen has no text to search and needs a browser. The engine draws charts itself (`crates/charts`) by the rules in `docs/CHARTS.md`, so PDF, Excel and pictures also work for tools, the command line and mail. Both sides answer the same cases in `rules.json`; a rule changed on one side only fails a test.
+
+## [2026-12-25] exports | A link to a file opens for one person
+The key is kept as a hash, works for 15 minutes and only for whoever asked, signed in. An agent passes it on; nobody else can use it.
+
+## [2026-12-25] dashboards | Versions are written when the transaction ends
+Handlers only say `versions::touch`. So twenty moved widgets are one version, and a change that fails leaves none. Access, schedules and links are no part of a version: going back never opens anything again.
+
+## [2026-12-25] share | A visitor's data is cut, not hidden
+What a table's view, hidden columns or colour keys would give away is removed in `figures::only_shown` before the answer leaves. Hiding it in the page would still have sent it.
+
 ## [2026-12-24] sso | A provider's word counts in its own organisation only
 Whoever runs an organisation's provider can make it say anything. So single sign-on never opens another organisation, never picks an account by an address outside that organisation's DNS-verified domains, and never brings in an account from outside whose owner hasn't proven the address (a password reset followed by a full sign-in). Accepting an invitation proves nothing: the inviter sees the link.
 

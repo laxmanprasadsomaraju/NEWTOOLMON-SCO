@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 /// A picture and what is said under it, such as how many groups were left out.
 #[derive(Debug, Clone)] pub struct Drawn { pub svg: String, pub w: f64, pub h: f64, pub said: Vec<String> }
 /// Most bars that can still be read; the table has them all.
-fn most(kind: &str) -> usize { match kind { "hbar" | "funnel" => 20, "bar" => 30, "grouped_bar" => 14, "stacked_bar" | "share_bar" | "waterfall" => 24, _ => usize::MAX } }
+fn most(kind: &str) -> usize { match kind { "hbar" | "funnel" => 20, "bar" => 30, "grouped_bar" => 14, "stacked_bar" | "share_bar" | "waterfall" => 24, "radar" => 16, _ => usize::MAX } }
 /// Types that are figures in rows and stay a table on paper.
 pub const TABLES: &[&str] = &["table", "pivot", "list", "calendar", "goal"];
 
@@ -44,12 +44,12 @@ fn chart(p: &mut Pen, s: &mut Svg, w: f64, h: f64, mut rows: Vec<Row>, series: V
     let adds = p.w.adds(); let crowd = rows.len() > 8 || rows.iter().any(|r| r.label.chars().count() > 22); let lost = rows.iter().filter(|r| r.get("value") < 0.0).count(); let by_data = rows.iter().any(|r| r.color.is_some());
     if let Some(b) = bucket.as_deref().filter(|_| adds && kind != "funnel" && !round) { rows = fill_time(rows, b, &zero); for r in &mut rows { for (k, v) in &zero { r.vals.entry(k.clone()).or_insert(*v); } } }
     if kind == "multiples" { return multiples(p, s, w, h, &rows, &series, bucket.is_some(), f); }
-    let ctype = if kind == "bar" && crowd && bucket.is_none() { "hbar" } else { kind }; let mut series = series; if series.len() == 1 && let Some(n) = set["label"].as_str().filter(|n| !n.is_empty()) { series[0].label = n.into(); }
+    let ctype = if kind == "radar" && rows.len() < 3 { p.said.push("A radar needs at least three groups, so these are bars.".into()); if series.len() > 1 { "grouped_bar" } else { "bar" } } else if kind == "bar" && crowd && bucket.is_none() { "hbar" } else { kind }; if ctype == "radar" && rows.iter().any(|r| r.vals.values().any(|v| *v < 0.0)) { p.said.push("Figures below zero stand in the middle.".into()); } let mut series = series; if series.len() == 1 && let Some(n) = set["label"].as_str().filter(|n| !n.is_empty()) { series[0].label = n.into(); }
     if combo && second.is_some() { series.push(Series { key: "second".into(), raw: Some(json!("second")), label: p.w.name_of("second"), line: true, ..Default::default() }); }
     let groups = p.w.groups(); if let (Some(b), Some(prev), 1, true) = (bucket.as_deref(), p.w.before["rows"].as_array(), groups.len(), adds && !round) { let k = measure_key(&p.w.before); let past: Vec<Row> = prev.iter().filter(|r| r[&groups[0]].is_string()).map(|r| Row { raw: r[&groups[0]].clone(), vals: [("before".to_string(), num(&r[&k]))].into(), ..Default::default() }).collect(); let past = fill_time(past, b, &[("before".into(), 0.0)]);
         if !past.is_empty() { for (r, q) in rows.iter_mut().zip(&past) { r.vals.insert("before".into(), q.get("before")); } series.push(Series { key: "before".into(), label: "Period before".into(), faint: true, ..Default::default() }); } }
     if ctype == "hbar" && p.l["order"].as_array().is_none_or(Vec::is_empty) && p.l["sort"].as_str().unwrap_or("auto") == "auto" { rows.sort_by(|a, b| a.other.is_some().cmp(&b.other.is_some()).then(b.get("value").total_cmp(&a.get("value")))); }
-    let all = rows.len(); let top = if bucket.is_some() { usize::MAX } else { most(ctype) }; rows.truncate(top); let by_data = series.len() == 1 && by_data;
+    let all = rows.len(); let top = if bucket.is_some() && ctype != "radar" { usize::MAX } else { most(ctype) }; rows.truncate(top); let by_data = series.len() == 1 && by_data;
     if all > top { p.said.push(format!("The first {top} of {all} groups are drawn. The table has them all.")); } else if p.l["rest"] == "hide" && let Some(n) = p.w.data["left"]["groups"].as_u64() { p.said.push(format!("{n} smaller {} left out.", if n == 1 { "group is" } else { "groups are" })); } else if round && lost > 0 { p.said.push(format!("{lost} {} below zero and can’t be part of a circle.", if lost == 1 { "group is" } else { "groups are" })); }
     for (i, n) in set["notes"].as_array().into_iter().flatten().filter(|n| rows.iter().any(|r| r.raw == n["at"])).enumerate() { p.said.push(format!("{}: {}", i + 1, n["text"].as_str().unwrap_or(""))); }
     let mut lines = set["lines"].as_array().cloned().unwrap_or_default(); if set["target"].is_number() && matches!(kind, "bar" | "line" | "area" | "hbar" | "combo") { lines.push(json!({"value": set["target"], "label": "Target"})); }

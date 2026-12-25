@@ -1,4 +1,5 @@
 'use client'
+import type { TableView } from '@/lib/arrange'
 import { CalendarClock, History, Link2, Copy, Expand, Filter, MoreHorizontal, Pencil, Plus, Presentation, RefreshCw, Save, Settings2, Share2, Shrink, Trash2 } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -38,7 +39,8 @@ export function DashboardPage({ id }: { id: string }) {
   const copy = useAction(async () => { const d = await api.post<Row>('/r/dashboards', { name: `${dash.data!.name} copy`, description: dash.data!.description ?? undefined, visibility: dash.data!.visibility, settings: dash.data!.settings }); const w = list.data?.data ?? []; if (w.length) await api.post('/r/widgets/bulk', { create: w.map((x) => ({ dashboard_id: d.id, type: x.type, title: x.title, settings: x.settings, x: x.x, y: x.y, w: x.w, h: x.h })) }); return d }, ['dashboards'])
   // What was clicked joins the filters; clicking the same thing again takes it away.
   const cross = useRef<(c: Cross) => void>(() => {}); useEffect(() => { cross.current = (c) => { const l = filters.cross ?? [], same = l.some((x) => x.key === c.key && x.value === c.value); setOwn({ ...filters, cross: [...l.filter((x) => x.key !== c.key), ...(same ? [] : [c])] }) } })
-  const page = useMemo(() => ({ on: true, controls, cross: (c: Cross) => cross.current(c) }), [controls])
+  const table = useRef<(id: string, v: TableView | undefined) => void>(() => {}); useEffect(() => { table.current = (w, v) => { const { [w]: _, ...rest } = filters.tables ?? {}, tables = v ? { ...rest, [w]: v } : rest, { tables: _t, ...f } = filters; setOwn(Object.keys(tables).length ? { ...f, tables } : f) } })
+  const page = useMemo(() => ({ on: true, controls, cross: (c: Cross) => cross.current(c), table: (w: string, v: TableView | undefined) => table.current(w, v) }), [controls])
   useEffect(() => { void api.post(`/dashboards/${id}/opened`).catch(() => {}) }, [id])
   useEffect(() => { const f = () => setFull(document.fullscreenElement === root.current); document.addEventListener('fullscreenchange', f); return () => document.removeEventListener('fullscreenchange', f) }, [])
   useEffect(() => { if (!now.refresh) return; const t = setInterval(() => { if (document.visibilityState === 'visible') void qc.invalidateQueries({ predicate: (q) => q.queryKey.includes('widget') }) }, now.refresh * 60_000); return () => clearInterval(t) }, [now.refresh, qc])

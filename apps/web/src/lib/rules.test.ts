@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
-import { around, contrast, inkOn, linesOf, mix, painter, paletteOf, places, seats, ticks, visible, written, type Look, type Mark, type PageLook } from './look'
+import { around, contrast, inkOn, linesOf, mix, painter, paletteOf, places, seats, thin, ticks, visible, written, type Look, type Mark, type PageLook } from './look'
 import { arrange, byName, type TableView } from './arrange'
 import { squares } from './shapes'
 import { bucketLabel, fillTime, toChart, type Bucket, type Result } from './widgets'
@@ -18,6 +18,7 @@ const RULES: Record<string, (...a: Args) => unknown> = {
   paint: (l: Look, page: PageLook, dark: boolean, byGroup: boolean, m: Mark) => painter(l, page, dark, byGroup)(m),
   chart: (d: Result, groups: string[], most: number) => { const c = toChart(d, groups, (g, v, r) => String(r[`${g}_label`] ?? v ?? 'None'), most); return { rows: c.rows.map(({ label, _raw, _color: _, _other, ...v }) => ({ label, raw: _raw, ...(_other ? { other: _other } : {}), vals: v })), series: c.series.map(({ key, label, color }) => ({ key, label, color })) } },
   arrange: (cols: { key: string; numeric?: boolean }[], rows: Record<string, unknown>[], t: TableView) => arrange(cols, rows.length, (k, i) => rows[i]![k], (k, i) => String(rows[i]![k] ?? ''), t).map((p) => [p.title, p.rows]), by_name: (a: string, b: string) => Math.sign(byName(a, b)),
+  thin: (l: (number | null)[][], most: number) => thin(l[0]!.length, l, most),
   fill: (keys: string[], b: string) => fillTime(keys.map((k) => ({ _raw: k })), b as Bucket, {}).map((r) => r._raw),
 }
 it('answers every case the way the engine does', () => {

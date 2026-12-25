@@ -119,11 +119,18 @@ fn card(p: &Part, w: f64, h: f64, s: &Sheet) -> Made1 {
     }
     c.said = said; Made1::Card(Box::new(c))
 }
+/// How wide a widget stands on a page that is taller than wide.
+fn narrow(w: f64) -> f64 { if w <= 4.0 { 4.0 } else if w <= 7.0 { 6.0 } else { 12.0 } }
+/// Widgets that overlap in height, as (top, end, how many).
+fn bands(l: &[Part]) -> Vec<(f64, f64, usize)> { let mut out: Vec<(f64, f64, usize)> = vec![]; for p in l { match out.last_mut() { Some(b) if p.y < b.1 => { b.1 = b.1.max(p.y + p.h); b.2 += 1; } _ => out.push((p.y, p.y + p.h, 1)) } } out }
 /// Rows of widgets that stand next to each other. Those that overlap in height stay as they were placed; on narrow paper they are set anew.
 fn pdf(s: &Sheet, m: &Made) -> Result<Vec<u8>> {
     let paper = if m.letter { Paper::Letter } else { Paper::A4 }; let widest = s.parts.iter().filter_map(|p| if let Content::Figures(w) = &p.content { table(w).map(|t| t.cols.len()) } else { None }).max().unwrap_or(0);
     let landscape = match m.orientation { Orientation::Landscape => true, Orientation::Portrait => false, Orientation::Auto => if s.single { widest > 8 } else { s.parts.iter().any(|p| p.w < 12.0) } };
-    let (rw, rh) = Report::room(paper, landscape); let (gap, unit) = (9.0, 88.0 * PX); let tall = |h: f64| (h * unit - gap).min(rh - 70.0); let mut blocks = vec![]; let mut long: Vec<Block> = vec![];
+    let (rw, rh) = Report::room(paper, landscape); let gap = 9.0;
+    // A little lower, when that leaves no page half empty: rows never break, so one that just misses would.
+    let tops: Vec<f64> = if s.single { vec![] } else if landscape { bands(&s.parts).iter().map(|(a, z, _)| z - a).collect() } else { let mut out: Vec<(f64, f64)> = vec![]; for p in &s.parts { let w = narrow(p.w); match out.last_mut() { Some(l) if l.0 + w <= 12.0 => { l.0 += w; l.1 = l.1.max(p.h); } _ => out.push((w, p.h)) } } out.into_iter().map(|b| b.1).collect() };
+    let pages = |k: f64| { let (mut n, mut y) = (1, 66.0); for b in &tops { let h = (b * 88.0 * PX * k - gap).min(rh - 70.0); if y + h > rh { n += 1; y = 0.0; } y += h + gap; } n }; let least = pages(0.8); let unit = 88.0 * PX * [1.0, 0.95, 0.9, 0.85, 0.8].into_iter().find(|k| pages(*k) == least).unwrap_or(1.0); let tall = |h: f64| (h * unit - gap).min(rh - 70.0); let mut blocks = vec![]; let mut long: Vec<Block> = vec![];
     // Set next to each other in reading order, as wide as the paper allows.
     let flow = |l: &[(&Part, f64)], blocks: &mut Vec<Block>, long: &mut Vec<Block>| {
         let mut i = 0; while i < l.len() { let mut n = i; let mut sum = 0.0; while n < l.len() && (n == i || sum + l[n].1 <= 12.0) { sum += l[n].1; n += 1; } let k = if sum >= 6.0 { 12.0 / sum } else { 1.0 }; let h = l[i..n].iter().map(|p| tall(p.0.h)).fold(0.0, f64::max);
@@ -134,9 +141,9 @@ fn pdf(s: &Sheet, m: &Made) -> Result<Vec<u8>> {
     if s.single { for p in &s.parts { match card(p, rw, (rw * 0.62).min(rh - 70.0), s) { Made1::Card(c) => blocks.push(Block::Row { h: c.h, cards: vec![*c] }), Made1::Long(b) => blocks.push(b) }
         // One report also gives its figures, for which there is room here.
         if let Content::Figures(w) = &p.content && matches!(blocks.last(), Some(Block::Row { .. })) && !matches!(w.kind.as_str(), "number" | "progress" | "gauge" | "list" | "goal" | "table" | "pivot") && let Some(t) = table(w) && !t.rows.is_empty() { blocks.push(Block::Table { title: "Figures".into(), subtitle: String::new(), grid: grid(&t), said: t.note.clone().into_iter().collect() }); } } }
-    else if !landscape { let l: Vec<(&Part, f64)> = s.parts.iter().map(|p| (p, if p.w <= 4.0 { 4.0 } else if p.w <= 7.0 { 6.0 } else { 12.0 })).collect(); flow(&l, &mut blocks, &mut long); }
+    else if !landscape { let l: Vec<(&Part, f64)> = s.parts.iter().map(|p| (p, narrow(p.w))).collect(); flow(&l, &mut blocks, &mut long); }
     else {
-        let mut i = 0; while i < s.parts.len() { let top = s.parts[i].y; let mut end = top + s.parts[i].h; let mut n = i + 1; while n < s.parts.len() && s.parts[n].y < end { end = end.max(s.parts[n].y + s.parts[n].h); n += 1; }
+        let mut i = 0; for (top, end, many) in bands(&s.parts) { let n = i + many;
             let band = &s.parts[i..n]; let h = (end - top) * unit - gap; let cards: Vec<Option<Card>> = if h > rh - 70.0 { vec![None] } else { band.iter().map(|p| match card(p, (rw + gap) * p.w / 12.0 - gap, p.h * unit - gap, s) { Made1::Card(mut c) => { c.x = (rw + gap) * p.x / 12.0; c.y = (p.y - top) * unit; Some(*c) } Made1::Long(_) => None }).collect() };
             if cards.iter().all(Option::is_some) { blocks.push(Block::Row { h, cards: cards.into_iter().flatten().collect() }); } else { let l: Vec<(&Part, f64)> = band.iter().map(|p| (p, p.w)).collect(); flow(&l, &mut blocks, &mut long); } i = n; }
     }

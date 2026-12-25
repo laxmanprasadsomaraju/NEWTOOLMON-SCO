@@ -1,7 +1,9 @@
 //! A dashboard made, changed, filtered, exported, shared and brought back by a client that only knows the tools.
 mod common;
+#[path = "common/biz.rs"] mod biz;
 use axum::{body::Body, http::{Request, header}};
-use common::{T, biz::id, boot};
+use biz::id;
+use common::{T, boot};
 use serde_json::{Value, json};
 use tower::ServiceExt;
 

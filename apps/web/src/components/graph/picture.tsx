@@ -9,16 +9,18 @@ import type { KindOf } from './kinds'
 type Box = { x: number; y: number; w: number; h: number }
 type Do = { down: (id: string, e: PointerEvent) => void; open: (id: string) => void; over: (id: string | null) => void }
 const R = 18, BIG = 24
+/** Kinds whose names stay readable however far out one zooms. */
+const HUBS = new Set(['company', 'project'])
 const short = (s: string, n = 17) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s)
 
 /** One record. Drawn again only when something about it changes, which is what keeps hundreds of them quick. */
 const Dot = memo(function Dot({ n, x, y, color, icon, kind, open, main, on, dim, more, first, act }: { n: XNode; x: number; y: number; color: string; icon: string; kind: string; open: boolean; main: boolean; on: boolean; dim: boolean; more: number; first: boolean; act: Do }) {
-  const r = main ? BIG : R, i = main ? 22 : 17, name = n.title || kind
+  const r = main ? BIG : R, i = main ? 22 : 17, name = n.title || kind, hub = main || HUBS.has(n.type), size = main ? 13 : hub ? 12.5 : 11.5
   return <g data-action="graph.picture.record" data-item={n.id} data-value={n.type} role="button" tabIndex={first ? 0 : -1} aria-pressed={on} aria-label={`${name}, ${kind}${n.detail ? `, ${n.detail}` : ''}${more ? `, ${more} more not shown` : ''}`} transform={`translate(${x} ${y})`} opacity={dim ? 0.25 : 1} className="group cursor-pointer outline-none" onPointerDown={(e) => act.down(n.id, e)} onPointerEnter={(e) => e.pointerType === 'mouse' && act.over(n.id)} onPointerLeave={() => act.over(null)} onDoubleClick={() => act.open(n.id)}>
     <circle r={r + 5} fill="none" stroke="var(--accent)" strokeWidth="2" className={on ? '' : 'opacity-0 group-focus-visible:opacity-100'} />
     <circle r={r} fill={open ? color : 'var(--surface)'} stroke={color} strokeWidth="1.75" /><use href={icon} x={-i / 2} y={-i / 2} width={i} height={i} color={open ? '#fff' : color} />
     {more > 0 && <g transform={`translate(${r - 3} ${-r + 1})`}><rect x="-3" y="-8" width={more > 99 ? 32 : more > 9 ? 25 : 19} height="15" rx="7.5" fill="var(--surface)" stroke="var(--line-strong)" /><text x={more > 99 ? 13 : more > 9 ? 9.5 : 6.5} y="3" textAnchor="middle" fontSize="9.5" fontWeight="600" fill="var(--ink-2)">+{more > 999 ? '999' : more}</text></g>}
-    <text y={r + 15} textAnchor="middle" fontSize={main ? 13 : 11.5} fontWeight={main || on ? 650 : 500} fill="var(--ink)" stroke="var(--sunken)" strokeWidth="3.5" strokeLinejoin="round" paintOrder="stroke" data-label={main || on ? 'always' : ''}>{short(name, main ? 26 : 17)}</text><title>{`${name}\n${kind}${n.detail ? ` · ${n.detail}` : ''}`}</title>
+    <text y={r + 15} textAnchor="middle" style={hub ? { fontSize: `calc(${size}px * var(--far, 1))`, transform: 'translateY(calc((var(--far, 1) - 1) * 10px))' } : { fontSize: size }} fontWeight={hub || on ? 650 : 500} fill="var(--ink)" stroke="var(--sunken)" strokeWidth="3.5" strokeLinejoin="round" paintOrder="stroke" data-label={hub || on ? 'always' : ''}>{short(name, main ? 26 : hub ? 20 : 17)}</text><title>{`${name}\n${kind}${n.detail ? ` · ${n.detail}` : ''}`}</title>
   </g>
 })
 
@@ -29,7 +31,7 @@ export function Picture({ g, centre, opened, selected, trail, kinds, label, onSe
   if (root.current !== centre) { root.current = centre; keep.current = {} }
   const pos = useMemo(() => place(g.nodes, g.edges, centre, Object.fromEntries(g.nodes.flatMap((n) => (keep.current[n.id] ? [[n.id, keep.current[n.id]!]] : [])))), [sig, centre]) // eslint-disable-line react-hooks/exhaustive-deps -- placed again only when the set of records changes
   const at = useMemo(() => ({ ...pos, ...Object.fromEntries(Object.entries(moved).filter(([k]) => pos[k])) }), [pos, moved]); useEffect(() => { keep.current = { ...keep.current, ...at } }, [at])
-  const show = useCallback((b: Box) => { box.current = b; const e = svg.current; if (!e) return; e.setAttribute('viewBox', `${b.x} ${b.y} ${b.w} ${b.h}`); e.toggleAttribute('data-far', b.w / (e.clientWidth || 1) > 2.1) }, [])
+  const show = useCallback((b: Box) => { box.current = b; const e = svg.current; if (!e) return; e.setAttribute('viewBox', `${b.x} ${b.y} ${b.w} ${b.h}`); const k = b.w / (e.clientWidth || 1), far = String(Math.max(1, Math.min(4, Math.round(k * 4) / 4))); e.toggleAttribute('data-far', k > 1.7); if (e.style.getPropertyValue('--far') !== far) e.style.setProperty('--far', far) }, [])
   const fit = useCallback(() => { const e = svg.current; if (!e) return; const b = bounds(Object.values(at), 70), r = (e.clientWidth || 1) / (e.clientHeight || 1), w = Math.max(b.w, b.h * r, (e.clientWidth || 600) * 0.8), h = w / r; show({ x: b.x - (w - b.w) / 2, y: b.y - (h - b.h) / 2, w, h }) }, [at, show])
   const fitted = useRef(fit); fitted.current = fit; useLayoutEffect(() => { fitted.current() }, [sig])
   useLayoutEffect(() => { const e = svg.current!; let w = e.clientWidth; const o = new ResizeObserver(() => { if (Math.abs(e.clientWidth - w) < 2) return; w = e.clientWidth; fitted.current() }); o.observe(e); return () => o.disconnect() }, [])

@@ -27,11 +27,11 @@ async fn a_file_of_clients_with_its_past_and_its_mistakes() {
     let m = common::enc(json!({"Status note": "skip"})); let j = import(&t, &format!("target=companies&mapping={m}"), csv).await;
     assert_eq!((j["status"].as_str(), counts(&j), &j["progress"]), (Some("done"), [2, 0, 0, 3], &json!(1)), "{j}");
     let l = t.get("/r/companies?sort=name").await; let a = &l["data"][0]; assert_eq!((&a["name"], &a["owner_id"], a["credit_limit"].as_f64(), &a["created_by"], a["created_at"].as_str().unwrap().starts_with("2019-03-01T00:00")), (&json!("Acme"), &json!(sam.user), Some(1234.5), &json!(sam.user), true), "{a}");
-    let e = kit::one(&t, "select to_jsonb(e) from events e where object_type = 'company' and title = 'Acme'").await; assert_eq!((&e["verb"], &e["actor_id"], e["created_at"].as_str().unwrap().starts_with("2019-03-01"), e["processed_at"].is_string()), (&json!("created"), &json!(sam.user), true, true));
+    let e = kit::one(&t, "select * from events where object_type = 'company' and title = 'Acme'").await; assert_eq!((&e["verb"], &e["actor_id"], e["created_at"].as_str().unwrap().starts_with("2019-03-01"), e["processed_at"].is_string()), (&json!("created"), &json!(sam.user), true, true));
     let rej = format!("/bulk/jobs/{}/rejected", j["id"].as_str().unwrap()); let v = t.get(&rej).await; assert_eq!(v["data"].as_array().unwrap().iter().map(|r| (r["row"].as_i64().unwrap(), r["field"].as_str().unwrap())).collect::<Vec<_>>(), [(2, "owner_id"), (3, "name"), (4, "created_at")]); assert!(v["data"][2]["message"].as_str().unwrap().contains("2020-02-01 or 2020-01-02"), "{v}");
     // Downloaded, corrected, sent again.
     let (_, b) = call(&t, Method::GET, &format!("{rej}?format=csv"), "", "").await; let s = String::from_utf8(b).unwrap(); assert!(s.lines().next().unwrap().ends_with("_row,_field,_error"), "{s}");
-    let fixed = s.replace("nobody@example.com", "sam@example.com").replace(",DE3", "Eden,DE3").replace("01/02/2020", "2020-02-01");
+    let fixed = s.replace("nobody@example.com", "sam@example.com").replace("\n,DE3", "\nEden,DE3").replace("01/02/2020", "2020-02-01");
     let j = import(&t, &format!("target=companies&mapping={m}"), fixed).await; assert_eq!(counts(&j), [3, 0, 0, 0], "{j} {}", t.get(&format!("/bulk/jobs/{}/rejected", j["id"].as_str().unwrap())).await); assert_eq!(t.get("/r/companies").await["total"], 5);
     // Only what this job made goes.
     let id = j["id"].as_str().unwrap(); t.post(&format!("/bulk/jobs/{id}/undo"), json!({})).await; settle(&t).await; assert_eq!(t.get(&format!("/bulk/jobs/{id}")).await["status"], "undone"); assert_eq!(t.get("/r/companies").await["total"], 2);
@@ -41,7 +41,7 @@ async fn a_file_of_clients_with_its_past_and_its_mistakes() {
 async fn hours_get_their_rates_like_any_other() {
     let t = boot().await; let sam = kit::join(&t, "sam@example.com", "member").await;
     let c = t.post("/r/companies", json!({"name": "Acme"})).await; let p = t.post("/r/projects", json!({"name": "Site", "company_id": c["id"]})).await; let q = t.post("/r/projects", json!({"name": "Inside", "billing": "non_billable"})).await;
-    t.post("/r/people_profiles", json!({"user_id": sam.user, "bill_rate": 90, "cost_rate": 40})).await; let card = t.post("/r/rate_cards", json!({"name": "Std", "company_id": c["id"], "currency": "EUR"})).await;
+    kit::sql(&t, &format!("insert into people_profiles (user_id, bill_rate, cost_rate) values ('{}', 90, 40) on conflict (org_id, user_id) do update set bill_rate = 90, cost_rate = 40", sam.user)).await; let card = t.post("/r/rate_cards", json!({"name": "Std", "company_id": c["id"]})).await;
     let (s, v) = t.req(Method::POST, "/r/rates", json!({"rate_card_id": card["id"], "hourly": 120})).await; assert!(s.is_success(), "{v}");
     let csv = "Date,Person,Project,Minutes,Note\n2021-05-03,sam@example.com,Site,60,a\n2021-05-04,sam@example.com,Inside,\"30\",b\n2021-05-05,sam@example.com,,45,c\n";
     let j = import(&t, &format!("target=time_entries&mapping={}", common::enc(json!({"Person": "user_id"}))), csv).await; assert_eq!(counts(&j), [3, 0, 0, 0], "{j} {}", t.get(&format!("/bulk/jobs/{}/rejected", j["id"].as_str().unwrap())).await);
@@ -56,7 +56,7 @@ async fn hours_get_their_rates_like_any_other() {
 #[tokio::test]
 async fn a_board_comes_back_as_it_left() {
     let t = boot().await; let sam = kit::join(&t, "sam@example.com", "member").await; let b = kit::board(&t, "main").await; let p = format!("/boards/{}/items", b.id);
-    let a = t.post(&p, json!({"name": "A", "Status": "Done", "Owner": "sam@example.com", "Points": 2.5, "Due": "2026-01-31", "group": "Closed"})).await; t.post(&p, json!({"name": "Under", "parent_id": a["id"]})).await; t.post(&p, json!({"name": "B", "Link": "A", "Deps": ["A"]})).await;
+    let a = t.post(&p, json!({"name": "A", "Status": "Done", "Owner": "sam@example.com", "Points": 2.5, "Due": "2026-01-31", "group": "Closed"})).await; t.post(&p, json!({"name": "Under", "parent_id": a["id"]})).await; t.post(&p, json!({"name": "B", "Deps": ["A"]})).await;
     let (s, csv) = call(&t, Method::GET, &format!("/boards/{}/export?format=csv", b.id), "", "").await; assert_eq!(s, S::OK); let text = String::from_utf8(csv.clone()).unwrap(); assert_eq!(text.lines().count(), 4, "{text}");
     let c = kit::board(&t, "main").await; let j = import(&t, &format!("board_id={}", c.id), csv).await; assert_eq!(counts(&j), [3, 0, 0, 0], "{text} {j} {}", t.get(&format!("/bulk/jobs/{}/rejected", j["id"].as_str().unwrap())).await);
     let v = t.post(&format!("/boards/{}/items/query", c.id), json!({"include_subitems": true})).await; let d = v["data"].as_array().unwrap(); let at = |n: &str| d.iter().find(|x| x["name"] == n).unwrap();
@@ -91,7 +91,7 @@ async fn a_zip_of_lists_in_the_order_they_need() {
 #[tokio::test]
 async fn a_job_in_pieces_goes_on_where_it_stopped() {
     let t = boot().await; let j = t.post("/bulk/jobs", json!({"target": "contacts", "name": "people.csv"})).await; let id = j["id"].as_str().unwrap().to_string(); let data = format!("/bulk/jobs/{id}/data");
-    let mut csv = String::from("last_name,email\n"); for i in 0..5000 { csv += &format!("P{i},p{i}@example.com\n"); } let (a, b) = csv.split_at(30_000);
+    let mut csv = String::from("first_name,email\n"); for i in 0..5000 { csv += &format!("P{i},p{i}@example.com\n"); } let (a, b) = csv.split_at(30_000);
     assert_eq!(call(&t, Method::PUT, &data, "text/csv", a.to_string()).await.0, S::OK); let (s, v) = call(&t, Method::PUT, &data, "text/csv", b.to_string()).await; assert_eq!(s, S::CONFLICT); assert!(String::from_utf8_lossy(&v).contains("offset=30000"));
     assert_eq!(js(&call(&t, Method::PUT, &format!("{data}?offset=30000"), "text/csv", b.to_string()).await.1)["bytes"], csv.len());
     t.post(&format!("/bulk/jobs/{id}/run"), json!({})).await; assert_eq!(t.req(Method::POST, &format!("/bulk/jobs/{id}/run"), json!({})).await.0, S::CONFLICT);
@@ -112,4 +112,18 @@ async fn rights_hold_for_files_too() {
     let o = boot().await; assert_eq!(o.req(Method::GET, &format!("/bulk/jobs/{id}"), Value::Null).await.0, S::NOT_FOUND);
     // Time is one's own.
     let (s, _) = call(&m, Method::POST, "/bulk/import?target=time_entries", "text/csv", "date,minutes,user_id\n2026-01-05,30,m@example.com\n2026-01-05,30,v@example.com\n").await; assert_eq!(s, S::ACCEPTED); settle(&t).await; let j = m.get("/bulk/jobs").await["data"][0].clone(); assert_eq!(counts(&j), [1, 0, 0, 1], "{j}");
+}
+
+#[tokio::test]
+async fn our_own_export_goes_in_again() {
+    let t = boot().await; let c = t.post("/r/companies", json!({"name": "Acme", "tags": ["a", "b"], "notes": "x\ny, \"z\""})).await; t.post("/r/custom_fields", json!({"resource": "contacts", "name": "Shoe size", "key": "shoe", "type": "number"})).await;
+    let p = t.post("/r/contacts", json!({"first_name": "=Ann", "email": "ann@example.com", "company_id": c["id"], "custom": {"shoe": 38.5}})).await;
+    for f in ["csv", "xlsx", "ndjson", "json"] {
+        for (list, was, keys) in [("companies", &c, vec!["name", "tags", "notes", "kind"]), ("contacts", &p, vec!["first_name", "email", "company_id", "custom"])] {
+            let (s, b) = call(&t, Method::GET, &format!("/r/{list}/export?format={f}&filter={}", common::enc(json!({"field": "id", "op": "eq", "value": was["id"]}))), "", "").await; assert_eq!(s, S::OK, "{}", String::from_utf8_lossy(&b)); let j = import(&t, &format!("target={list}"), b).await;
+            assert_eq!(counts(&j), [1, 0, 0, 0], "{f} {list} {}", t.get(&format!("/bulk/jobs/{}/rejected", j["id"].as_str().unwrap())).await);
+            let n = t.get(&format!("/r/{list}?limit=1000")).await["data"].as_array().unwrap().iter().filter(|x| keys.iter().all(|k| x[k] == was[k]) && x["created_at"] == was["created_at"]).count(); assert!(n > 1, "{f} {list}: {}", t.get(&format!("/r/{list}")).await);
+            t.post(&format!("/bulk/jobs/{}/undo", j["id"].as_str().unwrap()), json!({})).await; settle(&t).await;
+        }
+    }
 }

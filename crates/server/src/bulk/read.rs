@@ -7,14 +7,14 @@ use tokio::sync::mpsc;
 
 /// One row as it came. `body` is an explanation when it can't even be read.
 pub struct Raw { pub no: u64, /** The file in a zip, without its ending. */ pub part: Arc<str>, /** Every value is text. */ pub flat: bool, pub body: std::result::Result<Map<String, Value>, String>, pub shown: Value }
-pub struct Source { pub path: PathBuf, pub format: String, pub sheet: Option<String>, /** Dots in headings are names of nested fields; on a board they are just dots. */ pub nested: bool, /** Rows dealt with before. */ pub skip: u64, /** Bytes read so far, for showing progress. */ pub read: Arc<AtomicU64> }
+pub struct Source { pub path: PathBuf, pub format: String, pub sheet: Option<String>, /** Dots in headings are names of nested fields; on a board they are just dots. */ pub nested: bool, /** Rows dealt with before. */ pub skip: u64, /** Bytes read so far, for showing progress. */ pub read: Arc<AtomicU64>, /** The first heading, in its own order. */ pub head: Arc<std::sync::OnceLock<Vec<String>>> }
 pub const BATCH: usize = 500;
 /// What a zip may unpack to. Far beyond any honest export, and short of filling a disk.
 const UNPACKED: u64 = 50 * 1024 * 1024 * 1024;
 const WHOLE: u64 = 50 * 1024 * 1024;
 const LINE: u64 = 10 * 1024 * 1024;
 
-struct Out { tx: mpsc::Sender<Result<Vec<Raw>>>, rows: Vec<Raw>, no: u64, skip: u64 }
+struct Out { tx: mpsc::Sender<Result<Vec<Raw>>>, rows: Vec<Raw>, no: u64, skip: u64, head: Arc<std::sync::OnceLock<Vec<String>>> }
 impl Out {
     /// `false` once nobody listens any more.
     fn row(&mut self, part: &Arc<str>, flat: bool, make: impl FnOnce() -> (std::result::Result<Map<String, Value>, String>, Value)) -> bool {
@@ -31,7 +31,7 @@ impl Seek for Count { fn seek(&mut self, p: SeekFrom) -> std::io::Result<u64> { 
 pub fn open(s: Source) -> mpsc::Receiver<Result<Vec<Raw>>> {
     let (tx, rx) = mpsc::channel(4);
     tokio::task::spawn_blocking(move || {
-        let mut out = Out { tx: tx.clone(), rows: vec![], no: 0, skip: s.skip };
+        let mut out = Out { tx: tx.clone(), rows: vec![], no: 0, skip: s.skip, head: s.head.clone() };
         match all(&s, &mut out) { Ok(()) => { out.flush(); } Err(e) => { out.flush(); let _ = tx.blocking_send(Err(e)); } }
     });
     rx
@@ -85,7 +85,7 @@ fn csv(mut r: impl Read, nested: bool, part: &Arc<str>, out: &mut Out) -> Result
     let mut rd = ::csv::ReaderBuilder::new().delimiter(sep).flexible(true).has_headers(false).buffer_capacity(1 << 16).from_reader(Cursor::new(start).chain(r));
     let mut rec = ::csv::ByteRecord::new(); let wrong = |e: ::csv::Error| Error::Bad(format!("The CSV can't be read: {e}"));
     let head: Vec<String> = loop { if !rd.read_byte_record(&mut rec).map_err(wrong)? { return Ok(true); } if rec.iter().any(|c| !c.is_empty()) { break rec.iter().map(|h| unguard(text(h).trim()).to_string()).collect(); } };
-    headings(&head)?;
+    headings(&head)?; let _ = out.head.set(head.clone());
     while rd.read_byte_record(&mut rec).map_err(wrong)? {
         if rec.iter().all(|c| c.iter().all(u8::is_ascii_whitespace)) { continue; }
         let go = out.row(part, true, || {
@@ -128,7 +128,7 @@ fn sheet(s: &Source, part: &Arc<str>, r: impl Read + Seek, out: &mut Out) -> Res
             if pos.is_none_or(|p| p.0 != at) {
                 let full = std::mem::take(&mut row);
                 if full.iter().any(|v| !v.is_null()) { match &head {
-                    None => { let h: Vec<String> = full.iter().map(|v| crate::wire::format::plain(v).trim().to_string()).collect(); headings(&h)?; head = Some(h); }
+                    None => { let h: Vec<String> = full.iter().map(|v| crate::wire::format::plain(v).trim().to_string()).collect(); headings(&h)?; let _ = out.head.set(h.clone()); head = Some(h); }
                     Some(h) => { let go = out.row(part, true, || { let cells: Vec<(String, Value)> = h.iter().zip(full).filter(|(h, _)| !h.is_empty()).map(|(h, v)| (h.clone(), v)).collect(); let shown = Value::Object(cells.iter().cloned().collect()); (Ok(body(cells, s.nested)), shown) }); if !go { return Ok(false); } }
                 } }
                 if let Some(p) = pos { at = p.0; }

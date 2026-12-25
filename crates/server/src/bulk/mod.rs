@@ -4,7 +4,7 @@
 //! transaction and notes how far it got, so it survives restarts; rows that can't be taken are kept with the reason.
 pub mod dump; pub mod load; pub mod read;
 use crate::{ctx::{App, Ctx, Tx, Who}, crud, error::{Error, Result, bad, field, not_found}, platform, wire};
-use axum::{Json, Router, body::Body, extract::{Path, Query, RawQuery}, http::{HeaderMap, StatusCode, header}, routing::{get, post, put}};
+use axum::{Json, Router, body::Body, extract::{Path, Query, RawQuery}, http::{HeaderMap, StatusCode, header}, response::{IntoResponse, Response}, routing::{get, post, put}};
 use futures::StreamExt;
 use keystead_core::registry::{Kind, REGISTRY};
 use serde::Deserialize;
@@ -52,7 +52,7 @@ pub fn target_of(job: &Job, part: &str) -> Result<(String, Option<Uuid>)> {
 }
 
 #[derive(Deserialize)]
-struct New { target: Option<String>, into: Option<String>, board_id: Option<Uuid>, name: Option<String>, format: Option<String>, operation: Option<String>, #[serde(flatten)] rest: Map<String, Value> }
+struct New { target: Option<String>, into: Option<String>, board_id: Option<Uuid>, name: Option<String>, format: Option<String>, operation: Option<String>, /** The file itself, for callers who hold it as text: the job starts at once. */ data: Option<String>, #[serde(flatten)] rest: Map<String, Value> }
 const OPTIONS: &[&str] = &["source", "match_on", "mapping", "date_order", "decimal", "create_missing", "history", "sheet"];
 async fn create(ctx: &Ctx, n: New) -> Result<Job> {
     if let Some(k) = n.rest.keys().find(|k| !OPTIONS.contains(&k.as_str())) { return field(k, format!("Unknown option `{k}`. There are target, board_id, name, format, operation, {}", OPTIONS.join(", "))); }
@@ -77,14 +77,14 @@ async fn load(tx: &mut Tx, id: Uuid, lock: bool) -> Result<Job> {
 }
 async fn view(tx: &mut Tx, id: Option<Uuid>) -> Result<Vec<Value>> {
     let all = tx.who.admin().is_ok();
-    Ok(sqlx::query_scalar("select jsonb_build_object('id', id, 'target', target, 'board_id', board_id, 'name', name, 'format', nullif(format, ''), 'operation', operation, 'options', options - 'undone_to' - 'kept', 'status', status, 'bytes', bytes, 'progress', case when status in ('done', 'undone') then 1 when bytes = 0 then 0 else round(least(read::numeric / bytes, 0.99), 3) end,
+    Ok(sqlx::query_scalar("select jsonb_build_object('id', id, 'target', target, 'board_id', board_id, 'name', name, 'format', nullif(format, ''), 'operation', operation, 'options', options - 'undone_to' - 'kept' - 'head', 'status', status, 'bytes', bytes, 'progress', case when status in ('done', 'undone') then 1 when bytes = 0 then 0 else round(least(read::numeric / bytes, 0.99), 3) end,
         'rows', seen, 'created', created, 'updated', updated, 'unchanged', unchanged, 'rejected', rejected, 'rows_per_second', case when seconds > 0 then round((seen / seconds)::numeric) end, 'message', message, 'created_by', created_by, 'created_at', created_at, 'started_at', started_at, 'finished_at', finished_at)
         from bulk_jobs where deleted_at is null and ($1::uuid is null or id = $1) and ($2 or created_by = cur_user()) order by created_at desc, id limit 200").bind(id).bind(all).fetch_all(&mut *tx.c).await?)
 }
 async fn one(ctx: &Ctx, id: Uuid) -> Result<Value> { let mut tx = ctx.tx().await?; view(&mut tx, Some(id)).await?.pop().ok_or_else(|| not_found("job")) }
 async fn list_h(ctx: Ctx) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; let data = view(&mut tx, None).await?; Ok(Json(json!({"total": data.len(), "data": data}))) }
 async fn get_h(ctx: Ctx, Path(id): Path<Uuid>) -> Result<Json<Value>> { Ok(Json(one(&ctx, id).await?)) }
-async fn create_h(ctx: Ctx, Json(n): Json<New>) -> Result<(StatusCode, Json<Value>)> { let j = create(&ctx, n).await?; Ok((StatusCode::CREATED, Json(one(&ctx, j.id).await?))) }
+async fn create_h(ctx: Ctx, Json(mut n): Json<New>) -> Result<(StatusCode, Json<Value>)> { let data = n.data.take(); let j = create(&ctx, n).await?; if let Some(d) = data { return begin(&ctx, j.id, Body::from(d)).await; } Ok((StatusCode::CREATED, Json(one(&ctx, j.id).await?))) }
 
 #[derive(Deserialize)] struct DataQ { #[serde(default)] offset: u64 }
 async fn data_h(ctx: Ctx, Path(id): Path<Uuid>, Query(q): Query<DataQ>, body: Body) -> Result<Json<Value>> { store(&ctx, id, q.offset, body).await?; Ok(Json(one(&ctx, id).await?)) }
@@ -109,10 +109,10 @@ async fn start(ctx: &Ctx, id: Uuid) -> Result<Value> {
     let file = path(&ctx.app, id); if !file.exists() { return Err(Error::Conflict(if j.status == "open" { "Send the file first, with PUT /bulk/jobs/{id}/data" } else { "The file of this job is gone. Make a new job." }.into())); }
     if j.format.is_empty() { let (f, n) = (file.clone(), j.name.clone().unwrap_or_default()); j.format = tokio::task::spawn_blocking(move || read::detect(&f, &n)).await.map_err(anyhow::Error::from)??.into(); }
     if j.target == "all" && j.format != "zip" { return field("target", "`all` is for a zip with one file per list. For a single file, name its list"); }
-    let mut rx = read::open(read::Source { path: file, format: j.format.clone(), sheet: j.text("sheet"), nested: j.board_id.is_none(), skip: 0, read: Default::default() });
+    let head = std::sync::Arc::new(std::sync::OnceLock::new()); let mut rx = read::open(read::Source { path: file, format: j.format.clone(), sheet: j.text("sheet"), nested: j.board_id.is_none(), skip: 0, read: Default::default(), head: head.clone() });
     let Some(first) = rx.recv().await.transpose()?.filter(|b| !b.is_empty()) else { return bad("There are no rows in this file") }; drop(rx);
     let (target, _) = target_of(&j, &first[0].part)?; let cols = load::headings(&mut tx, &j, &target, &first[0]).await?;
-    sqlx::query("update bulk_jobs set status = 'queued', claimed_at = null, format = $2, message = null, finished_at = null where id = $1").bind(id).bind(&j.format).execute(&mut *tx.c).await?;
+    sqlx::query("update bulk_jobs set status = 'queued', claimed_at = null, format = $2, message = null, finished_at = null, options = options || jsonb_build_object('head', $3::text[]) where id = $1").bind(id).bind(&j.format).bind(head.get().cloned().unwrap_or_default()).execute(&mut *tx.c).await?;
     tx.commit().await?; Ok(cols.into())
 }
 /// Everything in one request, for files a line can carry in one go: the options in the address, the file as the body.
@@ -122,9 +122,12 @@ async fn import_h(ctx: Ctx, RawQuery(q): RawQuery, h: HeaderMap, body: Body) -> 
     if !m.contains_key("format") && let Some(f) = match h.get(header::CONTENT_TYPE).and_then(|h| h.to_str().ok()).unwrap_or_default().split(';').next().unwrap_or_default().trim() { "text/csv" => Some("csv"), "application/x-ndjson" | "application/ndjson" | "application/jsonl" => Some("ndjson"), "application/zip" => Some("zip"), _ => None } { m.insert("format".into(), f.into()); }
     let n: New = serde_json::from_value(m.into()).map_err(|e| Error::Bad(format!("The address isn't right: {e}")))?;
     let j = create(&ctx, n).await?;
-    let done = async { store(&ctx, j.id, 0, body).await?; start(&ctx, j.id).await }.await;
-    let cols = match done { Ok(c) => c, Err(e) => { drop_job(&ctx, j.id).await?; return Err(e); } };
-    let mut v = one(&ctx, j.id).await?; v["columns"] = cols; Ok((StatusCode::ACCEPTED, Json(v)))
+    begin(&ctx, j.id, body).await
+}
+async fn begin(ctx: &Ctx, id: Uuid, body: Body) -> Result<(StatusCode, Json<Value>)> {
+    let done = async { store(ctx, id, 0, body).await?; start(ctx, id).await }.await;
+    let cols = match done { Ok(c) => c, Err(e) => { drop_job(ctx, id).await?; return Err(e); } };
+    let mut v = one(ctx, id).await?; v["columns"] = cols; Ok((StatusCode::ACCEPTED, Json(v)))
 }
 async fn drop_job(ctx: &Ctx, id: Uuid) -> Result<()> { let _ = tokio::fs::remove_file(path(&ctx.app, id)).await; let mut tx = ctx.tx().await?; sqlx::query("delete from bulk_jobs where id = $1").bind(id).execute(&mut *tx.c).await?; tx.commit().await }
 
@@ -140,14 +143,23 @@ async fn undo_h(ctx: Ctx, Path(id): Path<Uuid>) -> Result<(StatusCode, Json<Valu
 }
 #[derive(Deserialize)] struct RejQ { #[serde(default)] after: i64, limit: Option<i64> }
 /// As JSON: each row, its number, and what was wrong. As a table: the rows as they came with the reason beside them, to correct and send again.
-async fn rejected_h(ctx: Ctx, Path(id): Path<Uuid>, Query(q): Query<RejQ>) -> Result<Json<Value>> {
-    let table = wire::hints().format != wire::format::Format::Json; let mut tx = ctx.tx().await?; load(&mut tx, id, false).await?;
-    let limit = q.limit.unwrap_or(if table { 100_000 } else { 1000 }).clamp(1, 100_000);
-    let rows: Vec<(i64, Option<String>, String, Value)> = sqlx::query_as("select row_no, field, message, data from bulk_rejects where job_id = $1 and row_no > $2 order by row_no limit $3").bind(id).bind(q.after).bind(limit).fetch_all(&mut *tx.c).await?;
-    let total: i64 = sqlx::query_scalar("select count(*) from bulk_rejects where job_id = $1").bind(id).fetch_one(&mut *tx.c).await?;
-    let next = (rows.len() as i64 == limit).then(|| rows.last().map(|r| r.0)).flatten();
-    let data: Vec<Value> = rows.into_iter().map(|(n, f, m, d)| if table { let mut o = d.as_object().cloned().unwrap_or_default(); for (k, v) in [("_row", json!(n)), ("_field", json!(f)), ("_error", json!(m))] { o.insert(k.into(), v); } o.into() } else { json!({"row": n, "field": f, "message": m, "data": d}) }).collect();
-    Ok(Json(json!({"data": data, "total": total, "next_after": next})))
+async fn rejected_h(ctx: Ctx, Path(id): Path<Uuid>, Query(q): Query<RejQ>) -> Result<Response> {
+    type Row = (i64, Option<String>, String, Value); const ROWS: &str = "select row_no, field, message, data from bulk_rejects where job_id = $1 and row_no > $2 order by row_no limit $3";
+    let f = wire::hints().format; let mut tx = ctx.tx().await?; let job = load(&mut tx, id, false).await?;
+    if f == wire::format::Format::Json {
+        let limit = q.limit.unwrap_or(1000).clamp(1, 10_000); let rows: Vec<Row> = sqlx::query_as(ROWS).bind(id).bind(q.after).bind(limit).fetch_all(&mut *tx.c).await?;
+        let total: i64 = sqlx::query_scalar("select count(*) from bulk_rejects where job_id = $1").bind(id).fetch_one(&mut *tx.c).await?; let next = (rows.len() as i64 == limit).then(|| rows.last().map(|r| r.0)).flatten();
+        let data: Vec<Value> = rows.into_iter().map(|(n, f, m, d)| json!({"row": n, "field": f, "message": m, "data": d})).collect(); return Ok(Json(json!({"data": data, "total": total, "next_after": next})).into_response());
+    }
+    let mut head = job.list("head"); let more: Vec<String> = sqlx::query_scalar("select distinct k from bulk_rejects, jsonb_object_keys(case when jsonb_typeof(data) = 'object' then data else '{}' end) k where job_id = $1 order by k").bind(id).fetch_all(&mut *tx.c).await?;
+    head.retain(|h| more.contains(h) && !load::note(h)); for k in more { if !head.contains(&k) && !load::note(&k) { head.push(k); } } head.extend(["_row", "_field", "_error"].map(String::from));
+    dump::stream(tx, f, "rejected", move |tx, out| Box::pin(async move {
+        out.start(&head).await?; let mut at = q.after;
+        loop {
+            let rows: Vec<Row> = sqlx::query_as(ROWS).bind(id).bind(at).bind(dump::PAGE as i64).fetch_all(&mut *tx.c).await?; let Some(l) = rows.last() else { return Ok(()) }; at = l.0;
+            out.rows(rows.into_iter().map(|(n, f, m, d)| head.iter().map(|h| match h.as_str() { "_row" => json!(n), "_field" => json!(f), "_error" => json!(m), h => d[h].clone() }).collect()).collect()).await?;
+        }
+    })).await
 }
 
 // ───────────── the worker ─────────────

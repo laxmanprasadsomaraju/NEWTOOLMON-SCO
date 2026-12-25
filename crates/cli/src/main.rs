@@ -68,10 +68,15 @@ enum Cmd {
         source: String, #[arg(long, default_value = "count")] agg: String, #[arg(long)] field: Option<String>, /// field, or field:month (day, week, month, quarter, year)
         #[arg(long)] by: Vec<String>, #[arg(long)] filter: Option<String>, #[arg(long)] limit: Option<u32> },
     /// Bring data in from a file or another tool
-    Import { #[command(subcommand)] cmd: import::Import },
-    /// Save everything in the organisation, or one board, to a file
-    Export { /// Board name or id; the whole organisation if left out
-        #[arg(long)] board: Option<String>, #[arg(long, default_value = "json", value_parser = ["json", "csv", "xlsx", "zip"])] format: String, /// File to write; standard output if left out
+    #[command(args_conflicts_with_subcommands = true, arg_required_else_help = true, after_help = import::EXAMPLES)]
+    Import { #[command(subcommand)] cmd: Option<import::Import>, #[command(flatten)] load: import::Load },
+    /// Save a list, a board or everything in the organisation to a file: `keystead export companies -o companies.csv`
+    Export { /// Record type, e.g. companies; the whole organisation if left out
+        #[arg(conflicts_with = "board")] resource: Option<String>, /// Board name or id
+        #[arg(long)] board: Option<String>, /// Taken from the file name if left out
+        #[arg(long, value_parser = ["json", "csv", "ndjson", "xml", "xlsx", "zip"])] format: Option<String>, /// Filter JSON, or @file
+        #[arg(long)] filter: Option<String>, /// Comma-separated fields, - for descending
+        #[arg(long)] sort: Option<String>, /// File to write; standard output if left out
         #[arg(long, short)] output: Option<std::path::PathBuf> },
     /// List the tools agents can use, or show one
     Tools { name: Option<String> },
@@ -290,11 +295,13 @@ async fn run(cli: Cli) -> Res<()> {
             if let Some(l) = limit { b["limit"] = l.into(); }
             print(&c.post("/query", &b).await?, &[]);
         }
-        Cmd::Import { cmd } => import::run(&c, cmd, cli.json).await?,
-        Cmd::Export { board: b, format, output } => {
-            let path = match b { Some(_) if format == "zip" => return usage("zip is for the whole organisation. A board exports as json, csv or xlsx."), Some(b) => format!("/boards/{}/export?format={format}", board(&c, &b).await?), None if format == "json" || format == "zip" => format!("/org/export?format={format}"), None => return usage("The whole organisation exports as json or zip. Add --board for csv or xlsx.") };
+        Cmd::Import { cmd: Some(cmd), .. } => import::run(&c, cmd, cli.json).await?, Cmd::Import { load, .. } => import::load(&c, load, cli.json).await?,
+        Cmd::Export { resource, board: b, format, filter, sort, output } => {
+            let format = format.or_else(|| { let e = output.as_ref()?.extension()?.to_str()?.to_lowercase(); ["json", "csv", "ndjson", "xml", "xlsx", "zip"].contains(&e.as_str()).then_some(e) }).unwrap_or_else(|| "json".into());
+            let mut path = match (&resource, b) { (None, None) if format == "json" || format == "zip" => format!("/org/export?format={format}"), (None, None) => return usage("The whole organisation exports as json or zip. Name a record type or a --board for the other formats."), _ if format == "zip" => return usage("zip is for the whole organisation"), (Some(r), _) => format!("/r/{}/export?format={format}", encode(r)), (None, Some(b)) => format!("/boards/{}/export?format={format}", board(&c, &b).await?) };
+            if let Some(f) = filter { path += &format!("&filter={}", encode(&json_arg(&f)?.to_string())); } if let Some(s) = sort { path += &format!("&sort={}", encode(&s)); }
             if output.is_none() && (format == "xlsx" || format == "zip") && std::io::stdout().is_terminal() { return usage(format!("Say where to save it, such as -o file.{format}")); }
-            let bytes = c.bytes(c.request(Method::GET, &path)).await?; match output { Some(p) => { write_file(&p, &bytes)?; eprintln!("Saved {} ({} KB)", p.display(), bytes.len().div_ceil(1024)); } None => { let _ = std::io::stdout().write_all(&bytes); } }
+            let n = import::save(&c, &path, output.as_deref()).await?; if let Some(p) = output { eprintln!("Saved {} ({})", p.display(), import::size(n)); }
         }
         Cmd::Call { tool, args } => {
             let t = tools::get(&tool).ok_or_else(|| Fail::NotFound(format!("No tool `{tool}`. See `keystead tools`.")))?; let call = t.call(&json_arg(&args)?).map_err(Fail::Usage)?;

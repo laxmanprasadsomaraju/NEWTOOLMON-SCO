@@ -28,7 +28,7 @@ pub fn id_of(seed: i64, row: i64) -> Uuid { let hi = (seed as u64 & !0xf000) | 0
 
 pub async fn run(app: &App, who: Who, job: &Job) -> Result<()> {
     let counter = Arc::new(AtomicU64::new(0));
-    let mut rx = read::open(Source { path: super::path(app, job.id), format: job.format.clone(), sheet: job.text("sheet"), nested: job.board_id.is_none(), skip: job.seen as u64, read: counter.clone() });
+    let mut rx = read::open(Source { path: super::path(app, job.id), format: job.format.clone(), sheet: job.text("sheet"), nested: job.board_id.is_none(), skip: job.seen as u64, read: counter.clone(), head: Default::default() });
     let memo = Memo::default(); let order = job.text("date_order"); let decimal = job.text("decimal"); let hints = Hints { reading: crate::wire::reading_of(order.as_deref(), decimal.as_deref())?, ..Default::default() };
     let mut seen = job.seen; let mut rows: Vec<Raw> = vec![]; let mut open = true; let mut last: HashMap<String, Uuid> = HashMap::new(); let mut touched: HashSet<String> = HashSet::new();
     while open || !rows.is_empty() {
@@ -97,11 +97,13 @@ async fn rows_in(tx: &mut Tx, job: &Job, h: Hints, target: &str, board: Option<U
     for r in rows {
         let mut n = New { no: r.no as i64, id: id_of(job.seed, r.no as i64), flat: r.flat, shown: r.shown.clone(), body: Body::new(), ext: None, at: None, by: None };
         let mut body = match &r.body { Ok(b) => b.clone(), Err(e) => { t.reject(&n, &Error::Bad(e.clone())); continue; } };
+        body.retain(|k, _| !note(k));
         for (from, to) in &mapping { let Some(v) = body.remove(from).or_else(|| nested(&mut body, from)) else { continue }; if let Some(to) = to.as_str().filter(|s| !s.is_empty() && *s != "skip") { match to.strip_prefix("custom.") { Some(k) => { let e = body.entry("custom").or_insert_with(|| json!({})); if e.is_object() { e[k] = v; } } None => { body.insert(to.into(), v); } } } }
         if let Some(e) = body.remove("external_id").or_else(|| body.remove("External id")) { n.ext = Some(plain(&e)).filter(|e| !e.trim().is_empty()); }
         if let To::Records(r) = &to {
             // A list we exported ourselves carries columns that are worked out. They come out right again without being set.
-            if n.flat { body.retain(|k, _| match r.field(k) { Some(f) if f.readonly && k != "status" => { t.left_out.insert(k.clone()); false } _ => !matches!(k.as_str(), "deleted_at" | "org_id") }); }
+            if job.operation == "create" && body.remove("id").is_some() { t.left_out.insert("id".into()); }
+            body.retain(|k, _| match r.field(k) { Some(f) if f.readonly && k != "status" => { t.left_out.insert(k.clone()); false } _ => !matches!(k.as_str(), "deleted_at" | "org_id") });
         }
         match reading(Hints { flat: r.flat, ..h }, past(tx, &mut body, history, h)).await { Ok((at, by)) => { n.at = at; n.by = by; } Err(e) => { t.reject(&n, &e); continue; } }
         n.body = body; new.push(n);
@@ -382,19 +384,21 @@ pub async fn undo(app: &App, who: &Who, job: &Job) -> Result<bool> {
     tx.commit().await?; Ok(left == 0)
 }
 
+/// What a list of rejected rows adds to them. They come back corrected with these still beside them.
+pub fn note(k: &str) -> bool { matches!(k, "_row" | "_field" | "_error" | "_labels") }
 /// Refuses a file whose columns nobody knows before any row is read. Returns what each column goes to.
 pub async fn headings(tx: &mut Tx, job: &Job, target: &str, first: &Raw) -> Result<Vec<Value>> {
     let Ok(body) = &first.body else { return Ok(vec![]) }; let mapping = job.options["mapping"].as_object().cloned().unwrap_or_default(); let mut out = vec![];
     if let Some(b) = job.board_id {
         let b = Board::load(tx, b).await?;
-        for k in body.keys() {
+        for k in body.keys().filter(|k| !note(k)) {
             let to = match mapping.get(k).and_then(Value::as_str) { Some(m) => m.to_string(), None => { let mut one = Body::from_iter([(k.clone(), Value::Null)]); let past = matches!(accept::norm(k).as_str(), "createdat" | "createdon" | "created" | "createdby" | "author" | "externalid"); if past { k.clone() } else { reading(Hints { flat: true, ..Default::default() }, accept::item(tx, &b, &mut one)).await?; one.get("cells").and_then(|c| c.as_object()?.keys().next().cloned()).or_else(|| one.keys().next().cloned()).unwrap_or_default() } } };
             out.push(json!({"column": k, "field": to}));
         }
         return Ok(out);
     }
     let r = crud::resource(target)?; let defs = custom::definitions(tx, r.key).await?;
-    for k in body.keys().filter(|k| *k != "custom") {
+    for k in body.keys().filter(|k| *k != "custom" && !note(k)) {
         if let Some(m) = mapping.get(k) { out.push(json!({"column": k, "field": m})); continue; }
         if matches!(accept::norm(k).as_str(), "createdat" | "createdon" | "created" | "createdby" | "author" | "externalid" | "id" | "updatedat" | "deletedat" | "orgid" | "labels") { out.push(json!({"column": k, "field": accept::norm(k)})); continue; }
         let own: Vec<String> = defs.iter().filter(|d| accept::same(&d.0, k) || accept::norm(&d.1) == accept::norm(k)).map(|d| format!("custom.{}", d.0)).collect();

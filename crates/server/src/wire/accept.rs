@@ -254,7 +254,9 @@ pub async fn cell(tx: &mut Tx, c: &Column, v: &Value) -> Result<Option<Value>> {
         let mut words = vec![text.clone()];
         if look(tx, c, to, &text, &boards).await?.is_empty() { let l = infer::list(&text); if l.len() > 1 { words = l; } }
         for w in words {
-            let hits = look(tx, c, to, &w, &boards).await?;
+            let mut hits = look(tx, c, to, &w, &boards).await?;
+            // What an item waits for is on its own board unless said otherwise.
+            if hits.len() > 1 && c.ty == T::Dependency { let here: Vec<Uuid> = sqlx::query_scalar("select i.id from items i join columns c on c.board_id = i.board_id where c.id = $1 and i.id = any($2)").bind(c.id).bind(hits.iter().map(|h| h.0).collect::<Vec<_>>()).fetch_all(&mut *tx.c).await?; if !here.is_empty() { hits.retain(|h| here.contains(&h.0)); } }
             match &hits[..] {
                 [(i, kind)] => out.push(if c.ty == T::People { json!({"id": i, "kind": if kind == "team" { "team" } else { "user" }}) } else { json!(i) }),
                 [] => return Err(named(format!("nothing here is called “{}”. Send {}", short(&w), means(to)))),

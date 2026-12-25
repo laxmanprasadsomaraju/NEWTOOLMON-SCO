@@ -4,7 +4,7 @@ use clap::{Args, Subcommand};
 use keystead_core::tools::encode;
 use reqwest::{Method, multipart::{Form, Part}};
 use serde_json::{Value, json};
-use std::{io::IsTerminal, path::PathBuf, time::Duration};
+use std::{io::{IsTerminal, Read, Seek, SeekFrom, Write}, path::{Path, PathBuf}, time::{Duration, Instant}};
 
 #[derive(Subcommand)]
 pub enum Import {
@@ -24,6 +24,101 @@ pub enum Import {
     List, /// Progress and problems of one import
     Status { id: String }, /// Remove what an import created
     Rollback { id: String },
+    /// Files sent with `keystead import FILE`, with their progress
+    Jobs, /// One of them: its counts, its rejected rows, or something to do with it
+    Job { id: String, /// Save the rows that were rejected, with the reason beside each
+        #[arg(long, value_name = "FILE")] rejected: Option<PathBuf>, /// Remove what it created
+        #[arg(long, conflicts_with_all = ["cancel", "resume"])] undo: bool, /// Stop it
+        #[arg(long)] cancel: bool, /// Go on where it stopped; with FILE, send the rest of it first
+        #[arg(long, value_name = "FILE", num_args = 0..=1, conflicts_with = "cancel")] resume: Option<Option<PathBuf>> },
+}
+pub const EXAMPLES: &str = "Examples:\n  keystead import clients.csv --into companies\n  keystead import hours.csv --into time_entries --source oldtool --upsert\n  keystead import tasks.xlsx --board Roadmap --create-missing --rejected fix.csv\n  keystead import everything.zip --into all\n  keystead import file export.csv        the wizard's steps, with a suggested mapping";
+/// A file of any size: sent in pieces, worked through on the server, thousands of rows a second.
+#[derive(Args)]
+pub struct Load { /// CSV, NDJSON, JSON, Excel, or a zip with one file per record type
+    path: Option<PathBuf>, /// Record type, e.g. companies; `all` for a zip
+    #[arg(long, conflicts_with = "board")] into: Option<String>, /// Board name or id: rows become items
+    #[arg(long)] board: Option<String>, /// Change records that are here, add the others
+    #[arg(long)] upsert: bool, /// Only change records that are here
+    #[arg(long, conflicts_with = "upsert")] update: bool, /// System the ids in the column external_id come from; keep it the same every time
+    #[arg(long)] source: Option<String>, /// Fields that say which record a row is, e.g. email
+    #[arg(long, value_delimiter = ',')] match_on: Vec<String>, /// Which column goes where: --map "Client=company_id" or --map "Notes=skip"
+    #[arg(long, value_name = "COLUMN=FIELD")] map: Vec<String>, /// How to read 03/04/2024
+    #[arg(long, value_parser = ["dmy", "mdy"])] date_order: Option<String>, /// How to read 1.234
+    #[arg(long, value_parser = [".", ","])] decimal: Option<String>, /// Sheet of an Excel file; the first if left out
+    #[arg(long)] sheet: Option<String>, /// Boards: add groups and choices that aren't there
+    #[arg(long)] create_missing: bool, /// Ignore created_at and created_by in the file
+    #[arg(long)] no_history: bool, /// Save rejected rows here, to correct and import again
+    #[arg(long, value_name = "FILE")] rejected: Option<PathBuf>, /// Return once the file is there
+    #[arg(long)] no_wait: bool }
+
+const PIECE: usize = 8 * 1024 * 1024;
+pub fn size(n: u64) -> String { if n < 1_000_000 { format!("{} KB", n.div_ceil(1000)) } else { format!("{:.1} MB", n as f64 / 1e6) } }
+fn progress(s: &str) { if std::io::stderr().is_terminal() { eprint!("\r{s:<70}"); } }
+fn done() { if std::io::stderr().is_terminal() { eprint!("\r{:70}\r", ""); } }
+
+pub async fn load(c: &Client, o: Load, js: bool) -> Res<()> {
+    let Some(path) = &o.path else { return usage("Which file? `keystead import clients.csv --into companies`") };
+    let f = std::fs::File::open(path).map_err(|e| Fail::Usage(format!("Can't read {}: {e}", path.display())))?;
+    let mut b = json!({"name": path.file_name().map(|n| n.to_string_lossy()), "operation": if o.upsert { "upsert" } else if o.update { "update" } else { "create" }, "create_missing": o.create_missing});
+    match (&o.into, &o.board) { (_, Some(x)) => b["board_id"] = board(c, x).await?.into(), (Some(t), None) => b["target"] = t.as_str().into(), _ => return usage("Say where the rows go: --into companies, or --board \"Roadmap\". For a suggested mapping, use `keystead import file`.") }
+    for (k, v) in [("source", &o.source), ("date_order", &o.date_order), ("decimal", &o.decimal), ("sheet", &o.sheet)] { if let Some(v) = v { b[k] = v.as_str().into(); } }
+    if !o.match_on.is_empty() { b["match_on"] = json!(o.match_on); } if o.no_history { b["history"] = false.into(); }
+    if !o.map.is_empty() { let mut m = serde_json::Map::new(); for x in &o.map { let Some((k, v)) = x.rsplit_once('=') else { return usage(format!("--map is COLUMN=FIELD, not `{x}`")) }; m.insert(k.trim().into(), v.trim().into()); } b["mapping"] = m.into(); }
+    let j = c.post("/bulk/jobs", &b).await?; let id = j["id"].as_str().unwrap_or_default().to_string();
+    if let Err(e) = send(c, &id, f, 0).await { eprintln!("The file isn't all there yet. Go on with: keystead import job {id} --resume {}", path.display()); return Err(e); }
+    if let Err(e) = c.post(&format!("/bulk/jobs/{id}/run"), &json!({})).await { let _ = c.post(&format!("/bulk/jobs/{id}/cancel"), &json!({})).await; return Err(e); }
+    if o.no_wait { let v = c.get(&format!("/bulk/jobs/{id}")).await?; if js { show::json(&v) } else { show::out(&format!("On its way. Follow it with: keystead import job {id}")) } return Ok(()); }
+    follow(c, &id, o.rejected.as_deref(), js).await
+}
+/// Sends the file from `at`. A piece that didn't arrive is sent again from where the server says it is.
+async fn send(c: &Client, id: &str, mut f: std::fs::File, mut at: u64) -> Res<()> {
+    let io = |e: std::io::Error| Fail::Usage(format!("Can't read the file: {e}")); let total = f.metadata().map_err(io)?.len(); let mut lost = 0;
+    while at < total || total == 0 {
+        f.seek(SeekFrom::Start(at)).map_err(io)?; let mut b = Vec::with_capacity(PIECE.min((total - at) as usize)); (&mut f).take(PIECE as u64).read_to_end(&mut b).map_err(io)?; if b.is_empty() { break; }
+        match c.send(c.request(Method::PUT, &format!("/bulk/jobs/{id}/data?offset={at}")).header("content-type", "application/octet-stream").body(b)).await {
+            Ok(v) => { at = v["bytes"].as_u64().unwrap_or(total); lost = 0; progress(&format!("Sending… {} of {}", size(at), size(total))); }
+            Err(Fail::Network(m)) => { lost += 1; if lost > 8 { done(); return Err(Fail::Network(m)); } tokio::time::sleep(Duration::from_secs(1 << lost.min(5))).await; if let Ok(v) = c.get(&format!("/bulk/jobs/{id}")).await { at = v["bytes"].as_u64().unwrap_or(at); } }
+            Err(e) => { done(); return Err(e); }
+        }
+    }
+    done(); Ok(())
+}
+async fn follow(c: &Client, id: &str, rejected: Option<&Path>, js: bool) -> Res<()> {
+    let (mut lost, mut pause) = (0, 100);
+    let v = loop {
+        match c.get(&format!("/bulk/jobs/{id}")).await {
+            Ok(v) if !matches!(v["status"].as_str(), Some("queued" | "running" | "undoing")) => break v,
+            Ok(v) => { lost = 0; progress(&format!("{:.0} %  {} rows{}", v["progress"].as_f64().unwrap_or(0.0) * 100.0, v["rows"], v["rows_per_second"].as_u64().map(|n| format!(", {n} a second")).unwrap_or_default())); }
+            Err(Fail::Network(m)) => { lost += 1; if lost > 20 { done(); return Err(Fail::Network(format!("{m}. The import carries on; see `keystead import job {id}`."))); } }
+            Err(e) => { done(); return Err(e); }
+        }
+        tokio::time::sleep(Duration::from_millis(pause)).await; pause = (pause * 3 / 2).min(1000);
+    };
+    done(); if js { show::json(&v) } else { told(&v) }
+    if v["rejected"].as_u64().unwrap_or(0) > 0 {
+        match rejected { Some(p) => { rows(c, id, p).await?; eprintln!("Correct them there and import that file the same way."); } None if !js => {
+            let r = c.get(&format!("/bulk/jobs/{id}/rejected?limit=20")).await?; for x in r["data"].as_array().into_iter().flatten() { eprintln!("  row {}{}: {}", x["row"], x["field"].as_str().map(|f| format!(", {}", show::clean(f))).unwrap_or_default(), show::cell(&x["message"])); }
+            eprintln!("Save them all, to correct and import again: keystead import job {id} --rejected fix.csv"); } _ => {} }
+        return Err(Fail::Api("Some rows were rejected".into()));
+    }
+    if matches!(v["status"].as_str(), Some("done" | "undone")) { Ok(()) } else { Err(Fail::Api(v["message"].as_str().unwrap_or("It didn't finish").into())) }
+}
+async fn rows(c: &Client, id: &str, p: &Path) -> Res<()> {
+    let f = match p.extension().and_then(|e| e.to_str()).map(str::to_lowercase).as_deref() { Some(e @ ("xlsx" | "ndjson" | "json" | "xml")) => e.to_string(), _ => "csv".into() };
+    save(c, &format!("/bulk/jobs/{id}/rejected?format={f}"), Some(p)).await?; eprintln!("Rejected rows saved to {}", p.display()); Ok(())
+}
+fn told(v: &Value) { show::out(&format!("{} ({}): created {}, updated {}, unchanged {}, rejected {}{}.", v["name"].as_str().map(show::clean).unwrap_or_else(|| "Import".into()), show::cell(&v["status"]), v["created"], v["updated"], v["unchanged"], v["rejected"], v["rows_per_second"].as_u64().map(|n| format!(", {n} rows a second")).unwrap_or_default())); }
+
+/// Writes an answer of any length to a file, which only appears once it is whole, or to standard output.
+pub async fn save(c: &Client, path: &str, to: Option<&Path>) -> Res<u64> {
+    let mut r = c.request(Method::GET, path).timeout(Duration::from_secs(24 * 3600)).send().await.map_err(|e| crate::client::offline(&c.url, &e))?;
+    if !r.status().is_success() { return Err(c.refusal(r).await); }
+    let tmp = to.map(|p| { let mut n = p.as_os_str().to_owned(); n.push(".part"); PathBuf::from(n) }); let io = |e: std::io::Error| Fail::Usage(format!("Can't write: {e}"));
+    let mut f: Box<dyn Write> = match &tmp { Some(p) => Box::new(std::io::BufWriter::new(std::fs::File::create(p).map_err(io)?)), None => Box::new(std::io::stdout()) };
+    let (mut n, mut last) = (0u64, Instant::now());
+    let end = loop { match r.chunk().await { Ok(Some(b)) => { if let Err(e) = f.write_all(&b) { break Err(io(e)); } n += b.len() as u64; if to.is_some() && last.elapsed() > Duration::from_millis(200) { progress(&format!("Receiving… {}", size(n))); last = Instant::now(); } } Ok(None) => break f.flush().map_err(io), Err(_) => break Err(Fail::Network("The download broke off. Run it again.".into())) } };
+    drop(f); done(); if let (Some(t), Some(p)) = (&tmp, to) { match end { Ok(()) => std::fs::rename(t, p).map_err(io)?, Err(e) => { let _ = std::fs::remove_file(t); return Err(e); } } } else { end? } Ok(n)
 }
 #[derive(Args)]
 pub struct Go { /// Import into this board (name or id)
@@ -41,6 +136,18 @@ pub async fn run(c: &Client, cmd: Import, js: bool) -> Res<()> {
         Import::List => { let v = c.get("/import").await?; if js { show::json(&v) } else { show::any(&v, &["name".into(), "source".into(), "status".into(), "created_at".into(), "id".into()]) } }
         Import::Status { id } => { let v = c.get(&format!("/import/{}", encode(&id))).await?; if js { show::json(&v) } else { report(&v) } }
         Import::Rollback { id } => { let v = c.post(&format!("/import/{}/rollback", encode(&id)), &json!({})).await?; if js { show::json(&v) } else { show::out(&format!("Removed: {}. Kept because others use them: {}.", counts(&v["deleted"]), v["kept"])) } }
+        Import::Jobs => { let v = c.get("/bulk/jobs").await?; if js { show::json(&v) } else { show::any(&v, &["name".into(), "target".into(), "status".into(), "rows".into(), "rejected".into(), "created_at".into(), "id".into()]) } }
+        Import::Job { id, rejected, undo, cancel, resume } => {
+            let id = encode(&id);
+            if cancel { let v = c.post(&format!("/bulk/jobs/{id}/cancel"), &json!({})).await?; if js { show::json(&v) } else { told(&v) } return Ok(()); }
+            if undo { c.post(&format!("/bulk/jobs/{id}/undo"), &json!({})).await?; return follow(c, &id, None, js).await; }
+            if let Some(f) = resume {
+                if let Some(p) = f { let at = c.get(&format!("/bulk/jobs/{id}")).await?["bytes"].as_u64().unwrap_or(0); send(c, &id, std::fs::File::open(&p).map_err(|e| Fail::Usage(format!("Can't read {}: {e}", p.display())))?, at).await?; }
+                c.post(&format!("/bulk/jobs/{id}/run"), &json!({})).await?; return follow(c, &id, rejected.as_deref(), js).await;
+            }
+            if let Some(p) = rejected { return rows(c, &id, &p).await; }
+            let v = c.get(&format!("/bulk/jobs/{id}")).await?; if js { show::json(&v) } else { told(&v); if let Some(m) = v["message"].as_str() { eprintln!("{}", show::clean(m)); } }
+        }
         Import::Bundle { path, existing, dry_run } => {
             let mut b: Value = serde_json::from_slice(&read(&path)?).map_err(|e| Fail::Usage(format!("Not valid JSON: {e}")))?; if dry_run && b.is_object() { b["dry_run"] = true.into(); }
             if let Some(e) = existing.filter(|_| b.is_object()) { b["existing"] = e.into(); }

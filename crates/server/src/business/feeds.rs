@@ -17,8 +17,14 @@ const SHOWN: &str = "jsonb_build_object('id', s.id, 'provider', s.provider, 'nam
 
 async fn list(ctx: Ctx) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?; tx.who.need(Module::Time, Access::Read)?;
-    let v: Vec<Value> = sqlx::query_scalar(&format!("select {SHOWN} from calendar_sources s where user_id = cur_user() and deleted_at is null order by created_at, id")).fetch_all(&mut *tx.c).await?;
+    let rows: Vec<(Value, Option<String>)> = sqlx::query_as(&format!("select {SHOWN}, s.address from calendar_sources s where user_id = cur_user() and deleted_at is null order by created_at, id")).fetch_all(&mut *tx.c).await?;
+    let v: Vec<Value> = rows.into_iter().map(|(mut v, a)| { let of = a.and_then(|a| sealed::open(&ctx.app, &a).ok()).and_then(|a| owner(&a)); v["account"] = of.map(Value::from).unwrap_or_else(|| Some(v["emails"][0].clone()).filter(Value::is_string).unwrap_or_else(|| v["host"].clone())); v }).collect();
     Ok(Json(json!({"data": v})))
+}
+/// Whose account a calendar belongs to, when its address names one. Nothing else of the address is ever shown.
+fn owner(address: &str) -> Option<String> {
+    let u = url::Url::parse(address).ok()?; let parts: Vec<String> = u.path_segments()?.map(|s| url::form_urlencoded::parse(format!("x={}", s.replace('+', "%2B")).as_bytes()).next().map(|p| p.1.into_owned()).unwrap_or_default()).collect();
+    parts.into_iter().find(|s| crate::auth::valid_email(s) && !s.contains("group.")).map(|s| s.to_lowercase())
 }
 async fn shown(tx: &mut Tx, id: Uuid) -> Result<Value> { sqlx::query_scalar(&format!("select {SHOWN} from calendar_sources s where id = $1 and user_id = cur_user() and deleted_at is null")).bind(id).fetch_optional(&mut *tx.c).await?.ok_or_else(|| not_found("Calendar")) }
 

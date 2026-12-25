@@ -235,3 +235,17 @@ async fn people_from_outside_stay_outside() {
     t.post("/r/timesheet_reminders", json!({"name": "Weekly", "recipients": [], "settings": {"at": "00:00", "after_days": 1, "times": 2, "repeat_days": 1, "periods_back": 1, "email": false}})).await; reminders::run_due(&t.app).await.unwrap();
     let n: i64 = { let mut x = t.system().await; sqlx::query_scalar(&count).fetch_one(&mut *x.c).await.unwrap() }; assert_eq!(n, 0);
 }
+
+#[tokio::test]
+async fn finding_things_and_seeing_who_is_away() {
+    let t = boot().await; let (m, k) = (t.member("mia", "member", &[]).await, t.member("kai", "member", &[]).await); let mon = monday(&t).await; let (url, _) = calendar(&cal(&[event("a", "Harvest review", at(mon, 9, 0), 60, "")])).await;
+    let s = m.post("/calendar/sources", json!({"address": format!("{url}/cal.ics"), "emails": ["Mia@studio.example"]})).await; m.post("/r/time_entries", json!({"date": mon, "minutes": 30, "note": "50% harvest notes"})).await;
+    assert_eq!(rows(&m.get("/calendar/sources").await)[0]["account"], "mia@studio.example"); assert!(s["id"].is_string());
+    let found = |v: Value| rows(&v).iter().map(|h| h["title"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    let mut f = found(m.get("/calendar/search?q=harvest").await); f.sort(); assert_eq!(f, ["50% harvest notes", "Harvest review"]); assert_eq!(found(m.get("/calendar/search?q=0%25").await), ["50% harvest notes"]); assert!(found(m.get("/calendar/search?q=h").await).is_empty());
+    assert!(found(k.get("/calendar/search?q=harvest").await).is_empty(), "only your own"); let g = t.member("gil", "guest", &[]).await; g.fails(Method::GET, "/calendar/search?q=harvest", Value::Null, 403).await;
+    // When a colleague is away: their name and the days, never why. Only what is agreed, and only when asked for.
+    t.sql(&format!("insert into time_off (user_id, start_date, end_date, status, kind, note) values ('{0}', '{mon}', '{mon}', 'approved', 'sick', 'flu'), ('{1}', '{mon}', '{mon}', 'requested', 'vacation', null)", k.user, t.user)).await;
+    let path = format!("/calendar?from={mon}&to={mon}"); let away = |v: &Value| v["blocks"].as_array().unwrap().iter().filter(|b| b["kind"] == "away").cloned().collect::<Vec<_>>();
+    assert!(away(&m.get(&path).await).is_empty()); let v = m.get(&format!("{path}&team_time_off=true")).await; let a = away(&v); assert_eq!(a.len(), 1); assert_eq!(a[0]["title"], "kai"); assert!(!v.to_string().contains("flu") && !v.to_string().to_lowercase().contains("sick"));
+}

@@ -8,16 +8,20 @@ import { dragSpan } from '@/lib/planner'
 
 /** What a change to anybody's time can touch. */
 export const TOUCHED = ['calendar', 'time_entries', 'timesheets', 'activities', 'bookings', 'planner', 'time_off', 'time_blocks', 'reports', 'projects', 'suggestions', 'my-tasks']
-export const useCalendar = (p: { from: string; to: string; user_ids?: string; team_id?: string; layers?: string }, enabled = true) => useQuery({ queryKey: ['calendar', p], enabled, placeholderData: keepPreviousData, refetchInterval: 120_000, queryFn: () => api.get<Calendar>(`/calendar${qs(p)}`) })
+export const useCalendar = (p: { from: string; to: string; user_ids?: string; team_id?: string; layers?: string; team_time_off?: boolean }, enabled = true) => useQuery({ queryKey: ['calendar', p], enabled, placeholderData: keepPreviousData, refetchInterval: 120_000, queryFn: () => api.get<Calendar>(`/calendar${qs(p)}`) })
 export const useSuggestions = (from: string, to: string, enabled = true) => useQuery({ queryKey: ['suggestions', from, to], enabled, queryFn: () => api.get<{ data: Suggestion[] }>(`/time/suggestions${qs({ from, to })}`).then((r) => r.data) })
 /** An open task of mine; `planned_*` is time ahead. */
 export type Task = { id: string; key: string; name: string; board_name: string; url: string; due: string | null; overdue: boolean; can_set_due: boolean; planned_date: string | null; planned_start: string | null; planned_minutes: number }
 export const useTasks = (enabled = true) => useQuery({ queryKey: ['my-tasks'], enabled, queryFn: () => api.get<{ data: Task[]; unplanned: number }>('/time/tasks') })
-export type Prefs = { /** Whether my open tasks stand beside the calendar. */ tasks?: boolean; off: string[]; zone2?: string | null }
+export type Prefs = { /** Whether my open tasks stand beside the calendar. */ tasks?: boolean; /** Connected calendars that are hidden for now. */ hidden?: string[]; /** Show when colleagues are away. */ away?: boolean; off: string[]; zone2?: string | null }
 export function usePrefs(): [Prefs, (p: Partial<Prefs>) => void] {
   const saved = (useMe().data?.user.settings?.calendar ?? {}) as Partial<Prefs>; const [now, setNow] = useState<Partial<Prefs>>({}); const save = useAction((v: Prefs) => api.patch('/auth/me', { settings: { calendar: v } }), ['me'], true); const v: Prefs = { off: [], ...saved, ...now }
   return [v, (p) => { const next = { ...v, ...p }; setNow(next); save.mutate(next) }]
 }
+export type Source = { id: string; name: string; color: string; account: string | null; last_error: string | null; enabled: boolean }
+export const useSources = () => useQuery({ queryKey: ['calendar_sources'], queryFn: () => api.get<{ data: Source[] }>('/calendar/sources').then((r) => r.data) })
+export type Hit = { id: string; kind: string; title: string; start: string | null; date: string; color: string | null; with: string | null }
+export const useSearch = (q: string) => useQuery({ queryKey: ['calendar', 'search', q], enabled: q.length > 1, placeholderData: keepPreviousData, queryFn: () => api.get<{ data: Hit[] }>(`/calendar/search${qs({ q })}`).then((r) => r.data) })
 /** The time, to the minute. */
 export function useNow() { const [now, set] = useState(() => new Date()); useEffect(() => { const i = setInterval(() => set(new Date()), 30_000); return () => clearInterval(i) }, []); return now }
 

@@ -10,10 +10,10 @@ use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
-pub fn routes() -> Router<App> { Router::new().route("/calendar", get(calendar_h)) }
+pub fn routes() -> Router<App> { Router::new().route("/calendar", get(calendar_h)).route("/calendar/search", get(search_h)) }
 
 pub const LAYERS: &[&str] = &["meetings", "events", "bookings", "tasks", "time", "time_off", "holidays", "blocks", "deadlines", "suggestions"];
-#[derive(Deserialize)] struct Q { from: Option<NaiveDate>, to: Option<NaiveDate>, /** Ids with commas between them; your own when empty. */ user_ids: Option<String>, team_id: Option<Uuid>, /** Which kinds, with commas between them; all when empty. */ layers: Option<String> }
+#[derive(Deserialize)] struct Q { from: Option<NaiveDate>, to: Option<NaiveDate>, /** Ids with commas between them; your own when empty. */ user_ids: Option<String>, team_id: Option<Uuid>, /** Which kinds, with commas between them; all when empty. */ layers: Option<String>, /** When colleagues are away, in your own days. */ #[serde(default)] team_time_off: bool }
 
 async fn calendar_h(ctx: Ctx, Query(q): Query<Q>) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?; tx.who.need(Module::Time, Access::Read)?; let me = ctx.user;
@@ -37,6 +37,9 @@ async fn calendar_h(ctx: Ctx, Query(q): Query<Q>) -> Result<Json<Value>> {
     }
     if on("time_off") {
         let v: Vec<Value> = sqlx::query_scalar("select jsonb_build_object('id', 'time_off:' || t.id, 'row_id', t.id, 'kind', 'time_off', 'user_id', t.user_id, 'title', case when $4 or t.user_id = cur_user() then case t.kind when 'vacation' then 'Holiday leave' when 'sick' then 'Sick' else 'Time off' end else 'Away' end, 'all_day', true, 'start_date', t.start_date, 'end_date', t.end_date, 'half_day', t.half_day, 'status', t.status, 'tentative', t.status = 'requested', 'note', case when $4 or t.user_id = cur_user() then t.note end) from time_off t where t.user_id = any($1) and t.deleted_at is null and t.status <> 'rejected' and t.start_date <= $3 and t.end_date >= $2 order by t.start_date").bind(&users).bind(from).bind(to).bind(tx.who.manages()).fetch_all(&mut *tx.c).await?; blocks.extend(v);
+    }
+    if q.team_time_off {
+        let v: Vec<Value> = sqlx::query_scalar("select jsonb_build_object('id', 'away:' || t.id, 'row_id', t.id, 'kind', 'away', 'user_id', cur_user(), 'person_id', t.user_id, 'title', u.name, 'all_day', true, 'start_date', t.start_date, 'end_date', t.end_date, 'half_day', t.half_day) from time_off t join users u on u.id = t.user_id join memberships m on m.org_id = cur_org() and m.user_id = t.user_id and m.active and m.role <> 'guest' where t.user_id <> cur_user() and t.deleted_at is null and t.status = 'approved' and t.start_date <= $2 and t.end_date >= $1 order by t.start_date, u.name limit 500").bind(from).bind(to).fetch_all(&mut *tx.c).await?; blocks.extend(v);
     }
     if on("holidays") {
         let v: Vec<Value> = sqlx::query_scalar("select jsonb_build_object('id', 'holiday:' || h.id, 'row_id', h.id, 'kind', 'holiday', 'title', h.name, 'all_day', true, 'start_date', h.date, 'end_date', h.date, 'half_day', h.half_day, 'calendar', c.name, 'user_ids', u.ids) from holidays h left join holiday_calendars c on c.id = h.calendar_id
@@ -68,6 +71,19 @@ async fn calendar_h(ctx: Ctx, Query(q): Query<Q>) -> Result<Json<Value>> {
     let days: Vec<Value> = sqlx::query_scalar("select jsonb_build_object('user_id', d.user_id, 'date', d.day, 'contract', d.contract, 'expected', d.capacity, 'holiday', d.holiday_name, 'off', d.off > 0, 'day_start', coalesce((select s.day_start from work_schedules s where s.user_id = d.user_id and s.starts_on <= d.day and s.deleted_at is null order by s.starts_on desc limit 1), '09:00')) || case when $4 or d.user_id = cur_user() then jsonb_build_object('minutes', coalesce((select sum(minutes) from time_entries t where t.user_id = d.user_id and t.date = d.day and t.deleted_at is null and t.status <> 'planned'), 0)) else '{}' end from people_days($2, $3) d where d.user_id = any($1) order by d.user_id, d.day").bind(&users).bind(from).bind(to).bind(tx.who.manages() || tx.who.can(Module::Finance, Access::Read)).fetch_all(&mut *tx.c).await?;
     let people: Vec<Value> = people.into_iter().map(|(id, name, color, avatar, zone)| json!({"id": id, "name": name, "color": color, "avatar_url": avatar, "timezone": zone})).collect();
     Ok(Json(json!({"from": from, "to": to, "timezone": tz.name(), "people": people, "days": days, "blocks": blocks})))
+}
+
+#[derive(Deserialize)] struct Find { #[serde(default)] q: String }
+/// Your own meetings, connected events, planned and logged time with these words, a year either way, the nearest first.
+async fn search_h(ctx: Ctx, Query(q): Query<Find>) -> Result<Json<Value>> {
+    let mut tx = ctx.tx().await?; tx.who.need(Module::Time, Access::Read)?; let text = q.q.trim(); if text.chars().count() < 2 { return Ok(Json(json!({"data": []}))); }
+    let like = crate::boards::query::like(text);
+    let v: Vec<Value> = sqlx::query_scalar("select jsonb_build_object('id', id, 'kind', kind, 'title', title, 'start', at, 'date', day, 'color', color, 'with', extra) from (
+          select 'activity:' || a.id as id, case when a.kind = 'task' then 'task' else 'meeting' end as kind, a.subject as title, a.starts_at as at, person_date(cur_user(), a.starts_at) as day, null as color, (select name from companies where id = a.company_id) as extra from activities a where a.deleted_at is null and a.kind in ('call','meeting','task') and a.starts_at is not null and (a.owner_id = cur_user() or cur_user() = any(a.attendee_ids))
+          union all select 'event:' || e.id, 'event', e.title, e.starts_at, coalesce(e.start_date, person_date(cur_user(), e.starts_at)), s.color, s.name from calendar_events e join calendar_sources s on s.id = e.source_id and s.enabled and s.deleted_at is null where e.user_id = cur_user()
+          union all select 'time:' || t.id, case when t.status = 'planned' then 'planned' else 'time' end, coalesce(nullif(t.note, ''), case when board_access(i.board_id) <> 'none' then i.name end, p.name, 'Time'), t.started_at, t.date, p.color, p.name from time_entries t left join projects p on p.id = t.project_id left join items i on i.id = t.item_id where t.user_id = cur_user() and t.deleted_at is null) x
+        where (title ilike $1 or extra ilike $1) and day between current_date - 366 and current_date + 366 order by abs(day - current_date), at limit 30").bind(like).fetch_all(&mut *tx.c).await?;
+    Ok(Json(json!({"data": v})))
 }
 
 async fn meetings(tx: &mut Tx, me: Uuid, users: &[Uuid], a: DateTime<Utc>, z: DateTime<Utc>, out: &mut Vec<Value>) -> Result<()> {

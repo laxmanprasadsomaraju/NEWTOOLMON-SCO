@@ -35,3 +35,10 @@ do $$ declare t text; begin
   foreach t in array array['companies', 'contacts', 'deals', 'projects', 'time_entries', 'documents', 'expenses', 'products'] loop execute format('create index on %I (org_id, updated_at, id)', t); end loop;
   create index on items (board_id, updated_at, id);
 end $$;
+-- The next place in a group, and records by the name someone writes.
+create index on items (board_id, group_id, position) where parent_id is null;
+do $$ declare t text; begin
+  foreach t in array array['companies', 'contacts', 'deals', 'projects', 'products', 'items'] loop execute format('create index on %I using hash (name)', t); end loop;
+  create index on contacts using hash (email); create index on companies using hash (email);
+  create index on external_ids (org_id, external_id);
+end $$;

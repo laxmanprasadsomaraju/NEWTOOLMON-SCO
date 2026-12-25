@@ -114,7 +114,7 @@ pub async fn link(tx: &mut Tx, to: &str, v: &Value, k: &str, beside: Option<(&Re
     };
     let key = || format!("link:{to}:{}:{text}", ext.as_deref().unwrap_or_default());
     if let Some(id) = memo::get::<Uuid>(key) { return Ok(Some(id.to_string().into())); }
-    let mut hits = find(tx, to, &text, ext.as_deref()).await?; if let [(id, _)] = hits[..] { memo::put(key, id); }
+    let mut hits = find(tx, to, &text, ext.as_deref(), &[]).await?; if let [(id, _)] = hits[..] { memo::put(key, id); }
     // Several of that name: the one belonging to what is next to it, such as the stage of the pipeline sent along.
     if hits.len() > 1 && let (Some((r, body)), Some(t)) = (beside, registry::get(to)) {
         for f in t.fields.iter().filter(|f| matches!(f.kind, Kind::Ref(_)) && r.field(f.name).is_some()) {
@@ -135,7 +135,7 @@ pub fn means(to: &str) -> &'static str {
 }
 
 /// Everything the caller can see that goes by this name, number, address or outside id. At most six.
-pub async fn find(tx: &mut Tx, to: &str, s: &str, source: Option<&str>) -> Result<Vec<(Uuid, String)>> {
+pub async fn find(tx: &mut Tx, to: &str, s: &str, source: Option<&str>, boards: &[Uuid]) -> Result<Vec<(Uuid, String)>> {
     let s = s.trim();
     if to == "users" {
         if s.eq_ignore_ascii_case("me") && let Some(u) = tx.who.user { return Ok(vec![(u, "you".into())]); }
@@ -143,22 +143,27 @@ pub async fn find(tx: &mut Tx, to: &str, s: &str, source: Option<&str>) -> Resul
     }
     let Some(title) = registry::title_of(to).filter(|_| to != "files") else { return Ok(vec![]) };
     let types: Vec<&str> = registry::get(to).map(|r| vec![r.singular, r.key]).unwrap_or_else(|| vec![to.trim_end_matches('s'), to]);
-    let mut q = QueryBuilder::new(format!("select t.id, coalesce(t.{title}::text, '') from {to} t where t.deleted_at is null and ("));
-    if source.is_none() {
-        q.push(format!("lower(t.{title}::text) = lower(")).push_bind(s.to_string()).push(")");
-        if let Some(r) = registry::get(to) { for f in ["number", "email", "code"] { if r.field(f).is_some_and(|x| x.kind == Kind::Text) { q.push(format!(" or lower(t.{f}) = lower(")).push_bind(s.to_string()).push(")"); } } }
-        if to == "items" && let Some((p, n)) = s.rsplit_once('-') && let Ok(n) = n.parse::<i64>() { q.push(" or t.seq = ").push_bind(n).push(" and t.board_id in (select id from boards where lower(key_prefix) = lower(").push_bind(p.to_string()).push("))"); }
-        q.push(" or ");
+    // Written exactly the same wins over the same but for capitals. It is also what an index can answer: row security
+    // keeps the database from using one on lower(…).
+    for exact in [true, false] {
+        let mut q = QueryBuilder::new(format!("select t.id, coalesce(t.{title}::text, '') from {to} t where t.deleted_at is null and t.id in ("));
+        if source.is_none() {
+            let one = |q: &mut QueryBuilder<'_, sqlx::Postgres>, f: &str| { if exact { q.push(format!("select x.id from {to} x where x.{f} = ")).push_bind(s.to_string()); } else { q.push(format!("select x.id from {to} x where lower(x.{f}::text) = lower(")).push_bind(s.to_string()).push(")"); } q.push(" union all "); };
+            one(&mut q, title);
+            if let Some(r) = registry::get(to) { for f in ["number", "email", "code"] { if f != title && r.field(f).is_some_and(|x| x.kind == Kind::Text) { one(&mut q, f); } } }
+            if exact && to == "items" && let Some((p, n)) = s.rsplit_once('-') && let Ok(n) = n.parse::<i64>() { q.push("select x.id from boards b join items x on x.board_id = b.id where x.seq = ").push_bind(n).push(" and lower(b.key_prefix) = lower(").push_bind(p.to_string()).push(") union all "); }
+        }
+        q.push("select object_id from external_ids where external_id = ").push_bind(s.to_string()).push(" and object_type = any(").push_bind(types.iter().map(|t| t.to_string()).collect::<Vec<_>>()).push(")");
+        if let Some(src) = source { q.push(" and source = ").push_bind(src.to_string()); }
+        q.push(")"); if to == "items" && !boards.is_empty() { q.push(" and t.board_id = any(").push_bind(boards.to_vec()).push(")"); }
+        match to {
+            "items" => { q.push(format!(" and {}", crate::boards::model::sees(tx, "t.board_id"))); } "boards" => { q.push(format!(" and {}", crate::boards::model::sees(tx, "t.id"))); }
+            _ => { let Some(r) = registry::get(to) else { return Ok(vec![]) }; if crud::may_read(&tx.who, r).is_err() { return Ok(vec![]); } crud::push_visible(&mut q, tx, r); }
+        }
+        q.push(" order by t.created_at limit 6"); let hits: Vec<(Uuid, String)> = q.build_query_as().fetch_all(&mut *tx.c).await?;
+        if !hits.is_empty() || !exact || source.is_some() { return Ok(hits); }
     }
-    q.push("t.id in (select object_id from external_ids where external_id = ").push_bind(s.to_string()).push(" and object_type = any(").push_bind(types.iter().map(|t| t.to_string()).collect::<Vec<_>>()).push(")");
-    if let Some(src) = source { q.push(" and source = ").push_bind(src.to_string()); }
-    q.push("))");
-    match to {
-        "items" => { q.push(format!(" and {}", crate::boards::model::sees(tx, "t.board_id"))); } "boards" => { q.push(format!(" and {}", crate::boards::model::sees(tx, "t.id"))); }
-        _ => { let Some(r) = registry::get(to) else { return Ok(vec![]) }; if crud::may_read(&tx.who, r).is_err() { return Ok(vec![]); } crud::push_visible(&mut q, tx, r); }
-    }
-    q.push(" order by t.created_at limit 6");
-    Ok(q.build_query_as().fetch_all(&mut *tx.c).await?)
+    Ok(vec![])
 }
 
 /// A custom field's value.
@@ -197,7 +202,7 @@ pub async fn item(tx: &mut Tx, b: &Board, body: &mut Map<String, Value>) -> Resu
             m.insert(if cols.iter().any(|c| c.key == name) { name } else { name.strip_prefix("Subitem: ").unwrap_or(&name).to_string() }, v); continue;
         }
         // In JSON, extra keys have always been passed over. A file says what it means to import, so a column nobody knows is a mistake.
-        if h.flat && !SHOWN.contains(&n.as_str()) { return field(&k, format!("This board has no column “{}”. It has {}", short(&k), b.cols.iter().filter(|c| c.visible).map(|c| c.name.as_str()).collect::<Vec<_>>().join(", "))); }
+        if h.flat && !SHOWN.contains(&n.as_str()) { return field(&k, format!("This board has no column “{}”. It has {}", short(&k), b.seen(false).map(|c| c.name.as_str()).collect::<Vec<_>>().join(", "))); }
     }
     if let Some(g) = body.get("group_id").and_then(Value::as_str).filter(|g| Uuid::parse_str(g).is_err()).map(str::to_string) {
         if g.trim().is_empty() { body.remove("group_id"); } else {
@@ -207,18 +212,12 @@ pub async fn item(tx: &mut Tx, b: &Board, body: &mut Map<String, Value>) -> Resu
     }
     if let Some(p) = body.get("parent_id").and_then(Value::as_str).filter(|g| Uuid::parse_str(g).is_err()).map(str::to_string) {
         if p.trim().is_empty() { body.remove("parent_id"); } else {
-            let hits = find(tx, "items", &p, None).await?; let hits = on(tx, hits, &[b.id]).await?;
+            let hits = find(tx, "items", &p, None, &[b.id]).await?;
             match &hits[..] { [(i, _)] => { body.insert("parent_id".into(), json!(i)); } [] => return field("parent_id", format!("This board has no item “{}”", short(&p))), _ => return field("parent_id", format!("Several items are called “{}”. Send the id or the key", short(&p))) }
         }
     }
     if let Some(p) = body.get("position").and_then(Value::as_str).map(str::to_string) { body.insert("position".into(), decimal(at("position", infer::sure_number(&p, h.reading))?)); }
     Ok(())
-}
-/// Those of the items found that are on one of these boards.
-async fn on(tx: &mut Tx, hits: Vec<(Uuid, String)>, boards: &[Uuid]) -> Result<Vec<(Uuid, String)>> {
-    if hits.is_empty() || boards.is_empty() { return Ok(hits); }
-    let here: Vec<Uuid> = sqlx::query_scalar("select id from items where id = any($1) and board_id = any($2)").bind(hits.iter().map(|h| h.0).collect::<Vec<_>>()).bind(boards).fetch_all(&mut *tx.c).await?;
-    Ok(hits.into_iter().filter(|h| here.contains(&h.0)).collect())
 }
 
 /// A cell value for every type that needs no look-up. `None` when it is fine as it is.
@@ -254,9 +253,7 @@ pub async fn cell(tx: &mut Tx, c: &Column, v: &Value) -> Result<Option<Value>> {
         let mut words = vec![text.clone()];
         if look(tx, c, to, &text, &boards).await?.is_empty() { let l = infer::list(&text); if l.len() > 1 { words = l; } }
         for w in words {
-            let mut hits = look(tx, c, to, &w, &boards).await?;
-            // What an item waits for is on its own board unless said otherwise.
-            if hits.len() > 1 && c.ty == T::Dependency { let here: Vec<Uuid> = sqlx::query_scalar("select i.id from items i join columns c on c.board_id = i.board_id where c.id = $1 and i.id = any($2)").bind(c.id).bind(hits.iter().map(|h| h.0).collect::<Vec<_>>()).fetch_all(&mut *tx.c).await?; if !here.is_empty() { hits.retain(|h| here.contains(&h.0)); } }
+            let hits = look(tx, c, to, &w, &boards).await?;
             match &hits[..] {
                 [(i, kind)] => out.push(if c.ty == T::People { json!({"id": i, "kind": if kind == "team" { "team" } else { "user" }}) } else { json!(i) }),
                 [] => return Err(named(format!("nothing here is called “{}”. Send {}", short(&w), means(to)))),
@@ -267,9 +264,14 @@ pub async fn cell(tx: &mut Tx, c: &Column, v: &Value) -> Result<Option<Value>> {
     Ok(Some(out.into()))
 }
 async fn look(tx: &mut Tx, c: &Column, to: &str, w: &str, boards: &[Uuid]) -> Result<Vec<(Uuid, String)>> {
-    let hits = find(tx, to, w, None).await?;
+    // What an item waits for is on its own board unless said otherwise.
+    if c.ty == T::Dependency {
+        let own: Uuid = memo::once(|| format!("board-of:{}", c.id), async { Ok(sqlx::query_scalar("select board_id from columns where id = $1").bind(c.id).fetch_one(&mut *tx.c).await?) }).await?;
+        let hits = find(tx, to, w, None, &[own]).await?; if !hits.is_empty() { return Ok(hits); }
+    }
+    let hits = find(tx, to, w, None, boards).await?;
     if c.ty == T::People && hits.is_empty() { return Ok(sqlx::query_as("select id, 'team' from teams where deleted_at is null and lower(name) = lower($1) limit 6").bind(w.trim()).fetch_all(&mut *tx.c).await?); }
-    on(tx, hits, boards).await
+    Ok(hits)
 }
 /// Headings and labels alike as one comparable word, for matching files to fields.
 pub fn same(a: &str, b: &str) -> bool { norm(a) == norm(b) || slug(a) == slug(b) }

@@ -142,7 +142,11 @@ async fn known(tx: &mut Tx, job: &Job, to: &mut To, m: &Match, rows: Vec<New>, t
     let exts: Vec<String> = rows.iter().filter_map(|r| r.ext.clone()).collect();
     let mut at: HashMap<String, Uuid> = HashMap::new();
     let (table, kind) = match to { To::Records(r) => (r.key, r.singular), To::Items(_) => ("items", "item") };
-    if !exts.is_empty() { at.extend(sqlx::query_as::<_, (String, Uuid)>(&format!("select e.external_id, e.object_id from external_ids e join {table} t on t.id = e.object_id and t.deleted_at is null where e.source = $1 and e.external_type = $2 and e.external_id = any($3)")).bind(&m.source).bind(kind).bind(&exts).fetch_all(&mut *tx.c).await?); }
+    if !exts.is_empty() {
+        at.extend(sqlx::query_as::<_, (String, Uuid)>("select external_id, object_id from external_ids where source = $1 and external_type = $2 and external_id = any($3)").bind(&m.source).bind(kind).bind(&exts).fetch_all(&mut *tx.c).await?);
+        // Asked separately: in one query the planner reads both tables whole.
+        if !at.is_empty() { let live: HashSet<Uuid> = sqlx::query_scalar(&format!("select id from {table} where id = any($1) and deleted_at is null")).bind(at.values().copied().collect::<Vec<_>>()).fetch_all(&mut *tx.c).await?.into_iter().collect(); at.retain(|_, i| live.contains(i)); }
+    }
     let like = if m.on.is_empty() { None } else { Some(to.alike(tx, &m.on, &rows.iter().map(|r| &r.body).collect::<Vec<_>>()).await?) };
     let mut fresh = vec![]; let mut pairs: Vec<(New, Uuid)> = vec![]; let mut keys: HashSet<String> = HashSet::new();
     for (i, mut r) in rows.into_iter().enumerate() {

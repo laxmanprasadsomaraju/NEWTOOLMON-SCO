@@ -198,7 +198,8 @@ async fn unblocked(tx: &mut Tx, id: Uuid, board: Uuid, cols: &[Column]) -> Resul
 
 /// Tells people that something became theirs, and keeps those involved subscribed.
 async fn assigned(tx: &mut Tx, ev: &Event, item: Option<&Value>) -> Result<()> {
-    if !matches!(ev.verb.as_str(), "created" | "updated") { return Ok(()); }
+    // A handover tells the new person once, itself.
+    if !matches!(ev.verb.as_str(), "created" | "updated") || ev.source == "handover" { return Ok(()); }
     if ev.object_type == "project_member" { return joined(tx, ev).await; }
     let mut refs = vec![];
     if item.is_some() && let Some(b) = ev.board_id {

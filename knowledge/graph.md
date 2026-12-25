@@ -16,6 +16,7 @@ graph LR
   column_types["Column types & values"]
   formulas["Formula engine"]
   boards["Boards, groups, columns, views & templates"]
+  outside-people["People from outside on a board, and asking for access"]
   items["Items, subitems, links & bulk edits"]
   schedule["Timelines, dependencies & baselines"]
   agile["Sprints & flow reports"]
@@ -64,6 +65,7 @@ graph LR
   client-portal["Client portal: one view for people outside"]
   guides["Setup status, page guides and use cases"]
   ui-map["Permanent ids for every control, and a map to search"]
+  handover["Handing over someone's open work"]
   organisation["Organisation, members, teams, audit & export"]
   calendar-feed["Personal calendar address"]
   rate-limits["Rate limits & client address"]
@@ -175,6 +177,9 @@ graph LR
   boards --> registry
   boards --> column_types
   boards --> formulas
+  outside-people --> boards
+  outside-people --> items
+  outside-people --> organisation
   items --> boards
   items --> column_types
   items --> formulas
@@ -296,6 +301,9 @@ graph LR
   guides --> account
   guides --> ui-map
   ui-map --> account
+  handover --> organisation
+  handover --> registry
+  handover --> items
   organisation --> account
   organisation --> tenancy
   organisation --> events
@@ -548,8 +556,9 @@ graph LR
 | **Everything about one record** (`context`) | ontology, agreements | ui-everything | `crates/server/src/agreements/context.rs` |
 | **Column types & values** (`column_types`) | filters | formulas, boards, items, schedule, forms, own-objects, data-model, lookups | `crates/core/src/columns.rs`<br>`crates/core/src/value.rs`<br>`crates/core/src/matching.rs` |
 | **Formula engine** (`formulas`) | column_types | boards, items | `crates/core/src/formula.rs` |
-| **Boards, groups, columns, views & templates** (`boards`) | tenancy, events, registry, column_types, formulas | items, schedule, agile, files, forms, search, own-objects, lookups, demo, client-portal, import | `crates/server/src/boards/mod.rs`<br>`crates/server/src/boards/model.rs`<br>`crates/server/src/boards/board.rs`<br>`crates/server/src/boards/groups.rs`<br>`crates/server/src/boards/column.rs`<br>`crates/server/src/boards/views.rs`<br>`crates/server/src/boards/templates.rs` |
-| **Items, subitems, links & bulk edits** (`items`) | boards, column_types, formulas, events, filters, schedule | agile, board_export, files, forms, search | `crates/server/src/boards/items.rs`<br>`crates/server/src/boards/compute.rs`<br>`crates/server/src/boards/query.rs`<br>`crates/server/src/boards/links.rs`<br>`crates/server/src/boards/transfer.rs` |
+| **Boards, groups, columns, views & templates** (`boards`) | tenancy, events, registry, column_types, formulas | outside-people, items, schedule, agile, files, forms, search, own-objects, lookups, demo, client-portal, import | `crates/server/src/boards/mod.rs`<br>`crates/server/src/boards/model.rs`<br>`crates/server/src/boards/board.rs`<br>`crates/server/src/boards/groups.rs`<br>`crates/server/src/boards/column.rs`<br>`crates/server/src/boards/views.rs`<br>`crates/server/src/boards/templates.rs` |
+| **People from outside on a board, and asking for access** (`outside-people`) | boards, items, organisation | — | `crates/server/src/boards/outside.rs`<br>`crates/server/migrations/0028_outside_people.sql` |
+| **Items, subitems, links & bulk edits** (`items`) | boards, column_types, formulas, events, filters, schedule | outside-people, agile, board_export, files, forms, search, handover | `crates/server/src/boards/items.rs`<br>`crates/server/src/boards/compute.rs`<br>`crates/server/src/boards/query.rs`<br>`crates/server/src/boards/links.rs`<br>`crates/server/src/boards/transfer.rs` |
 | **Timelines, dependencies & baselines** (`schedule`) | boards, column_types | items | `crates/core/src/schedule.rs`<br>`crates/server/src/boards/schedule.rs` |
 | **Sprints & flow reports** (`agile`) | items, boards, events, registry | — | `crates/server/src/boards/agile.rs` |
 | **Board export** (`board_export`) | items, files | — | `crates/server/src/boards/export.rs` |
@@ -582,7 +591,7 @@ graph LR
 | **Object graph** (`object-graph`) | ontology | ui-ontology | `crates/server/src/insight/graph.rs` |
 | **Finding, merging and unmerging duplicates** (`duplicates`) | registry, tenancy, events, crm | ui-duplicates, import | `crates/core/src/dedupe.rs`<br>`crates/server/src/duplicates`<br>`crates/server/migrations/0016_duplicates.sql` |
 | **Duplicates screen and the warning on create** (`ui-duplicates`) | duplicates, ui-kit-platform | — | `apps/web/src/components/duplicates`<br>`apps/web/src/lib/duplicates.ts`<br>`apps/web/src/app/(app)/(main)/duplicates` |
-| **Resource registry & generic CRUD** (`registry`) | tenancy, events, filters | agreements, boards, agile, files, search, crm, projects, people, saved-reports, query, ontology, lookups, duplicates, dashboards, goals, personal, visibility, docs, custom-fields, openapi, automations, workflows, recurring-items, import, agent-tools, cli, ui-board-core, ui-board-index, ui-business-kit, ui-kit-platform, ui-browse | `crates/core/src/registry.rs`<br>`crates/server/src/crud.rs`<br>`crates/server/src/hooks.rs` |
+| **Resource registry & generic CRUD** (`registry`) | tenancy, events, filters | agreements, boards, agile, files, search, crm, projects, people, saved-reports, query, ontology, lookups, duplicates, dashboards, goals, personal, handover, visibility, docs, custom-fields, openapi, automations, workflows, recurring-items, import, agent-tools, cli, ui-board-core, ui-board-index, ui-business-kit, ui-kit-platform, ui-browse | `crates/core/src/registry.rs`<br>`crates/server/src/crud.rs`<br>`crates/server/src/hooks.rs` |
 | **Tenant isolation & permissions** (`tenancy`) | — | boards, money, duplicates, registry, events, auth, account, access-bundles, organisation, visibility, email, personal-data-map, privacy-places, sealed-secrets, security-policy, operations, import, mcp, content-cms | `crates/server/src/ctx.rs`<br>`crates/core/src/caps.rs` |
 | **Event spine** (`events`) | tenancy | boards, items, agile, files, documents, duplicates, registry, organisation, updates, activity, automations, webhooks, privacy-person, security-log, import | `crates/server/src/events.rs` |
 | **Filter language** (`filters`) | — | column_types, items, query, registry, share, automations, ui-board-core, ui-kit-platform | `crates/core/src/filter.rs`<br>`crates/server/src/sqlfilter.rs` |
@@ -597,7 +606,8 @@ graph LR
 | **Client portal: one view for people outside** (`client-portal`) | access-bundles, projects, documents, share, email, boards, agreements | ui-portal | `crates/server/src/portal.rs`<br>`crates/server/migrations/0011_client_portal.sql` |
 | **Setup status, page guides and use cases** (`guides`) | account, ui-map | ui-help | `crates/server/src/platform/guide.rs`<br>`apps/web/src/content/guides.json`<br>`apps/web/src/content/use-cases.json`<br>`apps/web/e2e/use-cases.cjs` |
 | **Permanent ids for every control, and a map to search** (`ui-map`) | account | guides | `crates/server/src/platform/ui_map.rs`<br>`crates/server/src/ui-map.json`<br>`tools/ui-ids.mjs` |
-| **Organisation, members, teams, audit & export** (`organisation`) | account, tenancy, events, visibility, email | access-bundles, security-policy, domains, directory-groups, ui-settings | `crates/server/src/platform/org.rs`<br>`crates/server/src/platform/takeaway.rs` |
+| **Handing over someone's open work** (`handover`) | organisation, registry, items | — | `crates/server/src/platform/handover.rs` |
+| **Organisation, members, teams, audit & export** (`organisation`) | account, tenancy, events, visibility, email | outside-people, access-bundles, handover, security-policy, domains, directory-groups, ui-settings | `crates/server/src/platform/org.rs`<br>`crates/server/src/platform/takeaway.rs` |
 | **Personal calendar address** (`calendar-feed`) | account, visibility, search, rate-limits | — | `crates/server/src/platform/calendar.rs`<br>`crates/server/migrations/0019_assigned_and_objects.sql` |
 | **Rate limits & client address** (`rate-limits`) | — | account, calendar-feed, share, automations, privacy-requests, security-policy | `crates/server/src/platform/limits.rs`<br>`apps/web/src/instrumentation-node.ts`<br>`apps/web/src/lib/visitor.ts` |
 | **Who may see which object** (`visibility`) | tenancy, registry | organisation, calendar-feed, notifications, updates, activity, share, automations, workflows, alerts, webhooks | `crates/server/src/platform/mod.rs` |

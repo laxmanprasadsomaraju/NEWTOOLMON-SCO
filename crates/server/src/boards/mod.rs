@@ -3,14 +3,14 @@
 //! `model` loads a board with the caller's rights; `items` is the only writer of cells; `compute`
 //! fills calculated cells; `query` finds items. Other modules use the functions re-exported here.
 #![allow(clippy::possible_missing_else, clippy::type_complexity)] // guards read best one per phrase, on one line
-mod agile; pub(crate) mod board; pub(crate) mod column; pub mod compute; pub(crate) mod export; pub mod files; mod forms; mod groups; pub mod items; mod links; pub mod lookup; pub mod model; pub mod query; pub mod schedule; pub mod search; pub use search::roles; mod templates; pub mod transfer; mod views;
+mod agile; pub(crate) mod board; pub(crate) mod column; pub mod compute; pub(crate) mod export; pub mod files; mod forms; mod groups; pub mod items; mod links; pub mod lookup; pub mod model; pub mod query; pub mod outside; pub mod schedule; pub mod search; pub use search::roles; mod templates; pub mod transfer; mod views;
 
 use crate::ctx::App;
 use axum::{Router, extract::DefaultBodyLimit, routing::{get, patch, post, put}};
 pub use {board::{create as create_board, guard_row}, column::create as create_column, groups::create as create_group, links::leaving};
 
 pub fn routes() -> Router<App> {
-    Router::new()
+    outside::routes()
         .route("/boards", get(board::list_h).post(board::create_h))
         .route("/board-templates", get(board::templates_h))
         .route("/boards/{id}", get(board::get_h).patch(board::update_h).delete(board::delete_h))

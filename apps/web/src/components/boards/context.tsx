@@ -6,8 +6,9 @@ import { api, type Filter } from '@/lib/api'
 import { queryLocal } from '@/lib/boards/filters'
 import { addLabels, overlay, useOverlay } from '@/lib/boards/overlay'
 import type { Access, Board, BoardFull, Column, ColumnTypeInfo, Group, Item, Names, PersonRef, SortRule, View } from '@/lib/boards/types'
-import { useList, useMe, useMembers } from '@/lib/data'
-import { ErrorState, Skeleton } from '@/components/ui'
+import { useList, useMe, useMembers, useResource } from '@/lib/data'
+import { Skeleton } from '@/components/ui'
+import { NoAccess } from './access'
 import { useActions, type Actions } from './actions'
 
 /** Lists arrive as `{data}` or as a bare array. */
@@ -27,7 +28,7 @@ export const sortColumns = (l: Column[], scope: 'item' | 'subitem') => byPos(l.f
 export const useBoardMeta = (id: string) => useQuery({ queryKey: ['board', id, 'meta'], queryFn: () => api.get<BoardFull>(`/boards/${id}`), staleTime: 60_000 })
 export const useColumnTypes = (enabled = true) => useQuery({ enabled, queryKey: ['column-types'], queryFn: () => api.get<ColumnTypeInfo[] | { data: ColumnTypeInfo[] }>('/column-types').then(rows), staleTime: Infinity })
 export function useNames(): { names: Names; people: Map<string, PersonInfo> } {
-  const members = useMembers().data, teams = useList('teams', { limit: 500 }).data?.data, tags = useList('tags', { limit: 1000 }).data?.data, labels = useOverlay((s) => s.labels), me = useMe().data?.user.id
+  const members = useMembers().data, teams = useList('teams', { limit: 500 }, !!useResource('teams')).data?.data, tags = useList('tags', { limit: 1000 }, !!useResource('tags')).data?.data, labels = useOverlay((s) => s.labels), me = useMe().data?.user.id
   return useMemo(() => {
     const people = new Map<string, PersonInfo>(); for (const m of members ?? []) people.set(m.user_id, { id: m.user_id, kind: 'user', name: m.name, color: m.color, avatar: m.avatar_url, active: m.active })
     for (const t of teams ?? []) people.set(t.id, { id: t.id, kind: 'team', name: t.name, color: t.color, active: true })
@@ -41,7 +42,7 @@ export function BoardProvider({ id, openItem, children, fallback }: { id: string
     const can = d.can ?? { structure: d.access === 'owner' || (d.access === 'editor' && d.board.permissions === 'edit'), items: d.access !== 'viewer' && d.board.permissions !== 'view', manage: d.access === 'owner' }
     return { boardId: id, board: { ...d.board, settings: d.board.settings ?? {} }, groups: byPos(d.groups), columns: sortColumns(d.columns, 'item'), subColumns: sortColumns(d.columns, 'subitem'), views: byPos(d.views), members: d.members ?? [], access: d.access, can, names, people, me: names.me, weekStart: org?.week_start ?? 1, workdays: org?.workdays ?? [1, 2, 3, 4, 5], hoursPerDay: Number(org?.hours_per_day ?? 8), act, openItem, shared: false }
   }, [d, id, names, people, org, act, openItem])
-  if (meta.error && !d) return <ErrorState error={meta.error} retry={() => meta.refetch()} />
+  if (meta.error && !d) { const item = new URLSearchParams(location.search).get('item'); return <NoAccess error={meta.error} kind={item ? 'item' : 'board'} id={item ?? id} retry={() => meta.refetch()} /> }
   if (!value) return <>{fallback ?? <div className="grid gap-2 p-6"><Skeleton className="h-7 w-60" /><Skeleton className="h-8" /><Skeleton className="h-[50vh]" /></div>}</>
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }

@@ -1,5 +1,6 @@
 'use client'
 /** Every board, by workspace and folder. */
+import { Gate } from '@/components/business'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Archive, ArchiveRestore, ChevronDown, Folder, FolderInput, FolderPlus, Layers, Lock, MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-react'
 import Link from 'next/link'
@@ -17,7 +18,8 @@ import { Swatches } from './option-editor'
 
 type B = BoardLite & { description?: string | null; item_count?: number; access?: string }
 type Place = { kind: 'workspaces' | 'folders'; row?: Row; workspace?: string }
-export function BoardIndex() {
+export function BoardIndex() { return <Gate module="work" title="Boards"><Index /></Gate> }
+function Index() {
   const [archived, setArchived] = useState(false), [q, setQ] = useState(''), boards = useQuery({ queryKey: ['boards', 'index', archived], queryFn: () => api.get<{ data: B[] }>(`/boards${archived ? '?archived=true' : ''}`).then(rows) }), ws = useList('workspaces', { limit: 200 }), folders = useList('folders', { limit: 500 }), write = useCan()('work', true), qc = useQueryClient(), [neu, setNeu] = useState<string | true | null>(null), [place, setPlace] = useState<Place | null>(null), [gone, setGone] = useState<{ kind: 'workspaces' | 'folders' | 'boards'; row: Row; n: number } | null>(null), [shut, setShut] = useState<Set<string>>(new Set()), del = { workspaces: useRemove('workspaces'), folders: useRemove('folders') }
   const list = useMemo(() => (boards.data ?? []).filter((b) => `${b.name} ${b.description ?? ''}`.toLowerCase().includes(q.toLowerCase())), [boards.data, q]), refresh = () => qc.invalidateQueries({ queryKey: ['boards'] }), act = (p: Promise<unknown>, said: string) => void p.then(() => { void refresh(); toast(said) }, (e: Error) => toast.error(e.message)), toggle = (id: string) => setShut((s) => { const n = new Set(s); if (!n.delete(id)) n.add(id); return n })
   const error = boards.error ?? ws.error ?? folders.error, spaces = ws.data?.data ?? [], dirs = folders.data?.data ?? []

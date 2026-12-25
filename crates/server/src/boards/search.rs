@@ -82,6 +82,13 @@ pub async fn open_items(tx: &mut Tx, ids: &[Uuid], on_boards: &[Uuid]) -> Result
     Ok(rows.iter().filter_map(|r| { let b = &boards[&r.board_id]; if b.is_done(r) { return None; } let d = due(b, r, r.parent_id.is_some()); (d.is_some() || ids.contains(&r.id)).then(|| json!({"type": "item", "id": r.id, "title": r.name, "due": d, "url": format!("/boards/{}?item={}", r.board_id, r.id)})) }).collect())
 }
 
+/// Every unfinished item with this person on it, with the cells that name them, on boards the reader may open.
+pub async fn open_with(tx: &mut Tx, user: Uuid) -> Result<Vec<(Uuid, Vec<(String, Value)>)>> {
+    let boards = open_boards(tx).await?; let mut keys: Vec<&str> = boards.values().flat_map(|b| b.cols.iter()).filter(|c| c.ty == T::People).map(|c| c.key.as_str()).collect(); keys.sort(); keys.dedup();
+    let probes: Vec<Value> = keys.iter().map(|k| json!({*k: [{"id": user}]})).collect(); let bids: Vec<Uuid> = boards.keys().copied().collect();
+    let rows: Vec<Row> = sqlx::query_as(&format!("select {ROW} from items t left join groups g on g.id = t.group_id where t.cells @> any($1) and t.board_id = any($2) and t.deleted_at is null and t.archived_at is null order by t.created_at")).bind(&probes).bind(&bids).fetch_all(&mut *tx.c).await?;
+    Ok(rows.into_iter().filter(|r| !boards[&r.board_id].is_done(r)).map(|r| { let sub = r.parent_id.is_some(); let cells = boards[&r.board_id].cols.iter().filter(|c| c.ty == T::People && c.sub == sub && ids(r.cell(&c.key)).contains(&user)).map(|c| (c.key.clone(), r.cell(&c.key).clone())).collect::<Vec<_>>(); (r.id, cells) }).filter(|x| !x.1.is_empty()).collect())
+}
 /// Unfinished items the caller, or a team of theirs, is on.
 pub async fn my_work_h(ctx: Ctx) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; Ok(Json(my_work(&mut tx).await?)) }
 /// Open items assigned to the reader or a team of theirs, sorted into when they are due.

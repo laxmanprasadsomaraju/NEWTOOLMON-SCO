@@ -39,7 +39,7 @@ export type Board = {
   item_name: string; key_prefix: string; object_type_id: string | null; permissions: 'edit' | 'content' | 'assigned' | 'view'
   settings: { dependency_mode?: 'none' | 'flexible' | 'strict'; sprints_enabled?: boolean } & Record<string, unknown>; archived_at: string | null; created_by?: string | null
 }
-export type BoardFull = { board: Board; access: Access; groups: Group[]; columns: Column[]; views: View[]; members: { user_id: string; access: Access }[]; can?: { structure: boolean; items: boolean; manage: boolean } }
+export type BoardFull = { board: Board; access: Access; groups: Group[]; columns: Column[]; views: View[]; members: { user_id: string; access: Access; scope?: 'all' | 'assigned'; role?: string }[]; can?: { structure: boolean; items: boolean; manage: boolean } }
 export type PersonRef = { id: string; kind: 'user' | 'team' }
 export type DepType = 'FS' | 'SS' | 'FF' | 'SF'
 export type DepRef = { id: string; type: DepType; lag: number }

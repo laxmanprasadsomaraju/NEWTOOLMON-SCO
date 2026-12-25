@@ -156,7 +156,8 @@ async fn pictures_need_to_be_yours_to_show() {
     m.post("/r/agreements", with(&his)).await; m.fails(Method::POST, "/r/agreements", with(&hers), 422).await; m.fails(Method::POST, "/r/agreement_templates", json!({"name": "x", "content": with(&hers)["content"]}), 422).await;
     // Whoever may read the text sees its pictures, and nobody else.
     let see = async || { let r = Request::get(format!("/api/v1/files/{hers}/content")).header("cookie", &m.cookie).body(Body::empty()).unwrap(); m.router.clone().oneshot(r).await.unwrap().status().as_u16() };
-    assert_eq!(see().await, 404); let a = t.post("/r/agreements", with(&hers)).await; assert_eq!(see().await, 200);
+    assert_eq!(see().await, 404); let a = t.post("/r/agreements", with(&hers)).await; assert_eq!(see().await, 404, "agreements start private, and so do their pictures");
+    t.patch(&format!("/r/agreements/{}", id(&a)), json!({"visibility": "team"})).await; assert_eq!(see().await, 200);
     t.patch(&format!("/r/agreements/{}", id(&a)), json!({"visibility": "private"})).await; assert_eq!(see().await, 404, "a private agreement keeps its pictures private");
     t.fails(Method::GET, &format!("/public/sign/{}/pictures/{hers}", "x".repeat(43)), Value::Null, 404).await;
 }

@@ -4,7 +4,7 @@ What is being built, on which branch, and what still has to be retried. `main` o
 
 | Branch | What | State | Next |
 |---|---|---|---|
-| `wip/guide` | Quotes, agreements, templates, clauses, rooms and dates on one page; block palette and pictures in the agreement editor; making a quote from an agreement | Built, tests running | All walks green, then `main` |
+| `wip/guide` | Quotes, agreements, templates, clauses, rooms and dates on one page; block palette and pictures in the agreement editor; making a quote from an agreement | Done, every walk passed | On `main` |
 | `wip/schema` | Custom tables that link and look up into each other, table tabs, schema canvas, totals | Being built | Review, then merge first |
 | `wip/time` | Calendar beside open tasks, left panel, find a time, booking links (migration 0029) | Calendar and task list ready at 393663c, rest being built | Review, merge after schema |
 | `wip/reports` | Drill-down, global filters, dashboards per role | Being built | Review, merge after schema |
@@ -25,6 +25,7 @@ What is being built, on which branch, and what still has to be retried. `main` o
 
 | What failed | Why | What to do |
 |---|---|---|
-| `apps/web/e2e/agreements.cjs` | Two buttons with the same name since the block palette, and a loose text match. The walk was not part of the automatic checks | Fixed, being run again; add it to the automatic checks |
-| Automatic check of 5dff5f7, "a changed layout becomes a view of its own" | The test clicked while a menu was closing | Fixed in 24a4148; confirm that the run is green |
+| `apps/web/e2e/agreements.cjs` | Two buttons with the same name since the block palette, and a loose text match. The walk was not part of the automatic checks | Fixed, all steps pass, now part of the automatic checks |
+| Automatic check of 5dff5f7, "a changed layout becomes a view of its own" | The test clicked while a menu was closing | Fixed in 24a4148, that step passed |
+| Automatic check of 24a4148, "open an item and comment" | The test typed before the text box was ready | Fixed, passes |
 | `access.cjs`, "the team answers and previews what the client sees" | Failed once in about six runs, cause unknown | Watch it; keep the picture if it happens again |

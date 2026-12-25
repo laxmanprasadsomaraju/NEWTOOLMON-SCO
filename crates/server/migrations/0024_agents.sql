@@ -31,7 +31,8 @@ create table agent_marks (org_id uuid not null default cur_org() references orgs
 select secure('agent_marks');
 create index on agent_marks (agent_id);
 create function agent_stopped(k text, o uuid) returns boolean language sql stable as $$
-  select exists (select 1 from agent_marks m join agents a on a.id = m.agent_id where m.kind = k and m.object_id = o and (a.status <> 'active' or a.expires_at <= now() or a.deleted_at is not null)) $$;
+  select exists (select 1 from agent_marks m join agents a on a.id = m.agent_id where m.kind = k and m.object_id = o and (a.status <> 'active' or a.expires_at <= now() or a.deleted_at is not null
+    or k = 'share_link' and coalesce(a.rules->'acts'->>'share', 'no') = 'no')) $$;  -- a link to the outside also closes when sharing was taken away
 
 alter table events add column agent_id uuid default cur_agent() references agents on delete set null;
 create index on events (agent_id, id desc) where agent_id is not null;

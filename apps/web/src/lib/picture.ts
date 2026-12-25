@@ -1,14 +1,39 @@
-/** Makes a picture of part of the page, in the colours it has on screen. Nothing leaves the browser. */
+/** Makes a picture of part of the page: real shapes and words, in the colours they have on screen. Nothing leaves the browser. */
 import { fileName } from './csv'
-export async function savePng(el: HTMLElement, title: string) {
-  const { width, height } = el.getBoundingClientRect(), pad = 20, head = 34, copy = el.cloneNode(true) as HTMLElement
-  // A picture knows no stylesheets, so what they decided is written onto every part.
-  const from = [el, ...el.querySelectorAll<HTMLElement>('*')], to = [copy, ...copy.querySelectorAll<HTMLElement>('*')]
-  from.forEach((a, i) => { const s = getComputedStyle(a), b = to[i]!; let css = ''; for (const p of s) css += `${p}:${s.getPropertyValue(p)};`; b.setAttribute('style', css); b.removeAttribute('class') }); for (const x of copy.querySelectorAll('.sr-only, iframe, img')) x.remove()
-  copy.style.width = `${width}px`; copy.style.height = `${height}px`; copy.setAttribute('xmlns', 'http://www.w3.org/1999/xhtml')
-  const root = getComputedStyle(document.body), paper = getComputedStyle(el.closest('.card') ?? document.body).backgroundColor, w = Math.ceil(width) + pad * 2, h = Math.ceil(height) + pad * 2 + head, text = document.createElement('div'); text.textContent = title
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><foreignObject x="${pad}" y="${pad + head}" width="${Math.ceil(width)}" height="${Math.ceil(height)}">${new XMLSerializer().serializeToString(copy)}</foreignObject></svg>`
-  const img = new Image(); await new Promise((ok, no) => { img.onload = ok; img.onerror = no; img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}` })
-  const c = Object.assign(document.createElement('canvas'), { width: w * 2, height: h * 2 }), g = c.getContext('2d')!; g.scale(2, 2); g.fillStyle = paper; g.fillRect(0, 0, w, h); g.fillStyle = root.color; g.font = `600 16px ${root.fontFamily}`; g.fillText(title, pad, pad + 16, w - pad * 2); g.drawImage(img, 0, 0)
-  const blob = await new Promise<Blob>((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error('empty'))), 'image/png')), url = URL.createObjectURL(blob); Object.assign(document.createElement('a'), { href: url, download: `${fileName(title)}.png` }).click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
+type R = { l: number; t: number; r: number; b: number }
+const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!), clear = (c: string) => !c || c === 'transparent' || /,\s*0\)$|\/\s*0\)$/.test(c), n = (x: number) => +x.toFixed(2)
+const KEEP = ['fill', 'fill-opacity', 'stroke', 'stroke-width', 'stroke-dasharray', 'stroke-linecap', 'stroke-linejoin', 'stroke-opacity', 'opacity', 'font-size', 'font-weight', 'font-family', 'text-anchor', 'dominant-baseline', 'visibility']
+const meet = (a: R, b: DOMRect): R => ({ l: Math.max(a.l, b.left), t: Math.max(a.t, b.top), r: Math.min(a.r, b.right), b: Math.min(a.b, b.bottom) })
+/** Browsers mix colours in ways other programs can't read; a canvas gives them back as plain ones. */
+function plain(c: string, g: CanvasRenderingContext2D) { if (/^(#|rgba?\()/.test(c) || c === 'none' || c.startsWith('url')) return c; g.clearRect(0, 0, 1, 1); g.fillStyle = c; g.fillRect(0, 0, 1, 1); const [r, gr, b, a] = g.getImageData(0, 0, 1, 1).data; return a === 255 ? `rgb(${r},${gr},${b})` : `rgba(${r},${gr},${b},${n(a! / 255)})` }
+export function toSvg(el: HTMLElement, title: string): { svg: string; w: number; h: number } {
+  const box = el.getBoundingClientRect(), pad = 24, head = title ? 34 : 0, w = Math.ceil(box.width) + pad * 2, h = Math.ceil(box.height) + pad * 2 + head, dx = pad - box.left, dy = pad + head - box.top, out: string[] = [], root = getComputedStyle(document.body), paper = getComputedStyle(el.closest('.card') ?? document.body).backgroundColor, g = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!
+  const words = (t: Text, s: CSSStyleDeclaration, clip: R) => {
+    const all = t.data; if (!all.trim()) return; const range = document.createRange(), lines: { s: string; x: number; y: number; b: number; r: number }[] = []
+    for (let i = 0; i < all.length; i++) { range.setStart(t, i); range.setEnd(t, i + 1); const q = range.getBoundingClientRect(); if (!q.width && !q.height) continue; const last = lines.at(-1); if (last && Math.abs(last.y - q.top) < 2) { last.s += all[i]; last.r = q.right } else lines.push({ s: all[i]!, x: q.left, y: q.top, b: q.bottom, r: q.right }) }
+    for (const l of lines) { if (l.b <= clip.t + 2 || l.y >= clip.b - 2 || l.x >= clip.r || l.r <= clip.l) continue; let say = l.s; if (l.r > clip.r + 1) say = `${say.slice(0, Math.max(1, Math.floor((say.length * (clip.r - l.x)) / (l.r - l.x)) - 1)).trimEnd()}…`; const up = s.textTransform === 'uppercase' ? say.toUpperCase() : say
+      out.push(`<text x="${n(l.x + dx)}" y="${n((l.y + l.b) / 2 + dy + parseFloat(s.fontSize) * 0.35)}" font-size="${s.fontSize}" font-weight="${s.fontWeight}" fill="${esc(plain(s.color, g))}"${s.textDecorationLine.includes('line-through') ? ' text-decoration="line-through"' : ''} xml:space="preserve">${esc(up)}</text>`) }
+  }
+  const drawing = (src: SVGSVGElement) => {
+    const copy = src.cloneNode(true) as SVGSVGElement, a = [src, ...src.querySelectorAll<SVGElement>('*')], b = [copy, ...copy.querySelectorAll<SVGElement>('*')], r = src.getBoundingClientRect()
+    a.forEach((x, i) => { const s = getComputedStyle(x), y = b[i]!; for (const k of [...y.attributes]) if (/^(class|style|tabindex|role|aria-|data-|on)/.test(k.name)) y.removeAttribute(k.name); if (x === src || ['defs', 'clipPath', 'title', 'desc'].includes(x.tagName)) return; for (const k of KEEP) { const v = s.getPropertyValue(k); if (v && v !== 'normal' && v !== 'auto') y.setAttribute(k, ['fill', 'stroke'].includes(k) ? plain(v, g) : v) } if (s.transform !== 'none' && !y.getAttribute('transform')) y.setAttribute('transform', s.transform) })
+    copy.setAttribute('x', String(n(r.left + dx))); copy.setAttribute('y', String(n(r.top + dy))); copy.setAttribute('width', String(n(r.width))); copy.setAttribute('height', String(n(r.height))); const cs = getComputedStyle(src); if (cs.color) copy.setAttribute('color', plain(cs.color, g)); if (src.classList.contains('lucide')) { copy.setAttribute('stroke', plain(cs.color, g)); copy.setAttribute('fill', 'none'); copy.setAttribute('stroke-width', cs.strokeWidth) }
+    for (const x of copy.querySelectorAll('.recharts-tooltip-cursor')) x.remove(); out.push(new XMLSerializer().serializeToString(copy).replace(/ xmlns(:\w+)?="[^"]*"/g, ''))
+  }
+  const walk = (x: Element, clip: R, fade: number) => {
+    const s = getComputedStyle(x); if (s.display === 'none' || s.visibility === 'hidden' || x.classList.contains('sr-only') || x.classList.contains('no-print') || ['IFRAME', 'IMG', 'SCRIPT', 'STYLE'].includes(x.tagName)) return; const r = x.getBoundingClientRect(), o = fade * parseFloat(s.opacity || '1'); if (o < 0.02) return
+    const mine = s.overflowX !== 'visible' || s.overflowY !== 'visible' ? meet(clip, r) : clip, c = meet(clip, r); if (mine.r <= mine.l || mine.b <= mine.t) return; const see = o < 1 ? ` opacity="${n(o)}"` : '', corner = Math.min(parseFloat(s.borderTopRightRadius) || 0, r.height / 2, r.width / 2)
+    if (c.r > c.l && c.b > c.t && r.width > 0 && r.height > 0) { if (!clear(s.backgroundColor)) out.push(`<rect x="${n(c.l + dx)}" y="${n(c.t + dy)}" width="${n(c.r - c.l)}" height="${n(c.b - c.t)}"${corner ? ` rx="${n(corner)}"` : ''} fill="${esc(plain(s.backgroundColor, g))}"${see}/>`)
+      for (const [side, x1, y1, x2, y2] of [['Top', c.l, r.top, c.r, r.top], ['Bottom', c.l, r.bottom, c.r, r.bottom], ['Left', r.left, c.t, r.left, c.b], ['Right', r.right, c.t, r.right, c.b]] as const) { const bw = parseFloat(s[`border${side}Width`]), col = s[`border${side}Color`]; if (bw && s[`border${side}Style`] !== 'none' && !clear(col) && y1 >= clip.t - 1 && y1 <= clip.b + 1) out.push(`<line x1="${n(x1 + dx)}" y1="${n(y1 + dy)}" x2="${n(x2 + dx)}" y2="${n(y2 + dy)}" stroke="${esc(plain(col, g))}" stroke-width="${bw}"${s[`border${side}Style`] === 'dashed' ? ' stroke-dasharray="4 3"' : ''}${see}/>`) } }
+    if (x instanceof SVGSVGElement) { if (r.bottom > clip.t && r.top < clip.b) drawing(x); return } for (const k of x.childNodes) if (k instanceof Text) words(k, s, mine); else if (k instanceof Element) walk(k, mine, o)
+  }
+  walk(el, { l: box.left, t: box.top, r: box.right, b: box.bottom }, 1)
+  return { w, h, svg: `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" font-family="${esc(root.fontFamily)}"><title>${esc(title)}</title><rect width="${w}" height="${h}" fill="${esc(plain(paper, g))}"/>${title ? `<text x="${pad}" y="${pad + 15}" font-size="16" font-weight="600" fill="${esc(plain(root.color, g))}">${esc(title)}</text>` : ''}<clipPath id="page"><rect x="${pad - 4}" y="${pad + head - 4}" width="${w - pad * 2 + 8}" height="${h - pad * 2 - head + 8}"/></clipPath><g clip-path="url(#page)">${out.join('')}</g></svg>` }
+}
+const give = (blob: Blob, name: string) => { const url = URL.createObjectURL(blob); Object.assign(document.createElement('a'), { href: url, download: name }).click(); setTimeout(() => URL.revokeObjectURL(url), 1000) }
+/** `title` is left out where the chart has a title of its own. */
+export function saveSvg(el: HTMLElement, name: string, title = name) { give(new Blob([toSvg(el, title).svg], { type: 'image/svg+xml' }), `${fileName(name)}.svg`) }
+export async function savePng(el: HTMLElement, name: string, title = name) {
+  const { svg, w, h } = toSvg(el, title), img = new Image(); await new Promise((ok, no) => { img.onload = ok; img.onerror = no; img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}` })
+  const c = Object.assign(document.createElement('canvas'), { width: w * 2, height: h * 2 }), g = c.getContext('2d')!; g.scale(2, 2); g.drawImage(img, 0, 0, w, h); give(await new Promise<Blob>((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error('empty'))), 'image/png')), `${fileName(name)}.png`)
 }

@@ -611,6 +611,92 @@
   ]
  },
  {
+  "id": "chart-from-data",
+  "group": "Knowing how it goes",
+  "title": "Let your data suggest the chart",
+  "who": "anyone who reports on work",
+  "needs": "work",
+  "result": "A chart that suits the data, chosen in a minute, with the reason why.",
+  "minutes": 2,
+  "steps": [
+   {
+    "text": "Start a new report and choose the data. You don’t have to know yet which chart you want.",
+    "href": "/reports/new",
+    "shot": "chart-from-data-1.webp"
+   },
+   {
+    "text": "You see the charts that suit it, drawn from your own figures, each with the reason. Press one to use it.",
+    "shot": "chart-from-data-2.webp"
+   },
+   {
+    "text": "Change your mind at any time. Suggest charts for this data also says which kinds fit less well, and why. You may use those too.",
+    "shot": "chart-from-data-3.webp"
+   },
+   {
+    "text": "Under the chart you read what stands out, such as a trend, an unusual period or one client who makes up most of it, with the way to the records. It never guesses at causes.",
+    "shot": "chart-from-data-4.webp"
+   }
+  ]
+ },
+ {
+  "id": "report-look",
+  "group": "Knowing how it goes",
+  "title": "Give a report your colours and your words",
+  "who": "anyone who shows figures to others",
+  "needs": "work",
+  "result": "A report that reads the way your team or client talks, and stays right when the figures change.",
+  "minutes": 4,
+  "steps": [
+   {
+    "text": "Build a report or open one, and press Look. Choose a palette, or put your own together. Every palette can be told apart on white and on black.",
+    "shot": "report-look-1.webp"
+   },
+   {
+    "text": "Give a single bar its own colour. It keeps the colour when a filter changes what else is shown. You can also press the bar itself.",
+    "shot": "report-look-2.webp"
+   },
+   {
+    "text": "Add a title, a line under it and a note, and choose whether they stand on the left, in the middle or on the right.",
+    "shot": "report-look-3.webp"
+   },
+   {
+    "text": "Rename a column by pressing the arrow next to its name. Only this report uses the new name; the field itself stays as it is. You can align, move and hide it there too.",
+    "shot": "report-look-4.webp"
+   },
+   {
+    "text": "Save it. From the menu you can take it as a picture, as a drawing that stays sharp at any size, or as a spreadsheet.",
+    "shot": "report-look-5.webp"
+   }
+  ]
+ },
+ {
+  "id": "dashboard-look",
+  "group": "Knowing how it goes",
+  "title": "Set how a dashboard looks",
+  "who": "anyone who runs a dashboard",
+  "needs": "work",
+  "result": "One style for the whole page, and every client or person in the same colour on every chart.",
+  "minutes": 3,
+  "steps": [
+   {
+    "text": "Open Dashboard settings from the menu of a dashboard. The page behind follows every change, and nothing is kept until you save.",
+    "shot": "dashboard-look-1.webp"
+   },
+   {
+    "text": "Choose a palette for all charts. Charts with colours of their own keep them.",
+    "shot": "dashboard-look-2.webp"
+   },
+   {
+    "text": "Give a client, person or status one colour. It is the same in every chart on the page.",
+    "shot": "dashboard-look-3.webp"
+   },
+   {
+    "text": "Set the space between charts, the period to start with, and how often the figures are fetched again, for a screen on the wall. Then save, or go back to automatic.",
+    "shot": "dashboard-look-4.webp"
+   }
+  ]
+ },
+ {
   "id": "goals",
   "group": "Knowing how it goes",
   "title": "Set goals that measure themselves",

@@ -1,15 +1,16 @@
 'use client'
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { cn } from '@/lib/format'
+import { Page } from '@/components/charts'
 import { COLS, compact, moveBox, resizeBox, type Box } from '@/lib/grid'
-const ROW = 76, GAP = 12
+const ROW = 76, SPACE = { compact: 8, normal: 12, roomy: 20 } as const
 export type Handle = { onPointerDown: (e: PointerEvent) => void; onKeyDown: (e: KeyboardEvent) => void; tabIndex: number; role: string; 'aria-label': string; className: string }
 /**
  * Tiles on a 12-column grid. Drag the header or a corner; with a handle focused, arrows move and Shift+arrows resize.
  * Under 720 px the grid becomes one column and layout can't be changed.
  */
 export function Grid({ boxes, editable, onLayout, children, titleOf }: { boxes: Box[]; editable: boolean; onLayout: (b: Box[]) => void; titleOf: (id: string) => string; children: (id: string, handle: Handle | null) => ReactNode }) {
-  const root = useRef<HTMLDivElement>(null), [width, setWidth] = useState(0), [draft, setDraft] = useState<Box[] | null>(null), [live, setLive] = useState<{ id: string; dx: number; dy: number; mode: 'move' | 'size' } | null>(null), now = useRef<Box[] | null>(null), stop = useRef<() => void>(() => {})
+  const GAP = SPACE[useContext(Page).density ?? 'normal'], root = useRef<HTMLDivElement>(null), [width, setWidth] = useState(0), [draft, setDraft] = useState<Box[] | null>(null), [live, setLive] = useState<{ id: string; dx: number; dy: number; mode: 'move' | 'size' } | null>(null), now = useRef<Box[] | null>(null), stop = useRef<() => void>(() => {})
   useLayoutEffect(() => { const el = root.current!, ro = new ResizeObserver(() => setWidth(el.clientWidth)); ro.observe(el); setWidth(el.clientWidth); return () => ro.disconnect() }, [])
   useEffect(() => () => stop.current(), [])
   const base = compact(boxes), shown = draft ?? base, narrow = width > 0 && width < 720, cell = (width + GAP) / COLS
@@ -31,7 +32,8 @@ export function Grid({ boxes, editable, onLayout, children, titleOf }: { boxes: 
     onLayout(moveBox(base, id, b.x + d[0], d[1] ? (next ? (d[1] > 0 ? next.y + next.h - b.h : next.y) : b.y) : b.y))
   }
   const handle = (id: string): Handle | null => (editable && !narrow ? { onPointerDown: start(id, 'move'), onKeyDown: keys(id), tabIndex: 0, role: 'group', 'aria-label': `${titleOf(id)}. Arrow keys move, Shift and arrow keys resize.`, className: 'cursor-grab touch-none active:cursor-grabbing' } : null)
-  if (narrow) return <div ref={root} className="grid gap-3">{base.map((b) => <div key={b.id} style={{ height: b.h * (ROW + GAP) }}>{children(b.id, null)}</div>)}</div>
+  // The same elements as below, so a tile keeps what it has open when a panel makes the page narrow.
+  if (narrow) return <div ref={root} className="grid grid-cols-[minmax(0,1fr)]" style={{ gap: GAP }}>{null}{base.map((b) => <div key={b.id} style={{ height: b.h * (ROW + GAP) }}>{null}<div className="h-full">{children(b.id, null)}{null}</div></div>)}</div>
   const height = Math.max(0, ...shown.map((b) => b.y + b.h)) * (ROW + GAP); const px = (b: Box) => ({ left: b.x * cell, top: b.y * (ROW + GAP), width: b.w * cell - GAP, height: b.h * (ROW + GAP) - GAP })
   // A sheet as wide as the tiles, so none is cut off; the printer makes it fit its paper. On paper the tiles flow, so a page ends between them.
   const sheet = Math.round(width + 96)

@@ -134,6 +134,10 @@
       "code": [
         "apps/web/src/components/dashboards",
         "apps/web/src/components/charts-more.tsx",
+        "apps/web/src/components/color-pick.tsx",
+        "apps/web/src/components/data-table.tsx",
+        "apps/web/src/lib/look.ts",
+        "apps/web/src/lib/undo.ts",
         "apps/web/src/lib/widgets.ts",
         "apps/web/src/lib/shapes.ts",
         "apps/web/src/lib/slides.ts",
@@ -144,6 +148,7 @@
       "tables": [],
       "tests": [
         "apps/web/src/lib/widgets.test.ts",
+        "apps/web/src/lib/look.test.ts",
         "apps/web/src/lib/shapes.test.ts",
         "apps/web/src/lib/slides.test.ts",
         "apps/web/src/lib/grid.test.ts"

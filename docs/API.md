@@ -327,6 +327,17 @@ What the organisation's data is and means, worked out from what is there with th
 - **Kept filters.** `GET|POST /dashboards/{id}/filter-sets {name, choices, shared?, starts?}` · `DELETE /filter-sets/{id}`. `starts` is what this person sees first; sharing one needs edit.
 - A public link to a dashboard shows the figures its maker may see, and no way to the records.
 
+### Charts
+- **Look.** Widgets and saved reports take `settings.look`: `{title, subtitle, note, align, palette, own, color, color_by, series:{value:"#rrggbb"}, values:{value:"#rrggbb"}, rules:[{op,value,to?,color,label?}], labels, number, legend, group_axis, value_axis, sort, order, top, rest:other|hide, columns:[{key,label,hide,width,align,format,decimals,total,bars,rules}], …}`. `GET /charts/look` lists every setting, what it takes and what it does. Everything left out is chosen from the data; a wrong setting gives 422 with its place, such as `settings.look.labels.show`.
+- What changes figures is applied by the engine, so page, API, mail and agents agree: `sort`, `order`, `top` with the rest as `Other` (rows carry `_other: <groups>`; `left.groups` says how many), and names, order and absence of `columns` (`all_columns` keeps the originals). Averages of `Other` are worked out again, never added.
+- Answers with coloured groups have `slots`: the values that hold a place in the palette, taken from the unfiltered question, so colours stay with a value when a filter changes.
+- Dashboards take `look:{palette, own, values, density, titles, frames}` under every widget's own, and `refresh` in minutes (0, 1, 5, 15, 30, 60), in the definition or in `settings`.
+- Lines across a chart: `lines:[{value,label?,color?}|{of:average|median|lowest|highest,label?,color?}]`.
+- Kinds with an answer of their own: `histogram` (`rows:[{from,to,value}]`, `spread:{count,lowest,q1,middle,q3,highest,average}`), `box` (per group `low q1 value q3 high average count outside`), `change` (always with `before`; the last 90 days when no period is set).
+- `POST /charts/suggest {query|source, filters?, controls?, limit?}` → `{data, charts:[{type,label,title,why,score,settings,w,h}], poor:[{type,label,why}], none?}`: fixed rules, best first, with the caller's rights. `settings` can be saved as they are.
+- `POST /charts/findings {type, settings, filters?, controls?}` → `{findings:[{kind:trend|unusual|latest|concentration|spread|before, text, values, path, strength}], enough, why?, ask, caution}`. Send `ask` and `path` to the matching `/drill` for the records. Fewer than ten records give no findings. It never says why.
+- MCP: `preview_chart`, `suggest_charts`, `chart_findings`, `describe_chart_look`. Command line: `keystead charts suggest|findings|preview|look`. A reading key is enough for all of them.
+
 ## Privacy (module `privacy`, owners and admins only)
 No grant opens this module. Records with the generic calls: `privacy_requests retention_rules legal_holds processing_activities breaches suppressions`. `subject_email`, `email` and `person_email` are stored in lower case.
 A person is given as `{email}` or `{contact_id}`. Everything is looked up in the map `crates/server/src/privacy/map.rs`, which names every column that can hold personal data.

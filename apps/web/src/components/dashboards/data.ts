@@ -7,16 +7,18 @@ import { useMe, useResource } from '@/lib/data'
 import { asRows, type Ask, type Figure } from '@/lib/drill'
 import { boardIdOf, useFields } from '@/lib/fields'
 import { iso } from '@/lib/format'
+import { asked } from '@/lib/look'
 import { rowsOf } from '@/lib/rows'
 import { defaultDate, missing, rangeOf, USUAL, WIDGETS, type Control, type Cross, type DashFilters, type Range, type Result, type Widget } from '@/lib/widgets'
 
 export type Draft = Pick<Widget, 'type' | 'title' | 'settings'> & { id?: string }
 /** The dashboard a widget is on: its filters, and what a click in a chart may do there. */
 export const OnDashboard = createContext<{ controls: Control[]; /** False outside a dashboard, such as in the report builder. */ on?: boolean; cross?: (c: Cross) => void }>({ controls: USUAL })
-export type Answer = { data: unknown; before?: Result & { totals?: Row }; trend?: { bucket: string; points: { at: string; value: number }[] }; ask?: Ask; filters?: { key: string; field?: string }[]; left_out?: string[] }
+export type Answer = { data: unknown; before?: Result & { totals?: Row }; trend?: { bucket: string; points: { at: string; value: number }[] }; ask?: Ask; slots?: unknown[]; filters?: { key: string; field?: string }[]; left_out?: string[] }
 /** Loads what a widget shows. The engine applies the dashboard's filters and says which ones reached it. */
 export function useWidgetData(w: Draft, filters: DashFilters, month: Date) {
-  const s = w.settings, shape = WIDGETS[w.type]?.shape, source = shape === 'records' ? s.source : shape === 'measure' && !s.metric ? s.query?.source : undefined, { controls } = useContext(OnDashboard)
+  // How it looks doesn't change what is asked, so picking a colour loads nothing.
+  const { look, ...rest } = w.settings, s = { ...rest, ...(asked(look) && { look: asked(look) }) } as typeof w.settings, shape = WIDGETS[w.type]?.shape, source = shape === 'records' ? s.source : shape === 'measure' && !s.metric ? s.query?.source : undefined, { controls } = useContext(OnDashboard)
   const fields = useFields(source), res = useResource(source && !source.startsWith('board:') ? source : ''), org = useMe().data?.org, week = (org?.week_start ?? 1) as 1
   const range = rangeOf(filters, new Date(), week), need = missing(w.type, s), reads = !['text', 'url', 'date'].includes(shape), cal = w.type === 'calendar', by = cal ? s.date_field ?? defaultDate(fields) : undefined, ready = !need && reads && (!cal || !!by), mKey = cal ? iso(startOfMonth(month)) : null
   const span: Range = range ?? { from: iso(startOfWeek(new Date(), { weekStartsOn: week })), to: iso(addDays(startOfWeek(new Date(), { weekStartsOn: week }), 13)) }

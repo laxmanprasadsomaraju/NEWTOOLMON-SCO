@@ -14,6 +14,7 @@ const has = (c) => { try { execFileSync('which', [c], { stdio: 'ignore' }); retu
   try {
     for (const l of LANGUAGES) {
       const [bin, file, ...before] = RUN[l]; if (!has(bin)) { console.log(`skip ${l}: no ${bin} here`); continue }
+      if (l === 'Python') try { execFileSync(bin, ['-c', 'import requests'], { stdio: 'ignore' }) } catch { console.log('skip Python: no requests library here'); continue }
       const run = (c) => { writeFileSync(join(dir, file), snippet(l, { ...c, url: base + c.path }).replaceAll('ks_pat_YOUR_TOKEN', token)); return execFileSync(bin, [...before, file], { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }) }
       try {
         run({ method: 'POST', path: '/r/companies', body: JSON.stringify({ name: odd(l), notes: 'x' }, null, 2) })

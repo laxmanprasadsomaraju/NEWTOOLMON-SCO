@@ -59,6 +59,7 @@ graph LR
   events["Event spine"]
   filters["Filter language"]
   auth["Sign-in & sessions"]
+  charts["Charts: how they look, which ones suit the data, and what stands out"]
   dashboards["Dashboards: definition, figures, ready-made ones, access and kept filters"]
   goals["Goals & key results data"]
   personal["Favorites & tags"]
@@ -295,6 +296,11 @@ graph LR
   registry --> filters
   events --> tenancy
   auth --> tenancy
+  charts --> query
+  charts --> reports
+  charts --> drill
+  charts --> saved-reports
+  charts --> dashboards
   dashboards --> registry
   dashboards --> query
   dashboards --> reports
@@ -619,10 +625,10 @@ graph LR
 | **Planner, bookings, time off** (`planner`) | people, projects | calendar, reports, ui-planner | `crates/server/src/business/planner.rs` |
 | **Retainers** (`retainers`) | time, documents | reports, ui-retainers | `crates/server/src/business/retainers.rs`<br>`crates/server/src/business/jobs.rs` |
 | **Recurring rules** (`recurring`) | documents | ui-recurring | `crates/server/src/business/recurring.rs`<br>`crates/server/src/business/recur.rs`<br>`crates/server/src/business/jobs.rs` |
-| **Reports & targets** (`reports`) | time, expenses, payments, retainers, projects, planner | saved-reports, drill, dashboards, alerts, ui-projects, ui-reports, ui-dashboards | `crates/server/src/business/reports/mod.rs`<br>`crates/server/src/business/reports/work.rs`<br>`crates/server/src/business/reports/money.rs`<br>`crates/server/src/business/reports/sales.rs`<br>`crates/server/src/business/reports/targets.rs` |
-| **Saved, shared and emailed reports** (`saved-reports`) | query, reports, email, registry | dashboards, ui-reports | `crates/server/src/insight/saved.rs`<br>`crates/server/migrations/0012_saved_reports.sql` |
-| **Records behind a figure** (`drill`) | query, reports | dashboards, ui-reports, ui-dashboards | `crates/server/src/insight/drill.rs`<br>`crates/server/src/business/reports/drill.rs` |
-| **Query engine** (`query`) | registry, filters | saved-reports, drill, metrics, ontology, dashboards, ui-dashboards, ui-goals | `crates/server/src/insight/query.rs`<br>`crates/server/src/insight/fields.rs`<br>`crates/server/src/insight/late.rs` |
+| **Reports & targets** (`reports`) | time, expenses, payments, retainers, projects, planner | saved-reports, drill, charts, dashboards, alerts, ui-projects, ui-reports, ui-dashboards | `crates/server/src/business/reports/mod.rs`<br>`crates/server/src/business/reports/work.rs`<br>`crates/server/src/business/reports/money.rs`<br>`crates/server/src/business/reports/sales.rs`<br>`crates/server/src/business/reports/targets.rs` |
+| **Saved, shared and emailed reports** (`saved-reports`) | query, reports, email, registry | charts, dashboards, ui-reports | `crates/server/src/insight/saved.rs`<br>`crates/server/migrations/0012_saved_reports.sql` |
+| **Records behind a figure** (`drill`) | query, reports | charts, dashboards, ui-reports, ui-dashboards | `crates/server/src/insight/drill.rs`<br>`crates/server/src/business/reports/drill.rs` |
+| **Query engine** (`query`) | registry, filters | saved-reports, drill, metrics, ontology, charts, dashboards, ui-dashboards, ui-goals | `crates/server/src/insight/query.rs`<br>`crates/server/src/insight/fields.rs`<br>`crates/server/src/insight/late.rs` |
 | **Certified metrics** (`metrics`) | query, documents, crm, time | dashboards, ui-dashboards, ui-goals, ui-ontology | `crates/server/src/insight/metrics.rs` |
 | **Ontology & links** (`ontology`) | registry, query | context, own-objects, object-graph, context-catalogue, ui-ontology | `crates/server/src/insight/ontology.rs`<br>`crates/server/src/insight/links.rs` |
 | **A place for the records of user-defined types** (`own-objects`) | ontology, boards, column_types | data-model | `crates/server/src/insight/home.rs`<br>`crates/server/src/insight/props.rs`<br>`crates/server/src/insight/sync.rs` |
@@ -637,7 +643,8 @@ graph LR
 | **Event spine** (`events`) | tenancy | boards, items, agile, files, documents, duplicates, registry, organisation, updates, activity, automations, webhooks, privacy-person, security-log, import | `crates/server/src/events.rs` |
 | **Filter language** (`filters`) | — | column_types, items, query, registry, share, automations, ui-board-core, ui-kit-platform | `crates/core/src/filter.rs`<br>`crates/server/src/sqlfilter.rs` |
 | **Sign-in & sessions** (`auth`) | tenancy | account, activity, security-policy, passkeys, mcp, content-cms | `crates/server/src/auth.rs` |
-| **Dashboards: definition, figures, ready-made ones, access and kept filters** (`dashboards`) | registry, query, reports, drill, saved-reports, metrics | ui-dashboards | `crates/server/src/insight/dashboards.rs`<br>`crates/server/src/insight/gallery.rs`<br>`crates/server/src/insight/gallery.json`<br>`crates/cli/src/dashboards.rs`<br>`crates/server/migrations/0022_dashboards.sql` |
+| **Charts: how they look, which ones suit the data, and what stands out** (`charts`) | query, reports, drill, saved-reports, dashboards | — | `crates/server/src/insight/look.rs`<br>`crates/server/src/insight/suggest.rs`<br>`crates/server/src/insight/findings.rs`<br>`crates/cli/src/charts.rs` |
+| **Dashboards: definition, figures, ready-made ones, access and kept filters** (`dashboards`) | registry, query, reports, drill, saved-reports, metrics | charts, ui-dashboards | `crates/server/src/insight/dashboards.rs`<br>`crates/server/src/insight/gallery.rs`<br>`crates/server/src/insight/gallery.json`<br>`crates/cli/src/dashboards.rs`<br>`crates/server/migrations/0022_dashboards.sql` |
 | **Goals & key results data** (`goals`) | registry | — | `crates/core/src/registry.rs` |
 | **Favorites & tags** (`personal`) | registry | — | `crates/core/src/registry.rs` |
 | **Demo data & browser journeys** (`demo`) | boards, documents, time, expenses, share | — | `tools/demo.mjs` |
@@ -727,7 +734,7 @@ graph LR
 | **Home and inbox** (`ui-home`) | ui-kit-platform, notifications, workflows, activity, content-cms | — | `apps/web/src/components/home`<br>`apps/web/src/components/inbox` |
 | **Docs editor, tree, versions, approvals** (`ui-docs`) | ui-kit-platform, docs, share, updates | — | `apps/web/src/components/docs` |
 | **Canvases** (`ui-canvas`) | ui-kit-platform, docs, content-cms | — | `apps/web/src/components/canvas` |
-| **Dashboards, widgets and shared dashboards** (`ui-dashboards`) | ui-kit-platform, query, metrics, reports, dashboards, drill, share | ui-reports, ui-browse | `apps/web/src/components/dashboards`<br>`apps/web/src/components/charts-more.tsx`<br>`apps/web/src/lib/widgets.ts`<br>`apps/web/src/lib/shapes.ts`<br>`apps/web/src/lib/slides.ts`<br>`apps/web/src/lib/picture.ts`<br>`apps/web/src/lib/grid.ts` |
+| **Dashboards, widgets and shared dashboards** (`ui-dashboards`) | ui-kit-platform, query, metrics, reports, dashboards, drill, share | ui-reports, ui-browse | `apps/web/src/components/dashboards`<br>`apps/web/src/components/charts-more.tsx`<br>`apps/web/src/components/color-pick.tsx`<br>`apps/web/src/components/data-table.tsx`<br>`apps/web/src/lib/look.ts`<br>`apps/web/src/lib/undo.ts`<br>`apps/web/src/lib/widgets.ts`<br>`apps/web/src/lib/shapes.ts`<br>`apps/web/src/lib/slides.ts`<br>`apps/web/src/lib/picture.ts`<br>`apps/web/src/lib/grid.ts` |
 | **Goals, key results and check-ins** (`ui-goals`) | ui-kit-platform, updates, query, metrics | — | `apps/web/src/components/goals`<br>`apps/web/src/lib/goals.ts`<br>`apps/web/src/lib/live-kr.ts` |
 | **Automate: workflow builder, alerts, runs and webhooks** (`ui-automations`) | ui-kit-platform, automations, webhooks, workflows, alerts | — | `apps/web/src/components/automations`<br>`apps/web/src/lib/automation.ts`<br>`apps/web/src/lib/workflow.ts`<br>`apps/web/src/lib/use-wide.ts` |
 | **Ontology map, types, metrics and record connections** (`ui-ontology`) | ui-kit-platform, ontology, object-graph, metrics | — | `apps/web/src/components/ontology`<br>`apps/web/src/lib/ontology.ts`<br>`apps/web/src/lib/graph.ts` |

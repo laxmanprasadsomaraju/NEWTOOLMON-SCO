@@ -1,5 +1,5 @@
 //! Reports: each is one SQL query plus a description of its columns. All money is in the organisation's currency.
-mod drill; mod money; mod sales; pub mod targets; mod work;
+mod drill; mod money; pub use money::TO_COME; mod sales; pub mod targets; mod work;
 use super::util::*;
 use crate::{context::evidence, ctx::{App, Ctx, Tx}, error::{Error, Result, bad, field, not_found}};
 use axum::{Json, Router, extract::{Path, Query}, http::header, response::{IntoResponse, Response}, routing::{get, post}};
@@ -24,6 +24,7 @@ const DEFS: &[Def] = &[
     Def { name: "profitability", title: "Profitability", how: "Revenue less labour, expenses and bills. Revenue is the value of the work when billed by time, price × progress when the price is fixed, and what was invoiced otherwise.", need: Need::Money, span: Span::Year, groups: &["project", "company", "manager", "billing"] },
     Def { name: "wip", title: "Work in progress", how: "Revenue earned so far less what has been invoiced, for each project. Fixed prices are earned in step with the hours used.", need: Need::Money, span: Span::Any, groups: &["project", "company"] },
     Def { name: "quoted-vs-actual", title: "Quoted vs actual", how: "Hours logged ÷ hours quoted. Without quoted hours the project's own hour budget is used.", need: Need::Money, span: Span::Any, groups: &["project", "phase"] },
+    Def { name: "expected", title: "Expected at completion", how: "Running projects. Expected cost is the cost so far, plus booked and planned hours from today × the cost rate, plus supplier orders not billed yet. Expected revenue adds those hours × the billing rate when billed by time, and the rest of the price when it is fixed. Tentative bookings don't count.", need: Need::Money, span: Span::Any, groups: &["project", "company", "manager"] },
     Def { name: "revenue-recognition", title: "Revenue recognition", how: "Revenue in the period it was earned: the value of the work when billed by time, price × progress when the price is fixed, and what was invoiced otherwise.", need: Need::Money, span: Span::Year, groups: &["month", "project"] },
     Def { name: "revenue-forecast", title: "Revenue forecast", how: "Invoices, drafts, retainers still to invoice and sold work not yet invoiced, plus each open deal × its chance of winning. Anything late counts today.", need: Need::Money, span: Span::Ahead, groups: &["month"] },
     Def { name: "receivables-aging", title: "Receivables ageing", how: "What is unpaid on issued invoices, less unused credit, by the days since the due date.", need: Need::Money, span: Span::Any, groups: &["company", "document"] },
@@ -107,7 +108,7 @@ async fn params(tx: &mut Tx, name: &str, q: Q) -> Result<(&'static Def, Params, 
 async fn compute(tx: &mut Tx, name: &str, p: &Params) -> Result<Report> {
     let mut r = match name {
         "utilization" => work::utilization(tx, p).await, "team-performance" => work::team(tx, p).await, "time" => work::time(tx, p).await, "billable" => work::billable(tx, p).await,
-        "profitability" => money::profitability(tx, p).await, "wip" => money::wip(tx, p).await, "quoted-vs-actual" => money::quoted(tx, p).await, "revenue-recognition" => money::recognition(tx, p).await,
+        "profitability" => money::profitability(tx, p).await, "wip" => money::wip(tx, p).await, "expected" => money::expected(tx, p).await, "quoted-vs-actual" => money::quoted(tx, p).await, "revenue-recognition" => money::recognition(tx, p).await,
         "revenue-forecast" => money::forecast(tx, p).await, "receivables-aging" => money::aging(tx, p).await, "cash-flow" => money::cash(tx, p).await, "supplier-costs" => money::suppliers(tx, p).await, "detailed-financial" => money::detailed(tx, p).await,
         "targets" => targets::report(tx, p).await, "sales-pipeline" => sales::pipeline(tx, p).await, _ => sales::performance(tx, p).await,
     }?;

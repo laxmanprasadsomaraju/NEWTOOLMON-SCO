@@ -237,3 +237,14 @@ A booking link reads what is taken as the system, so it is right even for an own
 How a chart or table is drawn is one description, `settings.look`, listed once in `insight/look.rs`. The same list checks it, explains it to agents and refuses what it doesn't know. Whatever changes a figure (order, the largest ones, `Other`, hidden columns) happens in the engine; colours, labels and axes in the browser, so picking a colour loads nothing. Places in a palette come from the unfiltered question: a client keeps its colour when a filter takes the others away.
 ## [2026-12-25] charts | Suggestions and findings are rules, not a model
 Suggestions count what the answer holds: kinds of fields, distinct values, gaps, signs, shares. Each has its reason, unsuitable kinds say why and can still be used. Findings use the median, the usual distance from it and a rank test for direction, need at least ten records, carry their numbers and lead to the records. They say that something is so, never why.
+
+## [2026-12-25] time | My week proposes, the person decides
+My week joins what already exists: the calendar, the suggestions, the checks and the timesheet. It writes nothing. A suggestion becomes an entry only when its person logs it, one by one or all at once, and always their own.
+## [2026-12-25] invoices | What is shown as ready is worked out by what writes the invoice
+Ready to invoice and the draft use the same lines and rates, so they come to the same amount. Only approved time counts. A fixed price is invoiced by its completed phases, capped by the agreed price less everything invoiced on the project, drafts included. Quote and project share locks, so one price can't go out twice by two roads.
+## [2026-12-25] invoices | A promise is a date on the invoice, a note is a comment
+Finance writes the promised day on the document and what was said as a comment, so both show wherever the invoice does, and automations can wait for the day. Neither is in the client's copy. The page prepares a reminder and never sends one.
+## [2026-12-25] leave | Balances are worked out, never stored
+Allowance, taken, booked and left come from the rules, the working hours and the approved time off each time, so changing any of them is right at once. Rules start with a year, so past years keep theirs. Two requests of one person wait for each other before they are checked.
+## [2026-12-25] projects | What is expected comes from bookings, not from a guess
+Cost and revenue at completion add the work that is booked or planned to what happened, at the rates logged time would get: both use the SQL function `work_rates`. Each booking, entry and order is one row of `project_ahead`, so every figure opens to the records it is made of. Tentative bookings are shown apart and never added.

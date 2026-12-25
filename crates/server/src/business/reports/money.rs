@@ -11,6 +11,24 @@ async fn projects(tx: &mut Tx, p: &Params, from: Option<chrono::NaiveDate>, fiel
         select jsonb_build_object('id', gid, 'name', gname) || {fields} from f group by gid, gname having {having} order by {sort}, gname")).bind(p.project).bind(p.company).bind(from).bind(p.to).bind(p.user).fetch_all(&mut *tx.c).await?)
 }
 
+/// What a project still brings in: the rest of a fixed price, or the hours to come at their rate.
+pub const TO_COME: &str = "case when p.status = 'cancelled' then 0 when p.billing = 'fixed' then coalesce(f.contract_value - f.revenue, 0) else coalesce(a.value, 0) end";
+pub async fn expected(tx: &mut Tx, p: &Params) -> Result<Report> {
+    let named = |id: &str, table: &str, none: &str| (format!("{id}::text"), format!("coalesce((select name from {table} where id = {id}), '{none}')"));
+    let (key, label) = match p.group { "company" => named("p.company_id", "companies", "No client"), "manager" => named("p.manager_id", "users", "No manager"), _ => ("p.id::text".into(), "p.name".into()) };
+    let rows = sqlx::query_scalar(&format!("with a as (select project_id, sum(hours) hours, sum(value) value, sum(cost) cost from project_ahead($1, $2) where not tentative group by 1),
+        x as (select {key} gid, {label} gname, coalesce(f.contract_value, 0) budget, f.revenue, f.labor_cost + f.expenses + f.bills cost, f.minutes, coalesce(a.hours, 0) hours, coalesce(a.cost, 0) more, {TO_COME} to_come
+          from project_financials($1, $2, null, null) f join projects p on p.id = f.project_id left join a on a.project_id = p.id where ($3::uuid is null or p.manager_id = $3) and ($1 is not null or p.status not in ('completed','cancelled')))
+        select jsonb_build_object('id', gid, 'name', gname, 'budget', sum(budget), 'revenue', sum(revenue), 'cost', sum(cost), 'hours_ahead', round(sum(hours), 2), '_hours_ahead', sum(hours), 'cost_ahead', sum(more), 'revenue_ahead', sum(to_come), 'revenue_end', sum(revenue + to_come), 'cost_end', sum(cost + more),
+          'margin_end', sum(revenue + to_come - cost - more), 'margin_end_pct', round(100 * sum(revenue + to_come - cost - more) / nullif(sum(revenue + to_come), 0), 2))
+        from x group by gid, gname having sum(revenue) <> 0 or sum(cost) <> 0 or sum(budget) <> 0 or sum(more) <> 0 or sum(hours) <> 0 order by sum(revenue + to_come - cost - more), gname")).bind(p.project).bind(p.company).bind(p.user).fetch_all(&mut *tx.c).await?;
+    Ok(Report {
+        cols: vec![("name", heading(p.group), "text"), ("budget", "Agreed price or budget", "money"), ("revenue", "Revenue so far", "money"), ("cost", "Cost so far", "money"), ("hours_ahead", "Hours to come", "hours"), ("revenue_ahead", "Revenue to come", "money"), ("cost_ahead", "Cost to come", "money"), ("revenue_end", "Expected revenue", "money"), ("cost_end", "Expected cost", "money"), ("margin_end", "Expected margin", "money"), ("margin_end_pct", "Expected margin %", "percent")],
+        rows, sum: &["budget", "revenue", "cost", "hours_ahead", "revenue_ahead", "cost_ahead", "revenue_end", "cost_end", "margin_end"], ratio: &[("margin_end_pct", "margin_end", "revenue_end")],
+        chart: chart("bar", "name", &[("revenue_end", "Expected revenue"), ("cost_end", "Expected cost")]), ..Default::default()
+    })
+}
+
 pub async fn profitability(tx: &mut Tx, p: &Params) -> Result<Report> {
     let rows = projects(tx, p, p.from, "jsonb_build_object('revenue', sum(revenue), 'invoiced', sum(invoiced), 'labor_cost', sum(labor_cost), 'expenses', sum(expenses), 'bills', sum(bills), 'cost', sum(cost), 'margin', sum(revenue - cost), 'margin_pct', round(100 * sum(revenue - cost) / nullif(sum(revenue), 0), 2), 'hours', round(sum(minutes) / 60.0, 2), '_hours', sum(minutes) / 60.0)", "sum(revenue) <> 0 or sum(cost) <> 0 or sum(invoiced) <> 0 or sum(minutes) <> 0", "sum(revenue - cost) desc").await?;
     Ok(Report { cols: vec![("name", heading(p.group), "text"), ("revenue", "Revenue", "money"), ("invoiced", "Invoiced", "money"), ("labor_cost", "Labour", "money"), ("expenses", "Expenses", "money"), ("bills", "Bills", "money"), ("cost", "Total cost", "money"), ("margin", "Margin", "money"), ("margin_pct", "Margin %", "percent"), ("hours", "Hours", "hours")], rows,

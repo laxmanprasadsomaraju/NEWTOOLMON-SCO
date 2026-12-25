@@ -10,6 +10,7 @@ What is being built, on which branch, and what still has to be retried. `main` o
 | `wip/reports` | Premium charts: colours, labels, renamed columns, settings, chart library, suggestions that fit the data | Done, tested | On `main` |
 | `wip/reports` (next) | My week, ready to invoice, to send and to chase, leave balance, expected cost and margin of a project (migration 0031) | Being built | Review, then merge |
 | `wip/api` | REST for any language, fast bulk import and export | Being built | Review, then merge |
+| `wip/export` | Whole dashboards and reports as PDF, Excel and pictures; schedules; own addresses and embedding; history with restore; zoom, radar, brand palettes; full control by chat; a log of every view and export (migration 0032) | Being built | Review, then merge |
 | `wip/agents` | Agents with their own access, templates per role | Paused | Resume after the API |
 
 ## Not started, in this order

@@ -1,0 +1,142 @@
+//! The context catalogue: it describes what is there, with the reader's rights, and people, files and agents add to it safely.
+mod common;
+#[path = "common/biz.rs"] mod biz;
+use axum::http::Method;
+use biz::*;
+use common::{T, boot};
+use serde_json::{Value, json};
+
+fn at<'a>(v: &'a Value, list: &str, r: &str) -> &'a Value { v[list].as_array().unwrap_or_else(|| panic!("no {list} in {v}")).iter().find(|x| x["ref"] == r).unwrap_or_else(|| panic!("no {r} in {list}: {}", v[list])) }
+async fn table(t: &T, r: &str) -> Value { t.get(&format!("/context/table?ref={r}")).await }
+async fn note(t: &T, about: &str, kind: &str, more: Value) -> Value { let mut b = json!({"about": about, "kind": kind}); for (k, v) in more.as_object().unwrap() { b[k] = v.clone(); } t.post("/context-notes", b).await }
+/// Work on a board with a status, an amount and an owner, a private board, a client with a quote, and a metric.
+struct World { open: String, closed: String }
+async fn world(t: &T) -> World {
+    let st = json!({"options": [{"id": "todo", "label": "To do"}, {"id": "ok", "label": "Shipped", "done": true}]});
+    let open = t.board("Site work", &[("state", "status", st.clone()), ("fee", "number", json!({"unit": "EUR"})), ("who", "people", json!({})), ("mail", "email", json!({}))], &[("Wireframes", json!({"state": "todo", "fee": 100, "mail": "ada@private.example"})), ("Launch", json!({"state": "ok", "fee": 300}))]).await;
+    let closed = t.board("Layoffs", &[("state", "status", st), ("severance", "number", json!({}))], &[("Quiet plan", json!({"severance": 5}))]).await;
+    t.sql(&format!("update boards set visibility = 'private' where id = '{closed}'; insert into metrics (key, name, source, measure, filter, description) values ('fees_open', 'Open fees', 'board:{open}', '{{\"agg\":\"sum\",\"field\":\"cells.fee\"}}', '{{\"field\":\"cells.state\",\"op\":\"eq\",\"value\":\"todo\"}}', null)")).await;
+    let client = t.company("Globex").await; t.doc("quote", &client, &[("Design", 1.0, 900.0, 0.0)]).await; World { open, closed }
+}
+
+#[tokio::test]
+async fn it_describes_itself() {
+    let t = boot().await; let w = world(&t).await; let b = format!("board:{}", w.open); let v = t.get("/context?detail=full").await;
+    assert!(v["organisation"]["currency"].is_string() && v["organisation"]["timezone"].is_string(), "{}", v["organisation"]);
+    let c = at(&v, "tables", "companies"); assert_eq!((&c["rows"], &c["kind"]), (&json!(1), &json!("business"))); assert!(c["row"].is_string() && c["about"].is_string(), "{c}");
+    let s = at(&v, "tables", &b); assert_eq!((&s["rows"], &s["name"]), (&json!(2), &json!("Site work"))); let f = |k: &str| at(s, "fields", &format!("{b}.{k}")).clone();
+    let state = f("state"); let l: Vec<&str> = state["choices"].as_array().unwrap().iter().map(|c| c["label"].as_str().unwrap()).collect(); assert_eq!(l, ["To do", "Shipped"]); assert_eq!(state["choices"][1]["done"], true);
+    let fee = f("fee"); num!(fee["lowest"], 100); num!(fee["highest"], 300); num!(fee["filled"], 100); let mail = f("mail"); num!(mail["filled"], 50); assert_eq!(mail["personal"], true);
+    assert!(!v.to_string().contains("private.example") && !v.to_string().contains("pay@client.example"), "personal values are never samples");
+    let m = at(&v, "metrics", "metric:fees_open"); let d = m["definition"].as_str().unwrap(); assert!(d.to_lowercase().contains("fee") && d.contains("To do"), "{d}");
+    assert!(v["links"].as_array().unwrap().iter().any(|l| l["from"] == "documents" && l["to"] == "companies"), "{}", v["links"]);
+    // Always current: a new field and a renamed table are there at once.
+    t.patch(&format!("/boards/{}", w.open), json!({"name": "Web work"})).await; assert_eq!(table(&t, &b).await["name"], "Web work");
+    t.fails(Method::GET, "/context/table?ref=ghosts", Value::Null, 404).await; t.fails(Method::GET, "/context?detail=all", Value::Null, 422).await;
+}
+
+#[tokio::test]
+async fn nobody_learns_of_what_they_cannot_open() {
+    let t = boot().await; let w = world(&t).await; let b = format!("board:{}", w.closed);
+    note(&t, &b, "description", json!({"body": "Who has to go"})).await; note(&t, &b, "caution", json!({"body": "Tell nobody about severance"})).await; note(&t, &format!("{b}.severance"), "term", json!({"title": "Golden handshake", "body": "Severance"})).await;
+    note(&t, "org", "example", json!({"title": "How much severance", "query": {"source": b, "measure": {"agg": "sum", "field": "cells.severance"}}})).await; note(&t, "documents", "rule", json!({"body": "Invoices over 5000 need two people"})).await;
+    let words = ["Layoffs", "everance", "handshake", "has to go", &w.closed]; let own = t.get("/context?detail=full").await.to_string(); assert!(own.contains("Layoffs") && own.contains("handshake"));
+    let (member, guest, scoped) = (t.member("mia", "member", &[]).await, t.member("gus", "guest", &[]).await, t.member("sam", "member", &[]).await);
+    t.sql(&format!("insert into board_members (board_id, user_id, access) values ('{}', '{}', 'viewer')", w.open, scoped.user)).await;
+    for who in [&member, &scoped, &guest] {
+        for p in ["/context?detail=full", "/context/find?q=layoffs%20severance%20handshake", "/context/gaps?limit=500", "/context/history", "/context-notes", "/context/export?format=markdown&tables=all", "/context/export?format=json&tables=all", "/context/export?format=osi&tables=all", "/context/export?format=csv&tables=all"] {
+            let (s, v) = who.req(Method::GET, p, Value::Null).await; assert!(s.is_success() || s == 403, "{p} {s} {v}"); if p.contains("find") && s.is_success() { let mut v = v; v["question"] = Value::Null; v["not_understood"] = Value::Null; v["understood"] = Value::Null; // the words of the question itself
+                for x in words { assert!(!v.to_string().contains(x), "{p} tells of {x}: {v}"); } continue; }
+            for x in words { assert!(!v.to_string().contains(x), "{p} tells of {x}: {v}"); }
+        }
+        // Hidden and made up look the same.
+        for p in ["/context/table?ref=", "/context/lineage?ref=", "/context/suggest?about=", "/context/history?about="] { let (a, x) = who.req(Method::GET, &format!("{p}{b}"), Value::Null).await; let ghost = format!("board:{}", uuid::Uuid::new_v4()); let (z, y) = who.req(Method::GET, &format!("{p}{ghost}"), Value::Null).await; assert!(!a.is_success(), "{p}"); assert_eq!((a, x.to_string().replace(&b, "")), (z, y.to_string().replace(&ghost, "")), "{p}"); }
+        let (a, _) = who.req(Method::POST, "/context-notes/certify", json!({"about": b})).await; let (z, _) = who.req(Method::POST, "/context-notes/certify", json!({"about": format!("board:{}", uuid::Uuid::new_v4())})).await; assert!(!a.is_success()); assert_eq!(a, z);
+    }
+    // No finance access: no invoices, no rule about them, and nothing about how many there are.
+    let v = member.get("/context?detail=full").await.to_string(); for x in ["\"ref\":\"documents", "need two people"] { assert!(!v.contains(x), "{x}: …{}…", v.find(x).map(|i| v.chars().skip(i.saturating_sub(500)).take(700).collect::<String>()).unwrap_or_default()); }
+    // A guest sees counts of what they may open, not of what there is.
+    let (s, v) = guest.req(Method::GET, "/context", Value::Null).await; if s.is_success() { assert!(v["tables"].as_array().unwrap().iter().all(|x| x["ref"] != format!("board:{}", w.open).as_str()), "{v}"); }
+
+}
+
+#[tokio::test]
+async fn people_improve_it() {
+    let t = boot().await; let w = world(&t).await; let b = format!("board:{}", w.open); let fee = format!("{b}.fee");
+    // A draft from the facts, accepted, then changed. The board shows the same words.
+    let d = t.get(&format!("/context/suggest?about={b}")).await; assert!(d["body"].as_str().unwrap().contains("One row") && !d["because"].as_array().unwrap().is_empty());
+    let n = note(&t, &b, "description", json!({"body": d["body"], "origin": "suggestion"})).await; assert_eq!((&n["origin"], &t.get(&format!("/boards/{}", w.open)).await["board"]["description"]), (&json!("suggestion"), &d["body"]));
+    t.patch(&format!("/context-notes/{}", id(&n)), json!({"body": "Everything we build for the site"})).await; let v = table(&t, &b).await; assert_eq!(v["about"], "Everything we build for the site");
+    // Certified by a person; changing the text shows it is no longer what they agreed to.
+    let c = t.post("/context-notes/certify", json!({"about": b})).await; assert_eq!(c["certified"]["by"], "Owner"); assert!(c["certified"]["outdated"].is_null());
+    t.patch(&format!("/boards/{}", w.open), json!({"description": "Something else"})).await; assert_eq!(table(&t, &b).await["certified"]["outdated"], true);
+    // History knows each step and brings one back.
+    let h = t.get(&format!("/context/history?about={b}")).await; let l = h["data"].as_array().unwrap(); let kinds: Vec<&str> = l.iter().map(|x| x["action"].as_str().unwrap()).collect(); assert_eq!(kinds, ["certified", "changed", "added"], "{h}"); assert_eq!(l[1]["by"], "Owner");
+    t.post(&format!("/context-history/{}/restore", id(&l[1])), json!({})).await; assert_eq!(table(&t, &b).await["about"], d["body"]);
+    // A field, a word and a rule. A rule about a field comes with its table.
+    note(&t, &fee, "description", json!({"body": "What the client pays, without tax"})).await; note(&t, &fee, "caution", json!({"body": "Old rows hold hours"})).await; let v = table(&t, &b).await; assert_eq!(at(&v, "fields", &fee)["meaning"], "What the client pays, without tax"); assert!(v["notes"].to_string().contains("Old rows hold hours"));
+    // An example has to run. Nobody certifies nothing, and a rule needs words.
+    t.fails(Method::POST, "/context-notes", json!({"kind": "example", "title": "Fees", "query": {"source": b, "measure": {"agg": "sum", "field": "cells.nope"}}}), 422).await; t.fails(Method::POST, "/context-notes", json!({"about": "companies.phone", "kind": "rule"}), 422).await; t.fails(Method::POST, "/context-notes/certify", json!({"about": format!("{b}.who")}), 422).await;
+    // Someone who may only read can't write, through any door.
+    let m = t.member("vic", "viewer", &[]).await; for (x, p, body) in [(Method::POST, "/context-notes".to_string(), json!({"about": b, "kind": "description", "body": "x"})), (Method::PATCH, format!("/context-notes/{}", id(&n)), json!({"body": "x"})), (Method::DELETE, format!("/context-notes/{}", id(&n)), Value::Null), (Method::POST, "/context-notes/certify".into(), json!({"about": b})), (Method::POST, "/context-notes".into(), json!({"kind": "rule", "body": "x"}))] { let (s, v) = m.req(x, &p, body).await; assert!(s == 403 || s == 404, "{p} {s} {v}"); }
+    // The gaps say what to fill first, and go once filled.
+    let g = t.get(&format!("/context/gaps?ref={b}&limit=500")).await; assert!(g["data"].as_array().unwrap().iter().all(|x| x["title"].is_string() && x["why"].is_string()), "{g}"); assert!(!g["data"].as_array().unwrap().iter().any(|x| x["ref"] == fee.as_str() && x["fix"] == "describe"), "{g}");
+    let worth: Vec<i64> = g["data"].as_array().unwrap().iter().map(|x| x["worth"].as_i64().unwrap()).collect(); assert!(worth.windows(2).all(|x| x[0] >= x[1]), "{worth:?}");
+}
+
+#[tokio::test]
+async fn a_question_finds_what_matters() {
+    let t = boot().await; let w = world(&t).await; let b = format!("board:{}", w.open); note(&t, "org", "term", json!({"title": "Burn", "body": "Fees still open", "synonyms": ["runway"]})).await; note(&t, &b, "rule", json!({"body": "Fees leave out tax"})).await;
+    note(&t, &b, "example", json!({"title": "What are the open fees of the site?", "query": {"source": b, "measure": {"agg": "sum", "field": "cells.fee"}}})).await;
+    let v = t.get("/context/find?q=how%20much%20is%20the%20open%20fee%20on%20site%20work").await; assert_eq!(v["tables"][0]["ref"], b.as_str(), "{v}"); assert_eq!(v["metrics"][0]["key"], "fees_open"); assert!(!v["tables"][0]["why"].as_array().unwrap().is_empty());
+    assert!(v["rules"].to_string().contains("leave out tax") && v["examples"].to_string().contains("open fees")); assert!(v["tables"].as_array().unwrap().len() <= 4);
+    assert_eq!(v["tables"], t.get("/context/find?q=how%20much%20is%20the%20open%20fee%20on%20site%20work").await["tables"], "the same question, the same answer");
+    assert!(t.get("/context/find?q=runway").await["words"].to_string().contains("Burn")); let small = t.get("/context/find?q=fee&max_chars=1500").await; assert!(small["text"].as_str().unwrap().chars().count() <= 1500, "the text for a prompt keeps to its size");
+    t.fails(Method::GET, "/context/find?q=%20", Value::Null, 422).await;
+}
+
+#[tokio::test]
+async fn where_a_field_comes_from_and_goes() {
+    let t = boot().await; let w = world(&t).await; let b = format!("board:{}", w.open);
+    t.sql(&format!("insert into automations (name, board_id, enabled, trigger, actions) values ('Close it', '{}', true, '{{\"type\":\"item_created\"}}', '[{{\"type\":\"set_status\",\"column\":\"state\",\"value\":\"ok\"}}]')", w.open)).await;
+    let v = t.get(&format!("/context/lineage?ref={b}.state")).await; assert!(v["filled_by"].to_string().contains("Close it"), "{v}"); assert!(v["used_by"].to_string().contains("Open fees"), "{v}"); for e in v["edges"].as_array().unwrap() { for k in ["from", "to"] { assert!(v["nodes"].as_array().unwrap().iter().any(|n| n["id"] == e[k]), "an edge to nowhere: {e} in {v}"); } }
+    let v = t.get("/context/lineage?ref=metric:fees_open").await; assert!(v["nodes"].to_string().contains(&format!("{b}.fee")), "{v}");
+    // How others automate is for those who manage.
+    let m = t.member("mia", "member", &[]).await; assert!(!m.get(&format!("/context/lineage?ref={b}.state")).await.to_string().contains("Close it"));
+}
+
+#[tokio::test]
+async fn a_figure_comes_with_its_evidence() {
+    let t = boot().await; let w = world(&t).await; let b = format!("board:{}", w.open); let q = json!({"source": b, "measure": {"agg": "sum", "field": "cells.fee"}, "group_by": [{"field": "cells.state"}]});
+    let plain = t.post("/query", q.clone()).await; assert!(plain["evidence"].is_null(), "only when asked for"); let mut ask = q.clone(); ask["evidence"] = true.into(); let v = t.post("/query", ask).await; assert_eq!(v["rows"], plain["rows"]); let e = &v["evidence"];
+    assert_eq!(e["rows"], 2); assert!(e["definition"].is_string() && e["as_of"].is_string() && e["fresh_at"].is_string()); assert_eq!(e["records"]["total"], 2); assert!(e["records"]["shown"][0]["url"].as_str().unwrap().starts_with('/'));
+    // Each line has its own filter, and asking with it gives the same number of rows.
+    for g in e["groups"].as_array().unwrap() { let r = t.post("/query", json!({"source": b, "measure": {"agg": "sum", "field": "cells.fee"}, "filter": g["filter"]})).await; num!(r["rows"][0]["value"], n(&g["value"])); assert_eq!(g["rows"], 1); }
+    let r = &e["recheck"]; let again = t.post(r["path"].as_str().unwrap(), r["body"].clone()).await; assert_eq!((&again["evidence"]["id"], &again["evidence"]["fingerprint"]), (&e["id"], &e["fingerprint"]));
+    let m = t.get("/metrics/fees_open/value?evidence=true").await; num!(m["value"], 100); assert_eq!((&m["evidence"]["rows"], &m["evidence"]["metric"]), (&json!(1), &json!("fees_open"))); assert!(m["evidence"]["records"]["shown"].to_string().contains("Wireframes"));
+    let item = t.item("Wireframes").await; t.patch(&format!("/items/{item}"), json!({"cells": {"fee": 150}})).await; assert_ne!(t.get("/metrics/fees_open/value?evidence=true").await["evidence"]["fingerprint"], m["evidence"]["fingerprint"], "a changed answer shows");
+    let r = t.get("/reports/receivables-aging?evidence=true").await; assert!(r["evidence"]["sources"].as_array().is_some_and(|s| !s.is_empty()), "{r}");
+}
+
+#[tokio::test]
+async fn out_and_in_again() {
+    let t = boot().await; let w = world(&t).await; let b = format!("board:{}", w.open); note(&t, &b, "description", json!({"body": "Everything for the site"})).await; note(&t, &format!("{b}.fee"), "description", json!({"body": "Paid by the client"})).await; note(&t, "org", "rule", json!({"body": "Money is without tax"})).await; note(&t, "org", "term", json!({"title": "Burn", "body": "Fees still open", "synonyms": ["runway"]})).await;
+    for f in ["markdown", "json", "csv", "osi", "dbt", "openmetadata", "atlas", "unity"] {
+        let e = t.get(&format!("/context/export?format={f}")).await; let c = e["content"].as_str().unwrap(); assert!(c.contains("Everything for the site") && c.contains("Paid by the client"), "{f}: {c}");
+        // What we wrote ourselves reads back without a single change.
+        let r = t.post("/context/import", json!({"content": c, "name": e["name"]})).await; assert_eq!((&r["dry_run"], &r["counts"]["change"], &r["counts"]["add"], &r["counts"]["unclear"]), (&json!(true), &json!(0), &json!(0), &json!(0)), "{f}: {r}");
+    }
+    // Another organisation with the same board takes it over: first shown, then done, and marked as coming from outside.
+    let md = t.get("/context/export?format=markdown").await["content"].clone(); let mut o = t.fork(); o.signup("else@example.com", "Else").await; let ob = o.board("Site work", &[("fee", "number", json!({}))], &[("One", json!({"fee": 1}))]).await; let at_b = format!("board:{ob}"); let send = |x: Value| { let mut b = json!({"content": md, "name": "acme.md"}); for (k, v) in x.as_object().unwrap() { b[k] = v.clone(); } b };
+    let r = o.post("/context/import", send(json!({}))).await; assert!(n(&r["counts"]["add"]) >= 4.0, "{r}"); assert!(table(&o, &at_b).await["about"].is_null(), "a dry run writes nothing");
+    let done = o.post("/context/import", send(json!({"dry_run": false, "stamp": r["stamp"]}))).await; assert_eq!(done["done"]["added"], r["counts"]["add"]); let v = table(&o, &at_b).await; assert_eq!((&v["about"], &v["about_from"]), (&json!("Everything for the site"), &json!("import")), "{v}");
+    let f = o.get("/context/find?q=burn").await; assert_eq!(f["words"][0]["unconfirmed"], true, "{f}"); assert!(o.get("/context/gaps?kind=unconfirmed").await["total"].as_i64().unwrap() > 0);
+    // Someone's own words stay unless they say otherwise.
+    o.patch(&format!("/boards/{ob}"), json!({"description": "Ours"})).await; let r = o.post("/context/import", send(json!({}))).await; assert_eq!(r["counts"]["change"], 1); let row = r["rows"].as_array().unwrap().iter().find(|x| x["action"] == "change").unwrap().clone(); assert_eq!((&row["now"], &row["then"]), (&json!("Ours"), &json!("Everything for the site")));
+    o.fails(Method::POST, "/context/import", send(json!({"dry_run": false, "stamp": done["stamp"]})), 409).await; o.post("/context/import", send(json!({"dry_run": false}))).await; assert_eq!(table(&o, &at_b).await["about"], "Ours"); o.post("/context/import", send(json!({"dry_run": false, "replace": [row["n"]]}))).await; assert_eq!(table(&o, &at_b).await["about"], "Everything for the site");
+    // A plain list of words from a spreadsheet, and a file that has nothing for us.
+    let r = o.post("/context/import", json!({"content": "term,definition,synonyms\nChurn,Clients who leave,attrition;loss\nBurn,Something else,", "name": "words.csv", "dry_run": false})).await; assert_eq!((&r["counts"]["add"], &r["counts"]["change"]), (&json!(1), &json!(1)), "{r}"); assert!(o.get("/context/find?q=attrition").await["words"].to_string().contains("Clients who leave"));
+    o.fails(Method::POST, "/context/import", json!({"content": "hello"}), 422).await; o.fails(Method::POST, "/context/import", json!({"content": "{\"a\":"}), 422).await;
+    // Only those who may export and edit do so.
+    let m = t.member("vic", "viewer", &[]).await; let r = m.req(Method::POST, "/context/import", json!({"content": "term,definition\nX,Y", "dry_run": false})).await; assert!(r.1["done"]["added"].as_i64().unwrap_or(0) == 0, "{r:?}");
+}

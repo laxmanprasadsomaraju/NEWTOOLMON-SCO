@@ -76,7 +76,7 @@ pub async fn uses(tx: &mut Tx, c: &Catalogue) -> Result<Vec<Use>> {
     for u in &mut out { u.tables.retain(|t, _| c.table(t).is_some()); u.metrics.retain(|m| c.metric(m).is_some()); }
     // A dashboard showing a metric relies on the metric's table too.
     let direct: Vec<Use> = out.iter().filter(|u| u.kind == "metric").cloned().collect();
-    for u in out.iter_mut().filter(|u| u.kind != "metric") { for m in &u.metrics { if let Some((k, d)) = c.metrics.iter().zip(&direct).find(|(k, _)| k.key == *m) { let _ = k; for (t, f) in &d.tables { u.tables.entry(t.clone()).or_default().extend(f.iter().cloned()); } } } }
+    for u in out.iter_mut().filter(|u| u.kind != "metric") { for m in &u.metrics { if let Some((_, d)) = c.metrics.iter().zip(&direct).find(|(k, _)| k.key == *m) { for (t, f) in &d.tables { u.tables.entry(t.clone()).or_default().extend(f.iter().cloned()); } } } }
     out.retain(|u| !u.tables.is_empty() || !u.metrics.is_empty()); Ok(out)
 }
 fn automation_url(id: Uuid, board: Option<Uuid>) -> String { board.map_or_else(|| format!("/automations?id={id}"), |b| format!("/boards/{b}?automations={id}")) }
@@ -173,5 +173,5 @@ pub fn lineage(c: &Catalogue, at: &str, changed: &[Flow]) -> Value {
         if via.is_empty() { edges.push(json!({"from": from, "to": id, "how": "used by"})); } else { for v in via { edges.push(json!({"from": v, "to": id, "how": "used by"})); } }
         users.push(u);
     }
-    let _ = tref; json!({"ref": at, "name": mine, "filled_by": fills, "used_by": users, "nodes": nodes, "edges": edges})
+    json!({"ref": at, "name": mine, "filled_by": fills, "used_by": users, "nodes": nodes, "edges": edges})
 }

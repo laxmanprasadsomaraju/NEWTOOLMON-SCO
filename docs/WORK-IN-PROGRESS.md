@@ -10,7 +10,8 @@ What is being built, on which branch, and what still has to be retried. `main` o
 | `wip/reports` | Premium charts: colours, labels, renamed columns, settings, chart library, suggestions that fit the data | Done, tested | On `main` |
 | `wip/reports` (next) | My week, ready to invoice, to send and to chase, leave balance, expected cost and margin of a project (migration 0031) | Done, tested | On `main` |
 | `wip/api` | REST for any language, fast bulk import and export | Done, tested | On `main` |
-| `wip/export` | Done, tested | On `main` | Review, then merge |
+| `wip/export` | Dashboards and reports as PDF, Excel, CSV and pictures, emails on a schedule, own addresses, history, log of openings (migration 0032) | Done, tested | On `main` |
+| `wip/money` | Capped contracts, milestone billing, client orders, approval rules, role grid on quotes (migration 0033) | Being built | Review, then merge |
 | `wip/agents` | Agents with their own access, templates per role | Being built | Review, then merge |
 
 ## Not started, in this order
@@ -36,3 +37,4 @@ What is being built, on which branch, and what still has to be retried. `main` o
 | `access.cjs`, a client's message | The walk moved on before the message was sent: it found the text in the box itself | The walk waits for the answer |
 | `workflows.cjs`, publishing | A tab took its name from the status in the heading, not from the name being typed | Fixed in the app, and checked in the walk |
 | `privacy_person`, nothing half erased | Same content, but the test listed the tables in a changing order | Fixed order; passes six times in a row |
+| Engine on 22ce1f9, `a_filled_database_moves_over_whole` | The upgrade passed; deleting the test database by force met the database's own cleaning process | Deleted the normal way |

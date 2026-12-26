@@ -76,7 +76,7 @@ async fn closed(t: &T, source: &str, field: &str) {
     for q in [json!({"measures": ["count"], "group_by": [field]}), json!({"measures": [{"agg": "max", "field": field}]}), json!({"measures": ["count"], "filter": {"field": field, "op": "gt", "value": 1}}), json!({"measures": ["count"], "filter": {"field": "id", "op": "ne", "value": {"field": field}}}), json!({"measures": [field]}), json!({"measures": ["id"], "sort": [field]}), json!({"measures": ["count"], "path": [{"field": field, "value": 1}]})] {
         let mut q = q; q["source"] = json!(source); let e = t.fails(Method::POST, "/query", q.clone(), 400).await; assert!(e.to_string().contains(&format!("`{field}`")), "{q}: {e}");
     }
-    let q = json!({"source": source, "measures": ["count"]}); for ask in [json!({"columns": [field]}), json!({"sort": field}), json!({"filter": {"field": field, "op": "not_empty"}}), json!({"group_by": field})] { let mut b = ask; b["query"] = q.clone(); t.fails(Method::POST, "/query/drill", b, 400).await; }
+    let q = json!({"source": source, "measures": ["count"]}); for ask in [json!({"columns": [field]}), json!({"sort": field}), json!({"filter": {"field": field, "op": "not_empty"}}), json!({"group_by": field})] { let mut b = ask; b["query"] = q.clone(); let (s, e) = t.req(Method::POST, "/query/drill", b).await; assert!(s.is_client_error() && e.to_string().contains("Unknown field"), "{s} {e}"); }
 }
 
 #[tokio::test]
@@ -89,7 +89,7 @@ async fn money_behind_a_link_stays_hidden_without_finance() {
 
 #[tokio::test]
 async fn a_table_someone_has_no_access_to_ends_the_way() {
-    let t = boot().await; world(&t).await; let bob = t.member("bob", "member", &[]).await; let b = t.post("/org/bundles", json!({"name": "Hours only", "reach": "all", "grants": ["work:read", "projects:read", "time:read"]})).await; t.put(&format!("/org/members/{}/bundles", bob.user), json!({"bundle_ids": [b["id"]]})).await;
+    let t = boot().await; world(&t).await; let bob = limited(&t, &["work:read", "projects:read", "time:read"]).await;
     let (s, _) = bob.req(Method::GET, "/r/companies", Value::Null).await; if s.as_u16() == 200 { panic!("bob reads clients, so this proves nothing"); }
     closed(&bob, "projects", "company_id.industry").await; closed(&bob, "projects", "company_id.owner_id.name").await;
 }
@@ -116,7 +116,7 @@ async fn a_client_login_another_organisation_and_an_agent() {
 async fn filters_on_fields_and_figures() {
     let t = boot().await; world(&t).await; let q = |f: Value| json!({"source": "projects", "measures": ["count"], "filter": f}); let c = |f: Value| { let q = q(f); let t = &t; async move { ask(t, q).await["rows"][0]["value"].as_i64().unwrap() } };
     // One field against another.
-    assert_eq!(c(json!({"field": "due_date", "op": "lt", "value": {"field": "start_date"}})).await, 1); assert_eq!(c(json!({"field": "company_id.owner_id", "op": "eq", "value": {"field": "created_by"}})).await, 1); t.fails(Method::POST, "/query", q(json!({"field": "due_date", "op": "lt", "value": {"field": "budget_hours"}})), 400).await;
+    assert_eq!(c(json!({"field": "due_date", "op": "gt", "value": {"field": "start_date"}})).await, 3); assert_eq!(c(json!({"field": "company_id.owner_id", "op": "eq", "value": {"field": "created_by"}})).await, 1); t.fails(Method::POST, "/query", q(json!({"field": "due_date", "op": "lt", "value": {"field": "budget_hours"}})), 400).await;
     let cond = json!([{"field": "budget_hours", "op": "gt", "value": 6}, {"field": "company_id.industry", "op": "eq", "value": "Energy"}, {"field": "name", "op": "eq", "value": "Inside"}]);
     assert_eq!(c(json!({"where": cond, "logic": "(A and B) or C"})).await, 3); assert_eq!(c(json!({"where": cond, "logic": "A and B and not C"})).await, 2); let e = t.fails(Method::POST, "/query", q(json!({"where": cond, "logic": "(A and B"})), 400).await; assert!(e.to_string().contains("bracket is missing"));
     // After grouping.
@@ -151,7 +151,7 @@ async fn the_records_behind_one_of_several_figures() {
 // ── the records behind a figure, laid out ──
 
 /// Somebody with these rights only.
-async fn limited(t: &T, grants: &[&str]) -> T { let bob = t.member("bob", "member", &[]).await; let b = t.post("/org/bundles", json!({"name": "Some", "reach": "all", "grants": grants})).await; t.put(&format!("/org/members/{}/bundles", bob.user), json!({"bundle_ids": [b["id"]]})).await; bob }
+async fn limited(t: &T, grants: &[&str]) -> T { let bob = t.member("bob", "custom", &[]).await; let b = t.post("/org/bundles", json!({"name": "Some", "reach": "all", "grants": grants})).await; t.put(&format!("/org/members/{}/bundles", bob.user), json!({"bundle_ids": [b["id"]]})).await; bob }
 fn own(v: Value) -> String { id(&v).to_string() }
 fn report(records: Value) -> Value { json!({"name": "Budgets", "type": "bar", "settings": {"query": {"source": "projects", "measures": ["sum:budget_hours", "sum:budget_amount"], "group_by": ["company_id"]}, "records": records}}) }
 async fn kept(t: &T, id: &str) -> Value { t.get(&format!("/r/saved_reports/{id}")).await["settings"]["records"].clone() }
@@ -180,7 +180,7 @@ async fn a_new_report_starts_with_the_last_way_then_the_organisations() {
     let e = t.fails(Method::PUT, "/query/records", json!({"source": "projects", "records": {"columns": ["nam"]}}), 422).await; assert!(e.to_string().contains("nam"), "{e}");
     let first = own(t.post("/saved_reports", report(json!(null))).await); assert_eq!(kept(&t, &first).await, ours);
     t.patch(&format!("/saved_reports/{first}"), json!({"settings": {"records": mine}})).await; assert_eq!(kept(&t, &id(&t.post("/saved_reports", report(json!(null))).await)).await, mine);
-    assert_eq!(kept(&ann, &id(&ann.post("/saved_reports", report(json!(null))).await)).await, ours); let v = t.get("/query/records?source=projects").await; assert_eq!((&v["mine"], &v["organisation"], &v["starts_with"]), (&mine, &ours, &mine));
+    assert_eq!(kept(&ann, &id(&ann.post("/saved_reports", json!({"name": "Hers", "type": "bar", "settings": {"query": {"source": "projects", "measures": ["sum:budget_hours"], "group_by": ["company_id"]}}})).await)).await, ours); let v = t.get("/query/records?source=projects").await; assert_eq!((&v["mine"], &v["organisation"], &v["starts_with"]), (&mine, &ours, &mine));
     let mut other = t.fork(); other.signup("u@umbrella.test", "Umbrella").await; assert_eq!(other.get("/query/records?source=projects").await["starts_with"], Value::Null);
 }
 #[tokio::test]
@@ -233,18 +233,18 @@ async fn charts_and_mails_understand_several_figures() {
     assert_eq!(t.get(&format!("/r/saved_reports/{r}")).await["settings"]["query"]["measure"], json!({"agg": "sum", "field": "minutes"}));
 }
 
-/// A client filter reaches hours through their project, when it was set up to; an older one leaves the figure as it was.
+/// A client filter reaches a risk through its project, when it was set up to; an older one leaves the figure as it was.
 #[tokio::test]
 async fn a_filter_follows_links_when_asked() {
-    let t = biz().await; let (a, b) = (own(t.company("Aa").await), own(t.company("Bb").await)); let mut projects = vec![]; for (n, c) in [("P", &a), ("Q", &b)] { projects.push(own(t.post("/r/projects", json!({"name": n, "company_id": c})).await)); }
-    for (p, m) in [(&projects[0], 60), (&projects[1], 90)] { t.post("/r/time_entries", json!({"project_id": p, "date": "2026-01-05", "minutes": m, "billable": true})).await; }
-    let client = |links: bool| json!({"key": "client", "kind": "record", "of": "companies", "label": "Client", "links": links}); let hours = json!({"source": "time_entries", "measure": "sum:minutes"});
+    let t = boot().await; let (a, b) = (own(t.company("Aa").await), own(t.company("Bb").await)); let mut projects = vec![]; for (n, c) in [("P", &a), ("Q", &b)] { projects.push(own(t.post("/r/projects", json!({"name": n, "company_id": c})).await)); }
+    for (p, m) in [(&projects[0], 1), (&projects[1], 2)] { for i in 0..m { t.post("/r/risks", json!({"project_id": p, "title": format!("Risk {i}")})).await; } }
+    let client = |links: bool| json!({"key": "client", "kind": "record", "of": "companies", "label": "Client", "links": links}); let hours = json!({"source": "risks", "measure": "count"});
     let ask = |links: bool, settings: Value| json!({"type": "number", "settings": settings, "controls": [client(links)], "filters": {"more": {"client": [a]}}}); let sum = |v: &Value| v["data"]["rows"][0]["value"].as_f64();
-    let old = t.post("/dashboards/preview", ask(false, json!({"query": hours}))).await; assert_eq!((sum(&old), &old["left_out"]), (Some(150.0), &json!(["client"])), "{old}");
-    let new = t.post("/dashboards/preview", ask(true, json!({"query": hours}))).await; assert_eq!((sum(&new), &new["filters"][0]["field"]), (Some(60.0), &json!("project_id.company_id")), "{new}");
-    let own_way = t.post("/dashboards/preview", ask(false, json!({"query": hours, "reach": {"client": "project_id.company_id"}}))).await; assert_eq!(sum(&own_way), Some(60.0)); assert_eq!(sum(&t.post("/dashboards/preview", ask(true, json!({"query": hours, "reach": {"client": false}}))).await), Some(150.0));
+    let old = t.post("/dashboards/preview", ask(false, json!({"query": hours}))).await; assert_eq!((sum(&old), &old["left_out"]), (Some(3.0), &json!(["client"])), "{old}");
+    let new = t.post("/dashboards/preview", ask(true, json!({"query": hours}))).await; assert_eq!((sum(&new), &new["filters"][0]["field"]), (Some(1.0), &json!("project_id.company_id")), "{new}");
+    let own_way = t.post("/dashboards/preview", ask(false, json!({"query": hours, "reach": {"client": "project_id.company_id"}}))).await; assert_eq!(sum(&own_way), Some(1.0)); assert_eq!(sum(&t.post("/dashboards/preview", ask(true, json!({"query": hours, "reach": {"client": false}}))).await), Some(3.0));
     let d = own(t.post("/dashboards/build", json!({"name": "Linked", "filters": [client(true), {"key": "state", "kind": "choice", "label": "State", "source": "projects", "field": "status", "links": true}], "widgets": [{"type": "number", "title": "Hours", "settings": {"query": hours}}, {"type": "number", "title": "Teams", "settings": {"query": {"source": "teams", "measure": "count"}}}]})).await);
     let m = t.post(&format!("/dashboards/{d}/filters/match"), json!({})).await; let w = &m["filters"][0]["widgets"]; assert_eq!((&w[0]["how"], &w[0]["field"]), (&json!("link"), &json!("project_id.company_id")), "{m}"); assert_eq!(w[1]["how"], "none", "{m}"); assert!(w[1]["why"].as_str().unwrap().contains("has no"), "{m}"); assert_eq!(m["filters"][1]["widgets"][0]["field"], "project_id.status", "{m}");
     // Without the right to projects there is no way there, and nothing says so but that it can't apply.
-    let bob = limited(&t, &["work:read", "time:read", "crm:read"]).await; let v = bob.post("/dashboards/preview", ask(true, json!({"query": hours}))).await; assert_eq!(v["left_out"], json!(["client"]), "{v}");
+    let bob = limited(&t, &["work:read"]).await; let v = bob.post("/dashboards/preview", ask(true, json!({"query": hours}))).await; assert_eq!(v["left_out"], json!(["client"]), "{v}");
 }

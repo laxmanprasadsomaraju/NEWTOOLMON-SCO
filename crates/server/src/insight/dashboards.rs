@@ -98,7 +98,7 @@ pub fn spell_out(s: &mut Map<String, Value>) {
     if let Some(q) = s.get_mut("query").and_then(Value::as_object_mut) {
         for m in q.get_mut("measures").and_then(Value::as_array_mut).into_iter().flatten() { let one = m.as_str().is_some_and(|t| !t.contains(':') && t != "count"); if one { *m = json!({"field": m}); } else { measure(m); } }
         // Whoever knows only one figure reads the first.
-        match q.get("measures").map(|m| m.get(0).cloned()) { Some(Some(m)) => { q.insert("measure".into(), m.as_object().map(|m| m.iter().filter(|(k, v)| matches!(k.as_str(), "agg" | "field") && !v.is_null()).map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default()); } Some(None) => { q.remove("measures"); } None => {} }
+        match q.get("measures").map(|m| m.get(0).cloned()) { Some(Some(m)) => { q.insert("measure".into(), m.as_object().map(|m| m.iter().filter(|(k, v)| matches!(k.as_str(), "agg" | "field") && !v.is_null()).map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default()); if q["measure"]["agg"].is_null() { q["measure"] = json!({"agg": "count"}); } } Some(None) => { q.remove("measures"); } None => {} }
         if let Some(m) = q.get_mut("measure") { measure(m); } else { q.insert("measure".into(), json!({"agg": "count"})); }
         for k in ["filter", "having"] { if let Some(f) = q.get_mut(k) { in_full(f); } }
         if q.get("group_by").is_some_and(|g| g.is_string() || g.is_object()) { let g = q["group_by"].take(); q.insert("group_by".into(), json!([g])); }

@@ -74,8 +74,8 @@ async fn first(tx: &mut Tx, source: &str) -> Result<Option<Records>> { Ok(match 
 async fn with_hidden(tx: &mut Tx, source: &str, mut new: Records, old: &Records) -> Result<Records> {
     let see = known_in(tx, source, old).await?; if see == *old { return Ok(new); }
     for c in &old.columns { if !see.columns.contains(c) && !new.columns.contains(c) && new.columns.len() < 40 { new.columns.push(c.clone()); } }
-    let lost: Vec<&str> = sorts(old.sort.as_deref()).filter(|s| !sorts(see.sort.as_deref()).any(|x| x == *s)).collect(); if !lost.is_empty() { new.sort = Some(sorts(new.sort.as_deref()).chain(lost).collect::<Vec<_>>().join(",")); }
-    if see.filter != old.filter { let gone: Vec<Value> = match Filter::parse(&old.filter) { Ok(Filter::And { and }) => and.into_iter().filter(|f| { let v = serde_json::to_value(f).unwrap_or_default(); !(v == see.filter || see.filter["and"].as_array().is_some_and(|l| l.contains(&v))) }).filter_map(|f| serde_json::to_value(f).ok()).collect(), _ => vec![old.filter.clone()] }; for f in gone { new.filter = both(&new.filter, &f); } }
+    let lost: Vec<&str> = sorts(old.sort.as_deref()).filter(|s| !sorts(see.sort.as_deref()).chain(sorts(new.sort.as_deref())).any(|x| x == *s)).collect(); if !lost.is_empty() { new.sort = Some(sorts(new.sort.as_deref()).chain(lost).collect::<Vec<_>>().join(",")); }
+    if see.filter != old.filter { let gone: Vec<Value> = match Filter::parse(&old.filter) { Ok(Filter::And { and }) => and.into_iter().filter(|f| { let v = serde_json::to_value(f).unwrap_or_default(); !(v == see.filter || see.filter["and"].as_array().is_some_and(|l| l.contains(&v))) }).filter_map(|f| serde_json::to_value(f).ok()).collect(), _ => vec![old.filter.clone()] }; for f in gone { let there = new.filter == f || new.filter["and"].as_array().is_some_and(|l| l.contains(&f)); if !there { new.filter = both(&new.filter, &f); } } }
     Ok(new)
 }
 

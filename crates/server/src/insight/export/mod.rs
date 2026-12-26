@@ -76,7 +76,7 @@ pub async fn gather(tx: &mut Tx, b: &Ask) -> Result<Sheet> {
     let mut s = Sheet { currency: o.base.clone(), week_start: o.week_start as u32, today: o.today, by, org: o.name.clone(), brand: paper::brand(tx).await?, ..Sheet::empty(o.today) }; let (list, mut filters, controls): (Vec<Value>, Value, Value);
     match b.what.as_str() {
         "dashboard" => {
-            let (d, w) = dashboards::load(tx, id()?).await?; controls = dashboards::controls(&d); filters = if b.filters.is_object() { b.filters.clone() } else { d["settings"]["filters"].clone() }; s.name = text(&d["name"]); s.about = text(&d["description"]); s.look = d["settings"]["look"].clone(); s.path = format!("/dashboards/{}", id()?);
+            let (d, w) = dashboards::load(tx, id()?).await?; (filters, controls) = dashboards::choices(&d, b.filters.clone()); s.name = text(&d["name"]); s.about = text(&d["description"]); s.look = d["settings"]["look"].clone(); s.path = format!("/dashboards/{}", id()?);
             list = w.into_iter().filter(|w| b.widgets.is_empty() || w["id"].as_str().and_then(|i| i.parse().ok()).is_some_and(|i| b.widgets.contains(&i))).collect();
             if !b.widgets.is_empty() && list.is_empty() { return field("widgets", "None of these widgets is on this dashboard"); }
         }
@@ -94,18 +94,19 @@ pub async fn gather(tx: &mut Tx, b: &Ask) -> Result<Sheet> {
     if list.len() > 200 { return bad("Export at most 200 widgets at once. Name the ones you need in `widgets`"); }
     if let Some(w) = super::look::views("filters.tables", &filters["tables"]).into_iter().next() { return field("filters", format!("{}: {}", w.at, if w.message.is_empty() { format!("Choose from {}", w.from.join(", ")) } else { w.message })); }
     dashboards::by_key(&mut filters, &controls); s.filters = in_words(tx, &filters, &controls, &o).await?;
-    for mut w in list { super::look::with_brand(&mut w["settings"]["look"], &brands); s.parts.push(part(tx, &w, &filters, &controls, &s).await?); }
+    for mut w in list { super::linked::real(tx, &mut w).await?; super::look::with_brand(&mut w["settings"]["look"], &brands); s.parts.push(part(tx, &w, &filters, &controls, &s).await?); }
     Ok(s)
 }
 fn text(v: &Value) -> String { v.as_str().unwrap_or_default().trim().into() }
 
 async fn part(tx: &mut Tx, w: &Value, filters: &Value, controls: &Value, sheet: &Sheet) -> Result<Part> {
     let place = |k: &str, d: f64| w[k].as_f64().unwrap_or(d); let mut p = Part { x: place("x", 0.0), y: place("y", 0.0), w: place("w", 6.0).clamp(1.0, 12.0), h: place("h", 4.0).max(1.0), title: text(&w["title"]), ..Default::default() }; let kind = text(&w["type"]);
+    if super::linked::gone(w) { if p.title.is_empty() { p.title = "Report".into(); } p.content = Content::Said(format!("{}.", super::linked::GONE)); return Ok(p); }
     let Some(k) = dashboards::kind(&kind) else { p.content = Content::Said("This kind of widget isn’t known here.".into()); return Ok(p) };
     let mut set = w["settings"].as_object().cloned().unwrap_or_default(); dashboards::spell_out(&mut set); if p.title.is_empty() && kind != "text" { p.title = k.label.into(); }
     match k.shape {
         Shape::Text => { p.content = Content::Words(set.get("content").cloned().unwrap_or_default()); return Ok(p) } Shape::Date => { p.content = match keystead_charts::draw::countdown(&Value::Object(set), sheet.today) { Some((big, under)) => Content::Big(big, under), None => Content::Said("No date is set.".into()) }; return Ok(p) }
-        Shape::Url => { p.content = Content::Said("Another web page. Open the dashboard to see it.".into()); return Ok(p) } Shape::Board | Shape::MaybeBoard | Shape::Planner => { p.content = Content::Said(format!("{} can’t be put in a file. Open the dashboard to see it.", k.label)); return Ok(p) } _ => {}
+        Shape::Url => { p.content = Content::Said("Another web page. Open the dashboard to see it.".into()); return Ok(p) } Shape::Picture => { let about = text(&w["settings"]["alt"]); p.content = Content::Said(if about.is_empty() { "A picture. Open the dashboard to see it.".into() } else { format!("Picture: {about}") }); return Ok(p) } Shape::Board | Shape::MaybeBoard | Shape::Planner => { p.content = Content::Said(format!("{} can’t be put in a file. Open the dashboard to see it.", k.label)); return Ok(p) } _ => {}
     }
     // On the page a list stops at what fits; a file has room for all that may be loaded at once.
     if k.shape == Shape::Records && !set.contains_key("limit") { set.insert("limit".into(), 500.into()); }

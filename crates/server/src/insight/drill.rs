@@ -28,7 +28,7 @@ pub struct Ask {
     /// More rows than a page has, for what is shown whole.
     #[serde(skip)] pub most: i64,
 }
-#[derive(Deserialize)] struct Body { query: Query, #[serde(flatten)] ask: Ask }
+#[derive(Deserialize)] struct Body { #[serde(default)] query: Option<Query>, /** The widget it was opened from: the question is worked out from there, with the dashboard's locks. */ #[serde(default)] on: Option<super::locks::On>, #[serde(flatten)] ask: Ask }
 
 /// Rows to page through: named fields over a FROM clause that `base` writes, `where` included.
 pub struct Table<'a> {
@@ -140,7 +140,7 @@ fn one(q: &Query, pick: Option<&str>) -> Result<Query> {
     let i = match pick { None => 0, Some(p) => (0..q.measures.len()).find(|i| query::key(*i) == p || said(&q.measures[*i]) == p).ok_or_else(|| Error::Field { field: "measure".into(), message: format!("This question has no figure `{p}`") })? }; let m = q.measures[i].clone();
     Ok(Query { measure: query::Measure { agg: m.agg.unwrap_or_default(), field: m.field.clone() }, measures: vec![m], sort: None, ..q.clone() })
 }
-async fn query_h(ctx: Ctx, Json(b): Json<Body>) -> Result<Response> { let mut tx = ctx.tx().await?; let v = query_drill(&mut tx, &b.query, &b.ask).await?; answer(v, &b.ask, "records") }
+async fn query_h(ctx: Ctx, Json(b): Json<Body>) -> Result<Response> { let mut tx = ctx.tx().await?; let q = match (&b.on, b.query) { (Some(on), _) => serde_json::from_value(super::locks::asked(&mut tx, on).await?["query"].take()).map_err(|_| Error::Bad("This widget opens as a business report. Ask for /reports/{name}/drill".into()))?, (None, Some(q)) => q, _ => return field("query", "Say which question, or in `on` which widget of a dashboard") }; let v = query_drill(&mut tx, &q, &b.ask).await?; answer(v, &b.ask, "records") }
 
 pub async fn query_drill(tx: &mut Tx, q: &Query, ask: &Ask) -> Result<Value> {
     if ask.path.len() + q.path.len() > 12 { return bad("That is as deep as it goes"); }

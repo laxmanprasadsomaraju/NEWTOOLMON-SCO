@@ -125,6 +125,7 @@ pub static MAP: LazyLock<Vec<Table>> = LazyLock::new(|| { use Rows::*; vec![
     t("doc_versions", "Older versions of docs", Scrub, "title:text content:json"),
     t("dashboards", "Dashboards", Scrub, "name:text description:text visibility everyone settings:json"),
     t("dashboard_shares", "Who may open a dashboard", Delete, "user_id:who level"), t("record_views", "How somebody lays out records behind figures", Delete, "user_id:who source view:json"), t("report_opens", "Who opened a dashboard or report", Delete, "object_type user_id:who source through:text"), t("addresses", "Readable addresses of dashboards and reports", Scrub, "object_type name:text"), t("report_versions", "Older versions of dashboards and reports", Scrub, "object_type source through:text action words:texts snapshot:json"), t("export_files", "Files made for download or mail", Delete, "user_id:who key_hash:secret name:text mime body"), t("dashboard_schedules", "Dashboards sent by email", Scrub, "user_id:user every format filters:json recipients:users outside:texts note:text last_result:text"), t("filter_sets", "Filters kept on a dashboard", Delete, "user_id:who name:text choices:json"),
+    t("report_folders", "Folders for dashboards and reports", Scrub, "name:text visibility everyone"), t("report_folder_items", "What lies in a folder", Scrub, "object_type"), t("report_shares", "Who may open a report or folder", Delete, "object_type user_id:who level"),
     t("widgets", "Dashboard widgets", Scrub, "type title:text settings:json"),
     t("goals", "Goals", Scrub, "name:text description:text owner_id:user status color"),
     t("key_results", "Key results", Scrub, "name:text kind source:json owner_id:user"),
@@ -193,7 +194,7 @@ pub static MAP: LazyLock<Vec<Table>> = LazyLock::new(|| { use Rows::*; vec![
     t("bundle_holders", "Who has which bundle", Delete, "user_id:who"),
     t("portal_people", "Client logins", Delete, "user_id:who invited_by:user project_ids:computed"),
     t("portal_messages", "Messages with clients", Scrub, "body:text file_ids:computed"),
-    t("saved_reports", "Saved reports", Scrub, "name:text description:text type settings:json visibility every attach recipients:users"),
+    t("saved_reports", "Saved reports", Scrub, "name:text description:text type settings:json visibility everyone every attach recipients:users"),
     // ── model ──
     t("object_types", "Object types", Scrub, "key name plural description:text icon color parent_key synonyms properties:json owner_id:user"),
     t("schema_changes", "Changes to the data model", Scrub, "type_key field_key action source before:json after:json effect:json"),

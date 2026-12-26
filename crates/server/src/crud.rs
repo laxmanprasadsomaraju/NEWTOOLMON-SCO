@@ -87,7 +87,7 @@ pub fn label_sql(who: &Who, to: &str, id: &str) -> Option<String> {
     let title = registry::title_of(to)?;
     let module = registry::get(to).map_or(Module::Work, |r| r.module);
     if !matches!(to, "job_roles" | "users" | "teams") && !who.can(module, Access::Read) { return None; }
-    let seen = match to { "boards" => " and board_access(x.id) <> 'none'", "items" => " and board_access(x.board_id) <> 'none'", "dashboards" => " and dashboard_access(x.id) <> 'none'", "docs" => " and (x.visibility <> 'private' or x.created_by = cur_user()) and sees_workspace(x.workspace_id)", "saved_reports" => " and (x.visibility <> 'private' or x.created_by = cur_user())", "folders" => " and sees_workspace(x.workspace_id)", "workspaces" => " and sees_workspace(x.id)", _ => "" };
+    let seen = match to { "boards" => " and board_access(x.id) <> 'none'", "items" => " and board_access(x.board_id) <> 'none'", "dashboards" => " and dashboard_access(x.id) <> 'none'", "docs" => " and (x.visibility <> 'private' or x.created_by = cur_user()) and sees_workspace(x.workspace_id)", "saved_reports" => " and report_access(x.id) <> 'none'", "folders" => " and sees_workspace(x.workspace_id)", "workspaces" => " and sees_workspace(x.id)", _ => "" };
     Some(format!("(select x.{title}::text from {to} x where x.id = {id}{seen})"))
 }
 
@@ -128,7 +128,8 @@ fn push_allowed(q: &mut QueryBuilder<'_, Postgres>, tx: &Tx, r: &Resource) {
     }
     // Who sees a private agreement is wider (managers, collaborators, people asked to sign): its `readers` policy decides.
     if r.key == "dashboards" { q.push(" and dashboard_access(t.id) <> 'none'"); }
-    if !matches!(r.key, "agreements" | "dashboards") && matches!(r.field("visibility").map(|f| &f.kind), Some(Kind::Enum(v)) if v.contains(&"private")) { q.push(" and (t.visibility <> 'private' or t.created_by = cur_user())"); }
+    if r.key == "saved_reports" { q.push(" and report_access(t.id) <> 'none'"); }
+    if !matches!(r.key, "agreements" | "dashboards" | "saved_reports") && matches!(r.field("visibility").map(|f| &f.kind), Some(Kind::Enum(v)) if v.contains(&"private")) { q.push(" and (t.visibility <> 'private' or t.created_by = cur_user())"); }
     if r.key == "widgets" { q.push(" and dashboard_access(t.dashboard_id) <> 'none'"); }
     if r.key == "workspaces" { q.push(" and sees_workspace(t.id)"); } else if r.key != "dashboards" && r.field("workspace_id").is_some() { q.push(" and sees_workspace(t.workspace_id)"); }
     if matches!(r.key, "recurring_rules" | "templates") && !finance { q.push(" and t.kind <> 'document'"); }

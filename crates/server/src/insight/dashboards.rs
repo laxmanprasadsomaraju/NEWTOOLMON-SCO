@@ -1,6 +1,6 @@
 //! Dashboards described as JSON: what one may contain, a check that explains itself, one call to make a whole one,
 //! what each widget shows, who may do what with it and who opened it. The web app, the API, MCP and the CLI all use this.
-use super::{query::Step, drill::{describe, fields_of, kind_of}, fields::{Field, Label, Source}, gallery, saved};
+use super::{query::Step, drill::{describe, fields_of, kind_of}, fields::{Field, Label, Source}, gallery, linked, saved};
 use crate::{business::{reports, util::{Body, org, week_of}}, crud, ctx::{App, Ctx, Tx}, error::{Error, Result, bad, field, not_found}, platform, sqlfilter::Ty};
 use axum::{Json, Router, extract::{Path, Query}, http::StatusCode, routing::{delete, get, post}};
 use chrono::{Datelike, Duration, NaiveDate};
@@ -19,7 +19,7 @@ pub fn routes() -> Router<App> {
 // ── what a dashboard is made of ──
 
 /// What a widget has to be told.
-#[derive(Clone, Copy, PartialEq, Debug)] pub enum Shape { Measure, Records, Report, Goal, Board, MaybeBoard, Planner, Text, Url, Date }
+#[derive(Clone, Copy, PartialEq, Debug)] pub enum Shape { Measure, Records, Report, Goal, Board, MaybeBoard, Planner, Text, Url, Date, Picture }
 pub struct Kind { pub key: &'static str, pub label: &'static str, pub about: &'static str, pub shape: Shape, /** Fewest and most groupings. */ pub groups: (usize, usize), pub w: i64, pub h: i64 }
 const fn k(key: &'static str, label: &'static str, about: &'static str, shape: Shape, groups: (usize, usize), w: i64, h: i64) -> Kind { Kind { key, label, about, shape, groups, w, h } }
 use Shape::*;
@@ -39,7 +39,7 @@ pub const KINDS: &[Kind] = &[
     k("report", "Business report", "One of the built-in reports, as a chart or a table", Report, (0, 0), 8, 5),
     k("list", "Records", "Rows from a board or any kind of record", Records, (0, 0), 6, 4), k("calendar", "Calendar", "Dated records in a month", Records, (0, 0), 6, 5), k("gantt", "Timeline", "A board's schedule and critical path", Board, (0, 0), 8, 5),
     k("workload", "Workload", "Who has room and who has too much", Planner, (0, 0), 6, 4), k("goal", "Goal", "A goal and its key results", Goal, (0, 0), 4, 3), k("activity", "Activity", "What changed, as it happens", MaybeBoard, (0, 0), 4, 4),
-    k("text", "Text", "Notes and headings", Text, (0, 0), 4, 3), k("embed", "Embed", "Another web page", Url, (0, 0), 6, 5),
+    k("text", "Text", "Notes and headings", Text, (0, 0), 4, 3), k("embed", "Web page", "Another web page, closed off from this one", Url, (0, 0), 6, 5), k("image", "Picture", "A picture somebody uploaded, or one from the web", Shape::Picture, (0, 0), 4, 4),
 ];
 pub fn kind(key: &str) -> Option<&'static Kind> { KINDS.iter().find(|k| k.key == key) }
 /// (name, kind, what it does, which widgets take it).
@@ -53,7 +53,7 @@ const SETTINGS: &[(&str, &str, &str, &[Shape])] = &[
     ("report", "object", "{name, group_by, view: chart | table | number, column}. `number` shows the total of `column`. Names are under `reports`", &[Report]),
     ("source", "text", "Where the records come from", &[Records]), ("filter", "object", "Only these records", &[Records]), ("columns", "list", "Fields to show", &[Records]), ("sort", "text", "Field to sort by, `-` in front for largest first", &[Records]), ("limit", "number", "How many rows at most", &[Records, MaybeBoard]),
     ("date_field", "text", "Field that the dashboard's period applies to. Left out, the source's own date", &[Measure, Records]), ("person_field", "text", "Field that the dashboard's people apply to", &[Measure, Records]),
-    ("board_id", "text", "Id of a board", &[Board, MaybeBoard]), ("goal_id", "text", "Id of a goal", &[Goal]), ("text", "text", "Plain text, one paragraph per line; `# ` starts a heading", &[Text]), ("content", "object", "Rich text, instead of `text`", &[Text]), ("url", "text", "Address that starts with https://", &[Url]), ("date", "text", "YYYY-MM-DD", &[Date]), ("label", "text", "What happens on that day, or a caption", &[Date, Measure, Records]),
+    ("board_id", "text", "Id of a board", &[Board, MaybeBoard]), ("goal_id", "text", "Id of a goal", &[Goal]), ("text", "text", "Plain text, one paragraph per line; `# ` starts a heading", &[Text]), ("content", "object", "Rich text, instead of `text`", &[Text]), ("url", "text", "Address that starts with https://", &[Url, Shape::Picture]), ("file_id", "text", "Id of an uploaded picture, instead of `url`. Upload it with object_type `dashboard` and the dashboard's id, so whoever opens the dashboard sees it", &[Shape::Picture]), ("alt", "text", "What the picture shows, for people who can't see it", &[Shape::Picture]), ("fit", "text", "contain: all of it. cover: fills the widget, edges may be cut", &[Shape::Picture]), ("date", "text", "YYYY-MM-DD", &[Date]), ("label", "text", "What happens on that day, or a caption", &[Date, Measure, Records]),
     ("records", "object", "How the records behind a figure are laid out: {columns: [fields, also linked ones], sort: \"-due,name\", filter}. Left out, a new widget starts with the way you kept last for this table", &[Measure, Report, Records]),
     ("look", "object", "How it is drawn: colours, labels, axes, order, names of columns. Its settings are under `look` in this answer", &[Measure, Report, Records]), ("unit", "text", "A word after the figure", &[Measure]),
 ];
@@ -151,6 +151,8 @@ pub async fn check(tx: &mut Tx, spec: &Value) -> Result<Checked> {
             if !kinds.contains(&kind) { r.pick(format!("{at}.kind"), kind, "kind of filter", &kinds); }
             if key.is_empty() || !key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') { r.say(format!("{at}.key"), "Give each filter a short key of letters, digits and _"); } else if keys.iter().any(|k| k.0 == key) { r.say(format!("{at}.key"), format!("`{key}` is used twice")); }
             if kind == "record" { let of = f["of"].as_str().unwrap_or_default(); if registry::title_of(of).is_none() { r.pick(format!("{at}.of"), of, "kind of record", SOURCES); } }
+            if !(f["about"].is_null() || f["about"].as_str().is_some_and(|t| t.chars().count() <= 300)) { r.say(format!("{at}.about"), "Explain the filter in up to 300 characters"); }
+            if !(f["locked"].is_null() || f["locked"].is_boolean()) { r.say(format!("{at}.locked"), "true or false: readers see the value from start_with and can't change it"); }
             if kind == "choice" && f["field"].as_str().is_none_or(str::is_empty) { r.say(format!("{at}.field"), "Say which field the choices are of, such as status"); }
             keys.push((key.into(), kind.into()));
         }
@@ -171,7 +173,8 @@ pub async fn check(tx: &mut Tx, spec: &Value) -> Result<Checked> {
     if list.len() > 60 { r.say("widgets", "Use at most 60 widgets on one dashboard"); }
     let mut widgets = vec![]; let all: Vec<&str> = KINDS.iter().map(|k| k.key).collect();
     for (i, w) in list.iter().take(60).enumerate() {
-        let at = format!("widgets[{i}]"); const PARTS: &[&str] = &["type", "title", "settings", "filters", "x", "y", "w", "h", "id"];
+        let at = format!("widgets[{i}]"); if linked::is_link(&w["settings"]) { widgets.push(check_link(tx, &mut r, &at, w, &keys, spec.get("filters").filter(|f| f.is_array()).unwrap_or(&usual())).await?); continue; }
+        const PARTS: &[&str] = &["type", "title", "settings", "filters", "x", "y", "w", "h", "id"];
         for k in w.as_object().into_iter().flat_map(|m| m.keys()).filter(|k| !PARTS.contains(&k.as_str())) { r.pick(format!("{at}.{k}"), k, "part of a widget", PARTS); }
         let t = w["type"].as_str().unwrap_or_default(); let Some(kd) = kind(t) else { r.pick(format!("{at}.type"), t, "kind of widget", &all); continue };
         let mut s = w["settings"].as_object().cloned().unwrap_or_default(); let before = r.found.len(); spell_out(&mut s);
@@ -192,6 +195,19 @@ pub async fn check(tx: &mut Tx, spec: &Value) -> Result<Checked> {
         widgets.push(json!({"type": t, "title": w["title"].as_str().unwrap_or(if kd.shape == Text { "" } else { kd.label }), "settings": s, "x": w["x"], "y": w["y"], "w": size("w", kd.w, 12), "h": size("h", kd.h, 40)}));
     }
     place(&mut widgets); Ok(Checked { head, widgets, problems: r.found })
+}
+/// A saved report on the dashboard: it exists, may be opened and works here. One that was there before stays, also when this reader can't open it.
+async fn check_link(tx: &mut Tx, r: &mut Notes, at: &str, w: &Value, keys: &[(String, String)], controls: &Value) -> Result<Value> {
+    for k in w["settings"].as_object().into_iter().flat_map(|m| m.keys()).filter(|k| !matches!(k.as_str(), "report_id" | "reach")) { r.say(format!("{at}.settings.{k}"), "A linked report has no settings of its own here. Change the report, or add it as a copy"); }
+    let mut set = json!({"report_id": w["settings"]["report_id"]}); let reach = if w["filters"].is_object() { &w["filters"] } else { &w["settings"]["reach"] };
+    for (k, v) in reach.as_object().into_iter().flatten() { if !keys.iter().any(|x| x.0 == *k) { let known: Vec<&str> = keys.iter().map(|k| k.0.as_str()).collect(); r.pick(format!("{at}.filters.{k}"), k, "filter on this dashboard", &known); }
+        if !(v.is_string() || *v == json!(false)) { r.say(format!("{at}.filters.{k}"), "Name the field it applies to, or false to leave this widget out"); } } if reach.is_object() { set["reach"] = reach.clone(); }
+    let mut shown = json!({"type": w["type"], "title": w["title"], "settings": set}); linked::real(tx, &mut shown).await?; let k = kind(shown["type"].as_str().unwrap_or_default());
+    if linked::gone(&shown) { if w["id"].is_null() { r.say(format!("{at}.settings.report_id"), linked::GONE); } } else if let (Some(k), Some(s)) = (k, shown["settings"].as_object()) {
+        let mut s = s.clone(); spell_out(&mut s); sqlx::query("savepoint trying").execute(&mut *tx.c).await?;
+        if let Err(e) = answer(tx, k, &s, &json!({}), controls, true, &Value::Null).await { if e.parts().0.is_server_error() { return Err(e); } sqlx::query("rollback to savepoint trying").execute(&mut *tx.c).await?; r.say(format!("{at}.settings"), e.parts().2); }
+    }
+    let size = |n: &str, d: i64, hi: i64| w[n].as_i64().unwrap_or(d).clamp(1, hi); Ok(json!({"type": k.map_or("table", |k| k.key), "title": w["title"], "settings": set, "x": w["x"], "y": w["y"], "w": size("w", k.map_or(6, |k| k.w), 12), "h": size("h", k.map_or(4, |k| k.h), 40)}))
 }
 /// Widgets without a place go left to right, then down.
 pub fn place(widgets: &mut [Value]) {
@@ -238,6 +254,7 @@ async fn check_widget(tx: &mut Tx, r: &mut Notes, at: &str, k: &Kind, s: &Map<St
             if d["view"] == "number" && !d["column"].is_string() { r.say(format!("{at}.settings.report.column"), "Say which column's total to show"); } }
         Goal | Board => { let (k, table) = if k.shape == Goal { ("goal_id", "goals") } else { ("board_id", "boards") }; let ok = match text(k).parse::<Uuid>() { Ok(id) => crud::check_ref(tx, table, id).await?, _ => false }; if !ok { r.say(format!("{at}.settings.{k}"), format!("Give the id of one of the {table} you can see")); } }
         Url => if !text("url").starts_with("https://") { r.say(format!("{at}.settings.url"), "Give an address that starts with https://"); },
+        Shape::Picture => { let file = text("file_id"); if !file.is_empty() { let ok = match file.parse() { Ok(i) => crate::boards::files::may_open(tx, i).await?, Err(_) => false }; if !ok { r.say(format!("{at}.settings.file_id"), "Give the id of a picture you may open"); } } else if !text("url").starts_with("https://") { r.say(format!("{at}.settings.url"), "Upload a picture and give its `file_id`, or an address that starts with https://"); } if !matches!(text("fit"), "" | "contain" | "cover") { r.pick(format!("{at}.settings.fit"), text("fit"), "way to fit", &["contain", "cover"]); } }
         Date if text("date").parse::<NaiveDate>().is_err() => r.say(format!("{at}.settings.date"), "Give the date as YYYY-MM-DD"),
         _ => {}
     }
@@ -286,7 +303,7 @@ pub fn mine(f: &Value, me: Option<Uuid>) -> Value {
 }
 pub async fn answer(tx: &mut Tx, k: &Kind, s: &Map<String, Value>, f: &Value, controls: &Value, trying: bool, within: &Value) -> Result<Value> {
     let f = &if f.is_object() { mine(f, tx.who.user) } else { f.clone() };
-    if matches!(k.shape, Text | Url | Date | Planner | Board | MaybeBoard) { return Ok(json!({"data": null, "settings": s})); }
+    if matches!(k.shape, Text | Url | Shape::Picture | Date | Planner | Board | MaybeBoard) { return Ok(json!({"data": null, "settings": s})); }
     if k.shape == Goal { let id = s.get("goal_id").and_then(Value::as_str).and_then(|i| i.parse().ok()).ok_or_else(|| Error::Bad("Choose a goal".into()))?; let g = crud::fetch(tx, crud::resource("goals")?, id).await?; let kr: Vec<Value> = sqlx::query_scalar("select jsonb_build_object('name', name, 'kind', kind, 'start', start_value, 'target', target_value, 'current', current_value) from key_results where goal_id = $1 and deleted_at is null order by created_at").bind(id).fetch_all(&mut *tx.c).await?; return Ok(json!({"data": {"goal": g, "key_results": kr}})); }
     let o = org(tx).await?; let (mut with, mut used, mut left) = (vec![], vec![], vec![]); let (mut span, mut who) = (None, reports::Only::default());
     let reach = s.get("reach").cloned().unwrap_or_default(); let mut settings = Value::Object(s.clone());
@@ -384,7 +401,7 @@ async fn catalog_h(ctx: Ctx, Query(w): Query<Which>) -> Result<Json<Value>> {
         "widget_types": KINDS.iter().map(|k| json!({"type": k.key, "label": k.label, "about": k.about, "groups": {"min": k.groups.0, "max": k.groups.1}, "size": {"w": k.w, "h": k.h}, "settings": SETTINGS.iter().filter(|s| s.3.contains(&k.shape)).map(|s| s.0).collect::<Vec<_>>()})).collect::<Vec<_>>(),
         "settings": SETTINGS.iter().map(|s| json!({"key": s.0, "kind": s.1, "about": s.2})).collect::<Vec<_>>(),
         "measures": AGGS.iter().map(|a| json!({"key": a.0, "about": a.1})).collect::<Vec<_>>(), "buckets": BUCKETS, "periods": PERIODS, "formats": FORMATS, "look": super::look::describe(), "brand_palettes": brands,
-        "filters": {"kinds": FILTERS.iter().map(|f| json!({"kind": f.0, "about": f.1, "choice": f.2})).collect::<Vec<_>>(), "shape": "{key, kind, label, of, source, field, links}. With links true it also finds its field through links: a client filter reaches hours by their project", "usual": usual(), "me": "In a filter for people, `me` stands for whoever opens the dashboard", "reach": "A widget's own `filters` say which field each filter applies to: {\"period\": \"due_date\", \"people\": false}. A name can follow links: {\"client\": \"project_id.company_id\"}. Left out, the obvious field is used; false leaves the widget out."},
+        "filters": {"kinds": FILTERS.iter().map(|f| json!({"kind": f.0, "about": f.1, "choice": f.2})).collect::<Vec<_>>(), "shape": "{key, kind, label, about, of, source, field, links, locked}. `about` explains it to readers. With locked true readers see its value from start_with and can't change it, wherever the dashboard is shown. With links true it also finds its field through links: a client filter reaches hours by their project", "usual": usual(), "me": "In a filter for people, `me` stands for whoever opens the dashboard", "reach": "A widget's own `filters` say which field each filter applies to: {\"period\": \"due_date\", \"people\": false}. A name can follow links: {\"client\": \"project_id.company_id\"}. Left out, the obvious field is used; false leaves the widget out."},
         "query_filter": "{\"field\", \"op\", \"value\"} or {\"and\": [...]}, {\"or\": [...]}, {\"not\": ...}. op: eq ne gt gte lt lte contains not_contains starts_with in not_in empty not_empty between within",
         "sources": sources, "reports": reports::readable(&tx).iter().map(|r| json!({"name": r.0, "label": r.1, "group_by": r.2, "how": r.3})).collect::<Vec<_>>(), "metrics": metrics, "example": example(),
     })))
@@ -449,13 +466,15 @@ pub fn by_key(filters: &mut Value, controls: &Value) {
     if let Some(m) = filters.as_object_mut() { let mut more = m.get("more").and_then(Value::as_object).cloned().unwrap_or_default(); for c in controls.as_array().into_iter().flatten().filter_map(|c| c["key"].as_str()) { if c != "period" && let Some(v) = m.remove(c) { match c { "people" => { m.insert("users".into(), v); } "project" => { m.insert("project_id".into(), if v.is_array() { v[0].clone() } else { v }); } _ => { more.insert(c.into(), v); } } } } if !more.is_empty() { m.insert("more".into(), more.into()); } }
 }
 #[derive(Deserialize, Default)] #[serde(default)] pub struct Figures { /** As kept in the address: {period, from, to, users, project_id, more: {key: [...]}}. */ pub filters: Value, /** Only these widgets. */ pub widgets: Vec<Uuid> }
+/// The filters a dashboard is shown with: what was sent, or what it starts with, with the locked ones held to their value.
+pub fn choices(d: &Value, sent: Value) -> (Value, Value) { let stored = &d["settings"]["filters"]; let controls = controls(d); let mut f = if sent.is_object() { sent } else { stored.clone() }; by_key(&mut f, &controls); super::locks::hold(&mut f, &controls, stored); (f, controls) }
 /// Every widget's figures at once, for people who read a dashboard without opening it.
 pub async fn figures(tx: &mut Tx, id: Uuid, b: Figures) -> Result<Value> {
-    let (d, widgets) = load(tx, id).await?; let mut filters = if b.filters.is_object() { b.filters } else { d["settings"]["filters"].clone() }; let controls = controls(&d); let mut out = vec![];
-    by_key(&mut filters, &controls);
-    for w in widgets { let wid = w["id"].as_str().and_then(|i| i.parse().ok()); if !b.widgets.is_empty() && !wid.is_some_and(|i| b.widgets.contains(&i)) { continue; }
+    let (d, widgets) = load(tx, id).await?; let (filters, controls) = choices(&d, b.filters); let mut out = vec![];
+    for mut w in widgets { let wid = w["id"].as_str().and_then(|i| i.parse().ok()); if !b.widgets.is_empty() && !wid.is_some_and(|i| b.widgets.contains(&i)) { continue; }
+        linked::real(tx, &mut w).await?; if linked::gone(&w) { out.push(json!({"id": w["id"], "type": w["type"], "title": w["title"], "linked": w["linked"], "error": linked::GONE})); continue; }
         let (Some(k), Some(s)) = (w["type"].as_str().and_then(kind), w["settings"].as_object()) else { continue }; let mut s = s.clone(); spell_out(&mut s);
-        sqlx::query("savepoint reading_widget").execute(&mut *tx.c).await?; let mut o = json!({"id": w["id"], "type": w["type"], "title": w["title"]});
+        sqlx::query("savepoint reading_widget").execute(&mut *tx.c).await?; let mut o = json!({"id": w["id"], "type": w["type"], "title": w["title"]}); if !w["linked"].is_null() { o["linked"] = w["linked"].clone(); o["settings"] = w["settings"].clone(); }
         match answer(tx, k, &s, &filters, &controls, false, &Value::Null).await { Ok(a) => for (k, v) in a.as_object().unwrap() { o[k] = v.clone(); }, Err(e) if e.parts().0.is_server_error() => return Err(e), Err(e) => { sqlx::query("rollback to savepoint reading_widget").execute(&mut *tx.c).await?; o["error"] = e.parts().2.into(); } }
         out.push(o);
     }
@@ -463,10 +482,20 @@ pub async fn figures(tx: &mut Tx, id: Uuid, b: Figures) -> Result<Value> {
 }
 async fn figures_h(ctx: Ctx, Path(id): Path<Uuid>, b: Option<Json<Figures>>) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; Ok(Json(figures(&mut tx, id, b.map(|b| b.0).unwrap_or_default()).await?)) }
 
-#[derive(Deserialize)] pub struct Preview { #[serde(rename = "type")] pub kind: String, #[serde(default)] pub settings: Value, #[serde(default)] pub filters: Value, /** The dashboard's filters; the usual ones when left out. */ #[serde(default)] pub controls: Value, /** One more filter over the widget's own source. */ #[serde(default)] pub within: Value }
+#[derive(Deserialize, Default)] pub struct Preview { #[serde(rename = "type")] pub kind: String, #[serde(default)] pub settings: Value, #[serde(default)] pub filters: Value, /** The dashboard's filters; the usual ones when left out. */ #[serde(default)] pub controls: Value, /** One more filter over the widget's own source. */ #[serde(default)] pub within: Value, /** The dashboard it is on: its filters and locks hold then. */ #[serde(default)] pub dashboard_id: Option<Uuid>, /** Which widget. Who may not change the dashboard sees it as it is kept. */ #[serde(default)] pub widget: Option<Uuid> }
 /// What one widget would show, without a dashboard. The web app draws every widget from this.
 async fn preview_h(ctx: Ctx, Json(b): Json<Preview>) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; Ok(Json(preview(&mut tx, b).await?)) }
-pub async fn preview(tx: &mut Tx, b: Preview) -> Result<Value> {
+pub async fn preview(tx: &mut Tx, mut b: Preview) -> Result<Value> {
+    if let Some(id) = b.dashboard_id {
+        let (d, all) = load(tx, id).await?; let level = level(tx, id).await?; let sent = b.filters.take(); let sent = if sent.is_object() { sent } else { json!({}) }; (b.filters, b.controls) = choices(&d, sent);
+        if !matches!(level.as_str(), "edit" | "share") {
+            let mut w = all.into_iter().find(|w| b.widget.is_some_and(|i| w["id"] == i.to_string().as_str())).ok_or_else(|| not_found("Widget"))?; linked::real(tx, &mut w).await?; if linked::gone(&w) { return Err(not_found("Report")); }
+            // How many rows fit is up to the screen, everything else to the dashboard.
+            if w["settings"].is_object() && let Some(n) = b.settings["limit"].as_i64() && kind(&b.kind).is_some_and(|k| k.shape == Records) { w["settings"]["limit"] = n.clamp(1, 500).into(); }
+            b.kind = w["type"].as_str().unwrap_or_default().into(); b.settings = w["settings"].take();
+        }
+    }
+    if linked::is_link(&b.settings) { let mut w = json!({"settings": b.settings.take()}); linked::real(tx, &mut w).await?; if linked::gone(&w) { return Err(not_found("Report")); } b.kind = w["type"].as_str().unwrap_or_default().into(); b.settings = w["settings"].take(); }
     let k = kind(&b.kind).ok_or_else(|| Error::Field { field: "type".into(), message: format!("There is no widget type `{}`", b.kind) })?; let controls = if b.controls.is_array() { b.controls } else { usual() };
     let mut s = b.settings.as_object().cloned().unwrap_or_default(); spell_out(&mut s); let mut f = if b.filters.is_object() { b.filters } else { json!({}) }; by_key(&mut f, &controls); answer(tx, k, &s, &f, &controls, false, &b.within).await
 }

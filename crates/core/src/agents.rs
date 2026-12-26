@@ -510,7 +510,17 @@ POST /dashboards/*/figures reports:view
 POST /dashboards/*/filter-sets reports:view
 POST /dashboards/*/opened reports:view
 PATCH /dashboards/*/parts reports:change
+POST /dashboards/*/reports reports:change
+POST /dashboards/*/widgets/*/unlink reports:change
 POST /dashboards/*/duplicate reports:create
+GET /report-folders reports:view
+GET /pages reports:view
+POST /report-folders/*/restore reports:change
+DELETE /report-folders/* reports:delete !delete
+GET /report-folders/*/access reports:view
+PUT /report-folders/*/access reports:change !access
+GET /saved_reports/*/access reports:view
+PUT /saved_reports/*/access reports:change !access
 DELETE /dashboard-schedules/* reports:change
 POST /dashboard-schedules/*/send reports:view !export
 POST /saved_reports/*/opens reports:view
@@ -640,7 +650,7 @@ pub fn needs(method: &str, path: &str, query: &str, body: &Value) -> Option<Need
                 if *r == "approval_rules" { n.acts.push("settings"); }
                 if *r == "expenses" && all.iter().any(|b| matches!(b["status"].as_str(), Some("approved" | "rejected" | "reimbursed"))) { n.acts.push("approve"); }
                 if *r == "recurring_rules" && method != "DELETE" || *r == "saved_reports" && all.iter().any(|b| mails(b)) { n.acts.push("automation"); }
-                if *r == "dashboards" && !rest.is_empty() && all.iter().any(|b| opened(b)) { n.acts.push("access"); }
+                if matches!(*r, "dashboards" | "saved_reports") && !rest.is_empty() && all.iter().any(|b| opened(b)) { n.acts.push("access"); }
             }
             n
         }
@@ -663,7 +673,9 @@ pub fn needs(method: &str, path: &str, query: &str, body: &Value) -> Option<Need
             if !matches!(body["chat_url"].as_str(), None | Some("")) { n.acts.push("share"); } n }
         // Mail that goes out by itself, and to people outside when it names any.
         ("POST", ["dashboards", _, "schedules"]) | ("PUT", ["dashboard-schedules", _]) => { let mut n = one("reports", if method == "POST" { Level::Create } else { Level::Change }); n.acts.push("export"); if body["enabled"] != false { n.acts.push("automation"); if count(body, &["outside"]) > 0 { n.acts.push("send"); } } n }
-        ("POST", ["saved_reports"]) | ("PATCH", ["saved_reports", _]) => { let mut n = one("reports", if method == "POST" { Level::Create } else { Level::Change }); if mails(body) { n.acts.push("automation"); } n }
+        ("POST", ["saved_reports"]) | ("PATCH", ["saved_reports", _]) => { let mut n = one("reports", if method == "POST" { Level::Create } else { Level::Change }); if mails(body) { n.acts.push("automation"); } if method == "PATCH" && opened(body) { n.acts.push("access"); } n }
+        ("POST", ["report-folders"]) | ("PATCH", ["report-folders", _]) => { let mut n = one("reports", if method == "POST" { Level::Create } else { Level::Change }); if opened(body) { n.acts.push("access"); } n }
+        ("POST", ["pages", "batch"]) => { let gone = body["action"] == "delete"; let mut n = one("reports", if gone { Level::Delete } else { Level::Change }); if gone { n.acts.push("delete"); } many(n, count(body, &["items"])) }
         ("PATCH", ["dashboards", _, "parts"]) if opened(body) => { let mut n = one("reports", Level::Change); n.acts.push("access"); n }
         ("POST", ["invoices", "from-work" | "ready"]) if body["over_cap"] == "bill" => { let mut n = one("finance", Level::Create); if seg[1] == "ready" { n.acts.push("bulk"); } n.acts.push("approve"); n }
         ("PATCH", ["forms", _]) => { let mut n = one("work", Level::Change); if body["active"] == true { n.acts.push("share"); } n }

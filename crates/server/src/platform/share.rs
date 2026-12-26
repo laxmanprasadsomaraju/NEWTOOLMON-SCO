@@ -15,11 +15,12 @@ pub fn routes() -> Router<App> {
 }
 fn url(app: &App, token: &str) -> String { format!("{}/s/{token}", app.cfg.public_url.trim_end_matches('/')) }
 
+async fn decides(tx: &mut Tx, kind: &str, id: Uuid) -> Result<()> { match kind { "dashboard" => crate::insight::dashboards::need(tx, id, "share").await, "saved_report" => crate::insight::access::need(tx, crate::insight::access::Of::Report, id, "share").await, _ => Ok(()) } }
 #[derive(Deserialize)] struct ListQ { object_type: String, object_id: Uuid }
 async fn list(ctx: Ctx, Query(q): Query<ListQ>) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?;
     // The list contains working links, so seeing it takes the same right as making one.
-    super::can_edit(&mut tx, &q.object_type, q.object_id).await?; if q.object_type == "dashboard" { crate::insight::dashboards::need(&mut tx, q.object_id, "share").await?; }
+    super::can_edit(&mut tx, &q.object_type, q.object_id).await?; decides(&mut tx, &q.object_type, q.object_id).await?;
     let rows: Vec<Value> = sqlx::query_scalar("select to_jsonb(s) - 'org_id' - 'custom' - 'password_hash' - 'deleted_at' || jsonb_build_object('has_password', password_hash is not null, 'url', $3 || token) from share_links s where object_type = $1 and object_id = $2 and deleted_at is null order by created_at desc")
         .bind(&q.object_type).bind(q.object_id).bind(url(&ctx.app, "")).fetch_all(&mut *tx.c).await?;
     Ok(Json(json!({"total": rows.len(), "data": rows})))
@@ -47,8 +48,8 @@ async fn create(ctx: Ctx, Json(b): Json<NewLink>) -> Result<(StatusCode, Json<Va
     let mut tx = ctx.tx().await?;
     super::can_edit(&mut tx, &b.object_type, b.object_id).await?;
     if b.object_type == "document" && business::approval::private(&mut tx, b.object_id).await? { return Err(Error::Conflict("This has to be approved before anybody outside sees it".into())); }
-    // Only those who decide who sees a dashboard may show it to the world.
-    if b.object_type == "dashboard" { crate::insight::dashboards::need(&mut tx, b.object_id, "share").await?; }
+    // Only those who decide who sees a dashboard or report may show it to the world.
+    decides(&mut tx, &b.object_type, b.object_id).await?;
     if let Some(v) = b.view_id {
         let ok: bool = sqlx::query_scalar("select exists(select 1 from views where id = $1 and board_id = $2 and deleted_at is null)").bind(v).bind(b.object_id).fetch_one(&mut *tx.c).await?;
         if !ok { return field("view_id", "That view isn't on this board"); }
@@ -114,7 +115,7 @@ async fn open(State(app): State<App>, client: Client, Path(token): Path<String>,
     let object = match link.kind.as_str() {
         "document" => { business::documents::mark_viewed(&mut tx, link.object).await?; document(&mut tx, link.object).await? }
         "doc" => sqlx::query_scalar("select jsonb_build_object('title', title, 'icon', icon, 'cover', cover, 'kind', kind, 'content', content, 'updated_at', updated_at) from docs where id = $1").bind(link.object).fetch_one(&mut *tx.c).await?,
-        "dashboard" => shared_dashboard(&mut tx, link.id, link.object).await?,
+        "dashboard" => shared_dashboard(&mut tx, &app, link.id, link.object).await?,
         "saved_report" => shared_report(&mut tx, link.id, link.object).await?,
         _ => board(&mut tx, link.object, link.view).await?,
     };
@@ -133,15 +134,28 @@ async fn file_h(State(app): State<App>, client: Client, Path(token): Path<String
 }
 
 /// A dashboard with its figures, worked out with the rights of whoever made the link and never more. Names of fields and filters stay inside.
-async fn shared_dashboard(tx: &mut Tx, link: Uuid, id: Uuid) -> Result<Value> {
+async fn shared_dashboard(tx: &mut Tx, app: &App, link: Uuid, id: Uuid) -> Result<Value> {
     let mut out: Value = sqlx::query_scalar("select jsonb_build_object('dashboard', jsonb_build_object('id', d.id, 'name', d.name, 'description', d.description, 'look', d.settings->'look', 'currency', (select o.base_currency from orgs o where o.id = d.org_id)), 'widgets', coalesce((select jsonb_agg(jsonb_build_object('id', w.id, 'type', w.type, 'title', w.title, 'settings', w.settings, 'x', w.x, 'y', w.y, 'w', w.w, 'h', w.h) order by w.y, w.x) from widgets w where w.dashboard_id = d.id and w.deleted_at is null), '[]')) from dashboards d where d.id = $1").bind(id).fetch_one(&mut *tx.c).await?;
     let by: Option<Uuid> = sqlx::query_scalar("select created_by from share_links where id = $1").bind(link).fetch_one(&mut *tx.c).await?;
-    let who = crate::agents::later::behind_if_on(tx, by, "share_link", link).await?; let Some(who) = who else { return Ok(out) };
+    // A linked report shows what whoever made the link may open, and says nothing else about itself.
+    for w in out["widgets"].as_array_mut().into_iter().flatten() { if crate::insight::linked::is_link(&w["settings"]) { w["settings"] = json!({}); w["note"] = NOT_HERE.into(); } }
+    let who = crate::agents::later::behind_if_on(tx, by, "share_link", link).await?; let Some(who) = who else { pictures(tx, app, id, &mut out).await?; only_shown(&mut out); return Ok(out) };
     let me = super::become_who(tx, who).await?; sqlx::query("savepoint shared_figures").execute(&mut *tx.c).await?; let got = crate::insight::dashboards::figures(tx, id, Default::default()).await; if got.is_err() { sqlx::query("rollback to savepoint shared_figures").execute(&mut *tx.c).await?; } super::become_who(tx, me).await?;
-    let figures = match got { Ok(f) => f, Err(e) if e.parts().0.is_server_error() => return Err(e), Err(_) => return Ok(out) };
-    for w in out["widgets"].as_array_mut().into_iter().flatten() { let Some(f) = figures["widgets"].as_array().into_iter().flatten().find(|f| f["id"] == w["id"]) else { continue }; for k in ["data", "before", "trend", "slots"] { w[k] = f[k].clone(); } for r in w["data"]["rows"].as_array_mut().into_iter().flatten().filter_map(Value::as_object_mut) { r.remove("_record"); } }
-    colours_and_views(tx, &mut out).await?; only_shown(&mut out);
+    let figures = match got { Ok(f) => f, Err(e) if e.parts().0.is_server_error() => return Err(e), Err(_) => { only_shown(&mut out); return Ok(out) } };
+    for w in out["widgets"].as_array_mut().into_iter().flatten() { let Some(f) = figures["widgets"].as_array().into_iter().flatten().find(|f| f["id"] == w["id"]) else { continue }; if f["linked"]["name"].is_string() { w.as_object_mut().unwrap().remove("note"); for k in ["type", "title", "settings"] { w[k] = f[k].clone(); } } for k in ["data", "before", "trend", "slots"] { w[k] = f[k].clone(); } for r in w["data"]["rows"].as_array_mut().into_iter().flatten().filter_map(Value::as_object_mut) { r.remove("_record"); } }
+    pictures(tx, app, id, &mut out).await?; colours_and_views(tx, &mut out).await?; only_shown(&mut out);
     Ok(out)
+}
+const NOT_HERE: &str = "This part isn’t available here";
+/// A visitor can't open files, so pictures that belong to this very dashboard come along. Any other file stays inside.
+async fn pictures(tx: &mut Tx, app: &App, id: Uuid, out: &mut Value) -> Result<()> {
+    const MOST: i64 = 3 * 1024 * 1024; let mut left = 4 * MOST;
+    for w in out["widgets"].as_array_mut().into_iter().flatten().filter(|w| w["type"] == "image") {
+        let Some(f) = w["settings"].as_object_mut().and_then(|s| s.remove("file_id")) else { continue }; let Some(f) = f.as_str().and_then(|f| f.parse::<Uuid>().ok()) else { continue };
+        let row: Option<(String, i64)> = sqlx::query_as("select mime, size from files where id = $1 and object_type = 'dashboard' and object_id = $2 and deleted_at is null and mime in ('image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif')").bind(f).bind(id).fetch_optional(&mut *tx.c).await?;
+        match row { Some((mime, size)) if size <= MOST && size <= left => { left -= size; let b = crate::boards::files::bytes(tx, app, f).await?; use base64::Engine; w["settings"]["src"] = format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(b)).into(); } _ => w["note"] = NOT_HERE.into() }
+    }
+    Ok(())
 }
 /// A saved report as a page with one widget.
 async fn shared_report(tx: &mut Tx, link: Uuid, id: Uuid) -> Result<Value> {
@@ -149,7 +163,7 @@ async fn shared_report(tx: &mut Tx, link: Uuid, id: Uuid) -> Result<Value> {
     let mut w = json!({"id": id, "type": r["type"], "title": r["name"], "settings": r["settings"], "x": 0, "y": 0, "w": 12, "h": 7}); let by: Option<Uuid> = sqlx::query_scalar("select created_by from share_links where id = $1").bind(link).fetch_one(&mut *tx.c).await?;
     if let Some(who) = crate::agents::later::behind_if_on(tx, by, "share_link", link).await? {
         let me = super::become_who(tx, who).await?; sqlx::query("savepoint shared_figures").execute(&mut *tx.c).await?; let seen = super::visible(tx, "saved_report", id).await?;
-        let got = if seen { crate::insight::dashboards::preview(tx, crate::insight::dashboards::Preview { kind: r["type"].as_str().unwrap_or_default().into(), settings: r["settings"].clone(), filters: r["settings"]["filters"].clone(), controls: Value::Null, within: Value::Null }).await } else { Ok(json!({})) };
+        let got = if seen { crate::insight::dashboards::preview(tx, crate::insight::dashboards::Preview { kind: r["type"].as_str().unwrap_or_default().into(), settings: r["settings"].clone(), filters: r["settings"]["filters"].clone(), ..Default::default() }).await } else { Ok(json!({})) };
         if got.is_err() { sqlx::query("rollback to savepoint shared_figures").execute(&mut *tx.c).await?; } super::become_who(tx, me).await?;
         match got { Ok(a) => { for k in ["data", "before", "trend", "slots"] { w[k] = a[k].clone(); } for r in w["data"]["rows"].as_array_mut().into_iter().flatten().filter_map(Value::as_object_mut) { r.remove("_record"); } } Err(e) if e.parts().0.is_server_error() => return Err(e), Err(_) => {} }
     }
@@ -165,7 +179,7 @@ async fn colours_and_views(tx: &mut Tx, out: &mut Value) -> Result<()> {
     Ok(())
 }
 /// What a figure is narrowed to stays inside: it can name clients and people a visitor never sees.
-fn without_filters(v: &mut Value) { match v { Value::Object(m) => { for k in ["filter", "filters", "reach", "controls", "second_filter", "having", "names", "records"] { m.remove(k); } m.iter_mut().filter(|(k, _)| *k != "look").for_each(|(_, x)| without_filters(x)); } Value::Array(l) => l.iter_mut().for_each(without_filters), _ => {} } }
+fn without_filters(v: &mut Value) { match v { Value::Object(m) => { for k in ["filter", "filters", "reach", "controls", "second_filter", "having", "names", "records", "report_id"] { m.remove(k); } m.iter_mut().filter(|(k, _)| *k != "look").for_each(|(_, x)| without_filters(x)); } Value::Array(l) => l.iter_mut().for_each(without_filters), _ => {} } }
 /// Every text in the figures a visitor gets.
 fn texts(v: &Value, out: &mut std::collections::HashSet<String>) {
     match v {

@@ -61,7 +61,7 @@ async fn known_people(tx: &mut Tx, l: &Option<Vec<Uuid>>) -> Result<()> { let So
 async fn alone(tx: &mut Tx) -> Result<()> { sqlx::query("select pg_advisory_xact_lock(hashtext('formulas'), hashtext(cur_org()::text))").execute(&mut *tx.c).await?; Ok(()) }
 async fn sound(tx: &mut Tx, source: &str, key: &str, name: &str, formula: &str, kind: Option<String>) -> Result<Def> {
     if name.trim().is_empty() { return field("name", "Give it a name"); } if name.trim().chars().count() > 120 { return field("name", "That name is too long"); }
-    let a = Ask { source: source.into(), formula: formula.into(), key: Some(key.into()), name: Some(name.trim().into()), kind, formulas: vec![], filter: Value::Null };
+    let a = Ask { source: source.into(), formula: formula.into(), key: Some(key.into()), name: Some(name.trim().into()), kind, formulas: vec![], filter: Value::Null, examples: false };
     match check::look(tx, &a, false).await? { Ok(f) => Ok(f.def), Err((m, _)) => field("formula", m) }
 }
 async fn add_h(ctx: Ctx, Json(b): Json<Body>) -> Result<(StatusCode, Json<Value>)> {

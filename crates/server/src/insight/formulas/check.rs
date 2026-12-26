@@ -11,8 +11,9 @@ pub fn routes() -> Router<App> { Router::new().route("/formulas/check", post(che
 async fn functions_h(_ctx: Ctx) -> Json<Value> { Json(json!({"functions": functions::catalogue(), "kinds": KINDS, "units": ["days", "weeks", "months", "quarters", "years", "hours", "minutes"], "patterns": ["MMM D, YYYY", "D MMMM YYYY", "YYYY-MM-DD", "MMMM YYYY", "#,##0", "#,##0.00", "0%"]})) }
 
 #[derive(Deserialize)] #[serde(deny_unknown_fields)]
-pub struct Ask { pub source: String, pub formula: String, /** Its key when it is being changed. */ #[serde(default)] pub key: Option<String>, #[serde(default)] pub name: Option<String>, #[serde(default)] pub kind: Option<String>, /** The other formulas of the same report. */ #[serde(default)] pub formulas: Vec<Def>, /** Narrows the examples the way the report is narrowed. */ #[serde(default)] pub filter: Value }
-async fn check_h(ctx: Ctx, Json(a): Json<Ask>) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; Ok(Json(match look(&mut tx, &a, true).await? { Ok(f) => f.said, Err((message, at)) => json!({"ok": false, "message": message, "at": {"from": at.from, "to": at.to}}) })) }
+pub struct Ask { pub source: String, pub formula: String, /** Its key when it is being changed. */ #[serde(default)] pub key: Option<String>, #[serde(default)] pub name: Option<String>, #[serde(default)] pub kind: Option<String>, /** The other formulas of the same report. */ #[serde(default)] pub formulas: Vec<Def>, /** Narrows the examples the way the report is narrowed. */ #[serde(default)] pub filter: Value, /** Answers for a few records come with it unless this is false. */ #[serde(default = "yes")] pub examples: bool }
+fn yes() -> bool { true }
+async fn check_h(ctx: Ctx, Json(a): Json<Ask>) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; Ok(Json(match look(&mut tx, &a, a.examples).await? { Ok(f) => f.said, Err((message, at)) => json!({"ok": false, "message": message, "at": {"from": at.from, "to": at.to}}) })) }
 
 pub struct Found { pub def: Def, pub said: Value }
 /// `Err` is something wrong with the formula, for whoever is writing it.

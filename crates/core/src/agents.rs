@@ -499,6 +499,7 @@ GET /formulas/*/uses reports:view
 GET /formulas/functions reports:view
 GET /formulas/suggestions reports:view
 POST /formulas/check reports:view
+POST /formulas/describe never
 PUT /query/records reports:create
 PUT /query/records/default settings:change !settings
 POST /dashboards/*/records reports:change

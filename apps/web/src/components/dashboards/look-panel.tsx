@@ -10,7 +10,7 @@ import { useDark, useBrands } from '@/components/charts'
 import { ColorButton } from '@/components/color-pick'
 import { moved, withColumn } from '@/components/data-table'
 import { Button, IconButton, Input, Select, Switch, Textarea } from '@/components/ui'
-import { FORMATS } from './config'
+import { FORMATS } from '@/components/reports/question'
 import { useWidgetData, type Draft } from './data'
 
 type Act = { 'data-action': string }

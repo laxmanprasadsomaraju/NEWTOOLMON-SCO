@@ -152,6 +152,7 @@ async fn the_records_behind_one_of_several_figures() {
 
 /// Somebody with these rights only.
 async fn limited(t: &T, grants: &[&str]) -> T { let bob = t.member("bob", "member", &[]).await; let b = t.post("/org/bundles", json!({"name": "Some", "reach": "all", "grants": grants})).await; t.put(&format!("/org/members/{}/bundles", bob.user), json!({"bundle_ids": [b["id"]]})).await; bob }
+fn own(v: Value) -> String { id(&v).to_string() }
 fn report(records: Value) -> Value { json!({"name": "Budgets", "type": "bar", "settings": {"query": {"source": "projects", "measures": ["sum:budget_hours", "sum:budget_amount"], "group_by": ["company_id"]}, "records": records}}) }
 async fn kept(t: &T, id: &str) -> Value { t.get(&format!("/r/saved_reports/{id}")).await["settings"]["records"].clone() }
 
@@ -167,7 +168,7 @@ async fn an_arrangement_belongs_to_the_report_and_its_history() {
 #[tokio::test]
 async fn a_copy_takes_it_along_and_it_outlives_everything_but_another_table() {
     let t = boot().await; world(&t).await; let way = json!({"columns": ["name", "due_date"]});
-    let i = id(&t.post("/saved_reports", report(way.clone())).await); let c = t.post(&format!("/saved_reports/{i}/duplicate"), json!({"name": "Mine"})).await; assert_eq!((c["name"].as_str(), c["visibility"].as_str()), (Some("Mine"), Some("private"))); assert_eq!(kept(&t, &id(&c)).await, way);
+    let i = own(t.post("/saved_reports", report(way.clone())).await); let c = t.post(&format!("/saved_reports/{i}/duplicate"), json!({"name": "Mine"})).await; assert_eq!((c["name"].as_str(), c["visibility"].as_str()), (Some("Mine"), Some("private"))); assert_eq!(kept(&t, &id(&c)).await, way);
     t.patch(&format!("/saved_reports/{i}"), json!({"type": "table", "settings": {"query": {"measures": ["count"], "group_by": ["status"]}}})).await; assert_eq!(kept(&t, &i).await, way);
     t.patch(&format!("/saved_reports/{i}"), json!({"type": "number", "settings": {"query": {"group_by": []}}})).await; assert_eq!(kept(&t, &i).await, way);
     t.patch(&format!("/saved_reports/{i}"), json!({"settings": {"query": {"source": "deals", "measures": ["count"], "group_by": []}}})).await; assert_eq!(kept(&t, &i).await, Value::Null);
@@ -177,7 +178,7 @@ async fn a_new_report_starts_with_the_last_way_then_the_organisations() {
     let t = boot().await; let (_, _, ann) = world(&t).await; let (mine, ours) = (json!({"columns": ["name", "due_date"]}), json!({"columns": ["name", "status"]}));
     ann.fails(Method::PUT, "/query/records/default", json!({"source": "projects", "records": ours}), 403).await; t.put("/query/records/default", json!({"source": "projects", "records": ours})).await;
     let e = t.fails(Method::PUT, "/query/records", json!({"source": "projects", "records": {"columns": ["nam"]}}), 422).await; assert!(e.to_string().contains("nam"), "{e}");
-    let first = id(&t.post("/saved_reports", report(json!(null))).await); assert_eq!(kept(&t, &first).await, ours);
+    let first = own(t.post("/saved_reports", report(json!(null))).await); assert_eq!(kept(&t, &first).await, ours);
     t.patch(&format!("/saved_reports/{first}"), json!({"settings": {"records": mine}})).await; assert_eq!(kept(&t, &id(&t.post("/saved_reports", report(json!(null))).await)).await, mine);
     assert_eq!(kept(&ann, &id(&ann.post("/saved_reports", report(json!(null))).await)).await, ours); let v = t.get("/query/records?source=projects").await; assert_eq!((&v["mine"], &v["organisation"], &v["starts_with"]), (&mine, &ours, &mine));
     let mut other = t.fork(); other.signup("u@umbrella.test", "Umbrella").await; assert_eq!(other.get("/query/records?source=projects").await["starts_with"], Value::Null);
@@ -197,7 +198,7 @@ async fn what_a_reader_may_not_see_is_left_out_and_stays_kept() {
     let q = json!({"source": "projects", "measures": ["count"]}); let mine = t.post("/query/drill", json!({"query": q, "records": way})).await; assert_eq!((mine["count"].as_i64(), mine["columns"].as_array().unwrap().len()), (Some(2), 3), "{mine}"); assert_eq!(mine["rows"][0]["name"], "App");
     let his = bob.post("/query/drill", json!({"query": q, "records": way})).await; assert_eq!(his["columns"].as_array().unwrap().iter().map(|c| c["key"].clone()).collect::<Vec<_>>(), [json!("name"), json!("due_date")]); assert_eq!(his["count"], 4); assert!(!his.to_string().contains("budget_amount"), "{his}");
     // Somebody with less keeps it: their part changes, the hidden part stays.
-    let i = id(&t.post("/saved_reports", json!({"name": "Shared", "type": "number", "visibility": "main", "settings": {"query": {"source": "projects", "measure": "count"}, "records": way}})).await);
+    let i = own(t.post("/saved_reports", json!({"name": "Shared", "type": "number", "visibility": "main", "settings": {"query": {"source": "projects", "measure": "count"}, "records": way}})).await);
     bob.patch(&format!("/saved_reports/{i}"), json!({"settings": {"records": {"columns": ["due_date", "name"]}}})).await; let now = kept(&t, &i).await; assert_eq!(now["columns"], json!(["due_date", "name", "budget_amount"])); assert_eq!(now["filter"], json!({"field": "budget_amount", "op": "gt", "value": 700}), "{now}");
     // What nobody kept is still refused by name.
     bob.fails(Method::POST, "/query/drill", json!({"query": q, "columns": ["budget_amount"]}), 422).await;
@@ -227,7 +228,7 @@ async fn charts_and_mails_understand_several_figures() {
     for kind in ["grouped_bar", "combo", "scatter", "table", "line", "hbar"] { let v = t.post("/dashboards/preview", json!({"type": kind, "settings": {"query": q}})).await; assert_eq!(v["data"]["rows"].as_array().unwrap().len(), 3, "{kind}: {v}"); if matches!(kind, "combo" | "scatter") { assert_eq!(v["data"]["second"][0]["value"], 2, "{v}"); } }
     let s = t.post("/charts/suggest", json!({"query": q})).await; assert!(s["charts"].to_string().contains("combo") || s.to_string().contains("combo"), "{s}");
     let top = t.post("/dashboards/preview", json!({"type": "table", "settings": {"query": q, "look": {"top": 1}}})).await; let other = &top["data"]["rows"][1]; assert_eq!((biz::n(&other["value"]), biz::n(&other["value_2"])), (110.0, 4.0), "{top}");
-    let r = id(&t.post("/saved_reports", json!({"name": "Both", "type": "table", "settings": {"query": q}})).await); let csv = t.post("/exports", json!({"what": "report", "id": r, "format": "csv", "as": "base64"})).await; assert!(csv.to_string().len() > 50); let run = t.get(&format!("/saved_reports/{r}/run")).await; assert_eq!(run["rows"][0]["value_2"], 2);
+    let r = own(t.post("/saved_reports", json!({"name": "Both", "type": "table", "settings": {"query": q}})).await); let csv = t.post("/exports", json!({"what": "report", "id": r, "format": "csv", "as": "base64"})).await; assert!(csv.to_string().len() > 50); let run = t.get(&format!("/saved_reports/{r}/run")).await; assert_eq!(run["rows"][0]["value_2"], 2);
     // Whoever knows only `measure` still finds the first.
     assert_eq!(t.get(&format!("/r/saved_reports/{r}")).await["settings"]["query"]["measure"], json!({"agg": "sum", "field": "minutes"}));
 }

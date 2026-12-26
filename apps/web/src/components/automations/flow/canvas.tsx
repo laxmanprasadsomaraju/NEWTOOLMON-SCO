@@ -2,7 +2,7 @@
 import { BadgeCheck, CircleStop, Clock, Filter as FilterIcon, GitBranch, Plus, Repeat, TriangleAlert, Zap, type LucideIcon } from 'lucide-react'
 import { Fragment, useRef, type KeyboardEvent, type ReactNode } from 'react'
 import { phrase } from '@/lib/automation'
-import { parseFlat } from '@/lib/filters'
+import { parse } from '@/lib/filters'
 import type { BoardDef } from '@/lib/fields'
 import { cn } from '@/lib/format'
 import { ROOT, say, waysOf, type Flow, type FlowCatalog, type FlowStep, type Place, type Problem, type RunStep } from '@/lib/workflow'
@@ -14,7 +14,7 @@ type P = { flow: Flow; catalog: FlowCatalog; def?: BoardDef; people: (id: string
 const Line = ({ className }: { className?: string }) => <span aria-hidden className={cn('mx-auto block h-4 w-px bg-line-strong', className)} />
 /** The whole workflow from top to bottom. Branches stand side by side, and one below the other on a phone. */
 export function Canvas(p: P) {
-  const ref = useRef<HTMLDivElement>(null), { flow, catalog: c, def } = p, conds = parseFlat(flow.conditions)?.conds.length ?? 1
+  const ref = useRef<HTMLDivElement>(null), { flow, catalog: c, def } = p, conds = parse(flow.conditions)?.conds.length ?? 1
   // Arrow keys walk through the steps in reading order; Delete removes the one in focus.
   const keys = (e: KeyboardEvent) => {
     const cards = [...(ref.current?.querySelectorAll<HTMLElement>('[data-node]') ?? [])], i = cards.indexOf(document.activeElement as HTMLElement); if (i < 0) return

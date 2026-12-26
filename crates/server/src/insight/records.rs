@@ -37,7 +37,9 @@ fn seen(f: Filter, know: &dyn Fn(&str) -> bool) -> Option<Filter> { match f { Fi
 
 /// The question with the kept arrangement filled in wherever the reader chose nothing themselves.
 pub fn laid(ask: &Ask, know: &dyn Fn(&str) -> bool) -> Result<Ask> {
-    let mut a = ask.clone(); let Some(r) = a.records.take().filter(|_| ask.group_by.is_none()) else { return Ok(a) }; let r = Records::read("records", &r)?.known(know);
+    let mut a = ask.clone(); let Some(r) = a.records.take() else { return Ok(a) }; let r = Records::read("records", &r)?.known(know);
+    // Split into groups there are no columns yet, but the same records count.
+    if a.group_by.is_some() { a.filter = both(&r.filter, &a.filter); return Ok(a); }
     if a.columns.is_empty() { a.columns = r.columns; } if a.sort.as_deref().is_none_or(str::is_empty) { a.sort = r.sort; } a.filter = both(&r.filter, &a.filter); Ok(a)
 }
 /// What a report or widget asks, as the table its records come from: a source, or `report:<name>`.

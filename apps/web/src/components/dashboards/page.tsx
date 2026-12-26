@@ -8,7 +8,7 @@ import { api, type Page, type Row } from '@/lib/api'
 import { useAction, useCan, useList, useRemove, useRow, useSave } from '@/lib/data'
 import { cn } from '@/lib/format'
 import { changed, findSpace, type Box } from '@/lib/grid'
-import { USUAL, WIDGETS, type Cross, type DashFilters, type Widget } from '@/lib/widgets'
+import { USUAL, WIDGETS, type Cross, type DashFilters, type Records, type Widget } from '@/lib/widgets'
 import { useParam } from '@/components/business'
 import { Page as PageStyle } from '@/components/charts'
 import { ExportButton } from '@/components/export-button'
@@ -40,7 +40,8 @@ export function DashboardPage({ id }: { id: string }) {
   // What was clicked joins the filters; clicking the same thing again takes it away.
   const cross = useRef<(c: Cross) => void>(() => {}); useEffect(() => { cross.current = (c) => { const l = filters.cross ?? [], same = l.some((x) => x.key === c.key && x.value === c.value); setOwn({ ...filters, cross: [...l.filter((x) => x.key !== c.key), ...(same ? [] : [c])] }) } })
   const table = useRef<(id: string, v: TableView | undefined) => void>(() => {}); useEffect(() => { table.current = (w, v) => { const { [w]: _, ...rest } = filters.tables ?? {}, tables = v ? { ...rest, [w]: v } : rest, { tables: _t, ...f } = filters; setOwn(Object.keys(tables).length ? { ...f, tables } : f) } })
-  const page = useMemo(() => ({ on: true, controls, cross: (c: Cross) => cross.current(c), table: (w: string, v: TableView | undefined) => table.current(w, v) }), [controls])
+  const lay = useMemo(() => can ? { keep: (w: string | undefined, r: Records) => { const s = list.data?.data.find((x) => x.id === w)?.settings; return api.patch(`/r/widgets/${w}`, { settings: { ...s, records: r } }).then(() => list.refetch()) }, all: (source: string, records: Records) => api.post<{ changed: string[] }>(`/dashboards/${id}/records`, { source, records }).then((a) => { void list.refetch(); return a }) } : undefined, [can, id, list])
+  const page = useMemo(() => ({ on: true, controls, records: lay, cross: (c: Cross) => cross.current(c), table: (w: string, v: TableView | undefined) => table.current(w, v) }), [controls, lay])
   useEffect(() => { void api.post(`/dashboards/${id}/opened`).catch(() => {}) }, [id])
   useEffect(() => { const f = () => setFull(document.fullscreenElement === root.current); document.addEventListener('fullscreenchange', f); return () => document.removeEventListener('fullscreenchange', f) }, [])
   useEffect(() => { if (!now.refresh) return; const t = setInterval(() => { if (document.visibilityState === 'visible') void qc.invalidateQueries({ predicate: (q) => q.queryKey.includes('widget') }) }, now.refresh * 60_000); return () => clearInterval(t) }, [now.refresh, qc])

@@ -7,7 +7,7 @@ import { useState } from 'react'
 import { api, ApiError, type Row } from '@/lib/api'
 import { parseNum } from '@/lib/billing'
 import { useAction, useList } from '@/lib/data'
-import { cn, money, pct } from '@/lib/format'
+import { cn, date, money, pct } from '@/lib/format'
 import { Button, Dialog, Empty, ErrorState, IconButton, Input, Pill, Select } from '@/components/ui'
 import { Rows, Section } from '@/components/business'
 
@@ -24,7 +24,7 @@ export function PlanSection({ project }: { project: Row }) {
   if (!fixed) return null; if (q.error) return <ErrorState error={q.error} retry={() => q.refetch()} />; if (!v) return <Rows n={3} />; if (!v.parts.length && !v.can_change) return null
   const m = (x: unknown) => money(x, v.currency)
   return <Section title="Billing plan" actions={v.can_change && <Button data-action="projects.plan.change" icon={ListChecks} onClick={() => setEdit(true)}>{v.parts.length ? 'Change plan' : 'Plan the invoices'}</Button>}>
-    {!v.parts.length ? <p className="text-sm text-ink-3">No plan yet. Split the price into parts, such as a third at the start, and invoice each when it is reached.</p> : <><ol className="card divide-y divide-line text-sm">{v.parts.map((p) => <li key={p.id} data-item={p.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3"><div className="min-w-40 flex-1"><p className="font-medium">{p.name}</p><p className="text-ink-2">{p.when}{p.partly_invoiced && ' · partly invoiced'}</p></div>
+    {!v.parts.length ? <p className="text-sm text-ink-3">No plan yet. Split the price into parts, such as a third at the start, and invoice each when it is reached.</p> : <><ol className="card divide-y divide-line text-sm">{v.parts.map((p) => <li key={p.id} data-item={p.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3"><div className="min-w-40 flex-1"><p className="font-medium">{p.name}</p><p className="text-ink-2">{!p.phase_id && p.due_on ? `on ${date(p.due_on)}` : p.when}{p.partly_invoiced && ' · partly invoiced'}</p></div>
         {p.worth !== undefined && <p className="text-right tabular-nums"><span className="font-medium">{m(p.worth)}</span>{p.percent && <span className="block text-xs text-ink-3">{pct(p.percent)} of the price</span>}</p>}<Pill className={cn(p.state === 'ready' && 'font-medium')}>{STATE[p.state]}</Pill>
         <div className="flex flex-wrap items-center gap-1.5">{p.documents?.map((d) => <Link key={d.id} data-action="projects.plan.document" data-item={d.id} href={`/documents/${d.id}`} className="text-sm underline underline-offset-2">{d.number || d.title || 'Draft invoice'}</Link>)}{v.can_mark && (p.state === 'later' || (p.state === 'ready' && p.reached_on)) && <Button data-action="projects.plan.reached" data-item={p.id} size="sm" loading={mark.isPending && mark.variables?.id === p.id} onClick={() => mark.mutate(p)}>{p.reached_on ? 'Not reached yet' : 'Mark as reached'}</Button>}{v.can_invoice && p.state === 'ready' && <Button data-action="projects.plan.invoice" data-item={p.id} size="sm" variant="primary" loading={bill.isPending && bill.variables?.id === p.id} onClick={() => bill.mutate(p, { onSuccess: (d) => router.push(`/documents/${d.id}`) })}>Draft invoice</Button>}</div></li>)}</ol>
       {v.agreed !== undefined && <p className="mt-2 text-sm text-ink-2 tabular-nums">{m(v.invoiced)} of {m(v.agreed)} invoiced{Number(v.unplanned) !== 0 && ` · ${m(v.unplanned)} not in the plan`}</p>}</>}

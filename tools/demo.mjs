@@ -72,7 +72,7 @@ await kai.who.add('activities', { kind: 'meeting', subject: 'Harbour website wee
 const menu = await owner.add('projects', { name: 'Menu redesign', company_id: fennel.id, billing: 'fixed', budget_amount: 7200, currency: 'EUR', manager_id: ada.id })
 for (const [name, budget_amount, status] of [['Concept', 2700, 'completed'], ['Production', 4500, 'planned']]) await owner.add('project_phases', { project_id: menu.id, name, budget_amount, status })
 // Billed by time up to a maximum, and a fixed price paid in three parts.
-const support = await owner.add('projects', { name: 'Shop support', company_id: harbour.id, billing: 'time_materials', currency: 'EUR', manager_id: ada.id }); await owner.put(`/projects/${support.id}/cap`, { amount: 4800, then: 'approve', levels: [75, 90] })
+const support = await owner.add('projects', { name: 'Shop support', company_id: harbour.id, billing: 'time_materials', currency: 'EUR', manager_id: ada.id }); await owner.put(`/projects/${support.id}/cap`, { amount: 4800, then: 'approval', levels: [75, 90] })
 for (const n of [-26, -25, -20, -19, -15, -14, -13]) await kai.who.add('time_entries', { user_id: kai.id, project_id: support.id, date: day(n), minutes: 300, note: 'Support', work_type_id: delivery.id })
 const loyalty = await owner.add('projects', { name: 'Loyalty app', company_id: harbour.id, billing: 'fixed', budget_amount: 24000, currency: 'EUR', manager_id: ada.id }), phases = []
 for (const [name, status] of [['Design', 'completed'], ['Build', 'planned']]) phases.push(await owner.add('project_phases', { project_id: loyalty.id, name, status }))

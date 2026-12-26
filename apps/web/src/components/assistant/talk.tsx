@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
 import { ArrowUp, RotateCcw, Square, X } from 'lucide-react'
 import { api } from '@/lib/api'
-import { follow, hereOf, usePanel, type Chat, type Settings, type Turn } from '@/lib/assistant'
+import { goesTo, follow, hereOf, usePanel, type Chat, type Settings, type Turn } from '@/lib/assistant'
 import { useAction } from '@/lib/data'
 import { usePanes } from '@/lib/panes'
 import { Button, Empty, ErrorState, IconButton, Skeleton, Spinner, Textarea } from '@/components/ui'
@@ -38,5 +38,5 @@ export function Talk({ chat, onChat, autoFocus }: { chat: string | null; onChat:
     <form className="border-t border-line px-4 pt-3 pb-3" onSubmit={(e) => { e.preventDefault(); send(draft) }}><div className="mx-auto grid max-w-3xl gap-2">{ask.error && <p role="alert" className="text-sm text-danger">{ask.error.message}</p>}
       {s.ready ? <><div className="flex items-end gap-2"><Textarea ref={field} data-action="assistant.question" aria-label="Your question" placeholder={turns.length ? 'Ask more, or say what to change' : 'Ask anything about your work'} rows={Math.min(8, Math.max(2, draft.split('\n').length))} maxLength={8000} value={draft} onChange={(e) => type(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(draft) } }} className="flex-1 resize-none" />{running ? <IconButton data-action="assistant.stop" label="Stop" icon={Square} variant="secondary" loading={stop.isPending} onClick={() => stop.mutate(running.id)} /> : <IconButton data-action="assistant.send" type="submit" label="Ask" icon={ArrowUp} variant="primary" disabled={!draft.trim()} loading={ask.isPending} />}</div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-3">{here && !apart && <span className="inline-flex max-w-full items-center gap-1 rounded-full bg-sunken py-0.5 pr-1 pl-2 text-ink-2"><span className="truncate">About: {here.name}</span><button type="button" data-action="assistant.without-page" aria-label="Ask without this page" onClick={() => setApart(true)} className="grid size-4 place-items-center rounded-full hover:bg-hover"><X className="size-3" /></button></span>}{here && apart && <button type="button" data-action="assistant.with-page" className="link" onClick={() => setApart(false)}>Use the open page</button>}
-          <span>{s.sends_to && `Goes to ${s.sends_to.provider} at ${s.sends_to.host}.`} <Link data-action="assistant.about" href="/settings/assistant" className="link">What is sent, and what it may do</Link></span></div></> : <p className="text-sm text-ink-2">The assistant is off now. You can still read this conversation.</p>}</div></form></div>
+          <span>{s.sends_to && `Goes to ${goesTo(s.sends_to.provider, s.sends_to.host)}.`} <Link data-action="assistant.about" href="/settings/assistant" className="link">What is sent, and what it may do</Link></span></div></> : <p className="text-sm text-ink-2">The assistant is off now. You can still read this conversation.</p>}</div></form></div>
 }

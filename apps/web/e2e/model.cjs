@@ -4,7 +4,7 @@
 const http = require('node:http')
 const parse = (s) => { try { return JSON.parse(s) } catch { return null } }
 const data = (m) => parse(/<data>([\s\S]*)<\/data>/.exec(m?.content ?? '')?.[1] ?? '')
-const board = (change) => ({ name: 'Open deals', description: 'What is likely to come in', start_with: {}, filters: [], widgets: [
+const board = (change) => ({ name: 'Deals by stage', description: 'What is in each stage, and what it is worth', start_with: {}, filters: [], widgets: [
   { type: 'number', title: 'Deals', w: 6, h: 2, settings: { query: { source: 'deals', measure: { agg: 'count' } } } }, { type: 'number', title: 'Their value', w: 6, h: 2, settings: { query: { source: 'deals', measure: { agg: 'sum', field: 'value' } } } },
   { type: change ? 'hbar' : 'bar', title: 'Value by stage', w: 12, h: 4, settings: { query: { source: 'deals', measure: { agg: 'sum', field: 'value' }, group_by: 'stage_id' } } }] })
 /** What to say or call next, from the question and what was called since. */

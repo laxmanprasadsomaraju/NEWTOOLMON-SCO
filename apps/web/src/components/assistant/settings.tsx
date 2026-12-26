@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { CircleCheck, Pencil, PlugZap, TriangleAlert } from 'lucide-react'
 import { api, ApiError, qs } from '@/lib/api'
-import { dollars, openAssistant, type Connection, type Limits, type Settings } from '@/lib/assistant'
+import { goesTo, dollars, openAssistant, type Connection, type Limits, type Settings } from '@/lib/assistant'
 import { useAction, useMembers } from '@/lib/data'
 import { ago, num } from '@/lib/format'
 import { Button, Confirm, Dialog, Empty, ErrorState, FormField, Input, Meter, Select, Skeleton, Switch } from '@/components/ui'
@@ -26,7 +26,7 @@ export function AssistantSettings() {
 function Toggle({ k, label, s, disabled }: { k: 'enabled' | 'own_keys' | 'keep_questions'; label: string; s: Settings; disabled?: boolean }) { const go = useAction((v: boolean) => api.patch('/assistant/settings', { [k]: v }), ['assistant']); return <Switch data-action="assistant.settings.switch" data-value={k} label={label} checked={!!s.settings?.[k]} disabled={disabled || go.isPending} onChange={(v) => go.mutate(v)} /> }
 
 function Sent({ s }: { s: Settings }) {
-  const to = s.sends_to, c = s.connection, who = to ? `${to.provider} at ${to.host}` : c ? `${s.providers.find((p) => p.key === c.provider)?.name ?? 'The provider'} at ${host(c.address)}` : null
+  const to = s.sends_to, c = s.connection, who = to ? goesTo(to.provider, to.host) : c ? goesTo(s.providers.find((p) => p.key === c.provider)?.name ?? 'The provider', host(c.address)) : null
   return <Panel title="What is sent, and to whom"><div className="grid max-w-prose gap-2 text-sm">{to ? <p>Your questions go to <strong className="font-semibold">{who}</strong>, to the model {to.model}, with {to.own_key ? 'your own key' : 'your organisation’s key'}.</p> : <p>{who && !s.enabled ? `Nothing is sent now. Once it is switched on, questions go to ${who}.` : 'Nothing is sent to any provider.'}</p>}
     <p className="text-ink-2">With each question go: the conversation so far, the address of the page you have open, and the results of what the assistant looks up to answer it. These can hold names, amounts and texts from your records, never more than you may see yourself. What the provider does with it is in its terms and in your contract with it.</p>
     <p className="text-ink-2">Kept here: your conversations, which only you can open{s.chat_days ? `, until ${num(s.chat_days)} days after the last question` : ' and delete'}. Admins see who asked when, which tools ran and what it cost{s.keep_questions ? ', and the words of your questions' : ', not what you asked'}, for {num(s.log_days)} days.</p></div>

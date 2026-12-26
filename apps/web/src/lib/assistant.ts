@@ -95,3 +95,5 @@ export function follow(id: string, on: (t: Turn) => void): () => void {
 }
 /** What some prices in dollars look like: small ones keep the digits that matter. */
 export const dollars = (x: number | string | null | undefined) => { if (x === null || x === undefined) return '–'; const v = Number(x); return `$${v !== 0 && Math.abs(v) < 0.1 ? v.toFixed(4).replace(/0+$/, '').replace(/\.$/, '.00') : v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` }
+/** Who reads the questions, for a sentence: a server of one's own has only its address. */
+export const goesTo = (provider: string, host: string) => (provider === 'Another address' ? host : `${provider} at ${host}`)

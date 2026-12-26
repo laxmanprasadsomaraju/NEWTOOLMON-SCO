@@ -304,6 +304,17 @@ rate = What one unit of it is worth in the organisation's currency
 [rates] One price on a rate card | The hourly price for a role, person or kind of work | hourly rates
 rate_card_id = The rate card it is on
 hourly = Price of an hour
+[approval_rules] When a quote, invoice or other document has to be approved, and by whom | Keeps documents in until the right people agreed, however they are sent | sign-off, authorisation limits
+name = What people read as the reason
+active = Whether the rule counts
+kinds = The kinds of documents it is for; none means all
+company_id = Only documents for this client
+discount_over = Only when more than this percentage is taken off
+margin_under = Only when the margin is below this percentage
+total_over = Only when it comes to more than this before tax, in the organisation's currency
+steps = Who is asked, one step after the other, and whether all of them or any one has to agree
+remind_days = After how many days without an answer approvers are asked again
+
 [client_orders] An order a client sent with a number, an amount and a period | Invoices draw from it and carry its number; what was drawn is worked out from them | purchase order from a client, PO, call-off, drawdown
 company_id = The client who sent it
 number = The client's own number for it

@@ -112,14 +112,13 @@ pub async fn excess(tx: &mut Tx, d: &Doc, lock: bool) -> Result<Vec<Excess>> {
     Ok(out)
 }
 /// Before an invoice counts for anyone: it stays within the maximum, or somebody decided that it may go over.
-pub async fn check(tx: &mut Tx, d: &Doc, allowed: bool) -> Result<Vec<Excess>> {
-    let over = excess(tx, d, true).await?;
-    for x in &over {
+pub async fn check(tx: &mut Tx, d: &Doc, allowed: bool) -> Result<()> {
+    for x in excess(tx, d, true).await? {
         let said = x.said();
         if x.project.cap.cap_then == "not_billable" { return field("lines", format!("{said}, and nothing past it is billed. Take it off, or raise the maximum on the project.")); }
         if !allowed { return field("allow_over", format!("{said}. Take it off, raise the maximum, or allow it for this invoice.")); }
     }
-    Ok(over)
+    Ok(())
 }
 
 pub fn may_change(tx: &Tx) -> Result<()> { if tx.who.manages() || tx.who.can(Module::Finance, Access::Write) || tx.who.system { Ok(()) } else { Err(Error::Forbidden("Changing an agreed maximum needs access to finance".into())) } }

@@ -193,3 +193,72 @@ async fn new_invoices_find_their_order_and_owners_hear_in_time() {
     t.post("/r/exchange_rates", json!({"currency": "EUR", "date": today - Days::new(30), "rate": 2})).await; let e = mk("EUR", 100, json!({"currency": "EUR"})).await; bill(&t, &co, None, 50.0, json!({"client_order_id": e["id"], "currency": "USD"})).await; num!(t.get(&format!("/client-orders?id={}", id(&e))).await["data"][0]["drafts"], 25);
     mia.fails(Method::GET, "/client-orders", Value::Null, 403).await;
 }
+
+// ───────────── who has to approve ─────────────
+
+async fn rule(t: &T, more: Value) -> Value { let mut b = json!({"name": "Big discounts"}); b.as_object_mut().unwrap().extend(more.as_object().unwrap().clone()); t.post("/r/approval_rules", b).await }
+async fn quote(t: &T, co: &Value, price: f64, cost: f64, line_off: f64) -> Value { let d = t.post("/r/documents", json!({"kind": "quote", "company_id": co["id"], "title": "Offer"})).await; t.put(&format!("/documents/{}/lines", id(&d)), json!([{"name": "Work", "quantity": 1, "unit_price": price, "unit_cost": cost, "discount_pct": line_off, "tax_rate": 0}])).await["document"].clone() }
+const SILENT: &str = r#"{"silent":true}"#;
+fn silent() -> Value { serde_json::from_str(SILENT).unwrap() }
+
+#[tokio::test]
+async fn every_way_out_respects_the_rules() {
+    let t = boot().await; let co = t.company("Globex").await; let boss = t.member("boss", "manager", &[]).await; let clerk = t.member("clerk", "member", &["finance:write", "agreements:write"]).await;
+    let r = rule(&t, json!({"kinds": ["quote", "invoice"], "discount_over": 10})).await; clerk.fails(Method::POST, "/r/approval_rules", json!({"name": "Mine"}), 403).await;
+    let fine = quote(&clerk, &co, 100.0, 10.0, 10.0).await; clerk.act(&fine, "send", silent()).await;
+    let q = quote(&clerk, &co, 100.0, 10.0, 10.1).await; let at = format!("/r/documents/{}", id(&q)); says(&clerk.refuse(&q, "send", silent(), 409).await, "Big discounts"); let full = clerk.get(&format!("/documents/{}/full", id(&q))).await; assert_eq!(full["approval"]["needed"], true); assert_eq!(full["approval"]["reasons"][0]["text"], "Big discounts");
+    let tried = clerk.get(&format!("/approval-rules/{}/check", id(&r))).await; assert_eq!((tried["looked_at"].clone(), tried["total"].clone(), tried["data"][0]["id"].clone()), (json!(2), json!(1), q["id"].clone()));
+    // The API, a manager in a hurry, a bulk change, a link, a signing request.
+    for (who, m, path, b) in [(&clerk, Method::PATCH, at.clone(), json!({"status": "sent"})), (&t, Method::PATCH, at.clone(), json!({"status": "approved"})), (&boss, Method::POST, format!("/documents/{}/approve", id(&q)), json!({})), (&clerk, Method::PATCH, at.clone(), json!({"status": "accepted"})), (&clerk, Method::POST, "/share-links".into(), json!({"object_type": "document", "object_id": q["id"]}))] { assert_eq!(who.req(m.clone(), &path, b).await.0, 409, "{m} {path}"); }
+    let (_, bulk) = clerk.req(Method::POST, "/r/documents/bulk", json!({"update": [{"id": q["id"], "status": "sent"}]})).await; assert_eq!(t.reload("documents", &q).await["status"], "draft", "{bulk}");
+    let a = clerk.post(&format!("/agreements/from-document/{}", id(&q)), json!({})).await; let aid = id(&a["agreement"]).to_string(); let mut r = a["recipients"].clone(); r[0]["name"] = json!("Ada"); r[0]["email"] = json!("ada@sign.example"); clerk.put(&format!("/agreements/{aid}/recipients"), r).await; let (s, v) = clerk.req(Method::POST, &format!("/agreements/{aid}/send"), json!({})).await; assert!(s.is_client_error(), "{v}"); says(&v, "approved first"); assert_eq!(t.reload("documents", &q).await["status"], "draft");
+    // A discount that comes along with the new status counts as well.
+    let sly = quote(&clerk, &co, 100.0, 10.0, 0.0).await; says(&clerk.fails(Method::PATCH, &format!("/r/documents/{}", id(&sly)), json!({"discount_pct": 50, "status": "sent"}), 409).await, "Big discounts"); let taken = quote(&clerk, &co, 100.0, 10.0, 0.0).await; t.put(&format!("/documents/{}/lines", id(&taken)), json!([{"name": "Work", "quantity": 1, "unit_price": 100}, {"name": "Goodwill", "quantity": 1, "unit_price": -20}])).await; clerk.refuse(&taken, "send", silent(), 409).await;
+    // A token of the clerk, and an automation.
+    let tok = clerk.post("/auth/tokens", json!({"name": "agent", "scope": "write"})).await; let (s, _, v) = raw(&t, Method::PATCH, &at, &[("authorization", &format!("Bearer {}", tok["token"].as_str().unwrap()))], json!({"status": "sent"})).await; assert_eq!(s, 409, "{v}");
+    // A schedule asks instead of sending.
+    let today = t.today().await; let mk = json!({"kind": "document", "name": "Monthly", "rrule": {"freq": "monthly"}, "next_run": today, "template": {"kind": "invoice", "company_id": co["id"], "issue": true, "discount_pct": 20, "lines": [{"name": "Hosting", "quantity": 1, "unit_price": 100}]}}); clerk.post("/r/recurring_rules", mk).await; keystead_server::business::jobs::run_due(&t.app).await.unwrap();
+    let made = t.get("/r/documents?filter=%7B%22field%22%3A%22kind%22%2C%22op%22%3A%22eq%22%2C%22value%22%3A%22invoice%22%7D").await; assert_eq!(made["data"][0]["status"], "pending_approval", "{made}"); assert!(list(&boss.get("/approvals").await["data"]).iter().any(|d| d["id"] == made["data"][0]["id"]));
+    // Once somebody agreed it goes out, and the link works.
+    clerk.act(&q, "request-approval", json!({})).await; boss.act(&q, "approve", json!({})).await; clerk.act(&q, "send", silent()).await; let link = clerk.post("/share-links", json!({"object_type": "document", "object_id": q["id"]})).await; let open = format!("/public/share/{}", link["token"].as_str().unwrap()); t.post(&open, json!({})).await;
+    // Changing it means asking again, and the old link is closed meanwhile.
+    clerk.patch(&at, json!({"status": "draft"})).await; clerk.patch(&at, json!({"title": "Better offer"})).await; t.fails(Method::POST, &open, json!({}), 404).await; clerk.refuse(&q, "send", silent(), 409).await;
+}
+
+#[tokio::test]
+async fn steps_all_or_any_and_never_your_own() {
+    let t = boot().await; let co = t.company("Globex").await; let m = |n: &'static str| { let t = &t; async move { t.member(n, "member", &["finance:write"]).await } }; let (ann, bob, cat, dan) = (m("ann").await, m("bob").await, m("cat").await, m("dan").await); let boss = t.member("boss", "manager", &[]).await;
+    rule(&t, json!({"name": "Low margin", "margin_under": 30, "steps": [{"approver_ids": [ann.user, bob.user], "need": "all"}, {"approver_ids": [cat.user, dan.user], "need": "any"}]})).await; rule(&t, json!({"name": "Large", "total_over": 5000, "company_id": co["id"], "steps": [{"approver_ids": [cat.user]}]})).await;
+    let other = t.company("Initech").await; let big = quote(&dan, &other, 9000.0, 1.0, 0.0).await; dan.act(&big, "send", silent()).await;
+    let q = quote(&dan, &co, 6000.0, 5000.0, 0.0).await; dan.act(&q, "request-approval", json!({"note": "Please"})).await;
+    // Cat is asked for the total now, and for the margin only once Ann and Bob agreed. Dan wrote it.
+    let ids = |v: &Value, w: &T| list(&v["data"]).iter().any(|d| d["id"] == q["id"]) as u8 + (w.user.is_empty() as u8); for (w, n) in [(&ann, 1), (&bob, 1), (&cat, 1), (&dan, 0), (&boss, 0)] { assert_eq!(ids(&w.get("/approvals").await, w), n); }
+    dan.refuse(&q, "approve", json!({}), 403).await; boss.refuse(&q, "approve", json!({}), 403).await; cat.act(&q, "approve", json!({})).await; ann.act(&q, "approve", json!({"note": "ok"})).await; assert_eq!(t.reload("documents", &q).await["status"], "pending_approval"); cat.refuse(&q, "approve", json!({}), 403).await;
+    let rows = t.get(&format!("/documents/{}/full", id(&q))).await["approvals"].clone(); assert!(list(&rows).iter().any(|a| a["status"] == "waiting" && a["approver_id"] == json!(cat.user) && a["why"] == "Low margin")); assert!(!list(&rows).iter().any(|a| a["approver_id"] == json!(dan.user)));
+    bob.act(&q, "approve", json!({})).await; assert_eq!(cat.act(&q, "approve", json!({})).await["status"], "approved"); dan.act(&q, "send", silent()).await;
+    // One no sends it back, and everybody is asked afresh.
+    let q = quote(&dan, &co, 100.0, 90.0, 0.0).await; dan.act(&q, "request-approval", json!({})).await; ann.act(&q, "approve", json!({})).await; bob.act(&q, "decline", json!({"note": "Too low"})).await; assert_eq!(t.reload("documents", &q).await["status"], "draft"); dan.act(&q, "request-approval", json!({})).await; ann.act(&q, "approve", json!({})).await; assert_eq!(t.reload("documents", &q).await["status"], "pending_approval");
+    // The owner can't sign either; with nobody left from the step, another manager can.
+    let mine = quote(&dan, &co, 100.0, 90.0, 0.0).await; t.patch(&format!("/r/documents/{}", id(&mine)), json!({"owner_id": ann.user})).await; dan.act(&mine, "request-approval", json!({})).await; ann.refuse(&mine, "approve", json!({}), 403).await; dan.fails(Method::POST, &format!("/documents/{}/request-approval", id(&quote(&dan, &co, 100.0, 1.0, 0.0).await)), json!({"approver_ids": [dan.user]}), 422).await;
+    let own = quote(&cat, &co, 9000.0, 1.0, 0.0).await; cat.act(&own, "request-approval", json!({})).await; assert_eq!(boss.act(&own, "approve", json!({})).await["status"], "approved");
+    // A rule made later also counts, and only for what isn't signed.
+    rule(&t, json!({"name": "Everything", "kinds": ["quote"], "steps": [{"approver_ids": [bob.user]}]})).await; says(&cat.refuse(&own, "send", silent(), 409).await, "Everything"); cat.act(&own, "request-approval", json!({})).await; boss.refuse(&own, "approve", json!({}), 403).await; bob.act(&own, "approve", json!({})).await; cat.act(&own, "send", silent()).await;
+    // What people read never says how low the margin is.
+    for w in [&ann, &bob, &cat] { let n = w.get("/notifications?limit=50").await.to_string(); assert!(!n.contains("5000") && !n.contains("16.6"), "{n}"); }
+    let alone = boot().await; let co = alone.company("Solo").await; rule(&alone, json!({"name": "All"})).await; let q = quote(&alone, &co, 1.0, 0.0, 0.0).await; says(&alone.refuse(&q, "request-approval", json!({}), 409).await, "Nobody else");
+}
+
+#[tokio::test]
+async fn somebody_stands_in_and_reminders_come() {
+    let t = boot().await; let co = t.company("Globex").await; let m = |n: &'static str| { let t = &t; async move { t.member(n, "member", &["finance:write"]).await } }; let (ann, bob, dan) = (m("ann").await, m("bob").await, m("dan").await); let mia = t.member("mia", "member", &[]).await; let today = t.today().await; let run = || keystead_server::business::approval::run_due(&t.app);
+    rule(&t, json!({"name": "All quotes", "kinds": ["quote"], "remind_days": 2, "steps": [{"approver_ids": [ann.user], "need": "all"}]})).await;
+    ann.fails(Method::PUT, "/approvals/stand-ins", json!({"stand_in_id": mia.user}), 422).await; dan.fails(Method::PUT, "/approvals/stand-ins", json!({"user_id": ann.user, "stand_in_id": dan.user}), 403).await; ann.put("/approvals/stand-ins", json!({"stand_in_id": bob.user})).await;
+    // Without days it follows approved time off.
+    let a = quote(&dan, &co, 10.0, 0.0, 0.0).await; dan.act(&a, "request-approval", json!({})).await; bob.refuse(&a, "approve", json!({}), 403).await; let off = ann.post("/r/time_off", json!({"start_date": today, "end_date": today, "kind": "vacation"})).await; run().await.unwrap(); bob.refuse(&a, "approve", json!({}), 403).await;
+    t.sql(&format!("update time_off set status = 'approved' where id = '{}'", id(&off))).await; run().await.unwrap(); let w = bob.get("/approvals").await; assert_eq!(w["data"][0]["instead_of"], "ann"); says(&bob.get("/notifications?limit=5").await, "for ann"); assert_eq!(bob.act(&a, "approve", json!({})).await["status"], "approved");
+    let b = quote(&dan, &co, 10.0, 0.0, 0.0).await; dan.act(&b, "request-approval", json!({})).await; let rows = t.get(&format!("/documents/{}/full", id(&b))).await["approvals"].clone(); assert_eq!((rows[0]["approver_name"].as_str(), rows[0]["stand_in_for"].as_str()), (Some("bob"), Some("ann"))); assert_eq!(ann.act(&b, "approve", json!({})).await["status"], "approved", "back early");
+    // A stand-in never decides on their own work.
+    let c = quote(&bob, &co, 10.0, 0.0, 0.0).await; bob.act(&c, "request-approval", json!({})).await; bob.refuse(&c, "approve", json!({}), 403).await; assert_eq!(ann.get("/approvals").await["total"], 1);
+    assert_eq!(run().await.unwrap(), 0); t.sql("update approvals set told_at = now() - interval '49 hours' where status = 'pending'").await; assert_eq!(run().await.unwrap(), 1); assert_eq!(run().await.unwrap(), 0); says(&ann.get("/notifications?limit=5").await, "Still waiting");
+    ann.put("/approvals/stand-ins", json!({"stand_in_id": bob.user, "start_date": plus(today, 3), "end_date": plus(today, 9)})).await; assert_eq!(ann.get("/approvals/stand-ins").await["data"][0]["now"], false); assert_eq!(ann.put("/approvals/stand-ins", json!({})).await["total"], 0); mia.fails(Method::GET, "/approvals/stand-ins", Value::Null, 403).await;
+}

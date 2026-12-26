@@ -48,3 +48,17 @@ declare reach text := coalesce(current_setting('app.reach', true), ''); begin pe
 create function over_cap(p uuid, revenue numeric) returns numeric language sql stable as $$
   select coalesce((select greatest(revenue - case when x.cap_expenses then 0 else coalesce((select sum(value) from work_ledger w where w.project_id = p and w.source = 'expense'), 0) end - round(x.cap_amount * coalesce(fx_rate(x.currency, org_today()), 1), 2), 0)
     from projects x where x.id = p and x.billing = 'time_materials' and x.cap_amount is not null and x.cap_then = 'not_billable'), 0) $$;
+
+-- ───────────── who has to approve ─────────────
+-- A rule holds when all of its conditions do; every rule that holds has to be satisfied. Steps: [{"approver_ids":[…],"need":"all"|"any"}], nobody named means any manager.
+create table approval_rules (name text not null, active boolean not null default true, kinds text[] not null default '{}', company_id uuid references companies on delete cascade,
+  discount_over numeric(7,4) check (discount_over between 0 and 100), margin_under numeric(7,2) check (margin_under between -1000 and 100), total_over numeric(14,2) check (total_over >= 0), steps jsonb not null default '[{"approver_ids": [], "need": "any"}]', remind_days int check (remind_days between 1 and 60));
+select std('approval_rules'); create index on approval_rules (company_id) where company_id is not null;
+alter table approvals add column step int not null default 1, add column rule_id uuid references approval_rules on delete set null, add column reason text, add column stand_in_for uuid references users on delete set null, add column told_at timestamptz;
+alter table approvals drop constraint approvals_status_check; alter table approvals add constraint approvals_status_check check (status in ('waiting','pending','approved','rejected'));
+create index on approvals (rule_id) where rule_id is not null; create index on approvals (stand_in_for) where stand_in_for is not null; create index on approvals (org_id, approver_id) where status = 'pending' and deleted_at is null;
+-- Who decides for somebody who is away: between two days, or, without days, whenever approved time off says so.
+create table stand_ins (user_id uuid not null references users on delete cascade, stand_in_id uuid not null references users on delete cascade, start_date date, end_date date, check (user_id <> stand_in_id), check (end_date >= start_date), check (start_date is not null or end_date is null));
+select std('stand_ins'); create unique index on stand_ins (org_id, user_id) where deleted_at is null; create index on stand_ins (user_id); create index on stand_ins (stand_in_id);
+create function stand_in_of(u uuid) returns uuid language sql stable as $$
+  select s.stand_in_id from stand_ins s where s.user_id = u and s.deleted_at is null and case when s.start_date is null then exists (select 1 from time_off f where f.user_id = u and f.status = 'approved' and f.deleted_at is null and org_today() between f.start_date and f.end_date) else org_today() between s.start_date and coalesce(s.end_date, 'infinity') end limit 1 $$;

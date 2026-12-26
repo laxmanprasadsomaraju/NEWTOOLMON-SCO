@@ -142,6 +142,8 @@ pub static MAP: LazyLock<Vec<Table>> = LazyLock::new(|| { use Rows::*; vec![
     t("work_schedules", "Working hours", Delete, "user_id:who hours:own day_start:own note:own"),
     t("holiday_calendar_people", "Who has which holidays", Delete, "user_id:who"),
     t("time_blocks", "Blocked time", Scrub, "name:text note:text start_time end_time team_ids:computed user_ids:users"),
+    t("approval_rules", "Approval rules", Scrub, "name:text kinds steps:json"),
+    t("stand_ins", "Who stands in for whom", Delete, "user_id:who stand_in_id:user"),
     t("client_orders", "Client orders", Scrub, "number title:text currency status project_ids:computed owner_id:user levels:json note:text"),
     t("billing_parts", "Billing plans", Scrub, "name:text"),
     t("retainers", "Retainers", Scrub, "name:text period currency"),
@@ -154,7 +156,7 @@ pub static MAP: LazyLock<Vec<Table>> = LazyLock::new(|| { use Rows::*; vec![
     t("payments", "Payments", Scrub, "method reference:text"),
     t("expenses", "Expenses", Clear("note = null"), "name:text user_id:who currency category status note:own"),
     t("products", "Products and services", Scrub, "name:text code kind unit category description:text components:json"),
-    t("approvals", "Approvals", Clear("note = null"), "object_type approver_id:who status note:own"),
+    t("approvals", "Approvals", Clear("note = null"), "object_type approver_id:who stand_in_for:user status reason note:own"),
     // ── agreements: what was sent can't change without losing its proof, so signers are handled in `signers.rs` ──
     t("agreements", "Agreements", Scrub, "kind title:text number status visibility format content:json variables:json contact_id:contact owner_id:user collaborator_ids:users reader_ids:computed reminders subject:text message:text redirect_url:text kickoff:json document_type governing_law language signature_level level_achieved level_declared_by:text content_hash approved_hash evidence_head tags:texts request_key:computed"),
     t("agreement_recipients", "People asked to sign", Scrub, "role role_key:text name:own email:email phone:own contact_id:about user_id:who auth country:own language:own meaning consent:own signature:own status decline_reason:own"),

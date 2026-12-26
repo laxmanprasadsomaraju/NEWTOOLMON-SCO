@@ -46,6 +46,7 @@ async fn create(ctx: Ctx, Json(b): Json<NewLink>) -> Result<(StatusCode, Json<Va
     let name = crate::insight::addresses::readable(b.name.as_deref().unwrap_or_default());
     let mut tx = ctx.tx().await?;
     super::can_edit(&mut tx, &b.object_type, b.object_id).await?;
+    if b.object_type == "document" && business::approval::private(&mut tx, b.object_id).await? { return Err(Error::Conflict("This has to be approved before anybody outside sees it".into())); }
     // Only those who decide who sees a dashboard may show it to the world.
     if b.object_type == "dashboard" { crate::insight::dashboards::need(&mut tx, b.object_id, "share").await?; }
     if let Some(v) = b.view_id {
@@ -94,6 +95,7 @@ async fn resolve(app: &App, client: &Client, token: &str, password: Option<Strin
     }
     let mut tx = Tx::begin(&app.pool, Who::system(org, "system")).await?;
     if !super::visible(&mut tx, &kind, object).await? { return Err(not_found("Link")); }
+    if kind == "document" && business::approval::private(&mut tx, object).await? { return Err(not_found("Link")); }
     Ok((tx, Link { id, kind, object, access, view, decided }))
 }
 

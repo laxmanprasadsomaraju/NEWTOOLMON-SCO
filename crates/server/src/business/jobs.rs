@@ -12,6 +12,7 @@ pub async fn run(app: App) {
         if let Err(e) = crate::insight::schedules::run_due(&app).await { tracing::error!(error = ?e, "sending dashboards failed"); }
         if let Err(e) = super::reminders::run_due(&app).await { tracing::error!(error = ?e, "reminders for time failed"); }
         if let Err(e) = super::caps::warn_due(&app).await { tracing::error!(error = ?e, "checking maximums failed"); }
+        if let Err(e) = super::approval::run_due(&app).await { tracing::error!(error = ?e, "approvals failed"); }
         if let Err(e) = super::orders::warn_due(&app).await { tracing::error!(error = ?e, "checking clients' orders failed"); }
         if let Err(e) = super::holidays::upkeep(&app).await { tracing::error!(error = ?e, "holiday calendars failed"); }
         if let Err(e) = super::feeds::run_due(&app).await { tracing::error!(error = ?e, "connected calendars failed"); }

@@ -16,7 +16,7 @@ pub struct Doc {
     pub id: Uuid, pub kind: String, pub number: Option<String>, pub title: Option<String>, pub status: String,
     pub company_id: Option<Uuid>, pub contact_id: Option<Uuid>, pub project_id: Option<Uuid>, pub deal_id: Option<Uuid>, pub source_id: Option<Uuid>,
     pub issue_date: NaiveDate, pub due_date: Option<NaiveDate>, pub currency: String, pub fx_rate: Decimal, pub discount_pct: Decimal,
-    pub subtotal: Decimal, pub total: Decimal, pub paid_total: Decimal, pub balance: Decimal, pub hours_total: Decimal, pub owner_id: Option<Uuid>, pub allow_over: bool, pub client_order_id: Option<Uuid>,
+    pub subtotal: Decimal, pub total: Decimal, pub paid_total: Decimal, pub balance: Decimal, pub hours_total: Decimal, pub owner_id: Option<Uuid>, pub created_by: Option<Uuid>, pub cost_total: Decimal, pub allow_over: bool, pub client_order_id: Option<Uuid>,
 }
 impl Doc {
     pub fn name(&self) -> String { self.number.clone().or_else(|| self.title.clone()).unwrap_or_else(|| format!("draft {}", noun(&self.kind))) }
@@ -43,7 +43,7 @@ pub fn need_draft(d: &Doc) -> Result<()> {
 pub fn allowed(kind: &str, from: &str, to: &str) -> bool {
     let offer = matches!(kind, "quote" | "order" | "contract" | "purchase_order");
     match (from, to) {
-        ("draft", "pending_approval" | "approved") | ("pending_approval", "approved" | "draft") | ("approved", "draft") => true,
+        ("draft", "pending_approval" | "approved") | ("pending_approval", "approved" | "draft") | ("approved", "draft" | "pending_approval") => true,
         ("draft" | "approved", "sent") => kind != "bill",
         ("draft" | "approved", "received") | ("received", "draft") => kind == "bill",
         ("approved" | "sent" | "viewed" | "declined", "accepted") | ("sent" | "viewed", "declined") | ("sent" | "viewed" | "declined", "draft") => offer,
@@ -146,17 +146,15 @@ async fn transition(tx: &mut Tx, d: &Doc, to: &str, b: &mut Body, old: &Value) -
     match to {
         "approved" => {
             if d.status == "pending_approval" {
-                let (waiting, yes): (i64, i64) = sqlx::query_as("select count(*) filter (where status = 'pending' and required), count(*) filter (where status = 'approved') from approvals where object_type = 'document' and object_id = $1 and deleted_at is null").bind(d.id).fetch_one(&mut *tx.c).await?;
-                if waiting > 0 || yes == 0 { return Err(Error::Conflict("This document is still waiting for its approvers".into())); }
+                if !super::approval::settled(tx, d.id).await? { return Err(Error::Conflict("This document is still waiting for its approvers".into())); }
             } else if !tx.who.manages() { return Err(Error::Forbidden("Only managers can approve. Request approval instead.".into())); }
-            ready(tx, d, b, old).await?; limits(tx, d, b, old).await?;
+            ready(tx, d, b, old).await?;
             b.insert("approved_by".into(), json!(tx.who.user));
         }
-        "pending_approval" => { ready(tx, d, b, old).await?; limits(tx, d, b, old).await?; }
-        "received" => ready(tx, d, b, old).await?,
+        "pending_approval" if d.status == "approved" && super::approval::open_reasons(tx, d).await?.is_empty() => return Err(Error::Conflict(format!("{} is already approved", d.name()))),
+        "pending_approval" | "received" => ready(tx, d, b, old).await?,
         "sent" => {
-            ready(tx, d, b, old).await?; let over = limits(tx, d, b, old).await?;
-            if d.status == "draft" && over.iter().any(|x| x.project.cap.cap_then == "approval") { return Err(Error::Conflict("This goes over an agreed maximum, so somebody has to approve it first".into())); }
+            ready(tx, d, b, old).await?;
             b.insert("sent_at".into(), json!(Utc::now())); super::designs::keep(tx, d).await?;
             sqlx::query("update documents d set kept_order = (select number from client_orders o where o.id = d.client_order_id) where id = $1").bind(d.id).execute(&mut *tx.c).await?;
         }
@@ -185,9 +183,12 @@ async fn transition(tx: &mut Tx, d: &Doc, to: &str, b: &mut Body, old: &Value) -
     Ok(())
 }
 
-/// Agreed maximums, plans and orders, which hold for every way an invoice can go out.
-async fn limits(tx: &mut Tx, d: &Doc, b: &Body, old: &Value) -> Result<Vec<super::caps::Excess>> {
-    let allowed = after(b, Some(old), "allow_over") == &Value::Bool(true); super::plan::check(tx, d).await?; super::orders::check(tx, d, allowed).await?; super::caps::check(tx, d, allowed).await
+/// Agreed maximums, plans, orders and approvals hold for every way a document can go out. They are looked at once it is written,
+/// so a change that comes along with the new status counts too; an error takes all of it back.
+async fn may_leave(tx: &mut Tx, d: &Doc, was: &str) -> Result<()> {
+    if !matches!(was, "draft" | "approved" | "pending_approval") || !matches!(d.status.as_str(), "pending_approval" | "approved" | "sent" | "received" | "accepted") { return Ok(()); }
+    super::plan::check(tx, d).await?; super::orders::check(tx, d, d.allow_over).await?; super::caps::check(tx, d, d.allow_over).await?;
+    if d.status == "pending_approval" || was == "pending_approval" { Ok(()) } else { super::approval::gate(tx, d).await }
 }
 
 /// What a document needs before anyone else may rely on it.
@@ -210,14 +211,15 @@ async fn ready(tx: &mut Tx, d: &Doc, b: &mut Body, old: &Value) -> Result<()> {
 }
 
 pub async fn after_write(tx: &mut Tx, doc: Uuid, old: Option<&Value>) -> Result<()> {
-    let d = load(tx, doc).await?;
+    let mut d = load(tx, doc).await?;
     let was = old.and_then(|o| o["status"].as_str());
-    if d.status == "draft" || was == Some("draft") { lines::recalc(tx, doc, false).await?; }
+    if d.status == "draft" || was == Some("draft") { lines::recalc(tx, doc, false).await?; d = load(tx, doc).await?; }
+    if let Some(w) = was.filter(|w| *w != d.status) { may_leave(tx, &d, w).await?; }
     // A new due date can make a late invoice timely again, or the reverse.
     if was == Some(d.status.as_str()) && matches!(d.kind.as_str(), "invoice" | "bill") && matches!(d.status.as_str(), "sent" | "viewed" | "received" | "partially_paid" | "overdue") && old.is_some_and(|o| date(&o["due_date"]) != d.due_date) { return payments::settle(tx, doc).await; }
     if was.is_none_or(|w| w == d.status) { return Ok(()); }
     match d.status.as_str() {
-        "pending_approval" => super::actions::ask(tx, &d, &[], None).await?,
+        "pending_approval" => super::approval::ask(tx, &d, &[], None).await?,
         "draft" => { sqlx::query("update approvals set deleted_at = now() where object_type = 'document' and object_id = $1 and deleted_at is null").bind(doc).execute(&mut *tx.c).await?; }
         "sent" if d.kind == "credit_note" => payments::apply_credit(tx, doc).await?,
         "void" => {

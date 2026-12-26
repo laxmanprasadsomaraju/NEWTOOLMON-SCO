@@ -38,7 +38,11 @@ async fn make(tx: &mut Tx, template: &Value, on: NaiveDate, owner: Option<Uuid>)
     let rows = t.get("lines").and_then(Value::as_array).filter(|l| !l.is_empty()).ok_or_else(|| Error::Field { field: "lines".into(), message: "Add at least one line".into() })?;
     lines::replace(tx, doc, rows.iter().cloned().map(|mut l| { if let Some(o) = l.as_object_mut() { o.shift_remove("id"); } l }).collect()).await?;
     super::orders::attach(tx, doc).await?;
-    if t.get("issue") == Some(&Value::Bool(true)) { crud::update(tx, r, doc, json!({"status": if t.get("kind").is_some_and(|k| k == "bill") { "received" } else { "sent" }})).await?; }
+    if t.get("issue") == Some(&Value::Bool(true)) {
+        // What needs approval asks for it instead of going out.
+        let d = super::documents::load(tx, doc).await?; let to = if !super::approval::open_reasons(tx, &d).await?.is_empty() { "pending_approval" } else if d.kind == "bill" { "received" } else { "sent" };
+        crud::update(tx, r, doc, json!({"status": to})).await?;
+    }
     Ok(doc)
 }
 

@@ -1,5 +1,5 @@
 //! What people do to a document: send, chase, approve, accept, void, copy.
-use super::{documents::{Doc, allowed, load, noun}, lines, payments, util::*};
+use super::{approval, documents::{Doc, allowed, load, noun}, lines, payments, util::*};
 use crate::{ctx::{App, Ctx, Tx, Who}, crud, error::{Error, Result, bad, field}, events::{self, Ev}};
 use axum::{Json, Router, extract::{FromRequest, Path, Request}, routing::{get, post, put}};
 use chrono::Utc;
@@ -51,7 +51,7 @@ pub async fn full(tx: &mut Tx, doc: Uuid) -> Result<Value> {
           'source', (select j from s where s.id = d.source_id), 'derived', coalesce((select jsonb_agg(j order by s.created_at) from s where s.source_id = d.id), '[]'),
           'client_order', (select jsonb_build_object('id', o.id, 'number', coalesce(d.kept_order, o.number)) from client_orders o where o.id = d.client_order_id),
           'org', (select jsonb_build_object('name', name, 'base_currency', base_currency, 'settings', settings) from orgs where id = cur_org()),
-          'approvals', coalesce((select jsonb_agg(jsonb_build_object('id', a.id, 'approver_id', a.approver_id, 'approver_name', u.name, 'status', a.status, 'note', a.note, 'required', a.required, 'decided_at', a.decided_at) order by a.created_at, u.name) from approvals a join users u on u.id = a.approver_id where a.object_type = 'document' and a.object_id = d.id and a.deleted_at is null), '[]'))
+          'approvals', coalesce((select jsonb_agg(jsonb_build_object('id', a.id, 'approver_id', a.approver_id, 'approver_name', u.name, 'status', a.status, 'note', a.note, 'required', a.required, 'decided_at', a.decided_at, 'step', a.step, 'rule_id', a.rule_id, 'why', coalesce(r.name, case a.reason when 'over_cap' then 'It goes over an agreed maximum' end), 'stand_in_for', s.name) order by a.rule_id nulls first, a.step, a.created_at, u.name) from approvals a join users u on u.id = a.approver_id left join users s on s.id = a.stand_in_for left join approval_rules r on r.id = a.rule_id where a.object_type = 'document' and a.object_id = d.id and a.deleted_at is null), '[]'))
         from documents d where d.id = $1").bind(doc).fetch_one(&mut *tx.c).await?;
     let version = super::lines::version(tx, doc).await?;
     let d = super::documents::peek(tx, doc).await?; let mut checks: Vec<Value> = vec![];
@@ -60,7 +60,7 @@ pub async fn full(tx: &mut Tx, doc: Uuid) -> Result<Value> {
         if let Some(t) = super::orders::trouble(tx, &d, false).await? { checks.push(json!({"kind": "over_order", "text": format!("{t}."), "can_allow": !d.allow_over, "allowed": d.allow_over})); }
         let open = super::orders::unnamed(tx, &d).await?; if !open.is_empty() { checks.push(json!({"kind": "order_open", "text": format!("This client has an open order this doesn’t name: {}.", open.join(", "))})); }
     }
-    let mut out = json!({"document": document, "lines": lines, "lines_version": version, "payments": payments, "checks": checks});
+    let mut out = json!({"document": document, "lines": lines, "lines_version": version, "payments": payments, "checks": checks, "approval": approval::state(tx, &d).await?});
     if let (Some(o), Value::Object(e)) = (out.as_object_mut(), extra) { o.extend(e); }
     Ok(out)
 }
@@ -139,45 +139,25 @@ async fn remind_h(ctx: Ctx, Path(id): Path<Uuid>, Maybe(s): Maybe<Send>) -> Resu
 #[derive(Default, Deserialize)] #[serde(default)] struct Ask { approver_ids: Vec<Uuid>, note: Option<String> }
 #[derive(Default, Deserialize)] #[serde(default)] struct Note { note: Option<String>, reason: Option<String>, name: Option<String>, line_ids: Option<Vec<Uuid>> }
 
-/// Named approvers must all agree. With nobody named, any one manager will do.
-pub async fn ask(tx: &mut Tx, d: &Doc, named: &[Uuid], note: Option<&str>) -> Result<()> {
-    let asked: bool = sqlx::query_scalar("select exists (select 1 from approvals where object_type = 'document' and object_id = $1 and deleted_at is null)").bind(d.id).fetch_one(&mut *tx.c).await?;
-    if asked { return Ok(()); }
-    let who: Vec<Uuid> = if !named.is_empty() { named.to_vec() } else {
-        let others: Vec<Uuid> = sqlx::query_scalar("select user_id from memberships where org_id = cur_org() and active and role in ('owner','admin','manager') and user_id is distinct from cur_user()").fetch_all(&mut *tx.c).await?;
-        // A sole manager signs off their own work.
-        if others.is_empty() { tx.who.user.into_iter().collect() } else { others }
-    };
-    for u in who {
-        sqlx::query("insert into approvals (object_type, object_id, approver_id, required, note) values ('document', $1, $2, $3, $4)").bind(d.id).bind(u).bind(!named.is_empty()).bind(note).execute(&mut *tx.c).await?;
-        notify(tx, u, "approval", &format!("Approve {} {}", noun(&d.kind), d.name()), note, ("document", d.id), &url(d.id)).await?;
-    }
-    Ok(())
-}
 async fn request_approval_h(ctx: Ctx, Path(doc): Path<Uuid>, Maybe(a): Maybe<Ask>) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?; tx.who.need(Module::Finance, Access::Write)?;
     let d = load(&mut tx, doc).await?;
-    if d.status != "draft" { return Err(Error::Conflict("Only drafts can be sent for approval".into())); }
+    if !matches!(d.status.as_str(), "draft" | "approved") { return Err(Error::Conflict("Only drafts can be sent for approval".into())); }
     let mut ids = a.approver_ids; ids.sort(); ids.dedup();
-    for u in &ids {
-        let ok: bool = sqlx::query_scalar("select exists (select 1 from memberships where org_id = cur_org() and user_id = $1 and active and (role in ('owner','admin','manager') or (grants || bundle_grants) && '{finance:read,finance:write}'))").bind(u).fetch_one(&mut *tx.c).await?;
-        if !ok { return field("approver_ids", "Approvers need access to finance"); }
-    }
-    if !ids.is_empty() { ask(&mut tx, &d, &ids, a.note.as_deref()).await?; }
+    if !approval::able(&mut tx, &ids).await? { return field("approver_ids", "Approvers need access to finance"); }
+    if ids.contains(&ctx.user) || ids.iter().any(|u| Some(*u) == d.created_by) { return field("approver_ids", "Somebody who didn’t write it has to approve it"); }
+    approval::ask(&mut tx, &d, &ids, a.note.as_deref()).await?;
     let v = set(&mut tx, doc, "pending_approval").await?;
     tx.commit().await?; Ok(Json(v))
 }
 /// Records the caller's own decision on a pending document, then moves it on if that settles the matter.
 /// Being asked to approve is itself the permission to do so, even for people who can only read finance.
 async fn decide(tx: &mut Tx, d: &Doc, status: &str, note: Option<&str>) -> Result<()> {
-    let n = sqlx::query("update approvals set status = $2, note = coalesce($3, note), decided_at = now() where object_type = 'document' and object_id = $1 and approver_id = cur_user() and status = 'pending' and deleted_at is null").bind(d.id).bind(status).bind(note).execute(&mut *tx.c).await?.rows_affected();
-    if n == 0 { return Err(Error::Forbidden("You aren't one of this document's approvers".into())); }
-    let waiting: bool = sqlx::query_scalar("select exists (select 1 from approvals where object_type = 'document' and object_id = $1 and deleted_at is null and status = 'pending' and required)").bind(d.id).fetch_one(&mut *tx.c).await?;
-    let to = match status { "rejected" => "draft", _ if waiting => return Ok(()), _ => "approved" };
+    let to = if approval::answer(tx, d, status, note).await? { "approved" } else if status == "rejected" { "draft" } else { return Ok(()) };
     let mut raised = tx.who.clone(); raised.grants.push("finance:write".into());
     let who: Who = std::mem::replace(&mut tx.who, raised);
     let r = set(tx, d.id, to).await; tx.who = who; r?;
-    if let Some(o) = d.owner_id { notify(tx, o, "approval", &format!("{} was {}", d.name(), if to == "draft" { "sent back" } else { "approved" }), note, ("document", d.id), &url(d.id)).await?; }
+    if let Some(o) = d.owner_id.or(d.created_by).filter(|o| Some(*o) != tx.who.user) { notify(tx, o, "approval", &format!("{} was {}", d.name(), if to == "draft" { "sent back" } else { "approved" }), note, ("document", d.id), &url(d.id)).await?; }
     Ok(())
 }
 async fn approve_h(ctx: Ctx, Path(doc): Path<Uuid>, Maybe(b): Maybe<Note>) -> Result<Json<Value>> {

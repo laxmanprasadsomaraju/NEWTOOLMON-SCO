@@ -54,7 +54,7 @@ impl Widget {
     /// The figures of a histogram or box plot are those of the measured field.
     pub fn spread_format(&self) -> String { let s = &self.settings; s["look"]["number"]["format"].as_str().or(s["format"].as_str()).or(self.data["spread"]["format"].as_str()).map_or_else(|| self.format(), String::from) }
     pub fn also(&self, k: &str) -> Option<HashMap<String, f64>> { let g = self.groups().into_iter().next()?; Some(self.data[k].as_array()?.iter().map(|x| (key_of(&x[&g]), num(&x["value"]))).collect()) }
-    pub fn name_of(&self, k: &str) -> String { let s = &self.settings[k]; s["label"].as_str().filter(|l| !l.is_empty()).map(String::from).unwrap_or_else(|| human(s["measure"]["field"].as_str().or(s["measure"]["agg"].as_str()).unwrap_or(k))) }
+    pub fn name_of(&self, k: &str) -> String { let s = &self.settings[k]; s["label"].as_str().filter(|l| !l.is_empty()).map(String::from).or_else(|| self.data[format!("{k}_label")].as_str().map(String::from)).unwrap_or_else(|| human(s["measure"]["field"].as_str().or(s["measure"]["agg"].as_str()).unwrap_or(k))) }
     /// What a second or third figure is written as. A count is a plain number.
     pub fn also_format(&self, k: &str) -> Option<String> { self.data[format!("{k}_format")].as_str().map(String::from) }
     /// Search, filters, order and grouping of the table: as the reader has it, else as it was kept.
@@ -69,10 +69,15 @@ impl Widget {
     }
 }
 
-/// Turns grouped rows into chart rows. A second grouping becomes one series per value, biggest first, with the tail folded into "Other".
+/// The figures of a question that asks for several: `value`, `value_2` and on.
+pub fn asked(data: &Value) -> Vec<&Value> { columns(data, true).iter().filter(|c| c["agg"].is_string()).collect() }
+/// Turns grouped rows into chart rows. Several figures of one grouping become a series each.
+///  A second grouping becomes one series per value, biggest first, with the tail folded into "Other".
 pub fn to_chart(data: &Value, groups: &[String], label: &dyn Fn(&str, &Value) -> String, most: usize) -> (Vec<Row>, Vec<Series>) {
     let v = measure_key(data); let rows = data["rows"].as_array().map_or(&[][..], Vec::as_slice); let Some(a) = groups.first() else { return (vec![], vec![]) }; let color = |g: &str, x: &Value| x[format!("{g}_color")].as_str().map(String::from);
     let Some(b) = groups.get(1) else {
+        let all = asked(data); if all.len() > 1 { let keys: Vec<&str> = all.iter().filter_map(|c| c["key"].as_str()).collect(); let named = |k: &str| columns(data, false).iter().find(|c| c["key"] == k).and_then(|c| c["label"].as_str()).unwrap_or(k).to_string();
+            return (rows.iter().map(|x| Row { label: label(a, x), raw: x[a].clone(), color: None, other: x["_other"].as_u64().filter(|n| *n > 0), vals: keys.iter().map(|k| (k.to_string(), num(&x[*k]))).collect() }).collect(), keys.iter().map(|k| Series { key: k.to_string(), label: named(k), raw: Some(json!(k)), ..Default::default() }).collect()); }
         return (rows.iter().map(|x| Row { label: label(a, x), raw: x[a].clone(), color: color(a, x), other: x["_other"].as_u64().filter(|n| *n > 0), vals: HashMap::from([("value".into(), num(&x[&v]))]) }).collect(),
             vec![Series { key: "value".into(), label: columns(data, false).iter().find(|c| c["key"] == v.as_str()).and_then(|c| c["label"].as_str()).unwrap_or("Value").into(), ..Default::default() }]) };
     let mut sums: Vec<(String, Series, f64)> = vec![];
@@ -147,11 +152,11 @@ fn cell(r: &Value, k: &str) -> Value { let l = &r[format!("{k}_label")]; if l.is
 pub fn table(w: &Widget) -> Option<Table> {
     let d = &w.data; let rows = d["rows"].as_array(); let map = |v: Value| v.as_object().cloned().unwrap_or_default();
     match w.kind.as_str() {
-        "list" | "calendar" => {
+        "list" | "calendar" | "table" if w.kind != "table" || d["plain"] == true => {
             let cols = d["columns"].as_array()?.iter().map(|c| { let k = c["key"].as_str().unwrap_or_default(); let f = match c["kind"].as_str() { Some("number") => Some(c["format"].as_str().unwrap_or("number")), Some("date") => Some("date"), _ => None }; col(k, c["label"].as_str().unwrap_or(k), f) }).collect::<Vec<_>>();
             // Money and time add up, as long as all of it is here and in one currency.
-            let mut cols = cols; if rows?.len() as u64 >= d["total"].as_u64().unwrap_or(0) && rows?.iter().all(|r| r["currency"] == rows.unwrap()[0]["currency"]) { for c in &mut cols { c.adds = matches!(c.format.as_deref(), Some("money" | "minutes")); } }
-            let list = rows?.iter().map(|r| cols.iter().map(|c| (c.key.clone(), if c.numeric || c.format.is_some() { r[&c.key].clone() } else { cell(r, &c.key) })).collect()).collect(); let (n, all) = (rows?.len(), d["total"].as_u64().unwrap_or(0) as usize);
+            let mut cols = cols; if rows?.len() as u64 >= d["total"].as_u64().or(d["count"].as_u64()).unwrap_or(0) && rows?.iter().all(|r| r["currency"] == rows.unwrap()[0]["currency"]) { for c in &mut cols { c.adds = matches!(c.format.as_deref(), Some("money" | "minutes")); } }
+            let list = rows?.iter().map(|r| cols.iter().map(|c| (c.key.clone(), if c.numeric || c.format.is_some() { r[&c.key].clone() } else { cell(r, &c.key) })).collect()).collect(); let (n, all) = (rows?.len(), d["total"].as_u64().or(d["count"].as_u64()).unwrap_or(0) as usize);
             return Some(finish(w, cols, list, None, (all > n).then(|| format!("The first {n} of {all} records.")))) }
         "report" => {
             let cols: Vec<Col> = columns(d, true).iter().map(|c| { let k = c["key"].as_str().unwrap_or_default(); let f = c["format"].as_str().filter(|f| is_num(Some(f)) || *f == "date"); Col { label: c["label"].as_str().unwrap_or(k).into(), ..col(k, "", f) } }).collect();
@@ -165,16 +170,26 @@ pub fn table(w: &Widget) -> Option<Table> {
         "pivot" => return pivot(w),
         "text" | "embed" | "countdown" | "gantt" | "workload" | "activity" => return None, _ => {}
     }
-    let groups = w.groups(); if groups.is_empty() || rows?.is_empty() { return None; } let (v0, f, adds) = (measure_key(d), w.format(), w.adds()); let change = w.kind == "change" && w.before["rows"].is_array(); let both = if change { w.with_before() } else { rows?.clone() }; let (two, three) = (w.also("second"), w.also("third"));
+    let groups = w.groups(); let many = asked(d); if (groups.is_empty() && many.len() < 2) || rows?.is_empty() { return None; } let (v0, f, adds) = (measure_key(d), w.format(), w.adds()); let change = w.kind == "change" && w.before["rows"].is_array(); let both = if change { w.with_before() } else { rows?.clone() }; let (two, three) = (w.also("second"), w.also("third"));
     let value = match w.first_name() { x if x == "value" || x == "Value" => "Total".into(), x => x }; let mut cols: Vec<Col> = groups.iter().map(|g| { let b = w.bucket_of(g); col(g, w.head(g), (b == Some("day") || b == Some("week")).then_some("date")) }).collect(); cols.push(Col { adds, ..col(&v0, value, Some(&f)) });
+    let more: Vec<(String, bool)> = if matches!(w.kind.as_str(), "combo" | "scatter") { vec![] } else { many.iter().skip(1).filter_map(|c| Some((c["key"].as_str()?.to_string(), matches!(c["agg"].as_str(), Some("count" | "sum"))))).collect() }; for (k, adds) in &more { cols.push(Col { adds: *adds, ..col(k, w.head(k), Some(columns(d, true).iter().find(|c| c["key"] == k.as_str()).and_then(|c| c["format"].as_str()).unwrap_or("number"))) }); }
     if two.is_some() { cols.push(col("second", w.name_of("second"), Some(w.also_format("second").as_deref().unwrap_or("number")))); }
     if three.is_some() { cols.push(col("third", w.name_of("third"), Some(w.also_format("third").as_deref().unwrap_or("number")))); }
     if change { for (k, l) in [("before", "Before"), ("change", "Change")] { cols.push(Col { adds, ..col(k, l, Some(&f)) }); } }
-    let list = both.iter().map(|r| { let mut m = Map::new(); for g in &groups { m.insert(g.clone(), match r[g].as_str() { Some(s) if day(s).is_some() && s.len() == 10 && matches!(w.bucket_of(g), Some("day" | "week")) => json!(s), _ => json!(w.label(g, r)) }); } for g in &groups { if let Some(s) = r[g].as_str().filter(|_| w.bucket_of(g).is_some()) { m.insert(format!("~{g}"), json!(s)); } } m.insert(v0.clone(), json!(num(&r[&v0]))); let k = key_of(&r[&groups[0]]);
+    let list = both.iter().map(|r| { let mut m = Map::new(); for g in &groups { m.insert(g.clone(), match r[g].as_str() { Some(s) if day(s).is_some() && s.len() == 10 && matches!(w.bucket_of(g), Some("day" | "week")) => json!(s), _ => json!(w.label(g, r)) }); } for g in &groups { if let Some(s) = r[g].as_str().filter(|_| w.bucket_of(g).is_some()) { m.insert(format!("~{g}"), json!(s)); } } m.insert(v0.clone(), if many.is_empty() { json!(num(&r[&v0])) } else { r[&v0].clone() }); for (k, _) in &more { m.insert(k.clone(), r[k].clone()); } let k = groups.first().map(|g| key_of(&r[g])).unwrap_or_default();
         if let Some(x) = &two { m.insert("second".into(), json!(x.get(&k).copied().unwrap_or(0.0))); }
         if let Some(x) = &three { m.insert("third".into(), json!(x.get(&k).copied().unwrap_or(0.0))); }
         if change { m.insert("before".into(), r["before"].clone()); m.insert("change".into(), json!(num(&r[&v0]) - num(&r["before"]))); } m }).collect();
-    Some(finish(w, cols, list, None, None))
+    let mut t = finish(w, cols, list, None, None); if d["subtotals"].is_array() && w.view.is_null() && !arrange::narrows(w.table_view()) { under_levels(w, &groups, &mut t); } Some(t)
+}
+/// Puts the engine's own subtotals under the rows they stand for: right for averages too, which can't be added up here.
+fn under_levels(w: &Widget, groups: &[String], t: &mut Table) {
+    let subs = w.data["subtotals"].as_array().map_or(&[][..], Vec::as_slice); let rows = w.data["rows"].as_array().map_or(&[][..], Vec::as_slice); if t.kinds.iter().any(|k| *k != PLAIN) || t.from.len() != t.rows.len() { return; }
+    let line = |s: &Value, name: String, at: usize| -> Vec<Value> { t.cols.iter().map(|c| if groups.get(at).is_some_and(|g| *g == c.key) { json!(name) } else if c.numeric && !groups.contains(&c.key) { s[&c.key].clone() } else { Value::Null }).collect() };
+    let (mut out, mut kinds, mut from) = (vec![], vec![], vec![]);
+    for (i, r) in t.rows.iter().enumerate() { out.push(r.clone()); kinds.push(PLAIN); from.push(t.from[i]); let now = &rows[t.from[i]]; let next = t.from.get(i + 1).map(|n| &rows[*n]);
+        for level in (1..groups.len()).rev() { let ends = next.is_none_or(|n| groups[..level].iter().any(|g| n[g] != now[g])); if ends && let Some(s) = subs.iter().find(|s| s["_level"] == level && groups[..level].iter().all(|g| s[g] == now[g])) { out.push(line(s, format!("{} total", w.label(&groups[level - 1], now)), level - 1)); kinds.push(LEVEL); from.push(t.from[i]); } } }
+    if let Some(s) = subs.iter().find(|s| s["_level"] == 0) { t.foot = Some(line(s, "Total".into(), 0)); } t.rows = out; t.kinds = kinds; t.from = from;
 }
 /// The engine's answer with only what the table shows, for readers who should not learn of the rest: a view's filters and hidden columns are more than decoration there.
 pub fn only_shown(w: &mut Widget) {
@@ -182,9 +197,11 @@ pub fn only_shown(w: &mut Widget) {
     if !matches!(w.kind.as_str(), "table" | "list" | "report") { if let Some(m) = w.settings["look"].as_object_mut() { m.remove("table"); } return; }
     if arrange::narrows(&view) && let Some(t) = table(w) {
         let rows = w.data["rows"].as_array_mut().map(std::mem::take).unwrap_or_default(); let mut rows: Vec<Option<Value>> = rows.into_iter().map(Some).collect(); let kept: Vec<Value> = t.from.iter().filter_map(|i| rows.get_mut(*i)?.take()).collect(); let first = w.groups().into_iter().next(); let ids: Vec<String> = first.iter().flat_map(|g| kept.iter().map(move |r| key_of(&r[g]))).collect();
-        w.data["total"] = json!(kept.len()); w.data["rows"] = json!(kept); if let Some(m) = w.data.as_object_mut() { m.remove("totals"); } for k in ["second", "third"] { if let (Some(g), Some(l)) = (&first, w.data[k].as_array_mut()) { l.retain(|r| ids.contains(&key_of(&r[g]))); } } w.before = Value::Null; w.trend = Value::Null;
+        w.data["total"] = json!(kept.len()); w.data["rows"] = json!(kept); if let Some(m) = w.data.as_object_mut() { m.remove("totals"); } if let Some(m) = w.data.as_object_mut() { m.remove("subtotals"); } for k in ["second", "third"] { if let (Some(g), Some(l)) = (&first, w.data[k].as_array_mut()) { l.retain(|r| ids.contains(&key_of(&r[g]))); } } w.before = Value::Null; w.trend = Value::Null;
     }
-    let keep = view["group"].as_str().unwrap_or_default(); away.retain(|k| k != keep); for r in w.data["rows"].as_array_mut().into_iter().flatten().filter_map(Value::as_object_mut) { for k in &away { r.remove(k); r.remove(&format!("{k}_label")); r.remove(&format!("{k}_color")); } } if let Some(t) = w.data["totals"].as_object_mut() { for k in &away { t.remove(k); } }
+    let keep = view["group"].as_str().unwrap_or_default(); away.retain(|k| k != keep);
+    for part in ["rows", "subtotals"] { for r in w.data.get_mut(part).and_then(Value::as_array_mut).into_iter().flatten().filter_map(Value::as_object_mut) { for k in &away { r.remove(k); r.remove(&format!("{k}_label")); r.remove(&format!("{k}_color")); } } }
+    if let Some(t) = w.data["totals"].as_object_mut() { for k in &away { t.remove(k); } }
     for k in ["columns", "all_columns"] { if let Some(c) = w.data[k].as_array_mut() { c.retain(|c| !away.iter().any(|a| c["key"] == a.as_str())); } } if let Some(m) = w.settings["look"]["table"].as_object_mut() { for k in ["q", "filters", "hide"] { m.remove(k); } if let Some(s) = m.get_mut("sort").and_then(Value::as_array_mut) { s.retain(|s| !away.iter().any(|a| s.as_str().is_some_and(|s| s.trim_start_matches('-') == a))); } }
 }
 /// A word or period as people write it.

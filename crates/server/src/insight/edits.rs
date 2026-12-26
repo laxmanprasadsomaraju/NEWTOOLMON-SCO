@@ -16,8 +16,10 @@ fn over(on: &mut Value, with: &Value) {
 }
 /// Short forms are spelled out first, so `{"query": {"measure": "sum:value"}}` replaces the measure and nothing else.
 fn settings(old: &Value, new: &Value) -> Value {
-    let mut n = new.as_object().cloned().unwrap_or_default(); let measured = n.get("query").is_some_and(|q| q.get("measure").is_some()); dashboards::spell_out(&mut n); let mut n = Value::Object(n); if !measured && let Some(q) = n.get_mut("query").and_then(Value::as_object_mut) { q.remove("measure"); }
-    let mut out = old.clone(); for p in ["/query/measure", "/query/filter", "/filter", "/content", "/second/measure", "/third/measure"] { if n.pointer(p).is_some_and(|v| !v.is_null()) && let Some((a, k)) = p.rsplit_once('/') && let Some(m) = out.pointer_mut(a).and_then(Value::as_object_mut) { m.remove(k); } }
+    let mut n = new.as_object().cloned().unwrap_or_default(); let named = |k: &str| n.get("query").is_some_and(|q| q.get(k).is_some()); let several = named("measures"); let measured = named("measure") && !several; dashboards::spell_out(&mut n); let mut n = Value::Object(n); if !measured && let Some(q) = n.get_mut("query").and_then(Value::as_object_mut) { q.remove("measure"); }
+    let mut out = old.clone(); for p in ["/query/measure", "/query/measures", "/query/filter", "/query/having", "/filter", "/content", "/second/measure", "/third/measure"] { if n.pointer(p).is_some_and(|v| !v.is_null()) && let Some((a, k)) = p.rsplit_once('/') && let Some(m) = out.pointer_mut(a).and_then(Value::as_object_mut) { m.remove(k); } }
+    // One figure in place of several: the list goes, or it would win.
+    if measured && let Some(q) = out.get_mut("query").and_then(Value::as_object_mut) { q.remove("measures"); }
     over(&mut out, &n); out
 }
 #[derive(Deserialize)] #[serde(deny_unknown_fields)] struct Parts { #[serde(default)] name: Option<String>, #[serde(default)] description: Value, #[serde(default)] look: Value, #[serde(default)] refresh: Value, #[serde(default)] icon: Value, #[serde(default)] filters: Value, #[serde(default)] start_with: Value, #[serde(default)] change: Vec<Value>, #[serde(default)] add: Vec<Value>, #[serde(default)] remove: Vec<Uuid> }

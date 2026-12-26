@@ -1,5 +1,5 @@
 //! Evaluates the filter AST against one item or record in memory, with the same meaning the SQL compiler gives it.
-use crate::filter::{Filter, Op};
+use crate::filter::{Filter, Op, other};
 use chrono::{DateTime, Datelike, Days, Months, NaiveDate, Utc};
 use rust_decimal::Decimal;
 use serde_json::Value;
@@ -43,7 +43,7 @@ pub fn matches(f: &Filter, get: &dyn Fn(&str) -> Value, today: NaiveDate) -> Res
         Filter::Not { not } => !matches(not, get, today)?,
         Filter::And { and } => { for x in and { if !matches(x, get, today)? { return Ok(false); } } true }
         Filter::Or { or } => { if or.is_empty() { return Ok(true); } for x in or { if matches(x, get, today)? { return Ok(true); } } false }
-        Filter::Cond { field, op, value } => cond(&get(field), *op, value, today)?,
+        Filter::Cond { field, op, value } => match other(value) { Some(o) => { let o = get(o); norm(&o) != Val::Nil && cond(&get(field), *op, &o, today)? || norm(&o) == Val::Nil && *op == Op::Ne } None => cond(&get(field), *op, value, today)? },
     })
 }
 
@@ -96,6 +96,8 @@ fn range(v: &Value, today: NaiveDate) -> Result<(Option<NaiveDate>, NaiveDate), 
             "this_week" => (monday, add(monday, 7)?), "next_week" => (add(monday, 7)?, add(monday, 14)?), "last_week" => (add(monday, -7)?, monday),
             "this_month" => (first, month(1)?), "next_month" => (month(1)?, month(2)?), "last_month" => (month(-1)?, first),
             "this_year" => { let j = first.with_month(1).ok_or_else(err)?; (j, j.checked_add_months(Months::new(12)).ok_or_else(err)?) }
+            "last_year" | "next_year" => { let j = first.with_month(1).and_then(|j| j.with_year(j.year() + if s == "last_year" { -1 } else { 1 })).ok_or_else(err)?; (j, j.checked_add_months(Months::new(12)).ok_or_else(err)?) }
+            "this_quarter" | "last_quarter" | "next_quarter" => { let q = month(-(first.month0() as i32 % 3) + match s.as_str() { "last_quarter" => -3, "next_quarter" => 3, _ => 0 })?; (q, q.checked_add_months(Months::new(3)).ok_or_else(err)?) }
             o => return Err(format!("Unknown date range `{o}`")),
         },
         Value::Object(m) => {
@@ -112,7 +114,7 @@ pub fn fields(f: &Filter) -> Vec<&str> {
     match f {
         Filter::All(_) => vec![], Filter::Not { not } => fields(not),
         Filter::And { and: v } | Filter::Or { or: v } => v.iter().flat_map(fields).collect(),
-        Filter::Cond { field, .. } => vec![field],
+        Filter::Cond { field, value, .. } => std::iter::once(field.as_str()).chain(other(value)).collect(),
     }
 }
 

@@ -3,7 +3,7 @@
 use super::{fields::{Field, Label, Source, decorate, label_sql}, query::{self, Agg, Group, Query, Step}};
 use crate::{business::util::org, ctx::{App, Ctx, Tx}, error::{Error, Result, bad, field}, sqlfilter::{self, Ty}};
 use axum::{Json, Router, response::{IntoResponse, Response}, routing::post};
-use keystead_core::filter::Filter;
+use keystead_core::{filter::Filter, matching};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use sqlx::{Postgres, QueryBuilder};
@@ -21,6 +21,10 @@ pub struct Ask {
     pub sort: Option<String>, pub limit: Option<i64>, pub offset: Option<i64>,
     /// Opens one level instead of listing records.
     pub group_by: Option<Group>, pub format: Option<String>,
+    /// Which figure was clicked when there are several: `value_2`, or `sum:minutes`.
+    pub measure: Option<String>,
+    /// More rows than a page has, for what is shown whole.
+    #[serde(skip)] pub most: i64,
 }
 #[derive(Deserialize)] struct Body { query: Query, #[serde(flatten)] ask: Ask }
 
@@ -72,11 +76,11 @@ pub async fn page(tx: &mut Tx, t: &Table<'_>, ask: &Ask, base: &(dyn Fn(&mut Que
     let count: i64 = c.build_query_scalar().fetch_one(&mut *tx.c).await?;
     let mut b = QueryBuilder::new(format!("select {select}")); base(&mut b, tx)?; b.push(" order by ");
     for s in ask.sort.as_deref().filter(|s| !s.is_empty()).unwrap_or(t.sort).split(',') {
-        let (n, desc) = s.trim().strip_prefix('-').map_or((s.trim(), false), |n| (n, true));
+        let s = query::Sort::Name(s.trim().into()); let (n, desc, first) = s.parts();
         let e = match (t.amounts.iter().find(|a| a.0 == n), t.field(n)) { (Some(a), _) => a.3.clone(), (_, Some(f)) => shown(tx, f).unwrap_or_else(|| f.target.expr.clone()), _ => return field("sort", format!("Unknown field `{n}`")) };
-        b.push(format!("{e} {} nulls last, ", if desc { "desc" } else { "asc" }));
+        b.push(format!("{e} {}, ", query::order(desc, first)));
     }
-    b.push(format!("{} limit ", t.record.1)); b.push_bind(ask.limit.unwrap_or(if csv { 20_000 } else { 50 }).clamp(1, if csv { 20_000 } else { 500 })); b.push(" offset "); b.push_bind(ask.offset.unwrap_or(0).max(0));
+    b.push(format!("{} limit ", t.record.1)); b.push_bind(ask.limit.unwrap_or(if csv { 20_000 } else { 50 }).clamp(1, if csv { 20_000 } else { ask.most.max(500) })); b.push(" offset "); b.push_bind(ask.offset.unwrap_or(0).max(0));
     let found: Vec<Value> = b.build_query_scalar().fetch_all(&mut *tx.c).await?;
     let n = t.amounts.len();
     let rows = found.into_iter().map(|mut r| {
@@ -126,12 +130,22 @@ async fn trail(tx: &mut Tx, src: &Source, path: &[Step]) -> Result<Vec<Value>> {
     Ok(out)
 }
 
+/// The question with only the figure that was clicked. Plain rows have none, so theirs are counted.
+fn one(q: &Query, pick: Option<&str>) -> Result<Query> {
+    if q.measures.is_empty() { return Ok(q.clone()); } if q.plain() { return Ok(Query { measures: vec![], measure: Default::default(), sort: None, ..q.clone() }); }
+    let said = |m: &query::Shown| { let a = m.agg.unwrap_or_default().key(); m.field.as_ref().map_or(a.to_string(), |f| format!("{a}:{f}")) };
+    let i = match pick { None => 0, Some(p) => (0..q.measures.len()).find(|i| query::key(*i) == p || said(&q.measures[*i]) == p).ok_or_else(|| Error::Field { field: "measure".into(), message: format!("This question has no figure `{p}`") })? }; let m = q.measures[i].clone();
+    Ok(Query { measure: query::Measure { agg: m.agg.unwrap_or_default(), field: m.field.clone() }, measures: vec![m], sort: None, ..q.clone() })
+}
 async fn query_h(ctx: Ctx, Json(b): Json<Body>) -> Result<Response> { let mut tx = ctx.tx().await?; let v = query_drill(&mut tx, &b.query, &b.ask).await?; answer(v, &b.ask, "records") }
 
 pub async fn query_drill(tx: &mut Tx, q: &Query, ask: &Ask) -> Result<Value> {
     if ask.path.len() + q.path.len() > 12 { return bad("That is as deep as it goes"); }
-    let src = Source::whole(tx, &q.source).await?; let fields = fields_of(tx, &src).await?; let week_start = org(tx).await?.week_start;
-    let mut within = q.clone(); within.path.extend(ask.path.iter().cloned()); within.filter = both(&q.filter, &narrowed(&fields, ask)?); within.group_by = vec![]; within.sort = None; within.limit = None;
+    let q = &one(&q.settled(tx).await?, ask.measure.as_deref())?; let mut also = q.asked(&Filter::parse(&q.filter).map_err(Error::Bad)?).0; also.extend(matching::fields(&Filter::parse(&ask.filter).map_err(Error::Bad)?).into_iter().map(String::from)); also.extend(ask.path.iter().map(|s| s.field.clone())); also.extend(ask.group_by.iter().map(|g| g.parts().0.to_string())); also.extend(ask.columns.iter().cloned()); also.extend(ask.sort.iter().flat_map(|s| s.split(',')).map(|s| query::Sort::Name(s.trim().into()).parts().0.to_string()));
+    let src = Source::whole(tx, &q.source, &also).await?; let fields = fields_of(tx, &src).await?; let week_start = org(tx).await?.week_start;
+    let mut within = q.clone(); within.having = Value::Null; within.subtotals = false;
+    // Records without the field aren't among those that have it.
+    if let (Agg::Count, Some(m)) = (q.measure.agg, q.measures.first()) && let Some(n) = &m.field && let Some(f) = src.field(tx, n) { within.filter = both(&within.filter, &if f.target.ty == Ty::Bool { json!({"field": n, "op": "eq", "value": true}) } else { json!({"field": n, "op": "not_empty"}) }); } within.path.extend(ask.path.iter().cloned()); within.filter = both(&within.filter, &narrowed(&fields, ask)?); within.group_by = vec![]; within.sort = None; within.limit = None;
     let whole = query::run(tx, &within).await?; let value = whole["rows"][0]["value"].clone(); let measure = whole["columns"][0].clone();
     let trail = trail(tx, &src, &within.path).await?;
     let mut out = json!({"source": q.source, "value": value, "value_label": measure["label"], "format": measure["format"], "adds_up": matches!(q.measure.agg, Agg::Count | Agg::Sum), "trail": trail, "fields": fields.iter().map(|(k, f)| describe(k, f)).collect::<Vec<_>>()});
@@ -140,13 +154,13 @@ pub async fn query_drill(tx: &mut Tx, q: &Query, ask: &Ask) -> Result<Value> {
         let g = query::run(tx, &within).await?; out["count"] = json!(g["rows"].as_array().map_or(0, Vec::len)); out["rows"] = g["rows"].clone(); out["columns"] = g["columns"].clone(); return Ok(out);
     }
     let amount = match &q.measure.field { Some(f) if q.measure.agg != Agg::Count => { let f = src.field(tx, f).ok_or_else(|| Error::Bad(format!("Unknown field `{f}`")))?; Some((f.name.clone(), f.format.unwrap_or("number"), f.target.expr, f.target.ty)) } _ => None };
-    let title = match &src { Source::Resource(r, _) if r.field(r.title).is_some() => r.title, Source::Resource(r, _) => r.fields[0].name, _ => "name" };
+    let title = src.title();
     let mut preset = vec![title.to_string()];
     for s in within.path.iter().map(|s| &s.field) { if !preset.contains(s) { preset.push(s.clone()); } }
     let useful = |k: &str, f: &Field| !matches!(k, "id" | "created_by" | "updated_at" | "created_at" | "position" | "parent_id" | "custom") && !k.ends_with(".start") && !matches!(kind_of(f), "yes_no");
     for (k, f) in &fields { if preset.len() >= 7 { break; }
         if useful(k, f) && !preset.contains(k) && q.measure.field.as_ref() != Some(k) { preset.push(k.clone()); } }
-    let kind = match &src { Source::Resource(r, _) => r.key, _ => "items" };
+    let kind = src.record();
     let t = Table { fields, preset, amounts: amount.into_iter().filter(|a| a.3 == Ty::Num).map(|a| ("amount", a.0, a.1, a.2)).collect(), record: (format!("'{kind}'"), "t.id".into()), sort: if matches!(q.measure.agg, Agg::Count | Agg::CountDistinct) || q.measure.field.is_none() { "-updated_at" } else { "-amount" } };
     let sort = if t.amounts.is_empty() && t.sort == "-amount" { "-updated_at" } else { t.sort }; let t = Table { sort, ..t };
     let filter = src.meant(Filter::parse(&within.filter).map_err(Error::Bad)?);

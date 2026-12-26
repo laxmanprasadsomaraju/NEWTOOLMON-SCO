@@ -34,12 +34,12 @@ pub fn next(d: NaiveDate, bucket: &str) -> NaiveDate { let months = |n| d.checke
 fn rate(key: &str, f: Option<&Field>) -> bool { f.is_some_and(|f| f.format == Some("percent")) || ["rate", "price", "probability", "percent", "score"].iter().any(|w| key == *w || key.ends_with(&format!("_{w}"))) }
 async fn shape(tx: &mut Tx, q: &Value, data: &Value, fields: &[(String, Field)]) -> Result<Shape> {
     let rows = data["rows"].as_array().cloned().unwrap_or_default(); let groups = q["group_by"].as_array().cloned().unwrap_or_default(); let key = |i: usize| groups.get(i).and_then(|g| g["field"].as_str()).unwrap_or_default().to_string(); let (a, b) = (key(0), key(1));
-    let named = |k: &str| fields.iter().find(|f| f.0 == k).map_or_else(|| humanise(k), |f| if f.1.name == "User" { "Person".into() } else { f.1.name.clone() }); let last = data["columns"].as_array().and_then(|c| c.last()).cloned().unwrap_or_default();
+    let named = |k: &str| fields.iter().find(|f| f.0 == k).map_or_else(|| humanise(k), |f| if f.1.name == "User" { "Person".into() } else { f.1.name.clone() }); let last = data["columns"].as_array().and_then(|c| c.iter().find(|x| x["key"] == "value").or(c.last())).cloned().unwrap_or_default();
     let mut s = Shape { groups: groups.len(), adds: adds(q) && !q["measure"]["field"].as_str().is_some_and(|k| rate(k, None)), bucket: groups.first().and_then(|g| g["bucket"].as_str()).unwrap_or_default().into(), measure: last["label"].as_str().unwrap_or("Count").into(), by: named(&a), then: named(&b), ..Default::default() }; s.dated = !s.bucket.is_empty();
     let mut one: Vec<(Value, f64)> = vec![]; let mut two: Vec<Value> = vec![]; for r in &rows { let v = num(&r["value"]); s.negative |= v < 0.0; match one.iter_mut().find(|x| x.0 == r[&a]) { Some(x) => x.1 += v, None => one.push((r[&a].clone(), v)) } if !b.is_empty() && !two.contains(&r[&b]) { two.push(r[&b].clone()); } s.long_names |= r[format!("{a}_label")].as_str().or(r[&a].as_str()).is_some_and(|n| n.chars().count() > 14); }
     s.first = one.len(); s.second = two.len(); let sum: f64 = one.iter().map(|x| x.1.abs()).sum(); s.largest = if sum > 0.0 { one.iter().map(|x| x.1.abs()).fold(0.0, f64::max) / sum } else { 0.0 };
     if s.dated { let mut d: Vec<NaiveDate> = one.iter().filter_map(|x| day(x.0.as_str()?)).collect(); d.sort(); s.held = d.len(); if let (Some(x), Some(z)) = (d.first(), d.last()) { let mut at = *x; while at <= *z && s.span < 2000 { s.span += 1; at = next(at, &s.bucket); } } }
-    s.steps = a == "stage_id"; let mut c = q.clone(); c["measure"] = json!({"agg": "count"}); c["group_by"] = json!([]); s.records = num(&saved::table(tx, &json!({"query": c}), vec![], None, &reports::Only::default()).await?["rows"][0]["value"]) as i64; Ok(s)
+    s.steps = a == "stage_id"; let mut c = json!({"source": q["source"], "measure": "count", "filter": q["filter"], "include_subitems": q["include_subitems"] == true}); if q["path"].is_array() { c["path"] = q["path"].clone(); } s.records = num(&saved::table(tx, &json!({"query": c}), vec![], None, &reports::Only::default()).await?["rows"][0]["value"]) as i64; Ok(s)
 }
 /// How well every kind of chart suits an answer: above zero with the reason for it, below with the reason against.
 fn judge(s: &Shape) -> Vec<(&'static str, f64, String)> {
@@ -77,13 +77,26 @@ fn judge(s: &Shape) -> Vec<(&'static str, f64, String)> {
     }
     put("pivot", 46.0, "Rows by columns with totals, for exact figures.".into()); put("pie", -1.0, "A pie shows one grouping, and this has two.".into()); out
 }
+/// The same for several figures of one question.
+fn beside(s: &Shape, many: usize, same: bool) -> Vec<(&'static str, f64, String)> {
+    let mut out = vec![]; let mut put = |k, v: f64, w: &str| out.push((k, v, w.to_string())); put("table", if s.groups == 0 || s.groups > 1 { 90.0 } else { 64.0 }, "All figures of a row next to each other, exactly."); if s.groups != 1 { put("grouped_bar", -1.0, if s.groups == 0 { "Nothing is grouped, so there is nothing to compare." } else { "Several figures and more than one grouping only fit in a table." }); return out; }
+    if s.dated && s.span >= 3 { put("line", if same { 92.0 } else { 78.0 }, if same { "One line per figure over the same time." } else { "One strip per figure over the same time, because their units differ." }); }
+    if many == 2 { put("combo", if s.dated { 88.0 } else { 74.0 }, "Bars for the first figure and the second above the same groups."); } else { put("combo", -1.0, "Bars with a line take two figures."); }
+    put("grouped_bar", if s.first <= 12 { 82.0 } else { 40.0 }, "The figures side by side for every group.");
+    if (2..=3).contains(&many) && !s.dated && s.first >= 5 { put("scatter", 60.0, "One dot per group shows whether the figures go together."); } if (3..=10).contains(&s.first) && same { put("radar", 30.0, "Compares the shape of the figures."); }
+    put("pie", -1.0, "A circle shows one figure."); out
+}
 fn settings(q: &Value, look: Value) -> Value { let mut s = json!({"query": q}); if look.as_object().is_some_and(|m| !m.is_empty()) { s["look"] = look; } s }
 /// Charts for one question, and what fits it badly.
 async fn for_question(tx: &mut Tx, q: &Value, within: &Value, fields: &[(String, Field)], source_label: &str) -> Result<(Shape, Vec<Offer>, Vec<Value>)> {
     let mut asked = q.clone(); asked["filter"] = both(&q["filter"], within); let data = saved::table(tx, &json!({"query": asked}), vec![], None, &reports::Only::default()).await?; let s = shape(tx, &asked, &data, fields).await?;
     let title = match s.groups { 0 => format!("{} of {}", s.measure, lower(source_label)), 1 if s.dated => format!("{} by {}", s.measure, s.bucket), 1 => format!("{} by {}", s.measure, lower(&s.by)), _ if s.dated => format!("{} by {} and {}", s.measure, s.bucket, lower(&s.then)), _ => format!("{} by {} and {}", s.measure, lower(&s.by), lower(&s.then)) };
     if s.records == 0 { return Ok((s, vec![], vec![])); }
-    let (mut offers, mut poor) = (vec![], vec![]);
+    let (mut offers, mut poor) = (vec![], vec![]); let figures: Vec<&Value> = data["columns"].as_array().into_iter().flatten().filter(|c| c["agg"].is_string()).collect();
+    if data["plain"] == true { let title = format!("{source_label}, record by record"); return Ok((s, vec![Offer { kind: "table", title, settings: settings(q, json!({})), why: "Nothing is grouped, so every record is a row of its own.".into(), score: 80.0 }], vec![])); }
+    if figures.len() > 1 { let name = figures.iter().map(|c| c["label"].as_str().unwrap_or("Figure").to_string()).collect::<Vec<_>>(); let title = format!("{}{}", dashboards::together(&name), if s.groups > 0 { format!(" by {}", if s.dated { s.bucket.clone() } else { lower(&s.by) }) } else { String::new() }); let same = figures.iter().all(|c| c["format"] == figures[0]["format"]);
+        for (kind, score, why) in beside(&s, figures.len(), same) { if score < 0.0 { poor.push(json!({"type": kind, "label": dashboards::kind(kind).map(|k| k.label), "why": why})); } else { offers.push(Offer { kind, title: title.clone(), settings: settings(q, json!({})), why, score }); } }
+        offers.sort_by(|a: &Offer, b: &Offer| b.score.total_cmp(&a.score)); return Ok((s, offers, poor)); }
     for (kind, score, why) in judge(&s) { if score < 0.0 { poor.push(json!({"type": kind, "label": dashboards::kind(kind).map(|k| k.label), "why": why})); continue; }
         let (kind, look) = match kind { "bar_top" => ("hbar", json!({"top": 5})), "treemap" | "table" | "pivot" => (kind, json!({})), "hbar" if s.first > 20 => (kind, json!({"top": 15})), k => (k, json!({})) }; let mut set = settings(q, look); if kind == "number" && s.groups > 0 { set["query"]["group_by"] = json!([]); } offers.push(Offer { kind, title: title.clone(), settings: set, why, score }); }
     // The same question from another side: over time, and how the single values are spread.
@@ -106,7 +119,7 @@ async fn categories(tx: &mut Tx, source: &str, within: &Value, fields: &[(String
 async fn suggest_h(ctx: Ctx, Json(b): Json<Ask>) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; Ok(Json(suggest(&mut tx, b).await?)) }
 pub async fn suggest(tx: &mut Tx, b: Ask) -> Result<Value> {
     let mut s = Map::new(); s.insert("query".into(), if b.query.is_object() { b.query.clone() } else { json!({}) }); dashboards::spell_out(&mut s); let mut q = s["query"].take(); if q["source"].as_str().is_none() { q["source"] = json!(b.source.clone().ok_or_else(|| Error::Field { field: "source".into(), message: "Say where the data is: a `query` or a `source`".into() })?); }
-    let source = q["source"].as_str().unwrap_or_default().to_string(); let src = Source::whole(tx, &source).await?; let fields = fields_of(tx, &src).await?; let label = match source.as_str() { "tasks" => "Tasks".to_string(), k => keystead_core::registry::get(k).map_or("Items".into(), |r| r.label.to_string()) };
+    let source = q["source"].as_str().unwrap_or_default().to_string(); let src = Source::whole(tx, &source, &dashboards::names_in(&q)).await?; let fields = fields_of(tx, &src).await?; let label = match source.as_str() { "tasks" => "Tasks".to_string(), k => keystead_core::registry::get(k).map_or("Items".into(), |r| r.label.to_string()) };
     // The filters of the page reach the question the way they reach a chart on it.
     let within = if b.filters.is_object() { let a = dashboards::preview(tx, Preview { kind: "number".into(), settings: json!({"query": {"source": source, "measure": {"agg": "count"}}}), filters: b.filters.clone(), controls: b.controls.clone(), within: Value::Null }).await?; a["ask"]["query"]["filter"].clone() } else { json!({}) };
     let most = b.limit.clamp(1, 20); let mut offers: Vec<Offer> = vec![]; let mut poor = vec![]; let mut says = Value::Null;

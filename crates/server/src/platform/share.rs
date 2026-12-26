@@ -163,7 +163,7 @@ async fn colours_and_views(tx: &mut Tx, out: &mut Value) -> Result<()> {
     Ok(())
 }
 /// What a figure is narrowed to stays inside: it can name clients and people a visitor never sees.
-fn without_filters(v: &mut Value) { match v { Value::Object(m) => { for k in ["filter", "filters", "reach", "controls", "second_filter"] { m.remove(k); } m.iter_mut().filter(|(k, _)| *k != "look").for_each(|(_, x)| without_filters(x)); } Value::Array(l) => l.iter_mut().for_each(without_filters), _ => {} } }
+fn without_filters(v: &mut Value) { match v { Value::Object(m) => { for k in ["filter", "filters", "reach", "controls", "second_filter", "having", "names", "records"] { m.remove(k); } m.iter_mut().filter(|(k, _)| *k != "look").for_each(|(_, x)| without_filters(x)); } Value::Array(l) => l.iter_mut().for_each(without_filters), _ => {} } }
 /// Every text in the figures a visitor gets.
 fn texts(v: &Value, out: &mut std::collections::HashSet<String>) {
     match v {

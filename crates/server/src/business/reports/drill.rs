@@ -257,7 +257,7 @@ async fn fields(tx: &mut Tx, f: &Facts, own: &[&str], open: &str) -> Result<Vec<
     type Shared = (String, Field, Vec<(String, String)>);
     let mut more: Vec<Shared> = vec![];
     for kind in own {
-        let src = match Source::whole(tx, kind).await { Ok(s) => s, Err(Error::Forbidden(_)) => continue, Err(e) => return Err(e) };
+        let src = match Source::whole(tx, kind, &[]).await { Ok(s) => s, Err(Error::Forbidden(_)) => continue, Err(e) => return Err(e) };
         for n in src.names(tx).await? {
             if n == "id" || out.iter().any(|o| o.0 == n) { continue; }
             let Some(fd) = src.field(tx, &n) else { continue };

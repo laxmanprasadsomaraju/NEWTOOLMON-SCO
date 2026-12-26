@@ -44,7 +44,7 @@ pub async fn sizes(tx: &mut Tx, c: &mut Catalogue) -> Result<()> {
 pub async fn fields(tx: &mut Tx, t: &mut Table) -> Result<Value> {
     let Some(source) = t.source.clone() else { return Ok(Value::Null) }; let (now, key) = (newest(tx).await?, (reader(tx), t.at.clone()));
     let k = match kept(&key, now) { Some(k) => k, None => {
-        let src = Source::open(tx, &source, &[], None).await?; let mut picks = vec![]; let mut outs = vec!["count(*) as n".to_string()]; let mut names: Vec<(String, usize)> = vec![];
+        let src = Source::open(tx, &source, &[], &[]).await?; let mut picks = vec![]; let mut outs = vec!["count(*) as n".to_string()]; let mut names: Vec<(String, usize)> = vec![];
         for f in t.fields.iter().filter(|f| f.askable && !matches!(f.raw.as_str(), "formula" | "mirror" | "rollup" | "lookup")) {
             let Some(d) = src.field(tx, &f.key) else { continue }; let i = names.len(); picks.push(format!("{} as f{i}", d.target.expr));
             outs.push(match d.target.ty { Ty::Text => format!("count(*) filter (where f{i} <> '') as c{i}"), Ty::List => format!("count(*) filter (where f{i} <> '[]'::jsonb) as c{i}"), Ty::Bool => format!("count(*) filter (where f{i}) as c{i}"), _ => format!("count(f{i}) as c{i}") });

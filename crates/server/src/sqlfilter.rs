@@ -1,6 +1,6 @@
 //! Compiles the filter AST to SQL. Identifiers come only from the resolver's whitelist; values are always bound.
 use crate::error::{Error, Result, bad};
-use keystead_core::filter::{Filter, Op};
+use keystead_core::filter::{Filter, Op, other};
 use serde_json::Value;
 use sqlx::{Postgres, QueryBuilder};
 
@@ -23,10 +23,18 @@ pub fn push(q: &mut QueryBuilder<'_, Postgres>, f: &Filter, resolve: &dyn Fn(&st
         }
         Filter::Cond { field, op, value } => {
             let t = resolve(field).ok_or_else(|| Error::Bad(format!("Unknown filter field `{field}`")))?;
-            cond(q, &t, *op, value)?;
+            match other(value) { Some(o) => { let o = resolve(o).ok_or_else(|| Error::Bad(format!("Unknown filter field `{o}`")))?; between_fields(q, &t, *op, &o)?; } None => cond(q, &t, *op, value)? }
         }
     }
     Ok(())
+}
+
+/// One field against another of the same record.
+fn between_fields(q: &mut QueryBuilder<'_, Postgres>, a: &Target, op: Op, b: &Target) -> Result<()> {
+    let day = |t: &Target| if t.ty == Ty::Datetime { format!("org_date({})", t.expr) } else { t.expr.clone() }; let words = |t: Ty| matches!(t, Ty::Text | Ty::Uuid);
+    let (x, y) = match (a.ty, b.ty) { (Ty::List, _) | (_, Ty::List) => return bad("A list field can't be compared with another field"), (p, r) if p == r => (a.expr.clone(), b.expr.clone()), (Ty::Date | Ty::Datetime, Ty::Date | Ty::Datetime) => (day(a), day(b)), (p, r) if words(p) && words(r) => (format!("({})::text", a.expr), format!("({})::text", b.expr)), _ => return bad("Compare two fields of the same kind: numbers with numbers, dates with dates") };
+    let sign = match op { Op::Eq => "=", Op::Ne => "=", Op::Gt => ">", Op::Gte => ">=", Op::Lt => "<", Op::Lte => "<=", Op::Contains if a.ty == Ty::Text && b.ty == Ty::Text => { q.push(format!("(position(lower({y}) in lower({x})) > 0)")); return Ok(()); } _ => return bad("Two fields can be equal, not equal, less or more") };
+    q.push(if op == Op::Ne { format!("not coalesce({x} {sign} {y}, false)") } else { format!("({x} {sign} {y})") }); Ok(())
 }
 
 fn text(v: &Value) -> String { match v { Value::String(s) => s.clone(), Value::Null => String::new(), o => o.to_string() } }
@@ -74,12 +82,14 @@ fn within(q: &mut QueryBuilder<'_, Postgres>, t: &Target, v: &Value) -> Result<(
     if !matches!(t.ty, Ty::Date | Ty::Datetime) { return bad("`within` only works on dates"); }
     let e = format!("({})::date", t.expr);
     let period = |unit: &str, shift: i32| format!("({e} >= date_trunc('{unit}', current_date + interval '{shift} {unit}')::date and {e} < date_trunc('{unit}', current_date + interval '{} {unit}')::date)", shift + 1);
+    let quarter = |n: i32| format!("({e} >= date_trunc('quarter', current_date)::date + interval '{} months' and {e} < date_trunc('quarter', current_date)::date + interval '{} months')", n * 3, n * 3 + 3);
     let sql = match v {
         Value::String(s) => match s.as_str() {
             "today" => format!("({e} = current_date)"), "tomorrow" => format!("({e} = current_date + 1)"), "yesterday" => format!("({e} = current_date - 1)"), "overdue" => format!("({e} < current_date)"),
             "this_week" => period("week", 0), "next_week" => period("week", 1), "last_week" => period("week", -1),
             "this_month" => period("month", 0), "next_month" => period("month", 1), "last_month" => period("month", -1),
-            "this_year" => period("year", 0),
+            "this_quarter" => quarter(0), "next_quarter" => quarter(1), "last_quarter" => quarter(-1),
+            "this_year" => period("year", 0), "next_year" => period("year", 1), "last_year" => period("year", -1),
             o => return bad(format!("Unknown date range `{o}`")),
         },
         Value::Object(m) => {

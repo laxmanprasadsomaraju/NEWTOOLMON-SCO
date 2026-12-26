@@ -4,6 +4,8 @@
 const base = (process.argv[2] ?? 'http://localhost:3000').replace(/\/$/, '') + '/api/v1'
 const run = Date.now().toString(36) + Math.random().toString(36).slice(2, 6), password = `demo-${run}-${Math.random().toString(36).slice(2, 10)}`
 const day = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10)
+/** The Monday that many weeks after this one. */
+const monday = (weeks) => day(weeks * 7 - ((new Date().getUTCDay() + 6) % 7))
 class Person {
   async call(method, path, body) {
     const form = body instanceof FormData
@@ -52,6 +54,12 @@ const project = await owner.post(`/documents/${quote.id}/create-project`, { with
 const draft = await owner.add('documents', { kind: 'quote', title: 'Brand refresh', company_id: fennel.id, contact_id: contacts[1].id, deal_id: deals[1].id, currency: 'EUR' })
 await owner.put(`/documents/${draft.id}/lines`, [{ name: 'Brand workshop', quantity: 1, unit_price: 2400 }, { name: 'Identity design', quantity: 60, unit: 'h', unit_price: 120, hours: 60 }])
 
+// The order the client sent for it: invoices draw from it, and it ends soon.
+const order = await owner.add('client_orders', { company_id: harbour.id, number: 'PO-4711', title: 'Website and support 2026', amount: 20000, currency: 'EUR', start_date: day(-40), end_date: day(21), project_ids: [], owner_id: ada.id })
+// What people cost and are sold for by role, and a quote worked out in hours.
+const roles = {}; for (const [name, bill_rate, cost_rate] of [['Project lead', 140, 70], ['Designer', 120, 58], ['Developer', 130, 64]]) roles[name] = await owner.add('job_roles', { name, bill_rate, cost_rate })
+const shop = await owner.add('documents', { kind: 'quote', title: 'Online shop', company_id: fennel.id, contact_id: contacts[1].id, currency: 'EUR' })
+await owner.put(`/documents/${shop.id}/grid`, { unit: 'week', start_date: monday(3), weeks: 6, rows: [['Project lead', [8, 4, 4, 4, 4, 8]], ['Designer', [24, 32, 16, 8, 0, 0]], ['Developer', [0, 8, 32, 40, 40, 24]]].map(([name, h]) => ({ job_role_id: roles[name].id, hours: Object.fromEntries(h.map((x, i) => [i + 1, x]).filter((x) => x[1])) })) })
 for (const { who, id } of [kai, priya]) for (const n of [-9, -8, -7, -2, -1]) await who.add('time_entries', { user_id: id, project_id: project.id, date: day(n), minutes: 240 + (n % 3) * 30, note: 'Harbour website', work_type_id: delivery.id })
 await owner.add('expenses', { name: 'Stock photos', project_id: project.id, amount: 180, currency: 'EUR', date: day(-5), billable: true })
 const invoice = await owner.post('/invoices/from-work', { project_id: project.id, from: day(-30), to: day(-3), group_by: 'person', include_expenses: true })
@@ -63,6 +71,13 @@ await kai.who.add('activities', { kind: 'meeting', subject: 'Harbour website wee
 // A fixed price: one phase is finished and can go on an invoice, the other can't yet.
 const menu = await owner.add('projects', { name: 'Menu redesign', company_id: fennel.id, billing: 'fixed', budget_amount: 7200, currency: 'EUR', manager_id: ada.id })
 for (const [name, budget_amount, status] of [['Concept', 2700, 'completed'], ['Production', 4500, 'planned']]) await owner.add('project_phases', { project_id: menu.id, name, budget_amount, status })
+// Billed by time up to a maximum, and a fixed price paid in three parts.
+const support = await owner.add('projects', { name: 'Shop support', company_id: harbour.id, billing: 'time_materials', currency: 'EUR', manager_id: ada.id }); await owner.put(`/projects/${support.id}/cap`, { amount: 4800, then: 'approve', levels: [75, 90] })
+for (const n of [-26, -25, -20, -19, -15, -14, -13]) await kai.who.add('time_entries', { user_id: kai.id, project_id: support.id, date: day(n), minutes: 300, note: 'Support', work_type_id: delivery.id })
+const loyalty = await owner.add('projects', { name: 'Loyalty app', company_id: harbour.id, billing: 'fixed', budget_amount: 24000, currency: 'EUR', manager_id: ada.id }), phases = []
+for (const [name, status] of [['Design', 'completed'], ['Build', 'planned']]) phases.push(await owner.add('project_phases', { project_id: loyalty.id, name, status }))
+await owner.put(`/projects/${loyalty.id}/billing-plan`, { parts: [{ name: 'Deposit', percent: 30, due_on: day(-12) }, { name: 'Design approved', percent: 30, phase_id: phases[0].id }, { name: 'Launch', percent: 40, phase_id: phases[1].id }] })
+await owner.add('approval_rules', { name: 'Big discounts', kinds: ['quote'], discount_over: 10, steps: [{ approver_ids: [ada.id], need: 'any' }], remind_days: 2 })
 await owner.patch(`/r/documents/${late.id}`, { promised_on: day(-2) }); await owner.post('/updates', { object_type: 'document', object_id: late.id, body_text: 'Jonas said it would be paid this week.' })
 const year = new Date().getFullYear(); await owner.add('leave_policies', { kind: 'vacation', from_year: year, days: 28, carry_max: 5, carry_until: '03-31' })
 await owner.add('time_off', { user_id: kai.id, kind: 'vacation', start_date: day(20), end_date: day(24), status: 'approved' })
@@ -92,4 +107,4 @@ const mina = `mina-${run}@example.com`, seat = await owner.post(`/companies/${pr
 await client.post(`/auth/invite/${seat.url.split('/').pop()}`, { name: 'Mina Okafor', password }); await client.post(`/portal/projects/${project.id}/messages`, { body: 'Could we see the new menu page this week?' })
 const bundle = await owner.post('/org/bundles', { name: 'Consultant', description: 'Works on the projects they are put on, and logs time there.', reach: 'assigned', grants: ['work:write', 'time:write', 'projects:read', 'crm:read'] })
 await owner.put(`/org/bundles/${bundle.id}/holders`, { user_ids: [priya.id] })
-console.log(JSON.stringify({ url: base.replace('/api/v1', ''), password, owner: email, manager: ada.mail, member: kai.mail, consultant: priya.mail, client: mina, ids: { quote: quote.id, invoice: invoice.id, project: project.id, board: full.board.id, company: harbour.id, deal: deals[0].id } }, null, 1))
+console.log(JSON.stringify({ url: base.replace('/api/v1', ''), password, owner: email, manager: ada.mail, member: kai.mail, consultant: priya.mail, client: mina, ids: { quote: quote.id, invoice: invoice.id, project: project.id, board: full.board.id, company: harbour.id, deal: deals[0].id, order: order.id, shop: shop.id, support: support.id, loyalty: loyalty.id } }, null, 1))

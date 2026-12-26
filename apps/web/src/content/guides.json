@@ -366,7 +366,9 @@
    }
   ],
   "cases": [
-   "quote-to-project"
+   "quote-to-project",
+   "quote-in-hours",
+   "approve-documents"
   ]
  },
  "/invoices": {
@@ -388,12 +390,17 @@
    {
     "text": "See only the late ones.",
     "at": "finance.document-table.status"
+   },
+   {
+    "text": "See the orders your clients sent, what is left of each and which one ends soon.",
+    "at": "finance.invoices-page.tabs.orders"
    }
   ],
   "cases": [
    "bill-work",
    "invoice-design",
-   "get-paid"
+   "get-paid",
+   "client-orders"
   ]
  },
  "/ready-to-invoice": {
@@ -417,7 +424,9 @@
    }
   ],
   "cases": [
-   "bill-work"
+   "bill-work",
+   "milestone-billing",
+   "capped-contract"
   ]
  },
  "/to-chase": {
@@ -449,6 +458,12 @@
   "what": "Draft it, send it, and follow what happens to it. Costs and margin are only for your team.",
   "steps": [
    {
+    "text": "Work a quote out in hours: roles or people across weeks or phases. Prices and margin follow, and the hours become its lines."
+   },
+   {
+    "text": "When a rule asks for approval, it says who and why before anything is sent."
+   },
+   {
     "text": "See exactly what the client gets, and pick another design.",
     "at": "finance.document-page.preview"
    },
@@ -468,7 +483,9 @@
   "cases": [
    "quote-to-project",
    "bill-work",
-   "get-paid"
+   "get-paid",
+   "quote-in-hours",
+   "approve-documents"
   ]
  },
  "/designs/[id]": {
@@ -571,6 +588,9 @@
     "at": "projects.project-page.number-completed.budget"
    },
    {
+    "text": "Under Budget, agree a maximum, or split a fixed price into parts you invoice when they are reached."
+   },
+   {
     "text": "Choose what the client sees.",
     "at": "projects.project-page.number-completed.client"
    }
@@ -578,7 +598,10 @@
   "cases": [
    "watch-margin",
    "client-portal",
-   "bill-work"
+   "bill-work",
+   "capped-contract",
+   "milestone-billing",
+   "client-orders"
   ]
  },
  "/planner": {
@@ -1105,6 +1128,9 @@
   "steps": [
    {
     "text": "Choose who can do and see what with access bundles."
+   },
+   {
+    "text": "Under Approval rules, say which quotes and invoices somebody has to agree to first."
    }
   ],
   "cases": [
@@ -1112,7 +1138,8 @@
    "first-day",
    "connect-agents",
    "quiet",
-   "passkey"
+   "passkey",
+   "approve-documents"
   ]
  },
  "/r": {

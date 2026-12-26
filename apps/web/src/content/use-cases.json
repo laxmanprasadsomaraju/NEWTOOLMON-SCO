@@ -210,6 +210,63 @@
   ]
  },
  {
+  "id": "quote-in-hours",
+  "group": "Winning work",
+  "title": "Work out a quote in hours",
+  "who": "account and project managers",
+  "needs": "finance",
+  "result": "Price, cost and margin follow the hours as you type, and the same hours become the plan once you win.",
+  "minutes": 4,
+  "steps": [
+   {
+    "text": "Open a quote and choose weeks or phases. Each row is a role or a person, each cell the hours. Prices come from your rates of that week.",
+    "href": "/quotes",
+    "shot": "quote-in-hours-1.webp"
+   },
+   {
+    "text": "Change a cell, and total and margin follow. Your client sees one line per role, never the cost.",
+    "shot": "quote-in-hours-2.webp"
+   },
+   {
+    "text": "Send it, and mark it as accepted when they say yes.",
+    "shot": "quote-in-hours-3.webp"
+   },
+   {
+    "text": "Create the project. Choose the first day, and whether the hours are booked. Roles are booked as roles until you name somebody.",
+    "shot": "quote-in-hours-4.webp"
+   }
+  ]
+ },
+ {
+  "id": "approve-documents",
+  "group": "Winning work",
+  "title": "Have big discounts approved first",
+  "who": "owners and managers",
+  "needs": "finance",
+  "result": "Nothing that needs a second pair of eyes leaves the company without it, however it is sent.",
+  "minutes": 4,
+  "steps": [
+   {
+    "text": "In Settings, under Approval rules, say what needs approval: by discount, margin, total, client or kind.",
+    "href": "/settings/approvals",
+    "shot": "approve-documents-1.webp"
+   },
+   {
+    "text": "Open a rule to change who approves, in which order, and when they are reminded. It shows which recent documents it would have held back.",
+    "shot": "approve-documents-2.webp"
+   },
+   {
+    "text": "Give more than that on a quote, and it asks for approval before it can be sent. It says who is asked and why.",
+    "shot": "approve-documents-3.webp"
+   },
+   {
+    "text": "Going away? Choose who answers for you. Without days it follows your approved time off.",
+    "href": "/settings/approvals",
+    "shot": "approve-documents-4.webp"
+   }
+  ]
+ },
+ {
   "id": "sign-contract",
   "group": "Winning work",
   "title": "Send a contract and have it signed",
@@ -510,6 +567,72 @@
    {
     "text": "Send it. The email is already written, and the PDF is attached.",
     "shot": "bill-work-5.webp"
+   }
+  ]
+ },
+ {
+  "id": "capped-contract",
+  "group": "Money",
+  "title": "Bill by time up to an agreed maximum",
+  "who": "project managers and finance",
+  "needs": "finance",
+  "result": "You hear in time that the money runs out, and no invoice goes over by accident.",
+  "minutes": 3,
+  "steps": [
+   {
+    "text": "On the Budget tab of a project billed by time, the maximum shows what is used, what is left and when it runs out at the present pace.",
+    "shot": "capped-contract-1.webp"
+   },
+   {
+    "text": "Change the amount, when you are warned, and what happens past it: a warning, an approval, or work that is not billed. Phases can have their own.",
+    "shot": "capped-contract-2.webp"
+   }
+  ]
+ },
+ {
+  "id": "milestone-billing",
+  "group": "Money",
+  "title": "Bill a fixed price in parts",
+  "who": "project managers and finance",
+  "needs": "finance",
+  "result": "Each part goes on an invoice when it is reached, once, with deposits and credit notes counted.",
+  "minutes": 3,
+  "steps": [
+   {
+    "text": "On the Budget tab of a fixed price project, the billing plan shows each part, what it is worth and whether it is ready.",
+    "shot": "milestone-billing-1.webp"
+   },
+   {
+    "text": "Change the plan with percentages or amounts. A part is reached when its phase is done, its day has come, or you say so.",
+    "shot": "milestone-billing-2.webp"
+   },
+   {
+    "text": "Invoice what is ready. Parts on a draft are kept for it, so nobody can bill them again.",
+    "shot": "milestone-billing-3.webp"
+   }
+  ]
+ },
+ {
+  "id": "client-orders",
+  "group": "Money",
+  "title": "Invoice against a client’s order",
+  "who": "finance and project managers",
+  "needs": "finance",
+  "result": "The order number stands on every invoice, and you hear before an order is used up or ends.",
+  "minutes": 3,
+  "steps": [
+   {
+    "text": "Client orders lists each order with what was invoiced from it, what is left and when it ends.",
+    "href": "/invoices?tab=orders",
+    "shot": "client-orders-1.webp"
+   },
+   {
+    "text": "Open one to change its amount, period, projects and when you are warned. Below are its invoices.",
+    "shot": "client-orders-2.webp"
+   },
+   {
+    "text": "A new invoice picks the matching order by itself. Choose another on the invoice if you need to.",
+    "shot": "client-orders-3.webp"
    }
   ]
  },

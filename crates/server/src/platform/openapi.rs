@@ -214,7 +214,7 @@ fn build() -> Value {
         }
         if o.method == "GET" && !own_words(&o.path) { formats(&mut op); }
         if !matches!(o.method.as_str(), "GET") && !o.path.ends_with("/data") && o.path != "/bulk/import" && !own_words(&o.path) { repeats(&mut op); }
-        let open = ["/public/", "/auth/register", "/auth/login", "/auth/forgot", "/auth/reset", "/auth/invite/", "/openapi.json", "/health"].iter().any(|p| o.path.starts_with(p));
+        let open = ["/public/", "/auth/register", "/auth/login", "/auth/forgot", "/auth/reset", "/auth/invite/", "/openapi.json", "/health"].iter().any(|p| o.path.starts_with(p)) || ["/auth/passkey", "/auth/sso/discover", "/auth/sso/start", "/auth/sso/callback", "/charts/look", "/ready"].contains(&o.path.as_str());
         if open { op["security"] = json!([]); }
         if !tags.contains(&o.tag) { tags.push(o.tag.clone()); }
         put(&mut paths, &o.path, &o.method, op);

@@ -269,6 +269,20 @@ pub async fn check_ref(tx: &mut Tx, to: &str, id: Uuid) -> Result<bool> {
 /// Where the id of a merged record leads now.
 pub(crate) async fn merged(tx: &mut Tx, to: &str, id: Uuid) -> Result<Option<Uuid>> { if !crate::duplicates::covers(to) { return Ok(None); } memo::once(|| format!("merged:{id}"), async { Ok(sqlx::query_scalar("select merged_into($1)").bind(id).fetch_one(&mut *tx.c).await?) }).await }
 
+/// Lists of links, like the people at a meeting: every new one has to exist in this organisation, as single links do. What the record already
+/// holds may stay, so a list with something in it that the caller can't see, or that is gone, can still be changed.
+async fn check_lists(tx: &mut Tx, r: &Resource, body: &Map<String, Value>, old: Option<&Value>) -> Result<()> {
+    for f in &r.fields {
+        let (Kind::Refs(to), Some(Value::Array(l))) = (&f.kind, body.get(f.name)) else { continue };
+        for v in l {
+            if old.and_then(|o| o[f.name].as_array()).is_some_and(|had| had.contains(v)) { continue; }
+            let ok = match v.as_str().and_then(|s| Uuid::parse_str(s).ok()) { Some(id) => check_ref(tx, to, id).await?, None => false };
+            if !ok { return field(f.name, format!("`{}` has an entry that doesn't match an existing record", f.name)); }
+        }
+    }
+    Ok(())
+}
+
 pub(crate) async fn validate(tx: &mut Tx, r: &Resource, body: &mut Map<String, Value>, creating: bool) -> Result<()> {
     // Rows round-tripped from a GET carry these; ignore rather than reject.
     for k in ["id", "_labels", "created_at", "updated_at", "created_by", "deleted_at", "org_id"] { body.remove(k); }
@@ -301,6 +315,7 @@ pub(crate) async fn validate(tx: &mut Tx, r: &Resource, body: &mut Map<String, V
         }
     }
     if creating { for f in r.fields.iter().filter(|f| f.required) { if body.get(f.name).is_none_or(Value::is_null) { return field(f.name, format!("`{}` is required", f.name)); } } }
+    if creating { check_lists(tx, r, body, None).await?; }
     Ok(())
 }
 
@@ -364,7 +379,7 @@ pub async fn update(tx: &mut Tx, r: &Resource, id: Uuid, body: Value) -> Result<
     own_row_rule(tx, r, &old)?;
     // Forms PATCH the row they were given: unchanged read-only fields are not an attempt to set them.
     body.retain(|k, v| !(r.field(k).is_some_and(|f| f.readonly) && old.get(k) == Some(v)));
-    validate(tx, r, &mut body, false).await?;
+    validate(tx, r, &mut body, false).await?; check_lists(tx, r, &body, Some(&old)).await?;
     own_row_rule(tx, r, &Value::Object(body.clone()))?;
     hooks::before_write(tx, r, &mut body, Some(&old)).await?;
     write_raw(tx, r, Some(id), &body).await?;

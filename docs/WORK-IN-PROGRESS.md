@@ -1,6 +1,6 @@
 # Work in progress
 
-What is being built, on which branch, and what still has to be retried. `main` only gets work that passed every check.
+The whole picture is in [STATUS.md](STATUS.md). Here: what is being built, on which branch, and what still has to be retried. `main` only gets work that passed every check.
 
 | Branch | What | State | Next |
 |---|---|---|---|
@@ -14,13 +14,10 @@ What is being built, on which branch, and what still has to be retried. `main` o
 | `wip/assistant` | Assistant with your own key: answers with evidence, dashboards from a sentence (migration 0034) | Done, tested | On `main` |
 | `wip/money` | Capped contracts, milestone billing, client orders, approval rules, role grid on quotes (migration 0033) | Done, tested | On `main` |
 | `wip/report-builder` | Report builder by drag, click or keyboard: several figures, linked fields, filters on totals, saved records behind a figure, dashboard filters through links, formula fields, dashboard building (migration 0035) | Being built, merged in parts | Review each part |
+| `wip/security` | Security pass: attack tests over every route, updated packages, stricter browser and container rules | Begun, not fully tested | [SECURITY-CHECKS.md](SECURITY-CHECKS.md) |
 | `wip/agents` | Agents with their own access, templates per role | Done, tested | On `main` |
 
-## Not started, in this order
-
-1. Security pass over the whole platform.
-2. Remaining checks of a working day per role.
-3. Mail connection for Gmail and Microsoft.
+What comes next, and in which order: [STATUS.md](STATUS.md).
 
 ## Failures to retry
 

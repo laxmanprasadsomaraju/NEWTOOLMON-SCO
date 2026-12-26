@@ -66,7 +66,8 @@ mod tests {
     fn ids(q: &str, page: Option<&str>) -> Vec<&'static str> { search(&Ask { q: q.into(), page: page.map(Into::into), limit: None }).iter().map(|c| c.id.as_str()).collect() }
     #[test] fn finds_controls_by_what_they_do_and_where_they_are() {
         assert!(ids("save report", None).first().is_some_and(|i| i.starts_with("reports.")), "{:?}", ids("save report", None));
-        assert!(ids("save report", Some("/planner")).is_empty()); assert!(!ids("save report", Some("/reports/saved/0b1c?x=1")).is_empty()); assert!(ids("zebra crossing", None).is_empty());
+        // Only the panel with the records behind a figure can open there.
+        assert!(ids("save report", Some("/planner")).iter().all(|i| i.starts_with("reports.drill."))); assert!(!ids("save report", Some("/reports/saved/0b1c?x=1")).is_empty()); assert!(ids("zebra crossing", None).is_empty());
         let first = &MAP[0].id; assert_eq!(ids(first, None)[0], first);
     }
     #[test] fn a_control_says_what_does_the_same() {

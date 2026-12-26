@@ -357,7 +357,10 @@ pub async fn answer(tx: &mut Tx, k: &Kind, s: &Map<String, Value>, f: &Value, co
         out["trend"] = json!({"bucket": bucket, "points": points});
     }
     // The question as it was asked, filters included: send it to a drill to see what is behind any part of it.
-    out["ask"] = if let Some(r) = settings["report"]["name"].as_str() { json!({"report": r, "from": data["from"], "to": data["to"], "group_by": data["group_by"], "project_id": who.project, "company_id": who.company, "user_id": who.user}) } else { let mut q = settings["query"].clone(); q["filter"] = whole(&with, &q["filter"]); json!({"query": q}) };
+    out["ask"] = if let Some(r) = settings["report"]["name"].as_str() { json!({"report": r, "from": data["from"], "to": data["to"], "group_by": data["group_by"], "project_id": who.project, "company_id": who.company, "user_id": who.user}) } else { let mut q = settings["query"].clone(); q["filter"] = whole(&with, &q["filter"]);
+        // Said outright: whoever opens a figure leaves the groups out, and a field alone would then mean its rows.
+        if q["measures"].is_array() && let Ok(w) = serde_json::from_value::<super::query::Query>(q.clone()) && !w.plain() { let w = w.settled(tx).await?; for (m, x) in q["measures"].as_array_mut().into_iter().flatten().zip(&w.measures) { if let (Some(m), Some(a)) = (m.as_object_mut(), x.agg) { m.insert("agg".into(), json!(a.key())); } } }
+        json!({"query": q}) };
     out["data"] = data; Ok(out)
 }
 

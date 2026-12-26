@@ -146,6 +146,8 @@ async fn the_records_behind_one_of_several_figures() {
     let t = boot().await; world(&t).await; let q = json!({"source": "time_entries", "measures": ["sum:minutes", {"field": "note", "agg": "count"}], "group_by": ["project_id.company_id.industry"]});
     let d = t.post("/query/drill", json!({"query": q, "measure": "value_2", "path": [{"field": "project_id.company_id.industry", "value": "Energy"}], "columns": ["note", "project_id", "project_id.company_id"]})).await; assert_eq!((d["value"].as_i64(), d["count"].as_i64()), (Some(2), Some(2))); assert_eq!(d["rows"][0]["project_id.company_id_label"], "Globex");
     let d = t.post("/query/drill", json!({"query": q, "path": [{"field": "project_id.company_id.industry", "value": "Energy"}]})).await; assert_eq!((biz::n(&d["value"]), d["count"].as_i64()), (200.0, Some(4)));
+    // A figure without a chosen calculation says which one it got, so the records behind it add up to the same.
+    let p = t.post("/dashboards/preview", json!({"type": "bar", "settings": {"query": {"source": "time_entries", "measures": [{"field": "minutes"}], "group_by": [{"field": "project_id"}]}}, "filters": {}})).await; let mut ask = p["ask"]["query"].clone(); assert_eq!(ask["measures"][0]["agg"], "sum", "{p}"); ask.as_object_mut().unwrap().remove("group_by"); let d = t.post("/query/drill", json!({"query": ask})).await; assert_eq!((biz::n(&d["value"]), d["count"].as_i64()), (240.0, Some(6)), "{d}");
 }
 
 // ── the records behind a figure, laid out ──

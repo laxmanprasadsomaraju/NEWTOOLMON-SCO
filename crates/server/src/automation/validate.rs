@@ -145,7 +145,7 @@ impl Check<'_> {
             }
             "resource" => {
                 let Some(r) = s.and_then(registry::get) else { return wrong("isn't a known record type") };
-                self.tx.who.need(r.module, if self.writing { Access::Write } else { Access::Read })?;
+                self.tx.who.need_on(r, if self.writing { Access::Write } else { Access::Read })?;
             }
             "fields" => {
                 let r = m.get("resource").and_then(Value::as_str).and_then(registry::get);

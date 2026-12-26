@@ -234,8 +234,9 @@ async fn duplicate_h(ctx: Ctx, Path(old_id): Path<Uuid>) -> Result<Json<Value>> 
     let b: Body = ["kind", "title", "company_id", "contact_id", "project_id", "deal_id", "currency", "discount_pct", "intro", "terms", "reference", "custom"].iter().map(|k| (k.to_string(), old[*k].clone())).collect();
     let new = crud::insert(&mut tx, docs()?, Value::Object(b)).await?;
     let new_id = id(&new["id"]).ok_or(Error::Db(sqlx::Error::RowNotFound))?;
-    sqlx::query("insert into document_lines (document_id, position, section, name, description, product_id, job_role_id, ledger_account_id, quantity, unit, unit_price, unit_cost, discount_pct, tax_rate, hours, optional, selected, supplier_id, custom, project_id, billing_part_id)
-        select $2, position, section, name, description, product_id, job_role_id, ledger_account_id, quantity, unit, unit_price, unit_cost, discount_pct, tax_rate, hours, optional, selected, supplier_id, custom, project_id, billing_part_id from document_lines where document_id = $1 and deleted_at is null").bind(old_id).bind(new_id).execute(&mut *tx.c).await?;
+    sqlx::query("insert into document_lines (document_id, position, section, name, description, product_id, job_role_id, ledger_account_id, quantity, unit, unit_price, unit_cost, discount_pct, tax_rate, hours, optional, selected, supplier_id, custom, project_id, billing_part_id, grid_key)
+        select $2, position, section, name, description, product_id, job_role_id, ledger_account_id, quantity, unit, unit_price, unit_cost, discount_pct, tax_rate, hours, optional, selected, supplier_id, custom, project_id, billing_part_id, grid_key from document_lines where document_id = $1 and deleted_at is null").bind(old_id).bind(new_id).execute(&mut *tx.c).await?;
+    sqlx::query("update documents set grid = (select grid from documents where id = $1) where id = $2").bind(old_id).bind(new_id).execute(&mut *tx.c).await?;
     lines::recalc(&mut tx, new_id, false).await?;
     let v = crud::fetch(&mut tx, docs()?, new_id).await?;
     tx.commit().await?; Ok(Json(v))

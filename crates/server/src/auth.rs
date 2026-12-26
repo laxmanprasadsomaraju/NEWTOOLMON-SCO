@@ -104,7 +104,7 @@ async fn register(State(app): State<App>, client: Client, Json(b): Json<Register
     let org: Uuid = sqlx::query_scalar("insert into orgs (name, slug, base_currency, timezone) values ($1,$2,$3,$4) returning id").bind(b.org_name.trim()).bind(slug).bind(currency).bind(timezone).fetch_one(&mut *c).await?;
     sqlx::query("insert into memberships (org_id, user_id, role) values ($1,$2,'owner')").bind(org).bind(user).execute(&mut *c).await?;
     c.commit().await?;
-    let mut tx = Tx::begin(&app.pool, Who { org, user: Some(user), role: "owner".into(), grants: vec![], source: "system", depth: 0, system: false, reach: Default::default() }).await?;
+    let mut tx = Tx::begin(&app.pool, Who { org, user: Some(user), role: "owner".into(), grants: vec![], source: "system", depth: 0, system: false, reach: Default::default(), agent: None }).await?;
     seed::org_defaults(&mut tx).await?;
     tx.commit().await?;
     let cookie = start_session(&app, user, org, &client, Method::Password).await?;
@@ -152,6 +152,8 @@ pub async fn me(ctx: Ctx) -> Result<Json<Value>> {
         'orgs', (select jsonb_agg(jsonb_build_object('id', o2.id, 'name', o2.name, 'role', m2.role)) from memberships m2 join orgs o2 on o2.id = m2.org_id where m2.user_id = u.id and m2.active and ($4 or o2.id = o.id)))
         from users u, orgs o, memberships m where u.id = $1 and o.id = $2 and m.org_id = o.id and m.user_id = u.id").bind(ctx.user).bind(ctx.who.org).bind(ctx.via != Via::Sso && (ctx.policy.must_sso || ctx.require_2fa)).bind(ctx.via != Via::Sso).fetch_one(&ctx.app.pool).await?;
     let mut v = v; v["policy"] = ctx.policy.allows(&ctx.who.role); v["signed_in_with"] = match ctx.via { Via::Token => "token", Via::Password => "password", Via::Passkey => "passkey", Via::Sso => "sso" }.into(); { let mut tx = ctx.tx().await?; v["portal"] = sqlx::query_scalar::<_, bool>("select exists(select 1 from portal_people where user_id = cur_user())").fetch_one(&mut *tx.c).await?.into(); }
+    // An agent is told what it is and what it may do, in the same words its person chose from.
+    if let Some(g) = &ctx.who.agent { v["agent"] = json!({"id": g.id, "name": g.name, "works_for": g.person, "limits": g.rules.words(), "only_some_records": g.rules.scoped(), "daily_calls": g.rules.daily_calls, "daily_changes": g.rules.daily_changes, "expires_at": g.expires_at}); }
     v["modules"] = crate::crud::schema_h(ctx).await.0["modules"].take();
     Ok(Json(v))
 }

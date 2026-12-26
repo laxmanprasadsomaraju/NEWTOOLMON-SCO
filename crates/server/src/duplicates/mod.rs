@@ -211,7 +211,7 @@ async fn list_h(ctx: Ctx, Query(q): Query<ListQ>) -> Result<Json<Value>> {
     s.push(" order by p.score desc, p.id limit ").push_bind(q.limit.unwrap_or(50).clamp(1, 200)).push(" offset ").push_bind(q.offset.unwrap_or(0).max(0));
     let mut data: Vec<Value> = s.build_query_scalar().fetch_all(&mut *tx.c).await?;
     for p in &mut data {
-        let r = resource(p["resource"].as_str().unwrap_or_default())?; let can = tx.who.can(r.module, Access::Write); p["can_merge"] = can.into();
+        let r = resource(p["resource"].as_str().unwrap_or_default())?; let can = tx.who.can_on(r, Access::Write); p["can_merge"] = can.into();
         for side in ["a", "b"] { let id: Uuid = p[side].as_str().and_then(|s| s.parse().ok()).unwrap_or_default(); let row = crud::fetch(&mut tx, r, id).await?; p[side] = json!({"id": id, "title": row[r.title], "url": url(r, id), "created_at": row["created_at"], "details": details(r, &row)}); }
     }
     Ok(Json(json!({"data": data, "total": total})))
@@ -224,7 +224,7 @@ async fn summary_h(ctx: Ctx) -> Result<Json<Value>> {
         let (open, certain, dismissed): (i64, i64, i64) = q.build_query_as().fetch_one(&mut *tx.c).await?;
         let (waiting, last): (i64, Option<chrono::DateTime<chrono::Utc>>) = sqlx::query_as("select count(*) filter (where scanned_at is null), max(scanned_at) from duplicate_index where org_id = cur_org() and object_type = $1").bind(key).fetch_one(&mut *tx.c).await?;
         let rs = rules(&mut tx, r).await?;
-        out.push(json!({"resource": key, "label": r.label, "open": open, "certain": certain, "dismissed": dismissed, "waiting": if rs.enabled { waiting } else { 0 }, "scanned_at": last, "enabled": rs.enabled, "on_create": rs.on_create, "can_merge": tx.who.can(r.module, Access::Write)}));
+        out.push(json!({"resource": key, "label": r.label, "open": open, "certain": certain, "dismissed": dismissed, "waiting": if rs.enabled { waiting } else { 0 }, "scanned_at": last, "enabled": rs.enabled, "on_create": rs.on_create, "can_merge": tx.who.can_on(r, Access::Write)}));
     }
     Ok(Json(json!({"data": out, "open": out.iter().filter_map(|x| x["open"].as_i64()).sum::<i64>()})))
 }
@@ -232,7 +232,7 @@ async fn summary_h(ctx: Ctx) -> Result<Json<Value>> {
 #[derive(Default, Deserialize)] #[serde(default)] struct ScanBody { /** Compare every record again, not only changed ones. */ all: bool }
 async fn scan_h(ctx: Ctx, b: Option<Json<ScanBody>>) -> Result<(StatusCode, Json<Value>)> {
     let mut tx = ctx.tx().await?;
-    if !dedupe::TYPES.iter().any(|t| resource(t.0).is_ok_and(|r| tx.who.can(r.module, Access::Write))) { return Err(Error::Forbidden("You can't change any records that could be duplicates".into())); }
+    if !dedupe::TYPES.iter().any(|t| resource(t.0).is_ok_and(|r| tx.who.can_on(r, Access::Write))) { return Err(Error::Forbidden("You can't change any records that could be duplicates".into())); }
     if b.is_some_and(|b| b.0.all) { tx.who.admin()?; for (key, _, _) in dedupe::TYPES { scan::reset(&mut tx, resource(key)?).await?; } }
     let waiting: i64 = sqlx::query_scalar("select count(*) from duplicate_index where org_id = cur_org() and scanned_at is null").fetch_one(&mut *tx.c).await?;
     tx.commit().await?;
@@ -246,7 +246,7 @@ async fn decide(ctx: &Ctx, id: Uuid, dismiss: bool) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?;
     let mut q = QueryBuilder::new("select p.object_type from duplicate_pairs p where p.id = "); q.push_bind(id).push(" and "); visible(&mut q, &tx, None);
     let key: String = q.build_query_scalar().fetch_optional(&mut *tx.c).await?.ok_or_else(|| not_found("Pair"))?;
-    tx.who.need(resource(&key)?.module, Access::Write)?;
+    tx.who.need_on(resource(&key)?, Access::Write)?;
     sqlx::query("update duplicate_pairs set dismissed_at = case when $2 then coalesce(dismissed_at, now()) end, dismissed_by = case when $2 then coalesce(dismissed_by, cur_user()) end where id = $1").bind(id).bind(dismiss).execute(&mut *tx.c).await?;
     tx.commit().await?; Ok(Json(json!({"id": id, "status": if dismiss { "dismissed" } else { "open" }})))
 }

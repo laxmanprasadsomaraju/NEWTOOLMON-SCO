@@ -1,4 +1,5 @@
 'use client'
+import { byWhom } from '@/lib/agents'
 import { addDays, addMonths, differenceInCalendarDays, eachDayOfInterval, endOfMonth, endOfWeek, isSameMonth, parseISO, startOfMonth, startOfWeek } from 'date-fns'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import Link from 'next/link'
@@ -50,10 +51,10 @@ export function WorkloadView({ data }: { data: Planner }) {
   if (!rows.length) return <None>Nobody has capacity in this period.</None>
   return <ul className="grid h-full content-start gap-2.5 overflow-auto pr-1">{rows.map((r) => <li key={r.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 text-sm"><span className="truncate">{r.name}</span><span className={cn('text-xs', r.load > 100 ? 'font-medium text-danger' : 'text-ink-2')}>{num(r.used, 1)} of {num(r.cap, 1)} h{r.load > 100 && r.cap > 0 ? `, ${num(r.used - r.cap, 1)} over` : ''}</span><div className="col-span-2"><Meter value={r.used} max={r.cap || 1} label={`${r.name} workload`} /></div></li>)}</ul>
 }
-type Ev = { id: number; verb: string; object_type: string; object_id: string; title?: string | null; actor_name?: string | null; actor_id?: string | null; created_at: string }
+type Ev = { id: number; verb: string; object_type: string; object_id: string; title?: string | null; actor_name?: string | null; agent_name?: string | null; actor_id?: string | null; created_at: string }
 export function ActivityView({ rows, link = true }: { rows: Ev[]; link?: boolean }) {
   const res = useSchema().data?.resources; if (!rows.length) return <None>Nothing has happened yet.</None>
-  return <ul className="grid h-full content-start gap-2 overflow-auto pr-1">{rows.map((e) => { const u = link && e.verb !== 'deleted' ? recordUrl(e.object_type, e.object_id, res) : null, what = e.title || human(e.object_type).toLowerCase(); return <li key={e.id} data-item={e.id} className="flex items-start gap-2 text-sm">{e.actor_id && <UserAvatar id={e.actor_id} size={20} />}<p className="min-w-0 flex-1"><span className="font-medium">{e.actor_name ?? 'Keystead'}</span> {human(e.verb).toLowerCase()} {u ? <Link data-action="dashboards.work-views.activity-view.link" href={u} className="hover:underline">{what}</Link> : what}<span className="block text-xs text-ink-3">{ago(e.created_at)}</span></p></li> })}</ul>
+  return <ul className="grid h-full content-start gap-2 overflow-auto pr-1">{rows.map((e) => { const u = link && e.verb !== 'deleted' ? recordUrl(e.object_type, e.object_id, res) : null, what = e.title || human(e.object_type).toLowerCase(); return <li key={e.id} data-item={e.id} className="flex items-start gap-2 text-sm">{e.actor_id && <UserAvatar id={e.actor_id} size={20} />}<p className="min-w-0 flex-1"><span className="font-medium">{byWhom(e.agent_name, e.actor_name)}</span> {human(e.verb).toLowerCase()} {u ? <Link data-action="dashboards.work-views.activity-view.link" href={u} className="hover:underline">{what}</Link> : what}<span className="block text-xs text-ink-3">{ago(e.created_at)}</span></p></li> })}</ul>
 }
 export function GoalView({ goal, krs, live }: { goal: Row; krs: Row[]; live?: (k: Row) => number | null | undefined }) {
   const fmt = useFormat(), show = (k: Row, v: unknown) => (k.kind === 'boolean' ? (Number(v) ? 'Done' : 'Not yet') : fmt(Number(v), k.kind === 'currency' ? 'money' : k.kind === 'percent' ? 'percent' : 'number')); const w = krs.reduce((s, k) => s + Number(k.weight ?? 1), 0), p = w ? krs.reduce((s, k) => s + krProgress(k, live?.(k)) * Number(k.weight ?? 1), 0) / w : null

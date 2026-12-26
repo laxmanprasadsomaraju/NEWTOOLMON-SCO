@@ -118,13 +118,24 @@ async fn effective(ctx: Ctx, Path(user): Path<Uuid>) -> Result<Json<Value>> {
     if ctx.user != user { ctx.who.admin()?; }
     let mut tx = ctx.tx().await?; Ok(Json(explain(&mut tx, user).await?))
 }
+/// How much there is of each kind through somebody's eyes, and the first few by name.
+pub async fn sees(tx: &mut Tx, them: crate::ctx::Who, keys: &[&str]) -> Result<serde_json::Map<String, Value>> {
+    let me = super::become_who(tx, them).await?; let mut sees = serde_json::Map::new();
+    for key in keys {
+        let r = if *key == "boards" { json!({"total": sqlx::query_scalar::<_, i64>("select count(*) from boards where deleted_at is null and archived_at is null and board_access(id) <> 'none'").fetch_one(&mut *tx.c).await?, "data": sqlx::query_scalar::<_, Value>("select jsonb_build_object('id', id, 'name', name) from boards where deleted_at is null and archived_at is null and board_access(id) <> 'none' and visibility = 'main' order by updated_at desc limit 8").fetch_all(&mut *tx.c).await?}) }
+            else { let q = crate::crud::ListQ { limit: Some(8), ..Default::default() }; match crate::crud::list(tx, crate::crud::resource(key)?, &q).await { Ok(v) => v, Err(Error::Forbidden(_) | Error::Agent { .. }) => json!({"total": 0, "data": []}), Err(e) => return Err(e) } };
+        let names: Vec<Value> = r["data"].as_array().into_iter().flatten().map(|x| json!({"id": x["id"], "name": (["name", "title", "number", "first_name"].iter().find_map(|k| x.get(*k).filter(|v| !v.is_null())).cloned().unwrap_or_default())})).collect();
+        sees.insert((*key).into(), json!({"total": r["total"], "first": names}));
+    }
+    super::become_who(tx, me).await?; Ok(sees)
+}
 async fn explain(tx: &mut Tx, user: Uuid) -> Result<Value> {
     let them = super::member(tx, user).await?.ok_or_else(|| not_found("Member"))?;
     let own: Vec<String> = sqlx::query_scalar("select unnest(grants) from memberships where org_id = cur_org() and user_id = $1").bind(user).fetch_all(&mut *tx.c).await?;
     type Held = (Uuid, String, String, Vec<String>, Option<String>, Option<String>, bool);
     let held: Vec<Held> = sqlx::query_as("select b.id, b.name, b.color, b.grants, b.reach, string_agg(t.name, ', ' order by t.name), bool_or(h.user_id is not null) from access_bundles b join bundle_holders h on h.bundle_id = b.id left join teams t on t.id = h.team_id and t.deleted_at is null
         where b.deleted_at is null and (h.user_id = $1 or t.id is not null and exists (select 1 from team_members tm where tm.team_id = t.id and tm.user_id = $1)) group by b.id order by lower(b.name)").bind(user).fetch_all(&mut *tx.c).await?;
-    let word = |a: Access| match a { Access::None => "none", Access::Read => "read", Access::Write => "write" };
+    let word = Access::word;
     let modules: Vec<Value> = Module::ALL.iter().map(|m| {
         let (all, role) = (caps::access(&them.role, &them.grants, *m), caps::access(&them.role, &[], *m));
         let mut from = vec![]; if all > Access::None { if role == all { from.push("Role".to_string()); }
@@ -133,14 +144,6 @@ async fn explain(tx: &mut Tx, user: Uuid) -> Result<Value> {
     }).collect();
     let bundles: Vec<Value> = held.iter().map(|h| json!({"id": h.0, "name": h.1, "color": h.2, "reach": h.4, "through_team": h.5, "direct": h.6})).collect();
     let (role, reach, limited) = (them.role.clone(), them.reach.clone(), them.limited());
-    let me = super::become_who(tx, them).await?;
-    let mut sees = serde_json::Map::new();
-    for key in ["companies", "projects", "deals", "documents", "boards"] {
-        let r = if key == "boards" { json!({"total": sqlx::query_scalar::<_, i64>("select count(*) from boards where deleted_at is null and archived_at is null and board_access(id) <> 'none'").fetch_one(&mut *tx.c).await?, "data": []}) }
-            else { let q = crate::crud::ListQ { limit: Some(8), ..Default::default() }; match crate::crud::list(tx, crate::crud::resource(key)?, &q).await { Ok(v) => v, Err(Error::Forbidden(_)) => json!({"total": 0, "data": []}), Err(e) => return Err(e) } };
-        let names: Vec<Value> = r["data"].as_array().into_iter().flatten().map(|x| json!({"id": x["id"], "name": x.get("name").or(x.get("number")).cloned().unwrap_or_default()})).collect();
-        sees.insert(key.into(), json!({"total": r["total"], "first": names}));
-    }
-    super::become_who(tx, me).await?;
+    let sees = sees(tx, them, &["companies", "projects", "deals", "documents", "boards"]).await?;
     Ok(json!({"user_id": user, "role": role, "modules": modules, "bundles": bundles, "reach": if limited { reach.kind.as_str() } else { "all" }, "sees": sees}))
 }

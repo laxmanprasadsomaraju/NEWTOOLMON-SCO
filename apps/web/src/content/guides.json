@@ -1026,6 +1026,32 @@
   ],
   "cases": []
  },
+ "/settings/agents": {
+  "title": "Agents",
+  "what": "Helpers with a key of their own: assistants, scripts and automations that work for you within limits you set, and that you can stop at any time.",
+  "steps": [
+   {
+    "text": "Pick a ready-made job. Each says what it may see, change and delete.",
+    "at": "agents.list.new"
+   },
+   {
+    "text": "Connect it: make its key, paste the settings into your assistant, and see its first call arrive."
+   },
+   {
+    "text": "What is hard to take back waits for your yes, in your inbox under Approvals.",
+    "at": "nav.inbox"
+   },
+   {
+    "text": "Open an agent to see what it did and what it can see, or to change its limits."
+   },
+   {
+    "text": "Switch it off here. Everything it set up stops with it."
+   }
+  ],
+  "cases": [
+   "connect-agents"
+  ]
+ },
  "/settings/try-api": {
   "title": "Try the API",
   "what": "Every call other programs can make here, in your language and with your own records in it.",

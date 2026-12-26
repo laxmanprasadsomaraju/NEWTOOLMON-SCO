@@ -1,5 +1,6 @@
 'use client'
 /** Conversation on any object: updates, replies, reactions, assignment. */
+import { byWhom } from '@/lib/agents'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { BellOff, BellRing, Check, CircleCheckBig, CornerDownRight, MoreHorizontal, Pencil, Pin, PinOff, SmilePlus, Trash2, UserPlus } from 'lucide-react'
 import { useState } from 'react'
@@ -11,7 +12,7 @@ import { ago, cn, date } from '@/lib/format'
 import { mentionsIn, RichEditor, RichText, type JSONDoc } from '@/components/editor'
 import { Avatar, Button, Confirm, Empty, ErrorState, IconButton, Menu, OptionList, Popover, Skeleton, Tip, UserAvatar } from '@/components/ui'
 
-export type Update = { id: string; parent_id: string | null; body: JSONDoc; body_text: string; assigned_to: string | null; resolved_at: string | null; pinned: boolean; edited_at: string | null; created_by: string | null; author_name?: string; created_at: string; reactions: { emoji: string; user_ids: string[] }[] }
+export type Update = { id: string; parent_id: string | null; body: JSONDoc; body_text: string; assigned_to: string | null; resolved_at: string | null; pinned: boolean; edited_at: string | null; created_by: string | null; author_name?: string; agent_name?: string | null; created_at: string; reactions: { emoji: string; user_ids: string[] }[] }
 type Draft = { body: JSONDoc; body_text: string; mentions: string[]; parent_id?: string; assigned_to?: string | null }
 const EMOJI = ['👍', '❤️', '🎉', '👀', '✅', '😄', '🙏', '🚀']
 export async function uploadTo(object_type: string, object_id: string, file: File, column_key?: string): Promise<{ id: string; name: string; url: string } | null> {
@@ -22,7 +23,7 @@ export async function uploadTo(object_type: string, object_id: string, file: Fil
 /** The whole conversation as a file for a spreadsheet, oldest first, replies under what they answer. */
 export async function exportUpdates(objectId: string, name: string) {
   try { const l = (await api.get<{ data: Update[] }>(`/updates${qs({ object_type: 'item', object_id: objectId })}`)).data, when = (a: Update, b: Update) => a.created_at.localeCompare(b.created_at), top = l.filter((u) => !u.parent_id).sort(when)
-    download(`${fileName(name)}-updates.csv`, toCsv(['When', 'Who', 'Reply', 'Text'].map((k) => ({ key: k, label: k })), top.flatMap((u) => [u, ...l.filter((r) => r.parent_id === u.id).sort(when)]).map((u) => ({ When: u.created_at, Who: u.author_name ?? '', Reply: u.parent_id ? 'yes' : '', Text: u.body_text }))), 'text/csv') } catch (e) { toast.error((e as Error).message) }
+    download(`${fileName(name)}-updates.csv`, toCsv(['When', 'Who', 'Reply', 'Text'].map((k) => ({ key: k, label: k })), top.flatMap((u) => [u, ...l.filter((r) => r.parent_id === u.id).sort(when)]).map((u) => ({ When: u.created_at, Who: byWhom(u.agent_name, u.author_name, ''), Reply: u.parent_id ? 'yes' : '', Text: u.body_text }))), 'text/csv') } catch (e) { toast.error((e as Error).message) }
 }
 export function UpdatesThread({ objectType, objectId, readOnly }: { objectType: string; objectId: string; readOnly?: boolean }) {
   const qc = useQueryClient(), key = ['updates', objectType, objectId], me = useMe().data?.user.id, [followed, setFollowed] = useState<boolean | null>(null)
@@ -58,7 +59,7 @@ function Post({ u, replies = [], me, readOnly, upload, change, reply }: PostProp
   const assign = (id: string | null) => change(u.id, { assigned_to: id }, () => api.patch(`/updates/${u.id}`, { assigned_to: id }))
   if (top && u.resolved_at && shut) return <button data-action="updates.resolved" onClick={() => setShut(false)} className="flex items-center gap-2 rounded-lg border border-line px-3 py-2 text-left text-sm text-ink-2 hover:bg-hover"><Check className="size-4 shrink-0 text-ok" /><span className="shrink-0 font-medium">Resolved</span><span className="truncate text-ink-3">{name}: {u.body_text}</span></button>
   return <article className={cn(top && 'card p-3', top && u.pinned && 'border-accent')}>
-    <header className="flex items-center gap-2"><Avatar name={name} src={author?.avatar_url} color={author?.color} size={top ? 28 : 22} /><span className="truncate text-sm font-semibold">{name}</span><Tip label={date(u.created_at, 'd MMM yyyy HH:mm')}><time dateTime={u.created_at} className="shrink-0 text-xs text-ink-3">{ago(u.created_at)}{u.edited_at && ', edited'}</time></Tip>{u.pinned && <Pin className="size-3.5 text-accent" aria-label="Pinned" />}
+    <header className="flex items-center gap-2"><Avatar name={name} src={author?.avatar_url} color={author?.color} size={top ? 28 : 22} /><span className="truncate text-sm font-semibold">{byWhom(u.agent_name, name)}</span><Tip label={date(u.created_at, 'd MMM yyyy HH:mm')}><time dateTime={u.created_at} className="shrink-0 text-xs text-ink-3">{ago(u.created_at)}{u.edited_at && ', edited'}</time></Tip>{u.pinned && <Pin className="size-3.5 text-accent" aria-label="Pinned" />}
       {!readOnly && <div className="ml-auto flex items-center">{top && <IconButton data-action="updates.reopen" label={u.resolved_at ? 'Reopen' : 'Resolve'} icon={CircleCheckBig} className={u.resolved_at ? 'text-ok' : ''} onClick={() => { setShut(true); change(u.id, { resolved_at: u.resolved_at ? null : new Date().toISOString() }, () => api.post(`/updates/${u.id}/resolve`)) }} />}
         <Menu align="end" trigger={<Button data-action="updates.more" size="icon" variant="ghost" aria-label="More" icon={MoreHorizontal} />} items={[top && { act: 'updates.unpin', label: u.pinned ? 'Unpin' : 'Pin to top', icon: u.pinned ? PinOff : Pin, onSelect: () => change(u.id, { pinned: !u.pinned }, () => api.post(`/updates/${u.id}/pin`)) }, top && { act: 'updates.assign-to', label: 'Assign to', icon: UserPlus, items: [...(u.assigned_to ? [{ act: 'updates.nobody', label: 'Nobody', onSelect: () => assign(null) }, 'separator' as const] : []), ...(members ?? []).filter((m) => m.active).map((m) => ({ act: 'updates.option', label: m.name, checked: m.user_id === u.assigned_to, onSelect: () => assign(m.user_id) }))] }, mine && { act: 'updates.edit', label: 'Edit', icon: Pencil, onSelect: () => setEdit(true) }, { act: 'updates.copy-text', label: 'Copy text', onSelect: () => void navigator.clipboard.writeText(u.body_text) }, mine && 'separator', mine && { act: 'updates.delete', label: 'Delete', icon: Trash2, danger: true, onSelect: () => setAsk(true) }]} /></div>}</header>
     <div className={top ? 'mt-2' : 'mt-1 pl-7.5'}>

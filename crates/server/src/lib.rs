@@ -1,3 +1,4 @@
+pub mod agents;
 pub mod agreements;
 pub mod auth;
 pub mod automation;
@@ -50,7 +51,7 @@ pub async fn connect(cfg: config::Config) -> Result<App> {
     let (live, _) = tokio::sync::broadcast::channel(4096);
     let _ = security::log::KEY.set(security::log::key(&key));
     let http = reqwest::Client::builder().timeout(std::time::Duration::from_secs(30)).redirect(reqwest::redirect::Policy::none()).user_agent("Keystead").build()?;
-    let app = App { limits: Default::default(), pool, cfg: Arc::new(cfg), http, live, key, dns: Arc::new(security::domains::Dns) };
+    let app = App { api: Default::default(), limits: Default::default(), pool, cfg: Arc::new(cfg), http, live, key, dns: Arc::new(security::domains::Dns) };
     sealed::migrate(&app).await?;
     Ok(app)
 }
@@ -72,6 +73,7 @@ pub fn spawn_workers(app: &App) {
     automation::spawn(app);
     privacy::spawn(app);
     agreements::spawn(app);
+    agents::spawn(app);
     duplicates::scan::spawn(app);
     security::spawn(app);
     tokio::spawn(business::jobs::run(app.clone())); bulk::spawn(app);
@@ -83,6 +85,7 @@ pub fn router(app: App) -> Router {
         .route("/schema", get(crud::schema_h))
         .merge(ops::routes())
         .merge(auth::routes())
+        .merge(agents::routes())
         .merge(agreements::routes())
         .merge(boards::routes())
         .merge(platform::routes())
@@ -98,9 +101,13 @@ pub fn router(app: App) -> Router {
         .merge(security::routes());
     let api = api.layer(axum::middleware::map_response(plain_refusal));
     // Last: MCP tools call back into every route merged above.
-    let api = mcp::attach(app.clone(), api.with_state(app.clone())).layer(axum::middleware::from_fn(security::origin));
+    let gate = axum::middleware::from_fn_with_state(app.clone(), agents::gate); let all = app.clone();
+    let inner = api.with_state(app.clone()).layer(gate.clone());
+    // Calls made on somebody's behalf from inside go through the same gate.
+    let _ = app.api.set(inner.clone().layer(DefaultBodyLimit::max(50 * 1024 * 1024)).layer(axum::middleware::from_fn(security::origin)));
+    let api = mcp::attach(app, inner, gate).layer(axum::middleware::from_fn(security::origin));
     // Around the router rather than on it: a body with many rows is led to another route than the one it was sent to.
-    let api = tower::ServiceBuilder::new().layer(axum::middleware::from_fn_with_state(app, wire::layer)).service(api);
+    let api = tower::ServiceBuilder::new().layer(axum::middleware::from_fn_with_state(all, wire::layer)).service(api);
     Router::new().nest_service("/api/v1", api)
         .layer(DefaultBodyLimit::max(10 * 1024 * 1024))
         .layer(SetResponseHeaderLayer::if_not_present(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff")))

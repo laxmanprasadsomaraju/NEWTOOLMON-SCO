@@ -3,9 +3,10 @@
 //! A job is made, its file sent in as many pieces as the line needs, and run. It writes a few thousand rows per
 //! transaction and notes how far it got, so it survives restarts; rows that can't be taken are kept with the reason.
 pub mod dump; pub mod load; pub mod read;
-use crate::{ctx::{App, Ctx, Tx, Who}, crud, error::{Error, Result, bad, field, not_found}, platform, wire};
+use crate::{ctx::{App, Ctx, Tx, Who}, crud, error::{Error, Result, bad, field, not_found}, wire};
 use axum::{Json, Router, body::Body, extract::{Path, Query, RawQuery}, http::{HeaderMap, StatusCode, header}, response::{IntoResponse, Response}, routing::{get, post, put}};
 use futures::StreamExt;
+use crate::agents::later;
 use keystead_core::registry::{Kind, REGISTRY};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -31,6 +32,9 @@ impl Job {
     /// Dates and authors from the file. Only admins may write in a colleague's name.
     pub fn history(&self, who: &Who) -> bool { self.options["history"] != false && who.admin().is_ok() }
 }
+
+/// The name its agent's mark goes by.
+const KIND: &str = "bulk_job";
 
 /// How far down a chain of references a table stands: whatever it points to is written before it.
 pub fn order(name: &str) -> usize {
@@ -68,18 +72,20 @@ async fn create(ctx: &Ctx, n: New) -> Result<Job> {
     let open: i64 = sqlx::query_scalar("select count(*) from bulk_jobs where status = 'open' and created_by = cur_user()").fetch_one(&mut *tx.c).await?; if open >= 50 { return Err(Error::Conflict("50 of your jobs are waiting for their file. Cancel some first.".into())); }
     let seed = rand::random::<i64>();
     let j: Job = sqlx::query_as(&format!("insert into bulk_jobs (target, board_id, name, format, operation, options, seed) values ($1,$2,left($3, 200),$4,$5,$6,$7) returning {JOB}")).bind(&target).bind(n.board_id).bind(n.name).bind(format).bind(operation).bind(Value::Object(rest)).bind(seed).fetch_one(&mut *tx.c).await?;
-    tx.commit().await?; Ok(j)
+    later::mark(&mut tx, KIND, j.id).await?; tx.commit().await?; Ok(j)
 }
 /// Jobs are for whoever started them, and admins.
 async fn load(tx: &mut Tx, id: Uuid, lock: bool) -> Result<Job> {
     let j: Job = sqlx::query_as(&format!("select {JOB} from bulk_jobs where id = $1 and deleted_at is null{}", if lock { " for update" } else { "" })).bind(id).fetch_optional(&mut *tx.c).await?.ok_or_else(|| not_found("job"))?;
-    if j.created_by != tx.who.user && tx.who.admin().is_err() { return Err(not_found("job")); } Ok(j)
+    if j.created_by != tx.who.user && tx.who.admin().is_err() { return Err(not_found("job")); }
+    // Files and rejected rows can hold what an agent may not see, so it is shown its own jobs only.
+    if let Some(g) = tx.who.agent.clone() && later::of(tx, KIND, id).await?.map(|m| m.0) != Some(g.id) { return Err(not_found("job")); } Ok(j)
 }
 async fn view(tx: &mut Tx, id: Option<Uuid>) -> Result<Vec<Value>> {
     let all = tx.who.admin().is_ok();
     Ok(sqlx::query_scalar("select jsonb_build_object('id', id, 'target', target, 'board_id', board_id, 'name', name, 'format', nullif(format, ''), 'operation', operation, 'options', options - 'undone_to' - 'kept' - 'head', 'status', status, 'bytes', bytes, 'progress', case when status in ('done', 'undone') then 1 when bytes = 0 then 0 else round(least(read::numeric / bytes, 0.99), 3) end,
         'rows', seen, 'created', created, 'updated', updated, 'unchanged', unchanged, 'rejected', rejected, 'rows_per_second', case when seconds > 0 then round((seen / seconds)::numeric) end, 'message', message, 'created_by', created_by, 'created_at', created_at, 'started_at', started_at, 'finished_at', finished_at)
-        from bulk_jobs where deleted_at is null and ($1::uuid is null or id = $1) and ($2 or created_by = cur_user()) order by created_at desc, id limit 200").bind(id).bind(all).fetch_all(&mut *tx.c).await?)
+        from bulk_jobs where deleted_at is null and ($1::uuid is null or id = $1) and ($2 or created_by = cur_user()) and (cur_agent() is null or exists (select 1 from agent_marks m where m.kind = 'bulk_job' and m.object_id = bulk_jobs.id and m.agent_id = cur_agent())) order by created_at desc, id limit 200").bind(id).bind(all).fetch_all(&mut *tx.c).await?)
 }
 async fn one(ctx: &Ctx, id: Uuid) -> Result<Value> { let mut tx = ctx.tx().await?; view(&mut tx, Some(id)).await?.pop().ok_or_else(|| not_found("job")) }
 async fn list_h(ctx: Ctx) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; let data = view(&mut tx, None).await?; Ok(Json(json!({"total": data.len(), "data": data}))) }
@@ -100,7 +106,9 @@ async fn room(ctx: &Ctx, id: Uuid) -> Result<()> {
 const ROOM_EVERY: u64 = 64 << 20;
 /// Adds to the file from `offset`, which must be where it ends. After a broken line, the job's `bytes` says where to go on.
 async fn store(ctx: &Ctx, id: Uuid, offset: u64, body: Body) -> Result<()> {
-    { let mut tx = ctx.tx().await?; if load(&mut tx, id, false).await?.status != "open" { return Err(Error::Conflict("This job has its file already. Make a new job for another one.".into())); } }
+    { let mut tx = ctx.tx().await?; if load(&mut tx, id, false).await?.status != "open" { return Err(Error::Conflict("This job has its file already. Make a new job for another one.".into())); }
+        // Whoever is asked says yes to this file, not to what might be added to it since.
+        if ctx.who.agent.is_some() && sqlx::query_scalar::<_, bool>("select exists (select 1 from agent_requests where status in ('pending', 'approved', 'running') and path like '%/bulk/jobs/' || $1::text || '/run%')").bind(id.to_string()).fetch_one(&mut *tx.c).await? { return Err(Error::Conflict("Somebody has been asked about this file. Wait for the answer, or take the request back to change it.".into())); } }
     let to = path(&ctx.app, id); let io = |e: std::io::Error| if e.kind() == std::io::ErrorKind::StorageFull { Error::Conflict("The server's disk is full".into()) } else { Error::Internal(e.into()) };
     if let Some(d) = to.parent() { tokio::fs::create_dir_all(d).await.map_err(io)?; }
     let f = std::fs::OpenOptions::new().create(true).append(true).open(&to).map_err(io)?; if f.try_lock().is_err() { return Err(Error::Conflict("This file is still being received on another connection".into())); }
@@ -131,7 +139,7 @@ async fn start(ctx: &Ctx, id: Uuid) -> Result<Value> {
     let Some(first) = rx.recv().await.transpose()?.filter(|b| !b.is_empty()) else { return bad("There are no rows in this file") }; drop(rx);
     let (target, _) = target_of(&j, &first[0].part)?; let cols = load::headings(&mut tx, &j, &target, &first[0]).await?;
     sqlx::query("update bulk_jobs set status = 'queued', format = $2, message = null, finished_at = null, options = options || jsonb_build_object('head', $3::text[]) where id = $1").bind(id).bind(&j.format).bind(head.get().cloned().unwrap_or_default()).execute(&mut *tx.c).await?;
-    tx.commit().await?; Ok(cols.into())
+    later::mark(&mut tx, KIND, id).await?; tx.commit().await?; Ok(cols.into())
 }
 /// Everything in one request, for files a line can carry in one go: the options in the address, the file as the body.
 async fn import_h(ctx: Ctx, RawQuery(q): RawQuery, h: HeaderMap, body: Body) -> Result<(StatusCode, Json<Value>)> {
@@ -160,7 +168,7 @@ async fn cancel_h(ctx: Ctx, Path(id): Path<Uuid>) -> Result<Json<Value>> {
 async fn undo_h(ctx: Ctx, Path(id): Path<Uuid>) -> Result<(StatusCode, Json<Value>)> {
     let mut tx = ctx.tx().await?; let j = load(&mut tx, id, true).await?; load::may(&ctx.who, &j.target)?;
     if !matches!(j.status.as_str(), "done" | "failed" | "cancelled") { return Err(Error::Conflict(if j.status.starts_with("undo") { "This job was undone already" } else { "Wait for the job to end, or cancel it" }.into())); }
-    sqlx::query("update bulk_jobs set status = 'undoing', message = null where id = $1").bind(id).execute(&mut *tx.c).await?; tx.commit().await?; Ok((StatusCode::ACCEPTED, Json(one(&ctx, id).await?)))
+    sqlx::query("update bulk_jobs set status = 'undoing', message = null where id = $1").bind(id).execute(&mut *tx.c).await?; later::mark(&mut tx, KIND, id).await?; tx.commit().await?; Ok((StatusCode::ACCEPTED, Json(one(&ctx, id).await?)))
 }
 #[derive(Deserialize)] struct RejQ { #[serde(default)] after: i64, limit: Option<i64> }
 /// As JSON: each row, its number, and what was wrong. As a table: the rows as they came with the reason beside them, to correct and send again.
@@ -199,10 +207,10 @@ pub async fn work(app: &App) -> Result<bool> {
     tx.commit().await?; let Some(status) = status else { return Ok(true) };
     let mut tx = Tx::begin(&app.pool, Who::system(org, "import")).await?;
     let job: Job = sqlx::query_as(&format!("select {JOB} from bulk_jobs where id = $1")).bind(id).fetch_one(&mut *tx.c).await?;
-    let who = match job.created_by { Some(u) => platform::member(&mut tx, u).await?, None => None }; drop(tx);
+    let who = later::behind(&mut tx, job.created_by, KIND, id).await; drop(tx);
     let res = match who {
-        None => bad("Whoever started this is no longer here"),
-        Some(w) => { let who = Who { source: "import", ..w }; let (a, j, undo) = (app.clone(), job.clone(), status == "undoing"); tokio::spawn(async move { if undo { while !load::undo(&a, &who, &j).await? {} Ok(()) } else { load::run(&a, who, &j).await } }).await.unwrap_or_else(|e| Err(Error::Internal(anyhow::anyhow!("bulk job: {e}")))) }
+        Err(e) => Err(e), Ok(None) => bad("Whoever started this is no longer here"),
+        Ok(Some(w)) => { let who = Who { source: "import", ..w }; let (a, j, undo) = (app.clone(), job.clone(), status == "undoing"); tokio::spawn(async move { if undo { while !load::undo(&a, &who, &j).await? {} Ok(()) } else { load::run(&a, who, &j).await } }).await.unwrap_or_else(|e| Err(Error::Internal(anyhow::anyhow!("bulk job: {e}")))) }
     };
     if let Err(e) = res {
         let (st, _, m, _) = e.parts(); if st.is_server_error() { tracing::error!(error = ?e, %id, "bulk job failed"); }

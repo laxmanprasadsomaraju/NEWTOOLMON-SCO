@@ -62,7 +62,8 @@ pub async fn run(app: &App, who: Who, job: &Job) -> Result<()> {
     }
     finish(app, who, job, touched).await
 }
-async fn begin(app: &App, who: &Who) -> Result<Tx> { let mut tx = Tx::begin(&app.pool, who.clone()).await?; sqlx::query("select set_config('app.quiet', 'on', true)").execute(&mut *tx.c).await?; Ok(tx) }
+/// Each step asks again who it is working for: rights taken away, or an agent switched off, stop a load that is on its way.
+async fn begin(app: &App, who: &Who) -> Result<Tx> { let who = crate::agents::later::again(app, who).await?; let mut tx = Tx::begin(&app.pool, who).await?; sqlx::query("select set_config('app.quiet', 'on', true)").execute(&mut *tx.c).await?; Ok(tx) }
 
 async fn save(tx: &mut Tx, job: &Job, t: &Tally, seen: i64, read: i64, secs: f64) -> Result<()> {
     if !t.rejects.is_empty() {
@@ -77,7 +78,7 @@ async fn save(tx: &mut Tx, job: &Job, t: &Tally, seen: i64, read: i64, secs: f64
     Ok(())
 }
 async fn finish(app: &App, who: Who, job: &Job, touched: HashSet<String>) -> Result<()> {
-    let mut tx = Tx::begin(&app.pool, who).await?;
+    let mut tx = Tx::begin(&app.pool, crate::agents::later::again(app, &who).await?).await?;
     let done: Option<(i32, i32, i32)> = sqlx::query_as("update bulk_jobs set status = 'done', finished_at = now(), read = bytes where id = $1 and status = 'running' returning created, updated, rejected").bind(job.id).fetch_optional(&mut *tx.c).await?;
     let Some((created, updated, rejected)) = done else { return Ok(()) };
     let r = crud::resource(&job.target).ok(); let title = job.name.clone().unwrap_or_else(|| r.map_or(job.target.as_str(), |r| r.label).to_string());
@@ -211,7 +212,7 @@ async fn alone<R>(tx: &mut Tx, f: impl AsyncFnOnce(&mut Tx) -> Result<R>) -> Res
 fn history_event(id: Uuid, title: &str, at: Option<DateTime<Utc>>, by: Option<Uuid>) -> Said { (id, title.chars().take(500).collect(), at, by) }
 /// Every record gets its first line of history, dated when it was made. Marked as dealt with: rules and webhooks are for what happens now.
 async fn announce(tx: &mut Tx, job: Option<Uuid>, kind: &str, board: Option<Uuid>, l: Vec<Said>) -> Result<()> {
-    if l.is_empty() { return Ok(()); }
+    if l.is_empty() { return Ok(()); } tx.changes += l.len() as i32;
     sqlx::query("insert into events (verb, object_type, object_id, board_id, title, data, source, actor_id, created_at, processed_at) select 'created', $1, i, $2, t, $3, 'import', coalesce(b, cur_user()), coalesce(a, now()), now() from unnest($4::uuid[], $5::text[], $6::timestamptz[], $7::uuid[]) x(i, t, a, b)")
         .bind(kind).bind(board).bind(json!({"bulk_job_id": job})).bind(l.iter().map(|x| x.0).collect::<Vec<_>>()).bind(l.iter().map(|x| x.1.replace('\0', "")).collect::<Vec<_>>()).bind(l.iter().map(|x| x.2).collect::<Vec<_>>()).bind(l.iter().map(|x| x.3).collect::<Vec<_>>()).execute(&mut *tx.c).await?; Ok(())
 }
@@ -368,14 +369,14 @@ pub async fn undo(app: &App, who: &Who, job: &Job) -> Result<bool> {
     let targets: Vec<&'static Resource> = match job.board_id { Some(_) => vec![], None if job.target == "all" => { let mut l: Vec<_> = keystead_core::registry::REGISTRY.iter().filter(|r| r.key != "import_jobs" && r.key != "bulk_jobs").collect(); l.sort_by_key(|r| std::cmp::Reverse(super::order(r.key))); l } None => vec![crud::resource(&job.target)?] };
     let (from, to) = (id_of(job.seed, 0), id_of(job.seed, i64::MAX));
     if let Some(b) = job.board_id {
-        let gone: Vec<Uuid> = sqlx::query_scalar("update items set deleted_at = now() where id in (select id from items where id between $1 and $2 and board_id = $3 and deleted_at is null limit 5000) returning id").bind(from).bind(to).bind(b).fetch_all(&mut *tx.c).await?; left += gone.len();
+        let gone: Vec<Uuid> = sqlx::query_scalar("update items set deleted_at = now() where id in (select id from items where id between $1 and $2 and board_id = $3 and deleted_at is null limit 5000) returning id").bind(from).bind(to).bind(b).fetch_all(&mut *tx.c).await?; left += gone.len(); tx.changes += gone.len() as i32;
     }
     for r in targets {
         if left > 0 { break; }
         if SHORT.contains(&r.key) {
             // Invoiced time stays: a document stands on it.
             let but = if r.key == "time_entries" { " and status not in ('invoiced', 'approved')" } else { "" };
-            left += sqlx::query(&format!("update {0} set deleted_at = now() where id in (select id from {0} where id between $1 and $2 and deleted_at is null{but} limit 5000)", r.key)).bind(from).bind(to).execute(&mut *tx.c).await?.rows_affected() as usize;
+            left += sqlx::query(&format!("update {0} set deleted_at = now() where id in (select id from {0} where id between $1 and $2 and deleted_at is null{but} limit 5000)", r.key)).bind(from).bind(to).execute(&mut *tx.c).await?.rows_affected() as usize; tx.changes += left as i32;
         } else {
             let after: Uuid = job.options["undone_to"].as_str().and_then(|s| s.parse().ok()).unwrap_or(from);
             let ids: Vec<Uuid> = sqlx::query_scalar(&format!("select id from {} where id > $1 and id <= $2 and deleted_at is null order by id limit 200", r.key)).bind(after).bind(to).fetch_all(&mut *tx.c).await?;

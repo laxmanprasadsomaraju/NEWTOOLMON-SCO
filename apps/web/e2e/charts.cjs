@@ -18,7 +18,7 @@ const run = async () => {
   }
   for (const s of steps) {
     let p
-    try { p = await page(s.who); p.bad.length = 0; await s.fn(p, page); if (p.bad.length) throw new Error(p.bad.join(' | ')); console.log('ok  ', s.name) } catch (e) { failed++; console.log('FAIL', s.name, '\n     ', e.message.split('\n').slice(0, 6).join('\n      ').slice(0, 900)) }
+    try { p = await page(s.who); p.bad.length = 0; await s.fn(p, page); if (p.bad.length) throw new Error(p.bad.join(' | ')); console.log('ok  ', s.name) } catch (e) { failed++; console.log('FAIL', s.name, '\n     ', e.message.split('\n').slice(0, 6).join('\n      ').slice(0, 900)); if (p) console.log('      then:', await p.evaluate(() => { const f = document.activeElement, b = document.querySelector('[data-action="export.open"]'); return JSON.stringify({ at: location.pathname, focus: f?.dataset?.action ?? f?.tagName, menus: document.querySelectorAll('[role=menu]').length, dialogs: document.querySelectorAll('[role=dialog]').length, exportButton: b && `${b.dataset.state}${b.disabled ? ', disabled' : ''}`, says: [...document.querySelectorAll('[role=alert], [data-sonner-toast], [role=status]')].map((x) => x.textContent?.trim()).filter(Boolean).slice(0, 4) }) }).catch(() => 'no page')) }
     if (shots && p) await p.screenshot({ path: `${shots}/${s.name.replace(/\W+/g, '-')}.png` })
   }
   await b.close(); process.exit(failed ? 1 : 0)

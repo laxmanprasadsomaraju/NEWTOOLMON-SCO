@@ -121,7 +121,7 @@ pub async fn replace(tx: &mut Tx, doc: Uuid, rows: Vec<Value>) -> Result<()> {
     for (i, row) in rows.into_iter().enumerate() {
         let Value::Object(mut b) = row else { return bad("Each line must be an object") };
         let old = b.get("id").and_then(id).and_then(|x| have.iter().find(|h| id(&h["id"]) == Some(x)));
-        for k in ["amount", "tax_amount", "source_line_id", "billing_part_id"] { b.remove(k); }
+        for k in ["amount", "tax_amount", "source_line_id", "billing_part_id", "project_id", "grid_key"] { b.remove(k); }
         b.insert("document_id".into(), json!(doc)); b.insert("position".into(), json!(i + 1));
         if old.is_none() { b.retain(|_, v| !v.is_null()); }
         let named = |e: Error| match e { Error::Field { field, message } => Error::Field { field: format!("lines.{i}.{field}"), message }, e => e };

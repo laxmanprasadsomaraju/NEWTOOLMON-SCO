@@ -7,6 +7,7 @@ use uuid::Uuid;
 pub struct Ev<'a> { pub verb: &'a str, pub object_type: &'a str, pub object_id: Uuid, pub board_id: Option<Uuid>, pub title: Option<&'a str>, pub data: Value }
 
 pub async fn emit(tx: &mut Tx, e: Ev<'_>) -> Result<i64> {
+    crate::agents::check_event(tx, e.verb, e.object_type)?;
     Ok(sqlx::query_scalar("insert into events (verb, object_type, object_id, board_id, title, data, source, depth) values ($1,$2,$3,$4,$5,$6,$7,$8) returning id")
         .bind(e.verb).bind(e.object_type).bind(e.object_id).bind(e.board_id).bind(e.title).bind(e.data).bind(tx.who.source).bind(tx.who.depth)
         .fetch_one(&mut *tx.c).await?)

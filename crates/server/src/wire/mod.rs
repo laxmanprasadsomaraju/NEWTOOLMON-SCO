@@ -32,7 +32,7 @@ pub fn reading_of(order: Option<&str>, decimal: Option<&str>) -> Result<Reading>
 }
 
 pub async fn layer(State(app): State<App>, req: Request, next: Next) -> Response {
-    let token = req.headers().get(header::AUTHORIZATION).and_then(|h| h.to_str().ok()).and_then(|h| h.strip_prefix("Bearer ks_pat_")).map(crate::ctx::hash_token);
+    let token = req.headers().get(header::AUTHORIZATION).and_then(|h| h.to_str().ok()).and_then(|h| h.strip_prefix("Bearer ")).filter(|t| t.starts_with("ks_pat_") || t.starts_with("ks_agt_")).map(crate::ctx::hash_token);
     let Some(token) = token else { return serve(app, req, next).await.unwrap_or_else(IntoResponse::into_response) };
     let (left, reset) = app.limits.hit("api", &token, PER_MINUTE, 60);
     let mut res = match left { Some(_) => serve(app, req, next).await.unwrap_or_else(IntoResponse::into_response), None => Error::TooMany(reset).into_response() };
@@ -54,16 +54,19 @@ async fn serve(app: App, req: Request, next: Next) -> Result<Response> {
     let format = match format { Some(f) if !own => f, _ => Format::Json };
     let mut hints = Hints { reading: reading_of(param(&query, "date_order").as_deref(), param(&query, "decimal").as_deref())?, flat: false, format };
     let (mut parts, body) = req.into_parts();
+    // Everything about an agent is settled at its own gate, further in: what it asks for in a file, and a request it repeats.
+    let agent = parts.headers.get(header::AUTHORIZATION).and_then(|h| h.to_str().ok()).is_some_and(|h| h.starts_with("Bearer ks_agt_"));
     // A list as a file is an export, whichever way it is asked for.
-    if format != Format::Json && !path.starts_with("/public/") && let Ok(ctx) = Ctx::from_request_parts(&mut parts, &app).await { ctx.may("exports")?; }
+    if !agent && format != Format::Json && !path.starts_with("/public/") && let Ok(ctx) = Ctx::from_request_parts(&mut parts, &app).await { ctx.may("exports")?; }
     let req = Request::from_parts(parts, body);
     let key = req.headers().get("idempotency-key").map(|k| k.to_str().unwrap_or_default().to_string()).filter(|_| !matches!(method, Method::GET | Method::HEAD | Method::OPTIONS));
     let stale = req.headers().get(header::IF_NONE_MATCH).and_then(|h| h.to_str().ok()).map(str::to_string);
+    let (again, key) = if agent { (key.is_some(), None) } else { (false, key) };
     let (key, req) = match key { Some(k) => { let (k, r) = once::start(&app, k, req).await?; (Some(k), r) } None => (None, req) };
     if let Some(once::Start::Replay(r)) = key { return deliver(*r, &method, format, None).await; }
     let run = async move { match body::to_json(req).await { Ok((req, flat)) => { hints.flat = flat; HINTS.scope(hints, next.run(req)).await } Err(e) => e.into_response() } };
     // A caller who hangs up is the one who will ask again, so the work and its note are finished without them.
-    let res = match key { Some(once::Start::Go(k)) => tokio::spawn(async move { let r = run.await; once::finish(&app, k, r).await }).await.map_err(anyhow::Error::from)?, _ => run.await };
+    let res = match key { Some(once::Start::Go(k)) => tokio::spawn(async move { let r = run.await; once::finish(&app, k, r).await }).await.map_err(anyhow::Error::from)?, _ if again => tokio::spawn(run).await.map_err(anyhow::Error::from)?, _ => run.await };
     // Said after the fact for reads only: a write that happened must not read as refused.
     if method == Method::GET && !own && res.status().is_success() && is_json(res.headers()) && !res.headers().contains_key(header::CONTENT_DISPOSITION) && let Some(f) = &asked && Format::named(f).is_none() {
         return crate::error::field("format", format!("`format` is json, csv, ndjson, xml or xlsx, not `{}`", f.chars().take(20).collect::<String>()));
@@ -75,7 +78,7 @@ pub fn is_json(h: &HeaderMap) -> bool { h.get(header::CONTENT_TYPE).is_some_and(
 /// Puts a JSON answer into the format asked for and gives reads a version to compare.
 async fn deliver(res: Response, method: &Method, format: Format, stale: Option<String>) -> Result<Response> {
     let read = *method == Method::GET;
-    if !res.status().is_success() || !is_json(res.headers()) || res.headers().contains_key(header::CONTENT_DISPOSITION) || (!read && format == Format::Json) { return Ok(res); }
+    if res.status() == axum::http::StatusCode::ACCEPTED || !res.status().is_success() || !is_json(res.headers()) || res.headers().contains_key(header::CONTENT_DISPOSITION) || (!read && format == Format::Json) { return Ok(res); }
     let (mut parts, body) = res.into_parts();
     let bytes = to_bytes(body, usize::MAX).await.map_err(anyhow::Error::from)?;
     let v: Value = if format == Format::Json && !read { Value::Null } else { serde_json::from_slice(&bytes).map_err(anyhow::Error::from)? };

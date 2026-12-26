@@ -30,7 +30,7 @@ type Open = (Uuid, Uuid, String, String, i64, NaiveDate);
 /// People with rights to money see every project with its amounts. Somebody who only runs projects sees theirs, in hours.
 pub async fn ready(tx: &mut Tx, to: Option<NaiveDate>, project: Option<Uuid>) -> Result<Value> {
     tx.who.need(Module::Projects, Access::Read)?;
-    let money = tx.who.manages() || tx.who.can(Module::Finance, Access::Read); let o = org(tx).await?; let to = to.unwrap_or(o.today); let me = tx.who.user;
+    let money = tx.who.money(); let o = org(tx).await?; let to = to.unwrap_or(o.today); let me = tx.who.user;
     let heads: Vec<Head> = sqlx::query_as("select p.id, p.name, p.number, p.billing, p.status, p.company_id, c.name, p.manager_id, u.name, coalesce(p.currency, $4) from projects p left join companies c on c.id = p.company_id left join users u on u.id = p.manager_id
         where p.deleted_at is null and p.billing <> 'non_billable' and ($1 or p.manager_id = $2) and ($3::uuid is null or p.id = $3) order by p.name, p.id").bind(money).bind(me).bind(project).bind(&o.base).fetch_all(&mut *tx.c).await?;
     let ids: Vec<Uuid> = heads.iter().map(|h| h.0).collect(); if ids.is_empty() && project.is_some() { return Err(Error::Forbidden("You can only see this for projects you run".into())); }

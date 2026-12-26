@@ -1,4 +1,5 @@
 //! Generic REST for every registry resource. Domain rules plug in through [`crate::hooks`].
+use crate::agents::later;
 use crate::{boards::lookup, ctx::{App, Ctx, Tx, Who}, error::{Error, Result, bad, field, not_found}, events::{self, Ev}, hooks, insight::late, sqlfilter::{self, Target, Ty}, wire::{batch, memo}};
 use axum::{Json, Router, extract::{Path, Query}, http::StatusCode, routing::{get, post}};
 use keystead_core::{caps::{Access, Module}, filter::Filter, registry::{self, Kind, REGISTRY, Resource}};
@@ -56,11 +57,11 @@ pub fn target(r: &Resource, name: &str) -> Option<Target> {
 }
 
 /// Whoever runs the work decides what is tracked about it: managers add and change fields. Removing one takes its values off every record, so that stays with admins.
-pub fn may_write(who: &Who, r: &Resource) -> Result<()> { if r.key == "custom_fields" && who.manages() { return Ok(()); } who.need(r.module, Access::Write) }
+pub fn may_write(who: &Who, r: &Resource) -> Result<()> { if r.key == "custom_fields" && who.manages() { return who.agent.as_ref().map_or(Ok(()), |_| who.need_on(r, Access::Write)); } who.need_on(r, Access::Write) }
 /// Teams and custom-field definitions are managed by admins, but every member needs them to fill in forms.
-pub fn may_read(who: &Who, r: &Resource) -> Result<()> { if matches!(r.key, "teams" | "custom_fields") && who.role != "guest" { return Ok(()); } who.need(r.module, Access::Read) }
+pub fn may_read(who: &Who, r: &Resource) -> Result<()> { if matches!(r.key, "teams" | "custom_fields") && who.role != "guest" { return Ok(()); } who.need_on(r, Access::Read) }
 /// Rates and budgets the caller may neither see, filter, sort nor set.
-pub fn hides(who: &Who, r: &Resource, name: &str) -> bool { !who.manages() && !who.can(Module::Finance, Access::Read) && registry::commercial(r.key).contains(&name) }
+pub fn hides(who: &Who, r: &Resource, name: &str) -> bool { !who.money() && registry::commercial(r.key).contains(&name) }
 /// [`target`], limited to what the caller may see: sorting by a hidden field would reveal it.
 pub fn visible_target(who: &Who, r: &Resource, name: &str) -> Option<Target> { if hides(who, r, name) { None } else { target(r, name) } }
 /// Events are read by people with different access than whoever caused them, so they never carry commercial fields.
@@ -98,7 +99,9 @@ fn select_sql(r: &Resource, who: &Who) -> String {
     }).collect();
     let hidden: String = r.fields.iter().filter(|f| hides(who, r, f.name)).map(|f| format!(" - '{}'", f.name)).collect();
     let computed: String = COMPUTED.iter().filter(|c| c.0 == r.key).flat_map(|c| c.1).map(|f| format!(" || jsonb_build_object('{f}', t.{f})")).collect();
-    format!("(to_jsonb(t) - 'org_id'{hidden}{computed} || jsonb_build_object('_labels', jsonb_strip_nulls(jsonb_build_object({}))))", labels.join(","))
+    // Large, with costs in it, and read on its own.
+    let apart = if r.key == "documents" { " - 'grid'" } else { "" };
+    format!("(to_jsonb(t) - 'org_id'{apart}{hidden}{computed} || jsonb_build_object('_labels', jsonb_strip_nulls(jsonb_build_object({}))))", labels.join(","))
 }
 
 /// Rows that stop existing when their parent is deleted: (table, parent, column).
@@ -134,7 +137,7 @@ fn push_allowed(q: &mut QueryBuilder<'_, Postgres>, tx: &Tx, r: &Resource) {
     if r.key == "links" {
         // A link says something about both ends and about the column it was made in.
         q.push(" and (t.column_id is null or exists (select 1 from columns c where c.id = t.column_id and (coalesce(cardinality(c.view_restricted_to), 0) = 0 or cur_user() = any(c.view_restricted_to))))");
-        let closed: Vec<String> = registry::REGISTRY.iter().filter(|x| !tx.who.can(x.module, Access::Read)).flat_map(|x| [x.key.to_string(), x.singular.to_string()]).collect();
+        let closed: Vec<String> = registry::REGISTRY.iter().filter(|x| !tx.who.can_on(x, Access::Read)).flat_map(|x| [x.key.to_string(), x.singular.to_string()]).collect();
         for end in ["from", "to"] {
             q.push(format!(" and t.{end}_type <> all(")).push_bind(closed.clone()).push(format!(") and case when t.{end}_type in ('item', 'items') then exists (select 1 from items i where i.id = t.{end}_id and board_access(i.board_id) <> 'none') when t.{end}_type in ('board', 'boards') then board_access(t.{end}_id) <> 'none' when t.{end}_type in ('doc', 'docs') then exists (select 1 from docs d where d.id = t.{end}_id and (d.visibility <> 'private' or d.created_by = cur_user()) and sees_workspace(d.workspace_id)) else true end"));
         }
@@ -334,6 +337,9 @@ pub async fn write_many(tx: &mut Tx, r: &Resource, rows: &[Map<String, Value>]) 
     sqlx::query(&format!("insert into {0} ({1}) select {from} from jsonb_populate_recordset(null::{0}, $1) p", r.key, cols.join(", "))).bind(json!(rows)).execute(&mut *tx.c).await?; Ok(())
 }
 
+/// Records that go on doing something by themselves.
+const LATER: [&str; 3] = ["recurring_rules", "saved_reports", "retainers"];
+
 pub async fn insert(tx: &mut Tx, r: &Resource, body: Value) -> Result<Value> {
     may_write(&tx.who, r)?;
     let Value::Object(mut body) = body else { return bad("Send a JSON object") };
@@ -342,6 +348,7 @@ pub async fn insert(tx: &mut Tx, r: &Resource, body: Value) -> Result<Value> {
     own_row_rule(tx, r, &Value::Object(body.clone()))?;
     hooks::before_write(tx, r, &mut body, None).await?;
     let id = write_raw(tx, r, None, &body).await?;
+    if LATER.contains(&r.key) { later::mark(tx, r.key, id).await?; }
     hooks::after_write(tx, r, id, None).await?;
     let row = fetch(tx, r, id).await?;
     let title = row.get(r.title).and_then(Value::as_str);
@@ -361,6 +368,7 @@ pub async fn update(tx: &mut Tx, r: &Resource, id: Uuid, body: Value) -> Result<
     own_row_rule(tx, r, &Value::Object(body.clone()))?;
     hooks::before_write(tx, r, &mut body, Some(&old)).await?;
     write_raw(tx, r, Some(id), &body).await?;
+    if LATER.contains(&r.key) && later::takes_over(&body) { later::mark(tx, r.key, id).await?; }
     hooks::after_write(tx, r, id, Some(&old)).await?;
     let row = fetch(tx, r, id).await?;
     let changes = events::diff(&public(r, old.clone()), &public(r, row.clone()));
@@ -371,7 +379,7 @@ pub async fn update(tx: &mut Tx, r: &Resource, id: Uuid, body: Value) -> Result<
 }
 
 pub async fn delete(tx: &mut Tx, r: &Resource, id: Uuid) -> Result<()> {
-    tx.who.need(r.module, Access::Write)?;
+    tx.who.need_on(r, Access::Full)?;
     // Whoever still holds the old id means a record that is gone, not the one it became part of.
     if merged(tx, r.key, id).await?.is_some() { return Err(Error::Conflict(format!("This {} was merged into another one. Delete that one if you mean it.", r.singular))); }
     let old = fetch(tx, r, id).await?;
@@ -384,7 +392,7 @@ pub async fn delete(tx: &mut Tx, r: &Resource, id: Uuid) -> Result<()> {
 }
 
 pub async fn restore(tx: &mut Tx, r: &Resource, id: Uuid) -> Result<Value> {
-    tx.who.need(r.module, Access::Write)?;
+    tx.who.need_on(r, Access::Write)?;
     if merged(tx, r.key, id).await?.is_some() { return Err(Error::Conflict(format!("This {} was merged into another one. Undo the merge to get it back.", r.singular))); }
     sqlx::query(&format!("update {} set deleted_at = null where id = $1", r.key)).bind(id).execute(&mut *tx.c).await?;
     let row = fetch(tx, r, id).await?;
@@ -411,6 +419,6 @@ async fn guard(tx: &mut Tx, r: &Resource, id: Uuid, h: &axum::http::HeaderMap) -
 
 /// Machine-readable description of every resource the caller may read. Drives generic UI, CLI and MCP.
 pub async fn schema_h(ctx: Ctx) -> Json<Value> {
-    let rs: Vec<Value> = REGISTRY.iter().filter(|r| may_read(&ctx.who, r).is_ok()).map(|r| { let mut v = serde_json::to_value(r).unwrap(); if let Some(f) = v["fields"].as_array_mut() { f.retain(|f| !hides(&ctx.who, r, f["name"].as_str().unwrap_or_default())); } v["can_write"] = may_write(&ctx.who, r).is_ok().into(); v }).collect();
-    Json(json!({"resources": rs, "modules": Module::ALL.iter().map(|m| json!({"key": m.key(), "read": ctx.who.can(*m, Access::Read), "write": ctx.who.can(*m, Access::Write)})).collect::<Vec<_>>()}))
+    let rs: Vec<Value> = REGISTRY.iter().filter(|r| may_read(&ctx.who, r).is_ok()).map(|r| { let mut v = serde_json::to_value(r).unwrap(); if let Some(f) = v["fields"].as_array_mut() { f.retain(|f| !hides(&ctx.who, r, f["name"].as_str().unwrap_or_default())); } v["can_write"] = may_write(&ctx.who, r).is_ok().into(); v["can_delete"] = ctx.who.can_on(r, Access::Full).into(); v }).collect();
+    Json(json!({"resources": rs, "modules": Module::ALL.iter().map(|m| json!({"key": m.key(), "read": ctx.who.can(*m, Access::Read), "write": ctx.who.can(*m, Access::Write), "delete": ctx.who.can(*m, Access::Full), "analytics": ctx.who.can(*m, Access::Analytics)})).collect::<Vec<_>>()}))
 }

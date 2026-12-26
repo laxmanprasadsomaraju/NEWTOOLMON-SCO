@@ -56,7 +56,7 @@ async fn add_h(ctx: Ctx, Json(b): Json<Set>) -> Result<(StatusCode, Json<Value>)
     ctx.may("links")?; let mut tx = ctx.tx().await?; may(&tx.who)?; b.check()?; let Some(name) = b.name.as_deref().map(str::trim) else { return field("name", "Give it a name of up to 120 characters") };
     let n: i64 = sqlx::query_scalar("select count(*) from booking_links where user_id = cur_user() and deleted_at is null").fetch_one(&mut *tx.c).await?; if n >= 20 { return bad("You can have up to 20 booking links"); }
     let id: Uuid = sqlx::query_scalar("insert into booking_links (user_id, token, name) values (cur_user(), $1, $2) returning id").bind(new_token("bk_")).bind(name).fetch_one(&mut *tx.c).await?;
-    save(&mut tx, id, &b).await?; platform::audit(&mut tx, "created", "booking_link", id, name, json!({})).await?; let v = shown(&mut tx, &ctx.app, id).await?; tx.commit().await?; Ok((StatusCode::CREATED, Json(v)))
+    save(&mut tx, id, &b).await?; crate::agents::later::mark(&mut tx, "booking_link", id).await?; platform::audit(&mut tx, "created", "booking_link", id, name, json!({})).await?; let v = shown(&mut tx, &ctx.app, id).await?; tx.commit().await?; Ok((StatusCode::CREATED, Json(v)))
 }
 async fn save(tx: &mut Tx, id: Uuid, b: &Set) -> Result<()> {
     sqlx::query("update booking_links set name = coalesce($2, name), about = case when $3::text is null then about else nullif(trim($3), '') end, place = case when $4::text is null then place else nullif(trim($4), '') end, enabled = coalesce($5, enabled), minutes = coalesce($6, minutes), before_minutes = coalesce($7, before_minutes), after_minutes = coalesce($8, after_minutes), notice_minutes = coalesce($9, notice_minutes), days_ahead = coalesce($10, days_ahead), hours = case when $11::jsonb is null then hours else nullif($11, '{}') end where id = $1")
@@ -64,7 +64,7 @@ async fn save(tx: &mut Tx, id: Uuid, b: &Set) -> Result<()> {
 }
 async fn change_h(ctx: Ctx, Path(id): Path<Uuid>, Json(b): Json<Set>) -> Result<Json<Value>> {
     if b.enabled == Some(true) { ctx.may("links")?; }
-    let mut tx = ctx.tx().await?; may(&tx.who)?; b.check()?; let old = shown(&mut tx, &ctx.app, id).await?; save(&mut tx, id, &b).await?;
+    let mut tx = ctx.tx().await?; may(&tx.who)?; b.check()?; let old = shown(&mut tx, &ctx.app, id).await?; save(&mut tx, id, &b).await?; if ctx.who.agent.is_some() || b.enabled != Some(false) { crate::agents::later::mark(&mut tx, "booking_link", id).await?; }
     if b.enabled.is_some_and(|e| old["enabled"] != e) { platform::audit(&mut tx, "updated", "booking_link", id, old["name"].as_str().unwrap_or_default(), json!({"enabled": b.enabled})).await?; }
     let v = shown(&mut tx, &ctx.app, id).await?; tx.commit().await?; Ok(Json(v))
 }
@@ -86,9 +86,9 @@ async fn enter(app: &App, client: &Client, table: &str, token: &str) -> Result<T
     let Some(org) = org else { app.limits.take("booking_unknown", &client.ip, 30, 900)?; return Err(not_found("Page")) }; Tx::begin(&app.pool, Who::system(org, "form")).await
 }
 /// The owner as they are now. None once they left or may no longer write meetings.
-async fn owner(tx: &mut Tx, user: Uuid) -> Result<Who> { let mut w = platform::member(tx, user).await?.ok_or_else(|| not_found("Page"))?; w.source = tx.who.source; may(&w).map_err(|_| not_found("Page"))?; Ok(w) }
+async fn owner(tx: &mut Tx, user: Uuid, link: Option<Uuid>) -> Result<Who> { let mut w = crate::agents::later::behind_if_on(tx, Some(user), "booking_link", link.unwrap_or_default()).await?.ok_or_else(|| not_found("Page"))?; w.source = tx.who.source; may(&w).map_err(|_| not_found("Page"))?; Ok(w) }
 async fn link(tx: &mut Tx, by: &str, key: &str) -> Result<Link> {
-    let l: Link = sqlx::query_as(&format!("select * from booking_links where {by}::text = $1 and enabled and deleted_at is null")).bind(key).fetch_optional(&mut *tx.c).await?.ok_or_else(|| not_found("Page"))?; owner(tx, l.user_id).await?; Ok(l)
+    let l: Link = sqlx::query_as(&format!("select * from booking_links where {by}::text = $1 and enabled and deleted_at is null")).bind(key).fetch_optional(&mut *tx.c).await?.ok_or_else(|| not_found("Page"))?; owner(tx, l.user_id, Some(l.id)).await?; Ok(l)
 }
 async fn host(tx: &mut Tx, user: Uuid) -> Result<String> { Ok(sqlx::query_scalar("select name from users where id = $1").bind(user).fetch_one(&mut *tx.c).await?) }
 
@@ -131,7 +131,7 @@ async fn book_h(State(app): State<App>, client: Client, Path(token): Path<String
     if note.chars().count() > 2000 { return field("note", "Use up to 2000 characters"); }
     let mut tx = enter(&app, &client, "booking_links", &token).await?; let l = link(&mut tx, "token", &token).await?;
     app.limits.take("booking_make", &client.ip, 10, 3600)?; app.limits.take("booking_mail", &email, 5, 3600)?; app.limits.take("booking_day", &l.id.to_string(), 100, 86400)?;
-    let end = claim(&mut tx, &l, b.start, None).await?; let tz = zone(Some(&b.timezone)); let who = owner(&mut tx, l.user_id).await?; let sys = platform::become_who(&mut tx, who).await?;
+    let end = claim(&mut tx, &l, b.start, None).await?; let tz = zone(Some(&b.timezone)); let who = owner(&mut tx, l.user_id, Some(l.id)).await?; let sys = platform::become_who(&mut tx, who).await?;
     let (contact, company) = whom(&mut tx, name, &email).await?; let body = [Some(format!("Booked by {name} ({email})")), (!note.is_empty()).then(|| note.to_string()), l.place.clone()].into_iter().flatten().collect::<Vec<_>>().join("\n\n");
     let a = crud::insert(&mut tx, crud::resource("activities")?, json!({"kind": "meeting", "subject": format!("{}: {name}", l.name), "body": body, "starts_at": b.start, "ends_at": end, "owner_id": l.user_id, "contact_id": contact, "company_id": company})).await?;
     let activity = super::util::id(&a["id"]).ok_or_else(|| not_found("Meeting"))?; let own = new_token("bm_");
@@ -168,7 +168,7 @@ async fn move_h(State(app): State<App>, client: Client, Path(token): Path<String
     // Somebody may have cancelled while this waited its turn.
     let b = booked(&mut tx, &token).await?; still(&b)?; if b.starts_at == Some(m.start) { return Ok(Json(see(&mut tx, &token).await?)); }
     if let Some(z) = m.timezone.as_deref().and_then(|z| z.parse::<Tz>().ok()) { sqlx::query("update booked_meetings set timezone = $2 where id = $1").bind(b.id).bind(z.name()).execute(&mut *tx.c).await?; }
-    let who = owner(&mut tx, b.user_id).await?; let sys = platform::become_who(&mut tx, who).await?; crud::update(&mut tx, crud::resource("activities")?, b.activity_id, json!({"starts_at": m.start, "ends_at": end})).await?; platform::become_who(&mut tx, sys).await?;
+    let who = owner(&mut tx, b.user_id, b.link_id).await?; let sys = platform::become_who(&mut tx, who).await?; crud::update(&mut tx, crud::resource("activities")?, b.activity_id, json!({"starts_at": m.start, "ends_at": end})).await?; platform::become_who(&mut tx, sys).await?;
     say(&mut tx, b.user_id, b.activity_id, &format!("{} moved “{}”", b.name, b.title), m.start, None).await?; let v = see(&mut tx, &token).await?; tx.commit().await?; Ok(Json(v))
 }
 #[derive(Default, Deserialize)] #[serde(default)] struct Stop { reason: String }
@@ -178,7 +178,7 @@ async fn cancel_h(State(app): State<App>, client: Client, Path(token): Path<Stri
     sqlx::query("select 1 from booked_meetings where token = $1 for update").bind(&token).execute(&mut *tx.c).await?; let b = booked(&mut tx, &token).await?; still(&b)?;
     sqlx::query("update booked_meetings set cancelled_at = now() where id = $1").bind(b.id).execute(&mut *tx.c).await?;
     say(&mut tx, b.user_id, b.activity_id, &format!("{} cancelled “{}”", b.name, b.title), b.starts_at.unwrap_or_default(), Some(why)).await?;
-    let who = owner(&mut tx, b.user_id).await?; let sys = platform::become_who(&mut tx, who).await?; crud::delete(&mut tx, crud::resource("activities")?, b.activity_id).await?; platform::become_who(&mut tx, sys).await?;
+    let who = owner(&mut tx, b.user_id, b.link_id).await?; let sys = platform::become_who(&mut tx, who).await?; crud::delete(&mut tx, crud::resource("activities")?, b.activity_id).await?; platform::become_who(&mut tx, sys).await?;
     let v = see(&mut tx, &token).await?; tx.commit().await?; Ok(Json(v))
 }
 async fn ics_h(State(app): State<App>, client: Client, Path(token): Path<String>) -> Result<Response> {

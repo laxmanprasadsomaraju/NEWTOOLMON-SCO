@@ -301,6 +301,8 @@ kind = Income, direct cost or overhead
 currency = The other currency
 rate = What one unit of it is worth in the organisation's currency
 [rate_cards] A price list for people's time | Agreed hourly prices for everyone or for one client | price list, tariffs
+valid_from = First day its prices count
+valid_to = Last day its prices count; empty means until further notice
 [rates] One price on a rate card | The hourly price for a role, person or kind of work | hourly rates
 rate_card_id = The rate card it is on
 hourly = Price of an hour

@@ -56,7 +56,7 @@ fn t(name: &'static str, label: &'static str, rows: Rows, cols: &'static str) ->
 }
 
 /// Lists, settings and counters that aren't about people.
-pub const NOTHING: &[&str] = &["counters", "exchange_rates", "taxes", "ledger_accounts", "job_roles", "work_types", "holidays", "holiday_calendars", "time_policies", "leave_policies", "pipelines", "deal_stages", "link_types", "rate_cards", "file_orphans", "restricted_records", "duplicate_index", "duplicate_keys", "org_domains", "security_log_heads"];
+pub const NOTHING: &[&str] = &["counters", "exchange_rates", "taxes", "ledger_accounts", "job_roles", "work_types", "holidays", "holiday_calendars", "time_policies", "leave_policies", "pipelines", "deal_stages", "link_types", "rate_cards", "file_orphans", "restricted_records", "duplicate_index", "duplicate_keys", "org_domains", "security_log_heads", "agent_days", "agent_marks"];
 /// Added to tenant tables by `std()`, so not repeated in every line below.
 pub const STANDARD: &[(&str, K)] = &[("custom", K::Json), ("created_by", K::User)];
 
@@ -66,6 +66,9 @@ pub static MAP: LazyLock<Vec<Table>> = LazyLock::new(|| { use Rows::*; vec![
         "first_name:own last_name:own name:computed email:email phone:own position:own tags:own owner_id:user notes:own"),
     t("users", "Account", Apart, "email:email name:own password_hash:secret avatar_url:own color title:own phone:own timezone locale totp_secret:secret settings:own recovery_codes:secret"),
     t("memberships", "Membership", Delete, "user_id:who role grants bundle_grants reach reach_companies:computed reach_projects:computed"),
+    t("agents", "Agents", Delete, "user_id:who name:own description:own color template rules:json status approver_id:user"),
+    t("agent_requests", "What agents asked for", Delete, "user_id:who agent_id approver_id:user method path:text body:secret acts title:text preview:json fingerprint:secret status decided_by:user note:text answer:secret"),
+    t("agent_calls", "Calls of agents", Scrub, "method path:text outcome note:text"),
     t("sessions", "Sign-ins", Delete, "token_hash:secret user_id:who method user_agent:own ip:own"),
     t("calendar_sources", "Connected calendars", Delete, "user_id:who provider name:own color address:secret host:own share emails:own enabled etag:secret modified read_at synced_at next_sync_at failures last_error"),
     t("booking_links", "Booking links", Delete, "user_id:who token:secret name:own about:own place:own enabled minutes before_minutes after_minutes notice_minutes days_ahead hours"),
@@ -150,9 +153,9 @@ pub static MAP: LazyLock<Vec<Table>> = LazyLock::new(|| { use Rows::*; vec![
     t("rates", "Rates", Scrub, "user_id:user"),
     t("budget_targets", "Targets", Scrub, "scope user_id:user metric"),
     // ── money ──
-    t("documents", "Quotes, invoices and other financial documents", Scrub, "kind number title:text status contact_id:contact currency intro:text terms:text reference:text owner_id:user approved_by:user accepted_by_name:text kept_contact:text kept_company:json kept_design:json kept_order"),
+    t("documents", "Quotes, invoices and other financial documents", Scrub, "kind number title:text status contact_id:contact currency intro:text terms:text reference:text owner_id:user approved_by:user accepted_by_name:text kept_contact:text kept_company:json kept_design:json kept_order grid:json"),
     t("document_designs", "Document designs", Scrub, "name:text description:text kinds settings:json before:json after:json email_subject:text email_message:text reminder_subject:text reminder_message:text"),
-    t("document_lines", "Document lines", Scrub, "section:text name:text description:text unit"),
+    t("document_lines", "Document lines", Scrub, "section:text name:text description:text unit grid_key"),
     t("payments", "Payments", Scrub, "method reference:text"),
     t("expenses", "Expenses", Clear("note = null"), "name:text user_id:who currency category status note:own"),
     t("products", "Products and services", Scrub, "name:text code kind unit category description:text components:json"),

@@ -55,7 +55,7 @@ async fn planner_h(ctx: Ctx, Query(q): Query<Q>) -> Result<Json<Value>> {
     let bookings = crud::list(&mut tx, crud::resource("bookings")?, &rows(json!({"and": overlap}))).await?["data"].take();
     let mut off = if tx.who.can(Module::Time, Access::Read) { crud::list(&mut tx, crud::resource("time_off")?, &rows(json!({"and": [{"and": overlap}, {"field": "status", "op": "ne", "value": "rejected"}]}))).await?["data"].take() } else { json!([]) };
     // Colleagues need to see that someone is away, not why.
-    if !tx.who.manages() { for t in off.as_array_mut().into_iter().flatten() { if id(&t["user_id"]) != tx.who.user && let Some(m) = t.as_object_mut() { m.shift_remove("kind"); m.shift_remove("note"); } } }
+    if !tx.who.manages() || !tx.who.can(Module::Time, Access::Read) { for t in off.as_array_mut().into_iter().flatten() { if id(&t["user_id"]) != tx.who.user && let Some(m) = t.as_object_mut() { m.shift_remove("kind"); m.shift_remove("note"); } } }
     let of = |list: &Value, user: &Value| Value::Array(list.as_array().into_iter().flatten().filter(|x| x["user_id"] == *user).cloned().collect());
     for p in &mut people { let u = p["user"]["id"].clone(); p["bookings"] = of(&bookings, &u); p["time_off"] = of(&off, &u); }
     let holidays: Value = sqlx::query_scalar("select coalesce(jsonb_agg(jsonb_build_object('id', id, 'date', date, 'name', name, 'region', region) order by date), '[]') from holidays where deleted_at is null and date between $1 and $2").bind(from).bind(to).fetch_one(&mut *tx.c).await?;

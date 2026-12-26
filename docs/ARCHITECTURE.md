@@ -29,6 +29,7 @@ Keystead is one system for running work and the business around it: boards and t
 | Links are data | Every relation is an ontology link, so the graph is queryable across modules. |
 | Security rules asked for on every request | `org_gate()` returns an organisation's networks, session limits and sign-in rule with the session, so a change holds at once. |
 | OpenID Connect only | SAML and LDAP go through an optional sign-in server, so there is no XML signature code of ours. A provider's word counts in its own organisation only. |
+| Agents have rights of their own, below their person's (`crates/core/src/agents.rs`) | One table says which right each call needs. The gate in front of every route, the MCP tools and work that runs later all read it, so there is no second way in. What isn't in the table is refused, and a test fails for a route or tool without a line. |
 
 ## Rules for every feature
 1. Mutate through `Tx`; emit an event through `events::emit` (generic CRUD does it for you).
@@ -36,4 +37,5 @@ Keystead is one system for running work and the business around it: boards and t
 3. Domain rules attach to CRUD in `hooks.rs` as one-line calls into the owning module.
 4. Money is `numeric` / `Decimal`, never float. Round half away from zero at 2 dp, per line.
 5. Check references with `crud::check_ref`; check boards with SQL `board_access(id)`.
-6. Update `knowledge/features.json`; `node tools/graph.mjs check` fails if a route or table has no owner.
+6. New route or tool: give it its line in `CALLS` (`crates/core/src/agents.rs`), or agents are refused it and the tests fail.
+7. Update `knowledge/features.json`; `node tools/graph.mjs check` fails if a route or table has no owner.

@@ -58,7 +58,7 @@ async fn invite(ctx: Ctx, Path(id): Path<Uuid>, Json(mut b): Json<Invite>) -> Re
 pub async fn use_invite(tx: &mut Tx, invite: Uuid, user: Uuid) -> Result<()> {
     let found: Option<(Value, Option<Uuid>)> = sqlx::query_as("select boards, invited_by from invites where id = $1 and org_id = cur_org()").bind(invite).fetch_optional(&mut *tx.c).await?;
     let Some((boards, Some(by))) = found else { return Ok(()) }; if boards.as_array().is_none_or(|l| l.is_empty()) { return Ok(()); }
-    let Some(sender) = platform::member(tx, by).await? else { return Ok(()) };
+    let Some(sender) = crate::agents::later::behind_if_on(tx, Some(by), "invite", invite).await? else { return Ok(()) };
     let me = platform::become_who(tx, sender).await?;
     for x in boards.as_array().into_iter().flatten() {
         let Some(id) = x["board_id"].as_str().and_then(|s| s.parse::<Uuid>().ok()) else { continue }; let Ok(b) = Board::load(tx, id).await else { continue }; if b.need_owner().is_err() { continue; }

@@ -1,5 +1,6 @@
 'use client'
 /** Parts shared by the CRM, project and finance screens. */
+import { byWhom } from '@/lib/agents'
 import { usePlace } from '@/lib/panes'
 import { useQuery } from '@tanstack/react-query'
 import { Download, Lock, Paperclip, Trash2, Upload } from 'lucide-react'
@@ -25,7 +26,7 @@ export function useParam(key: string, fallback = ''): [string, (v: string | null
 export function useFollow(id: string | null | undefined, row: { id: string } | undefined, go: (id: string) => void) { useEffect(() => { if (id && row && row.id !== id) go(row.id) }, [id, row?.id]) } // eslint-disable-line react-hooks/exhaustive-deps
 export function useBase() { return useMe().data?.org.base_currency ?? 'USD' }
 /** Cost, margin and rates are for people with finance access only. */
-export function useFinance() { const can = useCan(); return { see: can('finance'), edit: can('finance', true) } }
+export function useFinance() { const can = useCan(); return { see: can('finance'), edit: can('finance', true), remove: can('finance', 'delete') } }
 export function useManages() { return ['owner', 'admin', 'manager'].includes(useMe().data?.role ?? '') }
 export const useOnFiles = (type: string, id: string) => useQuery({ queryKey: ['files', type, id], queryFn: () => api.get<Row[] | { data: Row[] }>(`/files${qs({ object_type: type, object_id: id })}`).then(listOf) })
 
@@ -67,7 +68,7 @@ const DID: Record<string, string> = { client_message: 'wrote in the client conve
 export function EventFeed({ type, id }: { type: string; id: string }) {
   const q = useQuery({ queryKey: ['events', type, id], queryFn: () => api.get<Row[] | { data: Row[] }>(`/events${qs({ object_type: type, object_id: id, limit: 50 })}`).then(listOf) })
   if (q.isPending) return <Rows n={4} />; if (q.error) return <ErrorState error={q.error} retry={() => q.refetch()} />; if (!q.data.length) return <Empty title="No activity yet" />
-  return <ol className="grid gap-2.5 text-sm">{q.data.map((e) => { const fields = Object.keys((e.data?.changes as object) ?? {}).filter((k) => k !== 'updated_at' && k !== '_labels'); return <li key={e.id} className="flex gap-2"><span className="min-w-0 flex-1"><b className="font-medium">{e.actor_name ?? 'Keystead'}</b> <span className="text-ink-2">{e.verb === 'updated' && fields.length ? `changed ${fields.slice(0, 3).map((f) => human(f).toLowerCase()).join(', ')}${fields.length > 3 ? ` and ${fields.length - 3} more` : ''}` : DID[String(e.verb)] ?? `${human(String(e.verb)).toLowerCase()} this`}</span></span><time className="shrink-0 text-xs text-ink-3" dateTime={e.created_at}>{ago(e.created_at)}</time></li> })}</ol>
+  return <ol className="grid gap-2.5 text-sm">{q.data.map((e) => { const fields = Object.keys((e.data?.changes as object) ?? {}).filter((k) => k !== 'updated_at' && k !== '_labels'); return <li key={e.id} className="flex gap-2"><span className="min-w-0 flex-1"><b className="font-medium">{byWhom(e.agent_name, e.actor_name)}</b> <span className="text-ink-2">{e.verb === 'updated' && fields.length ? `changed ${fields.slice(0, 3).map((f) => human(f).toLowerCase()).join(', ')}${fields.length > 3 ? ` and ${fields.length - 3} more` : ''}` : DID[String(e.verb)] ?? `${human(String(e.verb)).toLowerCase()} this`}</span></span><time className="shrink-0 text-xs text-ink-3" dateTime={e.created_at}>{ago(e.created_at)}</time></li> })}</ol>
 }
 /** What a record is connected to, drawn and as text. */
 export const Connections = ({ type, id }: { type: string; id: string }) => <div className="grid gap-3"><Explorer start={{ type, id }} embedded /><p className="text-sm"><Link data-action="business.connections.full" href={`/graph?at=${type}:${id}`} className="link">Open on a page of its own</Link></p></div>

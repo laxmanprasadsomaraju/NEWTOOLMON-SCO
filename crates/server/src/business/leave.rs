@@ -94,7 +94,7 @@ async fn own_h(ctx: Ctx, Query(q): Query<Q>) -> Result<Json<Value>> {
     let mut v = balances(&mut tx, &[who], year, None).await?; Ok(Json(json!({"user_id": who, "year": year, "kinds": v.remove(&who)})))
 }
 async fn team_h(ctx: Ctx, Query(q): Query<Q>) -> Result<Json<Value>> {
-    let mut tx = ctx.tx().await?; if !tx.who.manages() { return Err(Error::Forbidden("Only managers see everybody's leave".into())); } let year = year_of(&mut tx, q.year).await?;
+    let mut tx = ctx.tx().await?; tx.who.need(Module::Time, Access::Read)?; if !tx.who.manages() { return Err(Error::Forbidden("Only managers see everybody's leave".into())); } let year = year_of(&mut tx, q.year).await?;
     let people: Vec<(Uuid, String)> = sqlx::query_as("select u.id, u.name from memberships m join users u on u.id = m.user_id where m.org_id = cur_org() and m.active and m.role <> 'guest' order by u.name, u.id").fetch_all(&mut *tx.c).await?;
     let mut v = balances(&mut tx, &people.iter().map(|p| p.0).collect::<Vec<_>>(), year, None).await?;
     Ok(Json(json!({"year": year, "people": people.into_iter().map(|(id, name)| json!({"user_id": id, "name": name, "kinds": v.remove(&id)})).collect::<Vec<_>>()})))

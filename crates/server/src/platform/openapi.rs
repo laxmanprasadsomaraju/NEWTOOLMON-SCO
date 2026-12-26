@@ -6,11 +6,36 @@ use keystead_core::{registry::{Kind, REGISTRY}, tools::TOOLS};
 use serde_json::{Map, Value, json};
 use std::sync::LazyLock;
 
-pub fn routes() -> Router<App> { Router::new().route("/openapi.json", get(|| async { Json(DOC.clone()) })) }
+pub fn routes() -> Router<App> { Router::new().route("/openapi.json", get(|| async { Json(DOC.clone()) })).route("/operations", get(find)) }
 
 const CONTRACT: &str = include_str!("../../../../docs/API.md");
 const SHAPES: &str = include_str!("shapes.json");
 const METHODS: &[&str] = &["GET", "POST", "PUT", "PATCH", "DELETE"];
+static OPS: LazyLock<Vec<Op>> = LazyLock::new(|| parse(CONTRACT));
+#[derive(serde::Deserialize)] struct Find { #[serde(default)] q: String, limit: Option<usize> }
+/// The same contract, one call at a time: for an agent that knows what it wants to do but not how. Says what it needs for it.
+async fn find(ctx: crate::ctx::Ctx, axum::extract::Query(f): axum::extract::Query<Find>) -> Json<Value> {
+    // People ask for "views of a board", the contract says /boards/{id}/views.
+    let words: Vec<String> = f.q.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty() && !matches!(*w, "a" | "an" | "the" | "of" | "to" | "for" | "in" | "on")).map(|w| w.strip_suffix('s').filter(|w| w.len() > 2).unwrap_or(w).to_string()).collect();
+    let said = |m: &str| match m { "GET" => "get list read see open show find", "POST" => "add create new make start run post", "PATCH" | "PUT" => "change update set edit rename turn switch replace", _ => "delete remove end" };
+    let mut hits: Vec<(usize, &Op)> = OPS.iter().filter_map(|o| {
+        let (path, more) = (o.path.to_lowercase(), format!("{} {} {}", said(&o.method), o.tag.to_lowercase(), o.body.as_deref().unwrap_or("").to_lowercase())); let mut s = 0; let mut n = 0;
+        for w in &words { if path.contains(w.as_str()) { s += 4; n += 1; } else if more.contains(w.as_str()) { s += 1; n += 1; } }
+        (n * 2 > words.len() || words.is_empty()).then(|| (s * 20 / (path.split('/').count() + 2), o))
+    }).collect();
+    hits.sort_by_key(|h| std::cmp::Reverse(h.0));
+    let data: Vec<Value> = hits.into_iter().take(f.limit.unwrap_or(25).clamp(1, 1000)).map(|(_, o)| {
+        let tool = keystead_core::tools::TOOLS.iter().find(|t| t.method == o.method && shape(t.path) == shape(&o.path)).map(|t| t.name); let n = keystead_core::agents::needs(&o.method, &o.path, "", &Value::Null);
+        let allowed = ctx.who.agent.as_ref().zip(n.as_ref()).map(|(g, n)| match g.rules.judge(n) { keystead_core::agents::Verdict::Yes => "yes", keystead_core::agents::Verdict::Ask(_) => "ask", _ => "no" });
+        json!({"method": o.method, "path": o.path, "query": o.query, "body": o.body, "about": o.tag, "tool": tool, "agent_needs": n.map(|n| json!({"areas": n.areas.iter().map(|(a, l)| json!({"area": a, "level": l})).collect::<Vec<_>>(), "acts": n.acts, "person_only": n.never})), "allowed": allowed})
+    }).collect();
+    Json(json!({"total": data.len(), "data": data}))
+}
+/// A path with its parameters' names left out.
+pub(crate) fn shape(p: &str) -> String { p.split('/').map(|s| if s.starts_with('{') { "*" } else { s }).collect::<Vec<_>>().join("/") }
+/// Every call of the contract, as (method, path).
+pub fn operations() -> Vec<(String, String)> { OPS.iter().map(|o| (o.method.clone(), o.path.clone())).collect() }
+
 static DOC: LazyLock<Value> = LazyLock::new(build);
 
 #[derive(Debug, PartialEq)]

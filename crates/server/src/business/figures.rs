@@ -53,7 +53,7 @@ const DAYS: &str = "with u as (select distinct user_id from people_days($1, $2) 
 async fn figures_h(ctx: Ctx, Query(q): Query<Q>) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?; tx.who.need(Module::Time, Access::Read)?; let o = org(&mut tx).await?; let p = rules::org_policy(&mut tx).await?;
     let from = q.from.unwrap_or_else(|| week_of(o.today, o.week_start)); let to = q.to.unwrap_or(from + chrono::Days::new(6)); if to < from || (to - from).num_days() > 731 { return field("to", "Choose a period of up to two years"); }
-    let money = tx.who.manages() || tx.who.can(Module::Finance, Access::Read); let wide = q.everyone || q.team_id.is_some() || q.project_id.is_some() && q.user_id.is_none();
+    let money = tx.who.money(); let wide = q.everyone || q.team_id.is_some() || q.project_id.is_some() && q.user_id.is_none();
     if wide && !money { return Err(Error::Forbidden("You can only see figures about your own time".into())); }
     if [q.user_id.is_some(), q.team_id.is_some(), q.project_id.is_some(), q.everyone].iter().filter(|x| **x).count() > 1 { return field("user_id", "Choose one: a person, a team, a project or everyone"); }
     let users: Vec<Uuid> = match q.team_id { Some(t) => sqlx::query_scalar("select user_id from team_members where team_id = $1").bind(t).fetch_all(&mut *tx.c).await?, None if q.everyone || q.project_id.is_some() => vec![], None => vec![super::time::whose(&tx, q.user_id)?] };

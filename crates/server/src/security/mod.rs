@@ -51,6 +51,8 @@ pub fn peer() -> Option<ConnectInfo<SocketAddr>> { PEER.try_with(|p| *p).ok().fl
 pub fn remember(c: &Client, token: Option<&str>) { let _ = ORIGIN.try_with(|o| o.set(Origin { ip: c.ip.clone(), agent: c.agent.clone(), token: token.map(Into::into) })); }
 /// The token a request came with, and whether an agent used it.
 pub fn through() -> (Option<String>, bool) { (here().and_then(|o| o.token), AGENT.try_with(|a| *a).unwrap_or(false)) }
+/// The same for whoever acts: an agent of its own goes by its name, whichever way it came in.
+pub fn through_of(who: &crate::ctx::Who) -> (Option<String>, bool) { match &who.agent { Some(g) => (Some(g.name.clone()), true), None => through() } }
 fn here() -> Option<Origin> { ORIGIN.try_with(|o| o.get().cloned()).ok().flatten() }
 
 // ── policy ──

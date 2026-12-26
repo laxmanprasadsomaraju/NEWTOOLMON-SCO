@@ -1,8 +1,8 @@
 //! Starting a project from an accepted quote.
-use super::{actions::Maybe, convert::id_of, documents::load, lines::{self, Line}, util::*};
+use super::{actions::Maybe, convert::id_of, documents::load, grid, lines::{self, Line}, util::*};
 use crate::{boards, ctx::{App, Ctx, Tx}, crud, error::{Error, Result, field}};
 use axum::{Json, Router, extract::Path, routing::post};
-use chrono::Days;
+use chrono::{Days, NaiveDate};
 use keystead_core::caps::{Access, Module};
 use rust_decimal::Decimal;
 use serde::Deserialize;
@@ -11,7 +11,10 @@ use uuid::Uuid;
 
 pub fn routes() -> Router<App> { Router::new().route("/documents/{id}/create-project", post(create_h)) }
 
-#[derive(Default, Deserialize)] #[serde(default)] pub struct Create { pub template_id: Option<Uuid>, pub with_tasks: bool }
+#[derive(Default, Deserialize)] #[serde(default)] pub struct Create {
+    pub template_id: Option<Uuid>, pub with_tasks: bool, /** Books the hours of the grid. */ pub with_bookings: bool, pub start_date: Option<NaiveDate>, pub billing: Billing, /** The agreed total is the most to bill; only when billed by time. */ pub maximum: bool,
+}
+#[derive(Clone, Copy, Default, PartialEq, Deserialize)] #[serde(rename_all = "snake_case")] pub enum Billing { #[default] Fixed, TimeMaterials }
 struct Phase { id: Uuid, name: String, tasks: Vec<Task> }
 struct Task { name: String, hours: Decimal }
 
@@ -26,10 +29,14 @@ pub async fn create(tx: &mut Tx, doc: Uuid, b: &Create, manager: Option<Uuid>) -
     if !matches!(d.status.as_str(), "approved" | "sent" | "viewed" | "accepted" | "closed") { return Err(Error::Conflict(format!("{} is {}", d.name(), d.status.replace('_', " ")))); }
     if d.project_id.is_some() { return Err(Error::Conflict("It already belongs to a project".into())); }
     let template: Value = match b.template_id { Some(t) => sqlx::query_scalar("select content from templates where id = $1 and kind = 'project' and deleted_at is null").bind(t).fetch_optional(&mut *tx.c).await?.ok_or_else(|| Error::Field { field: "template_id".into(), message: "Choose a project template".into() })?, None => json!({}) };
-    let today = org(tx).await?.today;
+    let g = grid::of(tx, doc).await?; if b.with_bookings && g.is_none() { return field("with_bookings", "Only a document worked out in hours says who to book"); }
+    let first = g.as_ref().and_then(|g| g.columns.iter().filter_map(|c| c.start_date).min()); let by_time = b.billing == Billing::TimeMaterials;
+    if b.maximum && !by_time { return field("maximum", "A maximum is for work billed by time"); }
+    let today = match b.start_date.or(first) { Some(d) => d, None => org(tx).await?.today }; let shift = first.map_or(0, |f| (today - f).num_days());
+    let last = g.as_ref().and_then(|g| g.columns.iter().filter_map(|c| c.end_date).max()).and_then(|d| d.checked_add_signed(chrono::TimeDelta::days(shift)));
     let name = d.title.clone().filter(|t| !t.trim().is_empty()).unwrap_or_else(|| d.name());
-    let project = crud::insert(tx, crud::resource("projects")?, json!({"name": name, "company_id": d.company_id, "contact_id": d.contact_id, "deal_id": d.deal_id, "currency": d.currency, "manager_id": manager, "start_date": today, "billing": "fixed", "budget_amount": d.subtotal.to_string(), "budget_hours": d.hours_total.to_string()})).await?;
-    let pid = id_of(&project)?;
+    let project = crud::insert(tx, crud::resource("projects")?, json!({"name": name, "company_id": d.company_id, "contact_id": d.contact_id, "deal_id": d.deal_id, "currency": d.currency, "manager_id": manager, "start_date": today, "due_date": last, "billing": if by_time { "time_materials" } else { "fixed" }, "budget_amount": d.subtotal.to_string(), "budget_hours": d.hours_total.to_string()})).await?;
+    let pid = id_of(&project)?; if b.maximum { system_update(tx, "projects", pid, json!({"cap_amount": d.subtotal.to_string()})).await?; }
 
     let ls: Vec<Line> = lines::of(tx, doc).await?.into_iter().filter(Line::counts).collect();
     let mut sections: Vec<(String, Vec<&Line>)> = vec![];
@@ -41,7 +48,8 @@ pub async fn create(tx: &mut Tx, doc: Uuid, b: &Create, manager: Option<Uuid>) -
     if ls.iter().any(|l| l.section.as_deref().is_some_and(|s| !s.trim().is_empty())) {
         for (i, (s, ls)) in sections.iter().enumerate() {
             let (hours, amount): (Decimal, Decimal) = ls.iter().fold(Default::default(), |a, l| (a.0 + l.hours, a.1 + l.net(&d)));
-            let p = crud::insert(tx, crud::resource("project_phases")?, json!({"project_id": pid, "name": s, "position": i + 1, "budget_hours": hours.to_string(), "budget_amount": amount.to_string()})).await?;
+            let at = g.as_ref().filter(|g| g.unit == grid::Unit::Phase).and_then(|g| g.columns.iter().find(|c| c.name == *s)); let day = |d: Option<NaiveDate>| d.and_then(|d| d.checked_add_signed(chrono::TimeDelta::days(shift)));
+            let p = crud::insert(tx, crud::resource("project_phases")?, json!({"project_id": pid, "name": s, "position": i + 1, "start_date": day(at.and_then(|c| c.start_date)), "due_date": day(at.and_then(|c| c.end_date)), "budget_hours": hours.to_string(), "budget_amount": amount.to_string()})).await?;
             let p = id_of(&p)?;
             sqlx::query("update document_lines set phase_id = $2 where id = any($1)").bind(ls.iter().map(|l| l.id).collect::<Vec<_>>()).bind(p).execute(&mut *tx.c).await?;
             phases.push(Phase { id: p, name: s.clone(), tasks: ls.iter().map(|l| Task { name: l.name.clone(), hours: l.hours }).collect() });
@@ -67,6 +75,7 @@ pub async fn create(tx: &mut Tx, doc: Uuid, b: &Create, manager: Option<Uuid>) -
         let board = project_board(tx, &name, &phases).await?;
         system_update(tx, "projects", pid, json!({"board_id": board})).await?;
     }
+    if let Some(g) = &g { grid::join(tx, g, pid, by_time).await?; if b.with_bookings { grid::book(tx, g, pid, shift).await?; } }
     system_update(tx, "documents", doc, json!({"project_id": pid})).await?;
     crud::fetch(tx, crud::resource("projects")?, pid).await
 }

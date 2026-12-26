@@ -1,4 +1,5 @@
 //! Pure domain logic. No IO: everything here is a function of its inputs and unit-testable.
+pub mod agents;
 pub mod caps;
 pub mod columns;
 pub mod dedupe;

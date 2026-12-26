@@ -9,7 +9,7 @@ pub fn routes() -> Router<App> { Router::new().route("/saved_reports/{id}/opens"
 
 /// Counts one opening per person at most every few minutes, so going back and forth isn't a crowd.
 pub async fn add(tx: &mut Tx, kind: &str, id: Uuid) -> Result<()> {
-    let (through, agent) = security::through(); let source = match (&through, agent) { (_, true) => "agent", (Some(_), _) => "token", _ => "user" }; let user = tx.who.user; put(tx, kind, id, user, None, source, through).await
+    let (through, agent) = security::through_of(&tx.who); let source = match (&through, agent) { (_, true) => "agent", (Some(_), _) => "token", _ => "user" }; let user = tx.who.user; put(tx, kind, id, user, None, source, through).await
 }
 pub async fn by_link(tx: &mut Tx, kind: &str, id: Uuid, link: Uuid, embedded: bool) -> Result<()> { put(tx, kind, id, None, Some(link), if embedded { "embed" } else { "link" }, None).await }
 async fn put(tx: &mut Tx, kind: &str, id: Uuid, user: Option<Uuid>, link: Option<Uuid>, source: &str, through: Option<String>) -> Result<()> {

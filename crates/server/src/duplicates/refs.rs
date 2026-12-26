@@ -10,6 +10,7 @@ use uuid::Uuid;
 
 /// Columns that go on naming the merged record, and why.
 pub const STAYS: &[(&str, &str)] = &[
+    ("agent_requests.*", "what somebody was shown and answered"), ("agent_marks.*", "tasks and schedules, which are never merged"),
     ("events.*", "history: read together with the kept record's through with_merged()"),
     ("agreement_versions.*", "what was sent is covered by a hash"), ("agreement_events.*", "evidence can't change"),
     ("agreements.content", "text that may be signed"), ("agreements.variables", "text that may be signed"), ("agreement_fields.*", "part of what is signed"), ("agreement_progress.*", "answers of a signer"),
@@ -23,10 +24,10 @@ pub const STAYS: &[(&str, &str)] = &[
 /// Columns without a foreign key in which ids are replaced.
 pub const MOVES: &[&str] = &[
     "dashboard_schedules.filters", "dashboard_schedules.recipients", "addresses.object_id", "report_opens.object_id",
-    "schema_changes.before", "schema_changes.after", "schema_changes.effect", "access_requests.object_id", "access_requests.deciders", "access_bundles.company_ids", "access_bundles.project_ids", "activities.attendee_ids", "agreements.collaborator_ids", "agreements.reader_ids", "agreements.reminders", "agreements.kickoff", "agreement_templates.content", "agreement_templates.roles", "agreement_templates.fields", "agreement_templates.settings",
+    "agents.rules", "schema_changes.before", "schema_changes.after", "schema_changes.effect", "access_requests.object_id", "access_requests.deciders", "access_bundles.company_ids", "access_bundles.project_ids", "activities.attendee_ids", "agreements.collaborator_ids", "agreements.reader_ids", "agreements.reminders", "agreements.kickoff", "agreement_templates.content", "agreement_templates.roles", "agreement_templates.fields", "agreement_templates.settings",
     "approvals.object_id", "automations.trigger", "automations.triggers", "automations.flow", "automations.draft", "automations.settings", "automation_versions.triggers", "automation_versions.conditions", "automation_versions.flow", "automation_versions.settings", "automation_runs.object_id", "automation_runs.state", "automation_runs.wait_for", "workflow_approvals.object_id", "alerts.settings", "alerts.recipients", "alerts.channels", "automations.conditions", "automations.actions", "automations.state", "context_notes.query", "boards.settings", "clauses.content", "columns.settings", "columns.view_restricted_to", "custom_fields.settings", "dashboards.settings", "docs.content", "docs.object_id",
     "document_lines.source_line_id", "document_designs.settings", "document_designs.before", "document_designs.after", "email_outbox.related_id", "email_outbox.file_ids", "external_ids.object_id", "favorites.object_id", "filter_sets.choices", "files.object_id", "files.replaces_id", "files.annotations", "forms.settings", "invites.bundle_ids", "invites.portal", "invites.boards", "items.cells", "items.description", "key_results.source",
-    "approval_rules.steps", "client_orders.project_ids", "client_orders.levels", "projects.cap_levels",
+    "approval_rules.steps", "documents.grid", "client_orders.project_ids", "client_orders.levels", "projects.cap_levels",
     "links.from_id", "links.to_id", "links.data", "memberships.reach_companies", "memberships.reach_projects", "metrics.measure", "metrics.filter", "notifications.object_id", "notifications.earlier", "notification_mail.object_id", "object_types.properties", "portal_messages.file_ids", "portal_people.project_ids", "products.components",
     "recurring_rules.template", "recurring_rules.rrule", "retainer_periods.invoice_id", "room_entries.ref_id", "saved_reports.settings", "saved_reports.recipients", "share_links.object_id", "sprints.stats", "subscriptions.object_id", "templates.content", "time_blocks.team_ids", "time_blocks.user_ids", "time_policies.settings", "time_rules.match", "timesheet_reminders.recipients", "timesheet_reminders.settings", "timesheet_reminders.ran", "timesheets.issues", "work_schedules.hours", "updates.object_id", "updates.parent_id", "updates.body", "updates.mentions", "views.settings", "widgets.settings",
 ];

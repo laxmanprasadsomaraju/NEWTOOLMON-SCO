@@ -5,7 +5,7 @@ use super::{fields::{VISIBLE, humanise}, graph::{Kind, resolve, visible}, ontolo
 use crate::{boards::{model::sees, query::like}, crud, ctx::{App, Ctx, Tx}, error::{Result, bad, field, not_found}, platform::richtext};
 use axum::{Json, Router, extract::{Path, Query}, routing::get};
 use chrono::{DateTime, Utc};
-use keystead_core::{registry::{self, Kind as F, REGISTRY, SPECIAL}};
+use keystead_core::{caps::{Access, Module}, registry::{self, Kind as F, REGISTRY, SPECIAL}};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::QueryBuilder;
@@ -34,6 +34,8 @@ impl Hit { fn far(&self) -> Key { if self.near == self.from { self.to } else { s
 struct Want { tables: HashSet<&'static str>, custom: Option<Vec<String>>, asked: Option<Vec<String>> }
 impl Want {
     async fn read(tx: &mut Tx, kinds: Option<&str>) -> Result<Want> {
+        // Each record in it is weighed by itself. That the picture as a whole can be kept from somebody is this one right.
+        tx.who.need(Module::Ontology, Access::Read)?;
         let given: Vec<&str> = kinds.unwrap_or("").split(',').map(str::trim).filter(|k| !k.is_empty()).collect();
         if given.is_empty() { return Ok(Want { tables: MAIN.iter().copied().collect(), custom: None, asked: None }); }
         if given == ["all"] { return Ok(Want { tables: REGISTRY.iter().map(|r| r.key).chain(SPECIAL.iter().map(|s| s.0)).filter(|k| !NEVER.contains(k)).collect(), custom: None, asked: Some(vec!["all".into()]) }); }

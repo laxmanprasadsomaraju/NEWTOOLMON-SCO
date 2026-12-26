@@ -15,7 +15,7 @@ import { PageHelp, PageTip, Tour } from '@/components/help/page-guide'
 import { CommandPalette } from './command'
 import type { NavSettings } from '@/lib/user-settings'
 import { useDesktopNotices } from '@/lib/desktop'
-import { FOOT, inSidebar, NAV, type NavLink } from './nav'
+import { FOOT, inSidebar, NAV, type NavLink, shows } from './nav'
 import { Names } from './names'
 import { SavedPages, SavePage, useSavedCount } from './saved-pages'
 import { arrive, forget, inNewTab, restore } from '@/lib/panes'
@@ -64,12 +64,12 @@ export function Shell({ children }: { children: ReactNode }) {
   const sp = useSearchParams(), href = `${path}${sp.size ? `?${sp}` : ''}`, links = useLinks(), tabsKey = me.data ? `ks:tabs:${me.data.org.id}:${me.data.user.id}` : ''
   useEffect(() => { if (tabsKey) { restore(tabsKey, href); arrive(href) } }, [tabsKey, href])
   const off = (me.data?.user.settings.nav as NavSettings | undefined)?.hidden ?? []; const saved = useSavedCount(); useDesktopNotices(unread.data)
-  const nav = useMemo(() => NAV.map((s) => ({ ...s, links: s.links.filter((l) => (!l.needs || can(l.needs, l.write)) && !off.includes(l.href)) })).filter((s) => s.links.length), [me.data]) // eslint-disable-line react-hooks/exhaustive-deps
+  const nav = useMemo(() => NAV.map((s) => ({ ...s, links: s.links.filter((l) => shows(l, can) && !off.includes(l.href)) })).filter((s) => s.links.length), [me.data]) // eslint-disable-line react-hooks/exhaustive-deps
   const client = me.data?.role === 'guest', home = client && (path === '/home' || path === '/my-work'); useEffect(() => { if (home) router.replace('/portal') }, [home]) // eslint-disable-line react-hooks/exhaustive-deps
   const open = useOpen(), pages = useRef<Set<string>>(new Set()); pages.current = new Set([...nav.flatMap((g) => g.links.map((l) => l.href)), '/home', '/settings', ...(can('work') ? ['/boards'] : [])])
   useGoKeys(useCallback((to: string) => { if (pages.current.has(to)) open.tab(to) }, []), !!me.data && !client) // eslint-disable-line react-hooks/exhaustive-deps
   if (!me.data || home) return <div className="grid h-dvh place-items-center"><Spinner /></div>
-  const { user, org, orgs } = me.data, foot = FOOT.filter((l) => (!l.needs || can(l.needs, l.write)) && !off.includes(l.href)), manage = foot.filter((l) => !LAST.has(l.href)); const s = slim && !mobile
+  const { user, org, orgs } = me.data, foot = FOOT.filter((l) => shows(l, can) && !off.includes(l.href)), manage = foot.filter((l) => !LAST.has(l.href)); const s = slim && !mobile
   return <div className="flex h-dvh overflow-hidden" onClickCapture={links.onClickCapture} onContextMenu={links.onContextMenu}><a data-action="shell.skip-to-content" href="#main" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-surface focus:p-2">Skip to content</a>
     {mobile && <button data-action="shell.close-menu" aria-label="Close menu" className="fixed inset-0 z-30 bg-black/40 md:hidden" onClick={() => setMobile(false)} />}
     <aside aria-label="Main" data-region="shell.sidebar" onClickCapture={(e) => { const a = (e.target as HTMLElement).closest('a'); if (a && !e.defaultPrevented && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && a.getAttribute('href') !== href) inNewTab() }} className={cn('no-print z-40 flex shrink-0 flex-col border-r border-rail-line bg-rail text-rail-ink transition-[width] max-md:fixed max-md:inset-y-0 max-md:left-0', s ? 'w-13' : 'w-60', !mobile && 'max-md:hidden')}>

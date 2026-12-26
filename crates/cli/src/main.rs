@@ -1,5 +1,5 @@
 //! `keystead`: the API from a terminal, a script or an agent.
-mod agreements; mod automate; mod catalogue; mod charts; mod client; mod dashboards; mod duplicates; mod graph; mod import; mod mcp; mod show;
+mod agents; mod agreements; mod automate; mod catalogue; mod charts; mod client; mod dashboards; mod duplicates; mod graph; mod import; mod mcp; mod show;
 use clap::{Args, CommandFactory, Parser, Subcommand};
 use client::{Client, Fail, Res, Saved, usage};
 use keystead_core::tools::{self, Effect, TOOLS, encode};
@@ -8,7 +8,7 @@ use serde_json::{Map, Value, json};
 use std::io::{IsTerminal, Read, Write};
 
 #[derive(Parser)]
-#[command(name = "keystead", version, about = "Boards, CRM, projects, time and finance from the command line", after_help = "Exit codes: 0 ok, 1 the server refused, 2 wrong usage, 3 not signed in, 4 not found, 5 no connection.\nEnvironment: KEYSTEAD_URL, KEYSTEAD_TOKEN, KEYSTEAD_CONFIG_DIR.")]
+#[command(name = "keystead", version, about = "Boards, CRM, projects, time and finance from the command line", after_help = "Exit codes: 0 ok, 1 the server refused, 2 wrong usage, 3 not signed in, 4 not found, 5 no connection, 6 waiting for a person's yes.\nEnvironment: KEYSTEAD_URL, KEYSTEAD_TOKEN, KEYSTEAD_CONFIG_DIR.")]
 struct Cli { /// Print the API's answer as JSON
     #[arg(long, global = true)] json: bool, #[command(subcommand)] cmd: Cmd }
 
@@ -61,6 +61,8 @@ enum Cmd {
         #[arg(long)] types: Option<String> },
     /// What is assigned to you, by when it is due
     MyWork,
+    /// Agents: helpers with limits of their own, what they did and what they ask
+    Agents { #[command(subcommand)] cmd: agents::Agents },
     /// Charts: which ones suit some data, what stands out in it, how they can look
     Charts { #[command(subcommand)] cmd: charts::Charts },
     /// Dashboards: read, make from a template or a definition, share
@@ -269,6 +271,7 @@ async fn run(cli: Cli) -> Res<()> {
                 print(&c.send(c.request(Method::PATCH, &path).json(&body)).await?, &[]);
             }
         },
+        Cmd::Agents { cmd } => agents::run(&c, cmd, cli.json).await?,
         Cmd::Charts { cmd } => charts::run(&c, cmd, cli.json).await?,
         Cmd::Catalogue { cmd } => catalogue::run(&c, cmd, cli.json).await?,
         Cmd::Graph { cmd } => graph::run(&c, cmd, cli.json).await?,

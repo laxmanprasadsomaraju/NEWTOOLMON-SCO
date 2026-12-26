@@ -6,10 +6,10 @@ use std::{path::PathBuf, time::Duration};
 
 /// Exit codes scripts can rely on.
 #[derive(Debug)]
-pub enum Fail { /** The server said no. */ Api(String), Usage(String), Auth(String), NotFound(String), Network(String) }
+pub enum Fail { /** The server said no. */ Api(String), Usage(String), Auth(String), NotFound(String), Network(String), /** Not done yet: a person has been asked. */ Waiting(String) }
 impl Fail {
-    pub fn code(&self) -> u8 { match self { Fail::Api(_) => 1, Fail::Usage(_) => 2, Fail::Auth(_) => 3, Fail::NotFound(_) => 4, Fail::Network(_) => 5 } }
-    pub fn message(&self) -> &str { match self { Fail::Api(m) | Fail::Usage(m) | Fail::Auth(m) | Fail::NotFound(m) | Fail::Network(m) => m } }
+    pub fn code(&self) -> u8 { match self { Fail::Api(_) => 1, Fail::Usage(_) => 2, Fail::Auth(_) => 3, Fail::NotFound(_) => 4, Fail::Network(_) => 5, Fail::Waiting(_) => 6 } }
+    pub fn message(&self) -> &str { match self { Fail::Api(m) | Fail::Usage(m) | Fail::Auth(m) | Fail::NotFound(m) | Fail::Network(m) | Fail::Waiting(m) => m } }
 }
 pub type Res<T> = Result<T, Fail>;
 pub fn usage<T>(m: impl Into<String>) -> Res<T> { Err(Fail::Usage(m.into())) }
@@ -71,7 +71,10 @@ impl Client {
         let m = match (e["message"].as_str(), e["field"].as_str()) { (Some(m), Some(f)) => format!("{m} ({f})"), (Some(m), None) => m.to_string(), _ if st.is_redirection() => format!("{} redirects elsewhere. Check the address.", self.url), _ => format!("The server answered {st}") };
         match st { StatusCode::UNAUTHORIZED => Fail::Auth("Your access token was refused. It may have expired or been revoked; run `keystead login` again.".into()), StatusCode::NOT_FOUND => Fail::NotFound(m), _ => Fail::Api(m) }
     }
-    pub async fn send(&self, r: reqwest::RequestBuilder) -> Res<Value> { let b = self.bytes(r).await?; if b.is_empty() { return Ok(Value::Null); } serde_json::from_slice(&b).map_err(|_| Fail::Network(format!("{} didn't answer like a Keystead server", self.url))) }
+    pub async fn send(&self, r: reqwest::RequestBuilder) -> Res<Value> { let b = self.bytes(r).await?; if b.is_empty() { return Ok(Value::Null); }
+        // An agent's call that waits for a person isn't done, and a script must be able to tell.
+        if b.starts_with(b"{\"approval\"") && let Ok(v) = serde_json::from_slice::<Value>(&b) && v["approval"]["status"] == "pending" { return Err(Fail::Waiting(format!("Waiting for a yes from your person: {}. See the answer with `keystead agents requests {}`.", v["approval"]["summary"].as_str().unwrap_or_default(), v["approval"]["id"].as_str().unwrap_or_default()))); }
+        serde_json::from_slice(&b).map_err(|_| Fail::Network(format!("{} didn't answer like a Keystead server", self.url))) }
     pub async fn get(&self, path: &str) -> Res<Value> { self.send(self.request(Method::GET, path)).await }
     pub async fn post(&self, path: &str, b: &Value) -> Res<Value> { self.send(self.request(Method::POST, path).json(b)).await }
 }

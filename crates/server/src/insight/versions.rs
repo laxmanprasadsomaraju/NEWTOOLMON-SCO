@@ -25,7 +25,7 @@ pub async fn write(tx: &mut Tx) -> Result<()> {
         let Some(new): Option<Value> = sqlx::query_scalar("select report_snapshot($1, $2)").bind(kind).bind(id).fetch_one(&mut *tx.c).await? else { continue };
         type Last = (Uuid, i32, String, Option<Uuid>, String, Option<String>, bool, Value); let last: Option<Last> = sqlx::query_as("select id, n, action, created_by, source, through, updated_at > now() - interval '10 minutes', snapshot from report_versions where object_type = $1 and object_id = $2 order by n desc limit 1").bind(kind).bind(id).fetch_optional(&mut *tx.c).await?;
         let back = tx.restored.take(); let (words, moved) = match &last { Some(l) => said(&l.7, &new), None => (vec!["Created".into()], false) }; if words.is_empty() { continue; }
-        let (through, agent) = security::through(); let source = match tx.who.source { "api" if agent => "agent", "api" => "token", s => s }.to_string(); let action = if back.is_some() { "restored" } else if last.is_none() { "created" } else if moved { "moved" } else { "changed" };
+        let (through, agent) = security::through_of(&tx.who); let source = match tx.who.source { "api" if agent => "agent", "api" => "token", s => s }.to_string(); let action = if back.is_some() { "restored" } else if last.is_none() { "created" } else if moved { "moved" } else { "changed" };
         // Pushing widgets around is one change until something else happens.
         if let Some((v, _, a, by, s, t, true, _)) = &last && moved && back.is_none() && a == "moved" && *by == tx.who.user && *s == source && *t == through { sqlx::query("update report_versions set snapshot = $2 where id = $1").bind(v).bind(&new).execute(&mut *tx.c).await?; continue; }
         sqlx::query("insert into report_versions (object_type, object_id, n, source, through, action, words, snapshot) values ($1, $2, $3, $4, $5, $6, $7, $8)").bind(kind).bind(id).bind(last.as_ref().map_or(1, |l| l.1 + 1)).bind(&source).bind(&through).bind(action).bind(back.map_or(words, |b| vec![b])).bind(&new).execute(&mut *tx.c).await?;
@@ -57,8 +57,9 @@ fn said(a: &Value, b: &Value) -> (Vec<String>, bool) {
 }
 
 /// History shows what was taken out again, so it is for people who may change the page. Someone who works with some clients only finds what they made
-/// themselves and what it was right before: anything else may name clients they never see.
-const OWN: &str = "(not $4 or created_by = cur_user() or exists (select 1 from report_versions y where y.object_type = v.object_type and y.object_id = v.object_id and y.n = v.n + 1 and y.created_by = cur_user()))";
+/// themselves and what it was right before: anything else may name clients they never see. For an agent with limits the words of a change count too,
+/// so neither side of it may name anything outside them.
+const OWN: &str = "(not $4 or created_by = cur_user() or exists (select 1 from report_versions y where y.object_type = v.object_type and y.object_id = v.object_id and y.n = v.n + 1 and y.created_by = cur_user())) and (not agent_scoped() or not exists (select 1 from report_versions y where y.object_type = v.object_type and y.object_id = v.object_id and y.n in (v.n, v.n - 1) and names_outside(y.snapshot::text)))";
 fn ids(v: &Value, out: &mut HashSet<Uuid>) { match v { Value::String(s) => out.extend(s.split(|c: char| !c.is_ascii_hexdigit() && c != '-').filter_map(|p| p.parse::<Uuid>().ok())), Value::Array(l) => l.iter().for_each(|x| ids(x, out)), Value::Object(m) => for (k, x) in m { ids(&json!(k), out); ids(x, out); }, _ => {} } }
 fn named(v: &Value) -> HashSet<Uuid> { let mut s = HashSet::new(); ids(&v["settings"], &mut s); for w in v["widgets"].as_array().into_iter().flatten() { ids(&w["settings"], &mut s); } s }
 /// Does an old version lead to a record, board or list the caller may not open, that the page of today doesn't name?
@@ -87,6 +88,8 @@ async fn one_h(ctx: Ctx, Path((kind, id, n)): Path<(String, Uuid, i32)>, Query(a
 }
 const CLOSED: &str = "This version shows or filters by something you may not open. Somebody who may can go back to it.";
 async fn today(tx: &mut Tx, k: &str, id: Uuid) -> Result<Value> { Ok(sqlx::query_scalar::<_, Option<Value>>("select report_snapshot($1, $2)").bind(k).bind(id).fetch_one(&mut *tx.c).await?.unwrap_or_default()) }
+/// What going back would change, in words, for whoever has to say yes to it.
+pub async fn would(tx: &mut Tx, kind: &str, id: Uuid, n: i32) -> Result<Vec<String>> { let k = may(tx, kind, id).await?; let v = at(tx, k, id, n).await?; let is = today(tx, k, id).await?; if closed(tx, &v, &is).await? { return Err(Error::Forbidden(CLOSED.into())); } Ok(said(&is, &v).0) }
 /// Makes the page what it was. That is a new version itself, so it can be undone the same way.
 async fn restore_h(ctx: Ctx, Path((kind, id, n)): Path<(String, Uuid, i32)>) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?; let k = may(&mut tx, &kind, id).await?; let v = at(&mut tx, k, id, n).await?; let now: i32 = sqlx::query_scalar("select max(n) from report_versions where object_type = $1 and object_id = $2").bind(k).bind(id).fetch_one(&mut *tx.c).await?;

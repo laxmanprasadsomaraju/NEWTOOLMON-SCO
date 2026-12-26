@@ -403,7 +403,7 @@ fn refuse(problems: &[Problem]) -> Result<()> { refuse_as(problems, str::to_stri
 pub fn refuse_as(problems: &[Problem], named: impl Fn(&str) -> String) -> Result<()> { let problems: Vec<Problem> = problems.iter().map(|p| Problem { at: named(&p.at), message: p.message.clone(), choices: p.choices.clone() }).collect(); let problems = &problems[..]; match problems { [] => Ok(()), [p, rest @ ..] => field(&p.at, if rest.is_empty() { p.said() } else { format!("{} (and {} more: {})", p.said(), rest.len(), rest.iter().take(8).map(Problem::said).collect::<Vec<_>>().join("; ")) }) } }
 /// Makes a dashboard with its filters and widgets, or nothing at all.
 async fn build_h(ctx: Ctx, Json(mut b): Json<Value>) -> Result<(StatusCode, Json<Value>)> {
-    let mut tx = ctx.tx().await?; tx.who.need(Module::Work, Access::Write)?;
+    let mut tx = ctx.tx().await?; tx.who.need_on(crud::resource("dashboards")?, Access::Write)?;
     if let Some(key) = b["template"].as_str().map(String::from) { let mut t = gallery::open(&mut tx, &key).await?; for (k, v) in b.as_object_mut().unwrap() { if k != "template" && !v.is_null() { t[k] = v.take(); } } b = t; }
     let c = check(&mut tx, &b).await?; refuse(&c.problems)?;
     let d = crud::insert(&mut tx, crud::resource("dashboards")?, Value::Object(c.head)).await?; let id: Uuid = d["id"].as_str().unwrap().parse().unwrap(); fill(&mut tx, id, c.widgets).await?;
@@ -483,7 +483,7 @@ async fn access_of(tx: &mut Tx, id: Uuid) -> Result<Value> {
 }
 async fn access_h(ctx: Ctx, Path(id): Path<Uuid>) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; Ok(Json(access_of(&mut tx, id).await?)) }
 async fn set_access_h(ctx: Ctx, Path(id): Path<Uuid>, Json(b): Json<AccessIn>) -> Result<Json<Value>> {
-    let mut tx = ctx.tx().await?; tx.who.need(Module::Work, Access::Write)?; need(&mut tx, id, "share").await?;
+    let mut tx = ctx.tx().await?; tx.who.need_on(crud::resource("dashboards")?, Access::Write)?; need(&mut tx, id, "share").await?;
     let mut head = Map::new(); if let Some(v) = b.visibility { head.insert("visibility".into(), v.into()); }
     if let Some(v) = b.everyone { head.insert("everyone".into(), v.into()); }
     if !head.is_empty() { crud::update(&mut tx, crud::resource("dashboards")?, id, Value::Object(head)).await?; }

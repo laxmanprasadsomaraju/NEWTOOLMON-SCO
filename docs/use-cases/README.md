@@ -8,7 +8,7 @@ Whole jobs, step by step. Every picture is taken by `apps/web/e2e/use-cases.cjs`
 - [Get through your day](daily-work.md): You see what is due, answer what waits for you, and finish work without looking for it.
 - [Keep everything you need on one page](one-page.md): Pages stay open as tabs or side by side, so you never lose your place.
 - [Give people exactly the access their job needs](access.md): A bundle for each job, so a consultant sees their own projects and a bookkeeper sees the money.
-- [Let an AI assistant or a script work with your data](connect-agents.md): Your assistant, the command line and your own scripts work as you, with your access and no more.
+- [Let an AI assistant or a script work with your data](connect-agents.md): Your assistant works for you within limits you chose, asks before anything that is hard to take back, and stops when you say so.
 - [Sign in without a password](passkey.md): Your fingerprint, face or security key opens your account, and a stolen password does not.
 - [Choose what reaches you, and when](quiet.md): What matters comes at once, the rest comes as one summary, and evenings stay quiet.
 

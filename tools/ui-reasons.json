@@ -1,0 +1,104 @@
+{
+ "auth.login.sso": {
+  "calls": [
+   "POST /auth/sso/start"
+  ]
+ },
+ "settings.security.connect-sso": {
+  "calls": [
+   "POST /auth/sso/link"
+  ]
+ },
+ "settings.protection.sign-in.test": {
+  "calls": [
+   "POST /org/sso/test"
+  ]
+ },
+ "boards.trash.restore": {
+  "calls": [
+   "POST /{type}/{id}/restore"
+  ]
+ },
+ "context.export.copy": {
+  "calls": [
+   "GET /context/export"
+  ]
+ },
+ "graph.explorer.show-more": {
+  "calls": [
+   "GET /graph/{type}/{id}"
+  ]
+ },
+ "settings.notifications.resume": {
+  "calls": [
+   "PUT /notification-settings"
+  ]
+ },
+ "settings.notifications.value": {
+  "calls": [
+   "PUT /notification-settings"
+  ]
+ },
+ "auth.parts.show-text-password": {
+  "screen_only": true
+ },
+ "boards.cell.edit": {
+  "calls": [
+   "PATCH /items/{id}"
+  ]
+ },
+ "boards.table-row.cell": {
+  "calls": [
+   "PATCH /items/{id}"
+  ]
+ },
+ "boards.table-row.name": {
+  "calls": [
+   "PATCH /items/{id}"
+  ]
+ },
+ "records.own-fields.edit-cell": {
+  "calls": [
+   "PATCH /r/{resource}/{id}"
+  ]
+ },
+ "editor.done": "Shows a finished task on a page that can only be read",
+ "ontology.designer.add-field": {
+  "opens": [
+   "ontology.field.dialog"
+  ]
+ },
+ "ontology.designer.link": {
+  "opens": [
+   "ontology.field.dialog"
+  ]
+ },
+ "settings.parts.checkbox": "A tick box several settings share; the button beside it saves",
+ "boards.filter-builder.values": "Opens the list of values of a filter",
+ "calendar.chip.open-title": "Opens the entry, or moves it when dragged",
+ "boards.group-row.drag": {
+  "calls": [
+   "PATCH /groups/{id}"
+  ]
+ },
+ "boards.table-row.drag": {
+  "calls": [
+   "POST /items/{id}/move"
+  ]
+ },
+ "sign.words.big.press": "A large button of the signing page; the text on it says what it does",
+ "agreements.tracking-page.approve": {
+  "calls": [
+   "POST /agreements/{id}/approve"
+  ]
+ },
+ "privacy.public.send-me-a-code-to-open": {
+  "calls": [
+   "POST /public/privacy/requests/{token}/code"
+  ]
+ },
+ "finance.share-page.download": "Downloads the file behind a link a client was sent, which needs no sign-in",
+ "charts.range.move": "Moves the stretch of the chart that is shown. The figures are the same; ask for a period with filters",
+ "charts.range.from": "Moves the first period that is shown. The figures are the same; ask for a period with filters",
+ "charts.range.to": "Moves the last period that is shown. The figures are the same; ask for a period with filters"
+}

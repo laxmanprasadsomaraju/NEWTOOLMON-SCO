@@ -143,6 +143,10 @@ pub async fn run_due(app: &App) -> Result<usize> {
             let row: Option<(String, Vec<Uuid>)> = sqlx::query_as("select every, recipients from saved_reports where id = $1 and deleted_at is null and next_send <= $2 for update skip locked").bind(id).bind(org.today).fetch_optional(&mut *tx.c).await?;
             let Some((every, people)) = row else { return Ok(0) }; let mut n = 0;
             sqlx::query("update saved_reports set next_send = $2 where id = $1").bind(id).bind(next(&every, org.today, org.week_start)).execute(&mut *tx.c).await?;
+            if crate::agents::later::of(&mut tx, "saved_reports", id).await?.is_some() {
+                let by: Option<Uuid> = sqlx::query_scalar("select a.user_id from agent_marks m join agents a on a.id = m.agent_id where m.kind = 'saved_reports' and m.object_id = $1").bind(id).fetch_optional(&mut *tx.c).await?;
+                if crate::agents::later::still(&mut tx, by, "saved_reports", id, ("POST", "/saved_reports", &json!({"every": every}))).await?.is_err() { tx.commit().await?; return Ok(0); }
+            }
             for p in people { n += mail_to(&mut tx, id, p).await? as usize; }
             tx.commit().await?; Ok::<_, Error>(n)
         }.await;

@@ -1,11 +1,12 @@
 // Permanent identifiers for everything people and agents can click or fill in.
 //   node tools/ui-ids.mjs write   gives new controls an id and rewrites the map
-//   node tools/ui-ids.mjs check   fails when a control has none, an id is used twice, or the map is out of date
+//   node tools/ui-ids.mjs check   fails when a control has none, an id is used twice, what it does is unclear, or the map is out of date
 // An id is written into the source once and never derived again, so changing a label, a language or a file name leaves it alone.
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { reader } from './ui-calls.mjs'
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..'), web = join(root, 'apps/web'), src = join(web, 'src'), ts = createRequire(join(web, 'package.json'))('typescript'), K = ts.SyntaxKind
 const MAP = join(root, 'crates/server/src/ui-map.json'), mode = process.argv[2] ?? 'check'
 const CONTROLS = { button: 'button', a: 'link', input: 'field', select: 'choice', textarea: 'field', summary: 'button', 'Command.Input': 'field', 'Command.Item': 'option', Button: 'button', Tool: 'button', IconButton: 'button', Link: 'link', Select: 'choice', SegmentPick: 'choice', ListPick: 'choice', NumberInput: 'field', Palettes: 'choice', MultiSelect: 'choice', RefMulti: 'choice', Input: 'field', Textarea: 'field', SearchInput: 'field', Switch: 'switch', Checkbox: 'switch', RefPicker: 'choice', FindRecord: 'choice', SaveInput: 'field', PasswordInput: 'field', TextLink: 'link', Tabs: 'tabs', Dialog: 'dialog', Confirm: 'dialog', Drawer: 'dialog' }
@@ -95,9 +96,32 @@ if (mode === 'write') {
 // Which pages a control can appear on, from what each page imports. The list of pages behind the tabs opens every page, so it says nothing about one of them.
 const pages = new Map(); for (const p of files.filter((f) => isPage(f))) { const path = '/' + relative(join(src, 'app'), dirname(p)).split('/').filter((x) => x && !/^\(.*\)$/.test(x)).join('/'), seen = new Set(), go = (f) => { if (seen.has(f) || f.endsWith('components/shell/routes.tsx')) return; seen.add(f); (imports.get(f) ?? []).forEach(go) }; go(p); for (const f of seen) (pages.get(f) ?? pages.set(f, new Set()).get(f)).add(path) }
 const total = files.filter(isPage).length
-const map = found.filter((f) => f.fixed).map((f) => { const p = [...(pages.get(f.file) ?? [])].sort(); return { id: f.id, kind: f.kind, label: f.label, pages: !p.length || p.length > total / 4 ? ['*'] : p } }).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)), out = `[\n${map.map((m) => JSON.stringify(m)).join(',\n')}\n]\n`
+
+// What each control does, from the code behind it. `why` holds, in tools/ui-reasons.json, the few the code can't tell.
+const WHY = join(root, 'tools/ui-reasons.json'), reasons = JSON.parse(readFileSync(WHY, 'utf8')), R = reader(ts, web, src, files), ids = new Map(), at = new Map(), known = new Set(found.filter((f) => f.fixed).map((f) => f.id))
+for (const f of files) { const go = (n) => {
+  if (n.kind === K.JsxOpeningElement || n.kind === K.JsxSelfClosingElement) { const v = attr(n, 'data-action')?.initializer; if (v?.kind === K.StringLiteral) { if (known.has(v.text)) ids.set(n, v.text), at.set(v.text, n) } }
+  if (n.kind === K.ObjectLiteralExpression) { const prop = (k) => n.properties.find((p) => p.name?.getText() === k), a = prop('act')?.initializer; if (a?.kind === K.StringLiteral && prop('label')) { if (known.has(a.text)) ids.set(n, a.text), at.set(a.text, n) } }
+  ts.forEachChild(n, go) }; const sf = R.source(f); if (sf) go(sf) }
+const told = new Map([...at].map(([id, n]) => [id, R.about(n, ids)])), writes = (c) => !c.startsWith('GET '), CAP = 12
+// A field that only fills in goes with the button of its form, dialog or component that saves.
+const savers = (n) => { for (let c = R.component(n), i = 0; c && i < 3; c = R.component(c), i++) { const s = R.holds(c, ids, 0).filter((id) => told.get(id).calls.some(writes)); if (s.length) return s } return [] }
+const tagOf2 = (n) => (n?.tagName ? tagOf(n) : '')
+const facts = (id, kind) => {
+  const n = at.get(id), t = told.get(id); if (!n) return {}; const calls = t.calls.filter((c) => !/ \?| \{|\{path\}/.test(c)), out = {}
+  if (calls.length) out.calls = calls.slice(0, CAP); if (t.goes.length) out.goes = [...new Set(t.goes.map((g) => (g === '*' ? 'the page of the record' : g.replace(/\{\w+\}/g, '{id}'))))]
+  const opened = t.opens.filter((x) => x !== id).slice(0, 40); if (opened.length) out.opens = opened; if (t.options?.length) out.options = t.options
+  if (kind === 'dialog') { const el = n.kind === K.JsxOpeningElement ? n.parent : n; const inn = R.holds(el, ids).filter((x) => x !== id); if (inn.length) out.opens = inn.slice(0, 60) }
+  if (['field', 'choice', 'switch', 'cell', 'option'].includes(kind) && !calls.some(writes) && !out.opens && !out.goes) { const s = savers(n).filter((x) => x !== id); if (s.length) out.saved_by = s.slice(0, 4) }
+  const said = reasons[id]; if (typeof said === 'string') out.why = said; else if (said) Object.assign(out, said)
+  // Known to change nothing but the screen: the code was followed to its end and no call was met.
+  if (tagOf2(n) === 'summary' && !out.opens) out.screen_only = true // it folds a part of the page
+  if (!out.screen_only && !out.calls && !out.goes && !out.opens && !out.saved_by && !out.why && kind !== 'dialog') { if (t.unknown.length || t.calls.length || !(t.sets || t.local)) out.unclear = t.unknown.concat(t.calls); else out.screen_only = true }
+  return out
+}
+const map = found.filter((f) => f.fixed).map((f) => { const p = [...(pages.get(f.file) ?? [])].sort(); return { id: f.id, kind: f.kind, label: f.label, pages: !p.length || p.length > total / 4 ? ['*'] : p, ...facts(f.id, f.kind) } }).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)), out = `[\n${map.map((m) => JSON.stringify(m)).join(',\n')}\n]\n`
 if (mode === 'write') { writeFileSync(MAP, out); console.log(`${missing.length} new ids, ${map.length} in the map`) } else {
-  const twice = [...used].filter(([, n]) => n > 1).map(([id]) => id), bad = [...missing.map((m) => `${relative(root, m.file)}: a ${m.kind} “${m.label || m.base}” has no id`), ...twice.map((t) => `${t} is used twice`)]
+  const unclear = map.filter((m) => m.unclear), stale = Object.keys(reasons).filter((id) => !at.has(id)), twice = [...used].filter(([, n]) => n > 1).map(([id]) => id), bad = [...missing.map((m) => `${relative(root, m.file)}: a ${m.kind} “${m.label || m.base}” has no id`), ...twice.map((t) => `${t} is used twice`), ...unclear.map((m) => `${m.id}: it isn't clear from the code what this does. Say so in tools/ui-reasons.json, or call the API in a way that can be followed`), ...stale.map((id) => `tools/ui-reasons.json names ${id}, which is gone`)]
   let old = ''; try { old = readFileSync(MAP, 'utf8') } catch { /* first run */ } if (!bad.length && old !== out) bad.push('The map is out of date')
   if (bad.length) { console.error(bad.slice(0, 40).join('\n') + `\n${bad.length} to fix. Run: node tools/ui-ids.mjs write`); process.exit(1) } console.log(`${map.length} controls, each with its own id`)
 }

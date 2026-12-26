@@ -1,7 +1,6 @@
 //! How a project is doing financially. The arithmetic is the SQL function `project_financials`.
 use crate::{ctx::{App, Ctx, Tx}, crud, error::Result};
 use axum::{Json, Router, extract::Path, routing::get};
-use keystead_core::caps::{Access, Module};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -10,7 +9,7 @@ pub fn routes() -> Router<App> { Router::new().route("/projects/{id}/financials"
 async fn financials_h(ctx: Ctx, Path(id): Path<Uuid>) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?;
     crud::fetch(&mut tx, crud::resource("projects")?, id).await?;
-    let money = tx.who.manages() || tx.who.can(Module::Finance, Access::Read);
+    let money = tx.who.money();
     let mut v: Value = sqlx::query_scalar("select jsonb_build_object(
           'project_id', p.id, 'currency', (select base_currency from orgs where id = cur_org()), 'billing', p.billing,
           'budget', jsonb_build_object('amount', round(p.budget_amount * coalesce(fx_rate(p.currency, org_today()), 1), 2), 'hours', p.budget_hours),
@@ -41,7 +40,7 @@ fn hours_only(v: &mut Value) {
 
 /// Budget, so far, and what the project is expected to come to, each figure with the parts it is made of.
 async fn expected_h(ctx: Ctx, Path(id): Path<Uuid>) -> Result<Json<Value>> {
-    let mut tx = ctx.tx().await?; let project = crud::fetch(&mut tx, crud::resource("projects")?, id).await?; let money = tx.who.manages() || tx.who.can(Module::Finance, Access::Read);
+    let mut tx = ctx.tx().await?; let project = crud::fetch(&mut tx, crud::resource("projects")?, id).await?; let money = tx.who.money();
     let v: Value = sqlx::query_scalar(&format!("select jsonb_build_object('currency', (select base_currency from orgs where id = cur_org()), 'logged', round(f.minutes / 60.0, 2), 'budget_hours', p.budget_hours, 'budget', f.contract_value, 'labor', f.labor_cost, 'expenses', f.expenses, 'bills', f.bills, 'revenue', f.revenue, 'to_come', {to_come},
           'hours', round(coalesce(a.hours, 0), 2), 'hours_end', round(f.minutes / 60.0 + coalesce(a.hours, 0), 2), 'work', coalesce(a.work, 0), 'orders', coalesce(a.orders, 0), 'unpriced', coalesce(a.unpriced, 0), 'tentative_hours', round(coalesce(a.maybe, 0), 2), 'tentative_cost', coalesce(a.maybe_cost, 0), 'tentative_value', case when p.billing = 'time_materials' then coalesce(a.maybe_value, 0) else 0 end,
           'cost', f.labor_cost + f.expenses + f.bills, 'cost_ahead', coalesce(a.cost, 0), 'cost_end', f.labor_cost + f.expenses + f.bills + coalesce(a.cost, 0), 'revenue_end', f.revenue + {to_come}, 'margin_end', f.revenue + {to_come} - f.labor_cost - f.expenses - f.bills - coalesce(a.cost, 0),

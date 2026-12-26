@@ -31,3 +31,7 @@ Everything a person or an agent can click or fill in has a permanent id, so auto
 - `data-field` on a form field, and `data-page` on `<body>`: the page's pattern, such as `/projects/[id]`.
 
 New controls get theirs with `node tools/ui-ids.mjs write`, which also updates the map (`crates/server/src/ui-map.json`). CI runs `check`: no control without an id, no id twice. In a menu entry the id is `act`. Agents search the map with the MCP tool `find_control` or `GET /ui-map`.
+
+The map also says what each control does. `tools/ui-calls.mjs` follows its handler through the code to the API calls it makes (`calls`), what appears (`opens`), where it leads (`goes`), the choices written in the code (`options`) and, for a field, the button that saves it (`saved_by`). `screen_only` means it was followed to its end without a call. When the code can't be followed, `check` fails: call `api.…` with an address that can be read, or say what it does in `tools/ui-reasons.json`, either in words or as `{"calls":[…]}`. Every call has to be in `docs/API.md`; a test compares them.
+
+`e2e/ids.cjs` also fails when a control or a dialog has no name that is read out.

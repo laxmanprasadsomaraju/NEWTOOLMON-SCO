@@ -8,7 +8,7 @@
 use crate::{ctx::{App, Ctx}, error::{Error, Result}};
 use axum::{Json, Router, body::{Body, Bytes, to_bytes}, extract::{DefaultBodyLimit, FromRef, State}, http::{HeaderMap, HeaderName, Method, Request, StatusCode, header}, response::{IntoResponse, Response}, routing::post};
 use base64::Engine;
-use keystead_core::tools::{self, Effect, TOOLS};
+use keystead_core::tools::{self, Effect};
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
@@ -17,16 +17,17 @@ const LEGACY: [&str; 3] = ["2025-11-25", "2025-06-18", "2025-03-26"];
 const META: &str = "io.modelcontextprotocol/";
 /// Larger results would flood a model's context; the error says how to narrow them.
 const MAX_RESULT: usize = 400_000;
-const INSTRUCTIONS: &str = "Keystead runs an organisation's work and business: boards and items, CRM, projects, time, quotes, invoices and reporting on one connected data model. Start with whoami and search. Read get_board before touching items (cells use column keys and option ids) and get_schema before touching records. For a question about the data call find_context first: it names the right tables, metrics and rules. Prefer query_data or run_report to listing rows and counting; ask for evidence and cite its definition, count and records, and use traverse_graph to show how records are connected. If the data doesn't answer it, say so. Destructive tools change or remove existing data; confirm bulk changes and anything sent outside the organisation with the user.";
+const INSTRUCTIONS: &str = "Keystead runs an organisation's work and business: boards and items, CRM, projects, time, quotes, invoices and reporting on one connected data model. Start with whoami and search. Read get_board before touching items (cells use column keys and option ids) and get_schema before touching records. For a question about the data call find_context first: it names the right tables, metrics and rules. Prefer query_data or run_report to listing rows and counting; ask for evidence and cite its definition, count and records, and use traverse_graph to show how records are connected. If the data doesn't answer it, say so. Destructive tools change or remove existing data; confirm bulk changes and anything sent outside the organisation with the user. What no tool covers, find_api and call_api do. If a call answers that a person has been asked, nothing has happened yet: say so, and look at the request later instead of trying again.";
 
 #[derive(Clone, FromRef)]
 struct Mcp { app: App, api: Router }
 
-/// Adds `/mcp` next to `api`, which it calls into. Takes the finished API so it can reach every route.
-pub fn attach(app: App, api: Router) -> Router {
+/// Adds `/mcp` next to `api`, which it calls into. Takes the finished API so it can reach every route, and the gate agents pass.
+pub fn attach<L>(app: App, api: Router, gate: L) -> Router
+where L: tower::Layer<axum::routing::Route> + Clone + Send + Sync + 'static, L::Service: tower::Service<Request<Body>> + Clone + Send + Sync + 'static, <L::Service as tower::Service<Request<Body>>>::Response: IntoResponse + 'static, <L::Service as tower::Service<Request<Body>>>::Error: Into<std::convert::Infallible> + 'static, <L::Service as tower::Service<Request<Body>>>::Future: Send + 'static {
     // Re-entered requests don't pass the outer layers, so the body limit is applied again here.
     let inner = api.clone().layer(DefaultBodyLimit::max(50 * 1024 * 1024));
-    api.merge(Router::new().route("/mcp", post(handle)).with_state(Mcp { app, api: inner }))
+    api.merge(Router::new().route("/mcp", post(handle)).with_state(Mcp { app, api: inner }).layer(gate))
 }
 
 struct Rpc { code: i64, message: String, data: Value, status: StatusCode }
@@ -41,10 +42,10 @@ async fn handle(State(s): State<Mcp>, ctx: Ctx, headers: HeaderMap, body: Bytes)
         // Batches existed only in 2025-03-26, which had no version header.
         Value::Array(a) if version.is_none_or(|v| v == "2025-03-26") && !a.is_empty() && a.len() <= 50 => {
             let mut out = vec![];
-            for m in a { if let Some((_, v)) = message(&s, &headers, m).await { out.push(v); } }
+            for m in a { if let Some((_, v)) = message(&s, &ctx, &headers, m).await { out.push(v); } }
             Ok(if out.is_empty() { StatusCode::ACCEPTED.into_response() } else { Json(out).into_response() })
         }
-        Value::Object(_) => Ok(match message(&s, &headers, msg).await { Some((st, v)) => (st, Json(v)).into_response(), None => StatusCode::ACCEPTED.into_response() }),
+        Value::Object(_) => Ok(match message(&s, &ctx, &headers, msg).await { Some((st, v)) => (st, Json(v)).into_response(), None => StatusCode::ACCEPTED.into_response() }),
         _ => Ok((StatusCode::BAD_REQUEST, Json(error(Value::Null, -32600, "Send one JSON-RPC message", Value::Null))).into_response()),
     }
 }
@@ -58,7 +59,7 @@ fn allowed_origin(origin: &str, public: &str) -> bool {
 fn error(id: Value, code: i64, message: &str, data: Value) -> Value { let mut e = json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}}); if !data.is_null() { e["error"]["data"] = data; } e }
 
 /// `None` for notifications and responses, which get no reply.
-async fn message(s: &Mcp, headers: &HeaderMap, m: Value) -> Option<(StatusCode, Value)> {
+async fn message(s: &Mcp, ctx: &Ctx, headers: &HeaderMap, m: Value) -> Option<(StatusCode, Value)> {
     let id = m.get("id").cloned().unwrap_or_default();
     let Some(method) = m.get("method").and_then(Value::as_str) else {
         if m.get("result").is_some() || m.get("error").is_some() { return None; }
@@ -67,7 +68,7 @@ async fn message(s: &Mcp, headers: &HeaderMap, m: Value) -> Option<(StatusCode, 
     m.get("id")?;
     let params = m.get("params").cloned().unwrap_or_else(|| json!({}));
     let modern = match era(headers, method, &params) { Ok(x) => x, Err(e) => return Some((e.status, error(id, e.code, &e.message, e.data))) };
-    Some(match dispatch(s, headers, method, &params, modern).await {
+    Some(match dispatch(s, ctx, headers, method, &params, modern).await {
         Ok(mut r) => {
             if modern { r["resultType"] = "complete".into(); r["_meta"][format!("{META}serverInfo")] = server_info(); }
             (StatusCode::OK, json!({"jsonrpc": "2.0", "id": id, "result": r}))
@@ -96,7 +97,7 @@ fn era(headers: &HeaderMap, method: &str, params: &Value) -> R<bool> {
 fn supported() -> Vec<&'static str> { std::iter::once(MODERN).chain(LEGACY).collect() }
 fn server_info() -> Value { json!({"name": "keystead", "title": "Keystead", "version": env!("CARGO_PKG_VERSION")}) }
 
-async fn dispatch(s: &Mcp, headers: &HeaderMap, method: &str, p: &Value, modern: bool) -> R<Value> {
+async fn dispatch(s: &Mcp, ctx: &Ctx, headers: &HeaderMap, method: &str, p: &Value, modern: bool) -> R<Value> {
     let caps = json!({"tools": {}, "resources": {}, "prompts": {}});
     // Lists are the same for everyone and change only with a release.
     let cached = |mut v: Value, private: bool| { if modern { v["ttlMs"] = if private { 0 } else { 3_600_000 }.into(); v["cacheScope"] = if private { "private" } else { "public" }.into(); } v };
@@ -107,7 +108,8 @@ async fn dispatch(s: &Mcp, headers: &HeaderMap, method: &str, p: &Value, modern:
         }
         "ping" if !modern => json!({}),
         "server/discover" if modern => cached(json!({"supportedVersions": supported(), "capabilities": caps, "instructions": INSTRUCTIONS}), false),
-        "tools/list" => cached(json!({"tools": TOOLS.iter().map(tool).collect::<Vec<_>>()}), false),
+        // An agent is shown what it may use, and that can change from one moment to the next.
+        "tools/list" => cached(json!({"tools": crate::agents::tools_for(&ctx.who).into_iter().map(tool).collect::<Vec<_>>()}), ctx.who.agent.is_some()),
         "tools/call" => call_tool(s, headers, p).await?,
         "resources/list" => cached(json!({"resources": [
             {"uri": "keystead://context", "name": "context", "title": "What the data means", "description": "Tables, links, metrics, words and rules of the organisation, as you may see them", "mimeType": "application/json"},
@@ -155,6 +157,8 @@ async fn call_tool(s: &Mcp, headers: &HeaderMap, p: &Value) -> R<Value> {
     let call = match t.call(&p["arguments"]) { Ok(c) => c, Err(m) => return Ok(failed(m)) };
     let (st, v) = reenter(s, headers, call.method, &call.path, call.body).await?;
     if !st.is_success() { return Ok(failed(explain(&v, st))); }
+    // Not an error and not done either: a person has been asked.
+    if st == StatusCode::ACCEPTED && !v["approval"].is_null() { return Ok(json!({"content": [{"type": "text", "text": format!("{} Request {}; look with get_agent_request.", v["message"].as_str().unwrap_or("Nothing has happened yet."), v["approval"]["id"].as_str().unwrap_or(""))}], "structuredContent": v, "isError": false})); }
     let v = if v.is_null() { json!({"ok": true}) } else { v };
     let text = v.to_string();
     if text.len() > MAX_RESULT { return Ok(failed(format!("The result is too large ({} KB). Narrow it with a filter, a smaller limit or an offset.", text.len() / 1024))); }

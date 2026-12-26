@@ -38,6 +38,20 @@ async fn the_catalogue_is_read_and_filled() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn agents_are_set_up_followed_and_stopped() {
+    let t = boot().await; let c = cli(&t, "write").await; let firm = t.post("/r/companies", json!({"name": "Globex"})).await["id"].as_str().unwrap().to_string();
+    let o = c.run(&["agents", "templates", "invoice"]).await; assert!(o.code == 0 && o.out.contains("Looks at"), "{} {}", o.out, o.err);
+    let a = c.json(&["agents", "new", "Tidier", "--rules", r#"{"areas": {"crm": "delete"}, "acts": {"delete": "ask"}}"#, "--until", "2099-01-01"]).await; let id = a["id"].as_str().unwrap().to_string(); assert!(a["expires_at"].as_str().unwrap().starts_with("2099-01-01"), "{a}");
+    assert!(c.run(&["agents", "list"]).await.out.contains("Tidier")); assert!(c.run(&["agents", "sees", &id]).await.out.contains("Globex")); let o = c.run(&["agents", "show", &id]).await; assert!(o.out.contains("Asks first"), "{}", o.out);
+    // With its own key it asks, and can't be more than it is.
+    let key = t.post(&format!("/agents/{id}/key"), json!({})).await["key"].as_str().unwrap().to_string(); let me = Cli { url: c.url.clone(), token: key, dir: dir() };
+    let o = me.run(&["delete", "companies", &firm]).await; assert!(o.code == 6 && o.err.contains("Waiting for a yes"), "{} {} {}", o.code, o.out, o.err); assert_ne!(me.run(&["agents", "new", "Twin", "--template", "look-only"]).await.code, 0);
+    let more = me.json(&["agents", "ask-more", "--why", "To plan calls", "--area", "projects=view"]).await; let l = c.run(&["agents", "requests"]).await; assert!(l.out.contains("Globex") && l.out.contains("Tidier"), "{} {}", l.out, l.err); let r = more["id"].as_str().unwrap(); assert!(c.run(&["agents", "requests", r]).await.out.contains("To plan calls")); assert_eq!(me.run(&["agents", "withdraw", r]).await.code, 0);
+    let log = c.run(&["agents", "log", &id, "--outcome", "asked"]).await; assert!(log.out.contains("asked"), "{}", log.out);
+    assert_eq!(c.run(&["agents", "pause", &id]).await.code, 0); assert_ne!(me.run(&["list", "companies"]).await.code, 0); assert_eq!(c.run(&["agents", "resume", &id]).await.code, 0); assert_eq!(me.run(&["list", "companies"]).await.code, 0); assert_eq!(c.run(&["agents", "end", &id]).await.code, 0); assert_ne!(me.run(&["list", "companies"]).await.code, 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn the_graph_is_walked() {
     let t = boot().await; let c = cli(&t, "read").await; let g = t.post("/r/companies", json!({"name": "Globex"})).await; let p = t.post("/r/projects", json!({"name": "Website", "company_id": g["id"]})).await; let (g, p) = (g["id"].as_str().unwrap(), p["id"].as_str().unwrap());
     let o = c.run(&["graph", "show", "company", g]).await; assert!(o.code == 0 && o.out.contains("Website (project)") && o.out.contains("project.company_id"), "{} {}", o.out, o.err); assert_eq!(c.json(&["graph", "show", "company", g, "--kinds", "deal"]).await["edges"], json!([]));

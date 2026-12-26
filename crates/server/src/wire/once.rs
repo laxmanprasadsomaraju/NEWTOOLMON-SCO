@@ -13,6 +13,8 @@ pub async fn start(app: &App, key: String, req: Request) -> Result<(Start, Reque
     if req.uri().path().ends_with("/data") || req.uri().path().ends_with("/bulk/import") { return field("Idempotency-Key", "Files don't take an Idempotency-Key. Make a job with POST /bulk/jobs, which does, and send the file with an `offset`"); }
     let (mut parts, body) = req.into_parts();
     let ctx = Ctx::from_request_parts(&mut parts, app).await?;
+    // An agent's keys are its own: they never lead to an answer given to its person or to another agent.
+    let key = match &ctx.who.agent { Some(g) => format!("agent {}: {key}", g.id), None => key };
     let bytes = to_bytes(body, MAX_BODY).await.map_err(|_| Error::Bad("The request body is too large".into()))?;
     let mut h = Sha256::new(); for p in [parts.method.as_str().as_bytes(), parts.uri.to_string().as_bytes(), &bytes] { h.update((p.len() as u64).to_be_bytes()); h.update(p); }
     let hash = hex::encode(h.finalize()); let who = ctx.who.clone();

@@ -1,11 +1,12 @@
 //! Dashboards mailed on a schedule, as a file. Each person inside gets the figures they may see themselves.
 use super::{dashboards, export::{self, Ask, File}};
-use crate::{business::util::org, ctx::{App, Ctx, Tx, Who}, error::{Error, Result, field, not_found}, platform::{self, delivery, mail}, security};
+use crate::{agents::later, business::util::org, ctx::{App, Ctx, Tx, Who}, error::{Error, Result, field, not_found}, platform::{self, delivery, mail}, security};
 use axum::{Json, Router, extract::Path, http::StatusCode, routing::{get, post, put}};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+const KIND: &str = "dashboard_schedule";
 pub fn routes() -> Router<App> { Router::new().route("/dashboards/{id}/schedules", get(list_h).post(create_h)).route("/dashboard-schedules/{id}", put(change_h).delete(drop_h)).route("/dashboard-schedules/{id}/send", post(send_h)) }
 
 #[derive(Deserialize, Default)] #[serde(default, deny_unknown_fields)]
@@ -19,7 +20,7 @@ const SHOWN: &str = "jsonb_build_object('id', s.id, 'dashboard_id', s.dashboard_
 /// People see their own schedules; whoever may share the dashboard sees all of them.
 async fn list(tx: &mut Tx, id: Uuid) -> Result<Vec<Value>> {
     let all = dashboards::level(tx, id).await? == "share";
-    Ok(sqlx::query_scalar(&format!("select {SHOWN} from dashboard_schedules s where s.dashboard_id = $1 and s.deleted_at is null and ($2 or s.user_id = cur_user()) order by s.created_at")).bind(id).bind(all).fetch_all(&mut *tx.c).await?)
+    Ok(sqlx::query_scalar(&format!("select {SHOWN} from dashboard_schedules s where s.dashboard_id = $1 and s.deleted_at is null and ($2 or s.user_id = cur_user()) and (not agent_scoped() or not names_outside(coalesce(s.filters::text, ''))) order by s.created_at")).bind(id).bind(all).fetch_all(&mut *tx.c).await?)
 }
 async fn list_h(ctx: Ctx, Path(id): Path<Uuid>) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; dashboards::need(&mut tx, id, "view").await?; Ok(Json(json!({"data": list(&mut tx, id).await?}))) }
 
@@ -51,7 +52,7 @@ fn told(p: &Plan) -> Value { json!({"every": p.every, "format": p.format, "peopl
 async fn create_h(ctx: Ctx, Path(id): Path<Uuid>, Json(mut p): Json<Plan>) -> Result<(StatusCode, Json<Value>)> {
     let mut tx = ctx.tx().await?; sane(&ctx, &mut tx, id, &mut p).await?; let n: i64 = sqlx::query_scalar("select count(*) from dashboard_schedules where dashboard_id = $1 and deleted_at is null").bind(id).fetch_one(&mut *tx.c).await?; if n >= 30 { return Err(Error::Bad("A dashboard has at most 30 schedules".into())); }
     let new: Uuid = sqlx::query_scalar(&format!("insert into dashboard_schedules (dashboard_id, every, weekday, month_day, hour, format, filters, recipients, outside, note, enabled, next_at) values ($1, $2, $3, $4, $5, $6, nullif($7, 'null'::jsonb), $8, $9, $10, $11, {}) returning id", next("$5", "$2", "$3", "$4"))).bind(id).bind(&p.every).bind(p.weekday.unwrap_or(1)).bind(p.month_day.unwrap_or(1)).bind(p.hour.unwrap_or(7)).bind(&p.format).bind(&p.filters).bind(&p.recipients).bind(&p.outside).bind(&p.note).bind(p.enabled.unwrap_or(true)).fetch_one(&mut *tx.c).await?;
-    log(&mut tx, "scheduled", id, told(&p)).await?; let out = list(&mut tx, id).await?.into_iter().find(|s| s["id"] == json!(new)); tx.commit().await?; Ok((StatusCode::CREATED, Json(json!(out))))
+    later::mark(&mut tx, KIND, new).await?; log(&mut tx, "scheduled", id, told(&p)).await?; let out = list(&mut tx, id).await?.into_iter().find(|s| s["id"] == json!(new)); tx.commit().await?; Ok((StatusCode::CREATED, Json(json!(out))))
 }
 /// The dashboard of a schedule the caller may change: their own, or any where they may share.
 async fn mine(tx: &mut Tx, id: Uuid) -> Result<Uuid> {
@@ -62,7 +63,7 @@ async fn change_h(ctx: Ctx, Path(id): Path<Uuid>, Json(mut p): Json<Plan>) -> Re
     let mut tx = ctx.tx().await?; let dash = mine(&mut tx, id).await?; sane(&ctx, &mut tx, dash, &mut p).await?;
     // Whoever changes it answers for it from now on: outside addresses get what they may see.
     sqlx::query(&format!("update dashboard_schedules set user_id = cur_user(), every = $2, weekday = $3, month_day = $4, hour = $5, format = $6, filters = nullif($7, 'null'::jsonb), recipients = $8, outside = $9, note = $10, enabled = $11, last_result = null, next_at = {} where id = $1", next("$5", "$2", "$3", "$4"))).bind(id).bind(&p.every).bind(p.weekday.unwrap_or(1)).bind(p.month_day.unwrap_or(1)).bind(p.hour.unwrap_or(7)).bind(&p.format).bind(&p.filters).bind(&p.recipients).bind(&p.outside).bind(&p.note).bind(p.enabled.unwrap_or(true)).execute(&mut *tx.c).await?;
-    log(&mut tx, "scheduled", dash, told(&p)).await?; let out = list(&mut tx, dash).await?.into_iter().find(|s| s["id"] == json!(id)); tx.commit().await?; Ok(Json(json!(out)))
+    later::mark(&mut tx, KIND, id).await?; log(&mut tx, "scheduled", dash, told(&p)).await?; let out = list(&mut tx, dash).await?.into_iter().find(|s| s["id"] == json!(id)); tx.commit().await?; Ok(Json(json!(out)))
 }
 async fn drop_h(ctx: Ctx, Path(id): Path<Uuid>) -> Result<StatusCode> { let mut tx = ctx.tx().await?; let dash = mine(&mut tx, id).await?; sqlx::query("update dashboard_schedules set deleted_at = now(), enabled = false where id = $1").bind(id).execute(&mut *tx.c).await?; log(&mut tx, "unscheduled", dash, json!({})).await?; tx.commit().await?; Ok(StatusCode::NO_CONTENT) }
 /// Sends the caller theirs now, so it can be looked at before others get it.
@@ -109,6 +110,11 @@ pub async fn run_due(app: &App) -> Result<usize> {
 async fn one(app: &App, o: Uuid, id: Uuid) -> Result<usize> {
     let mut tx = Tx::begin(&app.pool, Who::system(o, "system")).await?; let Some(s) = load(&mut tx, id).await? else { return Ok(0) }; org(&mut tx).await?;
     let moved = sqlx::query(&format!("update dashboard_schedules set next_at = {}, last_at = now(), last_result = null where id = $1 and next_at <= now() and enabled", next("dashboard_schedules.hour", "dashboard_schedules.every", "dashboard_schedules.weekday", "dashboard_schedules.month_day"))).bind(id).execute(&mut *tx.c).await?.rows_affected(); if moved == 0 { return Ok(0); }
+    // One that an agent set up stands still while the agent is off, and when it or its person may no longer do this.
+    let mut agent = None; if later::of(&mut tx, KIND, id).await?.is_some() {
+        let ask = json!({"outside": s.outside, "recipients": s.people}); match later::still(&mut tx, Some(s.by), KIND, id, ("POST", &format!("/dashboards/{}/schedules", s.dash), &ask)).await? {
+            Ok(w) => agent = Some(w), Err(why) => { sqlx::query("update dashboard_schedules set last_result = $2 where id = $1").bind(id).bind(format!("Not sent. {why}")).execute(&mut *tx.c).await?; tx.commit().await?; return Ok(0); } }
+    }
     let (mut n, mut without) = (0, 0);
     for p in &s.people {
         let Some(them) = platform::member(&mut tx, *p).await?.filter(|w| w.role != "guest") else { without += 1; continue }; let may = security::policy(&mut tx.c, o, Some(*p)).await?.may("exports", &them.role).is_ok();
@@ -117,7 +123,7 @@ async fn one(app: &App, o: Uuid, id: Uuid) -> Result<usize> {
     let mut said = (without > 0).then(|| format!("{without} {} got nothing: they may not open it.", if without == 1 { "person" } else { "people" }));
     if !s.outside.is_empty() {
         // Rights are looked at again each time: they may have changed since it was set up.
-        let ok = match platform::member(&mut tx, s.by).await? { Some(w) => { let p = security::policy(&mut tx.c, o, Some(s.by)).await?; let rules = p.may("links", &w.role).is_ok() && p.may("exports", &w.role).is_ok(); let me = platform::become_who(&mut tx, w.clone()).await?; let level = dashboards::level(&mut tx, s.dash).await?; platform::become_who(&mut tx, me).await?; (rules && level == "share").then_some(w) } None => None };
+        let ok = match agent.or(platform::member(&mut tx, s.by).await?) { Some(w) => { let p = security::policy(&mut tx.c, o, Some(s.by)).await?; let rules = p.may("links", &w.role).is_ok() && p.may("exports", &w.role).is_ok(); let me = platform::become_who(&mut tx, w.clone()).await?; let level = dashboards::level(&mut tx, s.dash).await?; platform::become_who(&mut tx, me).await?; (rules && level == "share").then_some(w) } None => None };
         let sent = match ok { Some(w) => match made(&mut tx, &s, w, true).await? { Some(r) => { let by: String = sqlx::query_scalar("select name from users where id = $1").bind(s.by).fetch_one(&mut *tx.c).await?; post_to(&mut tx, &s, &r, &s.outside, Some(&by)).await?; n += s.outside.len(); true } None => false }, None => false };
         if !sent { sqlx::query("update dashboard_schedules set outside = '{}', enabled = recipients <> '{}' where id = $1").bind(id).execute(&mut *tx.c).await?; said = Some("The addresses outside were taken off: whoever set this up may no longer share the dashboard.".into()); }
         else { let title = platform::title_of(&mut tx, "dashboard", s.dash).await?; security::log::add(&mut tx, "sent_outside", "dashboard", Some(s.dash), &title, json!({"format": s.format, "addresses": s.outside.len(), "by": s.by})); }

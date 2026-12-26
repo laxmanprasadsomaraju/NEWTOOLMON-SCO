@@ -29,7 +29,7 @@ impl Clock {
     pub async fn load(tx: &mut Tx) -> Result<Clock> {
         let (tz, days, week_start): (String, Vec<i32>, i32) = sqlx::query_as("select timezone, workdays, week_start from orgs where id = cur_org()").fetch_one(&mut *tx.c).await?;
         let zone: chrono_tz::Tz = tz.parse().unwrap_or(chrono_tz::UTC);
-        Ok(Clock { env: Env { now: Utc::now().with_timezone(&zone).naive_local(), calendar: Calendar::new(&days) }, tz: zone.name().into(), week_start })
+        Ok(Clock { env: Env { now: Utc::now().with_timezone(&zone).naive_local(), calendar: Calendar::new(&days), week_start }, tz: zone.name().into(), week_start })
     }
     /// Makes SQL's `current_date` mean the organisation's today for the rest of this transaction.
     pub async fn pin(&self, tx: &mut Tx) -> Result<()> { sqlx::query("select set_config('TimeZone', $1, true)").bind(&self.tz).execute(&mut *tx.c).await?; Ok(()) }

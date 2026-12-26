@@ -39,6 +39,8 @@ function TablePick({ value, onPick }: { value: string; onPick: (s: string) => vo
 /** The arrow keys go from place to place, in the order they are read. */
 const steps: KeyboardCoordinateGetter = (e, { context, currentCoordinates: at }) => {
   const d = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.code]; if (!d) return undefined; e.preventDefault()
+  // Or the list of fields would scroll instead of the field moving.
+  context.scrollableAncestors = []
   const l = context.droppableContainers.getEnabled().flatMap((c) => { const r = context.droppableRects.get(c.id); return r && c.id !== context.active?.id ? [{ id: c.id, r }] : [] }).sort((a, b) => a.r.top - b.r.top || a.r.left - b.r.left), i = l.findIndex((x) => x.id === context.over?.id), to = l[i < 0 ? (d > 0 ? 0 : l.length - 1) : Math.max(0, Math.min(l.length - 1, i + d))]
   const own = context.collisionRect; return to ? { x: to.r.left + Math.min(8, to.r.width / 2), y: to.r.top + (to.r.height - (own?.height ?? 0)) / 2 } : at
 }
@@ -68,7 +70,7 @@ function over_(q: Query, from: Well, at: number, find: Find, to?: number): Query
 /** The words on a chip: its own name, or how it is worked out. */
 function titleOf(q: Query, w: Well, i: number, find: Find): string {
   const x = listOf(q, w)[i]; if (!x) return ''; if (x.label) return x.label; const f = find(x.field), name = f?.label ?? x.field ?? ''
-  if (w === 'group') { const b = (x as GroupBy).bucket; return b ? `${name} by ${b}` : name } const a = aggOf(x as Shown, q, find); return !a ? name : a === 'count' ? (x.field ? `How many ${name}` : 'How many') : `${AGGS.find((g) => g.value === a)!.short} ${name}`
+  if (w === 'group') { const b = (x as GroupBy).bucket; return b ? `${name} by ${b}` : name } const a = aggOf(x as Shown, q, find); return !a ? name : a === 'sum' && /^total\b/i.test(name) ? name : a === 'count' ? (x.field ? `How many ${name}` : 'How many') : `${AGGS.find((g) => g.value === a)!.short} ${name}`
 }
 
 // ── parts ──

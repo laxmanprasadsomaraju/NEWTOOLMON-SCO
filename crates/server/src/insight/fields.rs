@@ -260,13 +260,14 @@ fn column(json: &str, key: &str, name: &str, ty: &str, settings: &Value) -> Fiel
 
 /// SQL giving the readable name of `id` (a uuid or text expression), or null when the caller may not know it.
 pub fn label_sql(tx: &Tx, l: &Label, id: &str) -> Option<String> {
-    let uuid = format!("(case when ({id})::text ~ '^[0-9a-f-]{{36}}$' then ({id})::text::uuid end)");
-    match l {
-        Label::Row(t) => crud::label_sql(&tx.who, t, &uuid),
-        Label::People => Some(format!("coalesce((select name from users where id = {uuid} and exists (select 1 from memberships m where m.user_id = {uuid} and m.org_id = cur_org())), (select name from teams where id = {uuid}))")),
-        Label::Group => Some(format!("(select name from groups where id = {uuid})")),
-        _ => None,
-    }
+    // Cast once and apart: a cast inside the lookup may fail, so under row security Postgres reads the whole table for every group instead of using the index.
+    let name = match l {
+        Label::Row(t) => crud::label_sql(&tx.who, t, "k.i")?,
+        Label::People => "coalesce((select name from users where id = k.i and exists (select 1 from memberships m where m.user_id = k.i and m.org_id = cur_org())), (select name from teams where id = k.i))".into(),
+        Label::Group => "(select name from groups where id = k.i)".into(),
+        _ => return None,
+    };
+    Some(format!("(select {name} from (select case when ({id})::text ~ '^[0-9a-f-]{{36}}$' then ({id})::text::uuid end as i offset 0) k)"))
 }
 /// Adds `<key>_label` and `<key>_color` for values whose names live in settings rather than tables.
 pub fn decorate(row: &mut Map<String, Value>, key: &str, l: &Label) {

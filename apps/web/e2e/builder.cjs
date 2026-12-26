@@ -33,7 +33,8 @@ const T = Date.now().toString(36), act = (p, id, item) => p.locator(`[data-actio
 const shot = async (p, name) => { if (shots) await p.screenshot({ path: `${shots}/builder-${name}.png` }) }
 /** Presses count as clicks, so the walk can say how many a report takes. */
 let clicks = 0; const press = async (l) => { clicks++; await l.first().click() }
-const start = async (p, table) => { await p.goto(`${d.url}/reports/new`); clicks = 0; await press(act(p, 'reports.question.table', table)); await act(p, 'reports.fields.add').first().waitFor() }
+const tbl = (p, k) => p.locator(`[data-action="reports.question.table.option"][data-value="${k}"]`)
+const start = async (p, table) => { await p.goto(`${d.url}/reports/new`); clicks = 0; await press(tbl(p, table)); await act(p, 'reports.fields.add').first().waitFor() }
 const kind = async (p, name) => { await p.waitForFunction((n) => document.querySelector('[data-action="reports.question.kinds"]')?.textContent.startsWith(n), name) }
 const chips = (p, well) => p.locator(`[data-region="reports.question.${well}"] [data-action="reports.question.field"]`).evaluateAll((l) => l.map((e) => e.textContent))
 const drawn = async (p) => { await p.locator('.recharts-surface').first().waitFor(); is(!(await p.getByText('Nothing to show').count()), 'nothing drawn') }
@@ -57,7 +58,7 @@ step('a filter with brackets, by click and by letters', 'owner', async (p) => {
   await side.locator('[data-action="filter-builder.into-brackets"]').last().click(); await side.locator('[data-action="filter-builder.write-order"]').click(); const o = side.locator('[data-action="filter-builder.order"]'); is((await o.inputValue()) === 'A and (B or C)', await o.inputValue()); await o.fill('(A and B) or'); await side.getByRole('alert').waitFor(); await o.fill('(A and B) or C'); is(!(await side.getByRole('alert').count()), 'still wrong'); await shot(p, 'filter')
 })
 step('built from the keyboard alone', 'owner', async (p) => {
-  await p.goto(`${d.url}/reports/new`); const go = async (l) => { await l.first().focus(); await p.keyboard.press('Enter') }; await go(act(p, 'reports.question.table', 'time_entries')); await go(act(p, 'reports.fields.add', 'project_id')); await go(act(p, 'reports.fields.add', 'minutes')); await drawn(p)
+  await p.goto(`${d.url}/reports/new`); const go = async (l) => { await l.first().focus(); await p.keyboard.press('Enter') }; await go(tbl(p, 'time_entries')); await go(act(p, 'reports.fields.add', 'project_id')); await go(act(p, 'reports.fields.add', 'minutes')); await drawn(p)
   await act(p, 'reports.fields.add', 'billable').focus(); await p.keyboard.press('Space'); await p.waitForTimeout(150); for (let i = 0; i < 6; i++) { await p.keyboard.press('ArrowDown'); await p.waitForTimeout(80) } await p.keyboard.press('Space'); await p.waitForTimeout(200); is((await chips(p, 'group')).length === 2, `group has ${await chips(p, 'group')}, show has ${await chips(p, 'show')}`)
 })
 step('dragged with the mouse', 'owner', async (p) => {

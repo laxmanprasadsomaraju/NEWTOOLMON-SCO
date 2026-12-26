@@ -38,7 +38,7 @@ const fills = (p, box) => box.locator('svg path[fill^="#"], svg .recharts-rectan
 const names = async (p, box) => is(!(await box.locator('button, input, select, a[href], [role=combobox]').evaluateAll((l) => l.filter((e) => e.offsetParent && !(e.getAttribute('aria-label') || e.getAttribute('title') || e.textContent.trim() || e.closest('label')?.textContent.trim() || e.labels?.length)).map((e) => e.outerHTML.slice(0, 120)))).length, 'a control has no name')
 
 step('a new report starts with charts that suit the data', 'owner', async (p) => {
-  await p.goto(`${d.url}/reports/new`); await p.getByRole('heading', { name: 'What is the report about?' }).waitFor(); await act(p, 'reports.question.table', 'time_entries').first().click()
+  await p.goto(`${d.url}/reports/new`); await p.getByRole('heading', { name: 'What is the report about?' }).waitFor(); await p.locator('[data-action="reports.question.table.option"][data-value=time_entries]').click()
   const offered = act(p, 'charts.suggest.pick'); await offered.nth(3).waitFor(); is((await p.locator('[data-region="charts.suggest"] li p').allInnerTexts()).length >= 12, 'a suggestion has no reason'); if (shots) { await p.waitForLoadState('networkidle'); await p.screenshot({ path: `${shots}/offers.png` }) }
   await act(p, 'charts.suggest.pick').first().waitFor(); const titles = (await p.locator('[data-region="charts.suggest"] li p').allInnerTexts()).join(' '); is(/Total time/.test(titles) && !/Total bill rate/.test(titles), 'it adds up rates')
   await p.locator('[data-region="charts.suggest"] button[data-item="bar"], [data-region="charts.suggest"] button[data-item="hbar"]').first().click(); await act(p, 'reports.builder.look').waitFor(); await names(p, p.locator('main').first())

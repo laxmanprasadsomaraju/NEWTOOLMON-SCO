@@ -161,6 +161,7 @@ pub async fn query_drill(tx: &mut Tx, q: &Query, ask: &Ask) -> Result<Value> {
     let mut preset = vec![title.to_string()];
     for s in within.path.iter().map(|s| &s.field) { if !preset.contains(s) { preset.push(s.clone()); } }
     let useful = |k: &str, f: &Field| !matches!(k, "id" | "created_by" | "updated_at" | "created_at" | "position" | "parent_id" | "custom") && !k.ends_with(".start") && !matches!(kind_of(f), "yes_no");
+    for k in [super::dashboards::date_of(&fields), super::dashboards::person_of(&fields)].into_iter().flatten().filter(|k| *k != "created_at" && *k != "created_by") { if !preset.iter().any(|p| p == k) { preset.push(k.into()); } }
     for (k, f) in &fields { if preset.len() >= 7 { break; }
         if useful(k, f) && !preset.contains(k) && q.measure.field.as_ref() != Some(k) { preset.push(k.clone()); } }
     let kind = src.record();

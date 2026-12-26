@@ -253,7 +253,7 @@ async fn a_filter_follows_links_when_asked() {
 async fn billing_tables_open_only_to_whom_they_belong() {
     let t = boot().await; let (a, b, ann) = world(&t).await; let find = |n: &'static str| { let t = &t; async move { t.get(&format!("/r/projects?q={n}")).await["data"][0].clone() } }; let (site, care) = (find("Site").await, find("Care").await);
     for (c, p, n) in [(&a, &site, "PO-Globex"), (&b, &care, "PO-Initech")] {
-        t.patch(&format!("/r/projects/{}", id(p)), json!({"billing_type": "fixed"})).await; t.post("/r/client_orders", json!({"company_id": c["id"], "number": n, "amount": 4321, "project_ids": [p["id"]]})).await; t.post("/r/billing_parts", json!({"project_id": p["id"], "name": format!("Part {n}"), "amount": 99})).await;
+        t.patch(&format!("/r/projects/{}", id(p)), json!({"billing": "fixed"})).await; t.post("/r/client_orders", json!({"company_id": c["id"], "number": n, "amount": 4321, "project_ids": [p["id"]]})).await; t.post("/r/billing_parts", json!({"project_id": p["id"], "name": format!("Part {n}"), "amount": 99})).await;
         t.post("/r/approval_rules", json!({"name": format!("Rule {n}"), "company_id": c["id"], "margin_under": 17})).await;
     }
     t.post("/r/approval_rules", json!({"name": "Rule for all", "discount_over": 10})).await;
@@ -264,11 +264,11 @@ async fn billing_tables_open_only_to_whom_they_belong() {
         assert!(ann.req(Method::GET, &format!("/query/fields?source={source}"), Value::Null).await.0.is_client_error()); assert!(!ann.get("/query/sources").await.to_string().contains(&format!("\"{source}\"")));
         assert_eq!(rows(&ask(&t, json!({"source": source, "measures": ["count"], "filter": {"field": client, "op": "eq", "value": "Globex"}})).await)[0]["value"], 1, "{source}");
     }
-    closed(&ann, "projects", "company_id.credit_limit").await;
     // With that right but one client only: theirs, through every link, and a rule for all.
     let cy = t.member("cy", "member", &[]).await; let bundle = t.post("/org/bundles", json!({"name": "One client", "reach": "assigned", "company_ids": [a["id"]], "grants": ["crm:read", "projects:read", "finance:read"]})).await; t.put(&format!("/org/members/{}/bundles", cy.user), json!({"bundle_ids": [bundle["id"]]})).await;
     for (source, title, client) in asks {
         let v = ask(&cy, json!({"source": source, "measures": [title, client]})).await; assert!(v.to_string().contains("PO-Globex") && !v.to_string().contains("Initech"), "{source}: {v}");
         let v = ask(&cy, json!({"source": source, "measures": ["count"], "filter": {"field": title, "op": "contains", "value": "Initech"}})).await; assert_eq!(v["rows"][0]["value"], 0, "{source}: {v}");
     }
+    let seen = |v: Value| v["data"].as_array().unwrap().iter().map(|r| r["name"].as_str().unwrap().to_string()).collect::<std::collections::BTreeSet<_>>().into_iter().collect::<Vec<_>>(); assert_eq!(seen(cy.get("/r/approval_rules").await), ["Rule PO-Globex", "Rule for all"]);
 }

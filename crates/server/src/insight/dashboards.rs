@@ -101,6 +101,7 @@ pub fn spell_out(s: &mut Map<String, Value>) {
         match q.get("measures").map(|m| m.get(0).cloned()) { Some(Some(m)) => { q.insert("measure".into(), m.as_object().map(|m| m.iter().filter(|(k, v)| matches!(k.as_str(), "agg" | "field") && !v.is_null()).map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default()); if q["measure"]["agg"].is_null() { q["measure"] = json!({"agg": "count"}); } } Some(None) => { q.remove("measures"); } None => {} }
         if let Some(m) = q.get_mut("measure") { measure(m); } else { q.insert("measure".into(), json!({"agg": "count"})); }
         for k in ["filter", "having"] { if let Some(f) = q.get_mut(k) { in_full(f); } }
+        if let Some(t) = q.get("sort").and_then(Value::as_str) { let l: Vec<&str> = t.split(',').map(str::trim).filter(|x| !x.is_empty()).collect(); let l = json!(l); q.insert("sort".into(), l); }
         if q.get("group_by").is_some_and(|g| g.is_string() || g.is_object()) { let g = q["group_by"].take(); q.insert("group_by".into(), json!([g])); }
         for g in q.get_mut("group_by").and_then(Value::as_array_mut).into_iter().flatten() { if let Some(t) = g.as_str() { let (f, b) = t.split_once(':').unwrap_or((t, "")); *g = if b.is_empty() { json!({"field": f}) } else { json!({"field": f, "bucket": b}) }; } }
     }

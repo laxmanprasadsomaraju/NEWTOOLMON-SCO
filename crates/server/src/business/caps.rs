@@ -93,12 +93,16 @@ pub fn taken_off(c: &Capped, lines: &[&New], t: &There) -> Vec<New> {
 }
 
 /// How far a document would go past the maximum of a project, once it is issued.
-#[derive(Debug)] pub struct Excess { pub project: Capped, /** The phase, when it is a phase's maximum. */ pub phase: Option<String>, pub by: Decimal }
+#[derive(Debug)] pub struct Excess { pub project: Capped, /** The phase, when it is a phase's maximum. */ pub phase: Option<String>, pub by: Decimal, /** Whether the caller may see the project. */ pub known: bool }
 impl Excess {
-    pub fn said(&self) -> String { let c = &self.project.cap; format!("This goes {} {} over the agreed maximum for {}", self.by, c.currency, self.phase.as_ref().map_or_else(|| c.name.clone(), |p| format!("{p} in {}", c.name))) }
+    pub fn said(&self) -> String { if !self.known { return "This goes over the agreed maximum of a project you can’t see".into(); } let c = &self.project.cap; format!("This goes {} {} over the agreed maximum for {}", self.by, c.currency, self.phase.as_ref().map_or_else(|| c.name.clone(), |p| format!("{p} in {}", c.name))) }
 }
 /// `lock` holds the project until the end of the transaction, so the next invoice sees this one.
 pub async fn excess(tx: &mut Tx, d: &Doc, lock: bool) -> Result<Vec<Excess>> {
+    let a = aside(tx).await?; let r = everywhere(tx, d, lock).await; let b = back(tx, a).await; let mut out = r?; b?;
+    for x in &mut out { x.known = in_sight(tx, "projects", x.project.cap.id).await?; } Ok(out)
+}
+async fn everywhere(tx: &mut Tx, d: &Doc, lock: bool) -> Result<Vec<Excess>> {
     if !matches!(d.kind.as_str(), "invoice" | "prepayment_invoice") { return Ok(vec![]); }
     let projects: Vec<Uuid> = sqlx::query_scalar("select distinct p from (select coalesce(l.project_id, d.project_id) p from documents d join document_lines l on l.document_id = d.id and l.deleted_at is null where d.id = $1) x where p is not null order by p").bind(d.id).fetch_all(&mut *tx.c).await?;
     let mut out = vec![];
@@ -108,7 +112,7 @@ pub async fn excess(tx: &mut Tx, d: &Doc, lock: bool) -> Result<Vec<Excess>> {
         let sum = |of: Option<Uuid>| mine.iter().filter(|m| of.is_none() || m.0 == of).map(|m| m.1).sum::<Decimal>();
         let phase = c.phases.iter().map(|h| (h.name.clone(), sum(Some(h.id)), h.issued + sum(Some(h.id)) - h.cap)).find(|x| x.1 > Decimal::ZERO && x.2 > Decimal::ZERO);
         let whole = c.cap.cap_amount.map(|cap| c.issued + sum(None) - cap).filter(|by| *by > Decimal::ZERO && sum(None) > Decimal::ZERO);
-        match (whole, phase) { (Some(by), _) => out.push(Excess { project: c, phase: None, by }), (None, Some((n, _, by))) => out.push(Excess { project: c, phase: Some(n), by }), _ => {} }
+        match (whole, phase) { (Some(by), _) => out.push(Excess { project: c, phase: None, by, known: false }), (None, Some((n, _, by))) => out.push(Excess { project: c, phase: Some(n), by, known: false }), _ => {} }
     }
     Ok(out)
 }

@@ -39,6 +39,11 @@ impl Group {
     fn names(&self) -> Option<&Names> { match self { Group::Full { names, .. } => names.as_ref().filter(|n| !n.is_empty()), _ => None } }
 }
 /// `{field, desc, empty: "first" | "last"}`, or in short `-value` and `-value:first`.
+/// A list, or one text as in the records behind a figure: `-value,name`.
+fn sorts<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Option<Vec<Sort>>, D::Error> {
+    #[derive(Deserialize)] #[serde(untagged)] enum Either { Text(String), List(Vec<Sort>) }
+    Ok(Option::<Either>::deserialize(d)?.map(|e| match e { Either::List(l) => l, Either::Text(t) => t.split(',').map(str::trim).filter(|x| !x.is_empty()).map(|x| Sort::Name(x.into())).collect() }))
+}
 #[derive(Debug, Clone, Deserialize)] #[serde(untagged)] pub enum Sort { Full { field: String, #[serde(default)] desc: bool, #[serde(default)] empty: Option<Empty> }, Name(String) }
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)] #[serde(rename_all = "snake_case")] pub enum Empty { First, Last }
 impl Sort {
@@ -57,7 +62,7 @@ pub struct Query {
     pub group_by: Vec<Group>, pub filter: Value, /** A filter on what comes out: `sum:minutes` over 100. */ pub having: Value, pub limit: Option<i64>, pub sort: Option<Vec<Sort>>, pub include_subitems: bool, /** Also a line per outer group, and one for everything. */ pub subtotals: bool, /** Groups already opened, see `drill.rs`. */ pub path: Vec<Step>,
 }
 #[derive(Deserialize)]
-struct Raw { source: String, #[serde(default)] measure: Option<Measure>, #[serde(default)] measures: Option<Vec<Shown>>, #[serde(default)] group_by: Vec<Group>, #[serde(default)] filter: Value, #[serde(default)] having: Value, #[serde(default)] limit: Option<i64>, #[serde(default)] sort: Option<Vec<Sort>>, #[serde(default)] include_subitems: bool, #[serde(default)] subtotals: bool, #[serde(default)] path: Vec<Step> }
+struct Raw { source: String, #[serde(default)] measure: Option<Measure>, #[serde(default)] measures: Option<Vec<Shown>>, #[serde(default)] group_by: Vec<Group>, #[serde(default)] filter: Value, #[serde(default)] having: Value, #[serde(default)] limit: Option<i64>, #[serde(default, deserialize_with = "sorts")] sort: Option<Vec<Sort>>, #[serde(default)] include_subitems: bool, #[serde(default)] subtotals: bool, #[serde(default)] path: Vec<Step> }
 impl TryFrom<Raw> for Query {
     type Error = String;
     fn try_from(r: Raw) -> std::result::Result<Query, String> {

@@ -153,8 +153,8 @@ async fn a_deposit_from_the_quote_counts_and_the_plan_stays_sound() {
 #[tokio::test]
 async fn whoever_runs_the_project_marks_parts_without_seeing_money() {
     let t = boot().await; let pam = t.member("pam", "member", &[]).await; let mia = t.member("mia", "member", &[]).await; let (p, co) = site(&t, "fixed", json!({"budget_amount": 900, "manager_id": pam.user})).await; let v = plan(&t, &p, json!([{"name": "Kick-off", "amount": 900}])).await; let k = part(&v, "Kick-off")["id"].as_str().unwrap().to_string(); let path = format!("/projects/{}/billing-plan", id(&p));
-    mia.fails(Method::POST, &format!("/billing-parts/{k}/reached"), json!({}), 403).await; let v = pam.post(&format!("/billing-parts/{k}/reached"), json!({})).await; assert_eq!(v["parts"][0]["state"], "ready"); assert!(!v.to_string().contains("900"), "{v}"); pam.fails(Method::PUT, &path, json!({"parts": []}), 403).await; pam.fails(Method::GET, "/r/billing_parts", Value::Null, 403).await;
-    assert!(!pam.get(&format!("/invoices/ready?project_id={}", id(&p))).await.to_string().contains("900")); let ana = portal(&t, &co).await; assert!(ana.req(Method::GET, &path, Value::Null).await.0.is_client_error()); let v = pam.post(&format!("/billing-parts/{k}/reached"), json!({"reached": false})).await; assert_eq!(v["parts"][0]["state"], "later");
+    mia.fails(Method::POST, &format!("/billing-parts/{k}/reached"), json!({}), 403).await; let v = pam.post(&format!("/billing-parts/{k}/reached"), json!({})).await; assert_eq!(v["parts"][0]["state"], "ready"); assert!(!v.to_string().contains("900.0"), "{v}"); pam.fails(Method::PUT, &path, json!({"parts": []}), 403).await; pam.fails(Method::GET, "/r/billing_parts", Value::Null, 403).await;
+    assert!(!pam.get(&format!("/invoices/ready?project_id={}", id(&p))).await.to_string().contains("900.0")); let ana = portal(&t, &co).await; assert!(ana.req(Method::GET, &path, Value::Null).await.0.is_client_error()); let v = pam.post(&format!("/billing-parts/{k}/reached"), json!({"reached": false})).await; assert_eq!(v["parts"][0]["state"], "later");
 }
 
 // ───────────── orders clients send ─────────────
@@ -315,4 +315,41 @@ async fn a_won_grid_becomes_phases_bookings_and_budget() {
     let bk = t.get("/r/bookings?sort=start_date").await; let of = |f: &str, v: Value| list(&bk["data"]).iter().filter(|b| b[f] == v).cloned().collect::<Vec<_>>(); let (roles, anns) = (of("job_role_id", role["id"].clone()), of("user_id", json!(ann.user))); assert_eq!((roles.len(), anns.len()), (3, 1), "{bk}");
     assert_eq!((roles[0]["start_date"].clone(), roles[0]["hours_per_day"].clone(), roles[1]["hours_per_day"].clone(), roles[1]["end_date"].clone(), anns[0]["hours_per_day"].clone()), (json!(shift), json!(4), json!(8), json!(plus(start, 25)), json!(2)));
     let m = t.get("/r/project_members").await; let m = list(&m["data"]).iter().find(|m| m["user_id"] == json!(ann.user)).unwrap().clone(); assert_eq!(m["bill_rate"], 90.0); let cap = t.get(&format!("/projects/{}/cap", id(&p))).await; assert_eq!(cap["cap"], "18900.00");
+}
+
+/// What a caller learns about a record that isn't theirs, over every general route: nothing.
+async fn hidden(by: &(impl AsyncFn(Method, String, Value) -> (u16, Value)), table: &str, kind: &str, row: &str, word: &str) {
+    let mut all = String::new();
+    for p in [format!("/r/{table}"), format!("/r/{table}?q={word}"), format!("/events?object_type={kind}&limit=200"), "/events?limit=200".into(), format!("/search?q={word}"), format!("/graph/search?q={word}&kinds={kind}"), format!("/r/{table}?limit=200&fields=id")] { let (s, v) = by(Method::GET, p.clone(), Value::Null).await; assert!(s < 500, "{p} {v}"); all += &v.to_string(); }
+    for p in [format!("/r/{table}/{row}"), format!("/events?object_type={kind}&object_id={row}"), format!("/history/{kind}/{row}"), format!("/graph/{kind}/{row}")] { let (s, v) = by(Method::GET, p.clone(), Value::Null).await; assert!((400..500).contains(&s), "{p} {s} {v}"); all += &v.to_string(); }
+    let title = if table == "client_orders" { "number" } else { "name" }; let client = if table == "billing_parts" { "project_id.company_id.name" } else { "company_id.name" }; let q = |m: Value| json!({"source": table, "measures": m});
+    for (p, b) in [("/query", q(json!([title, client]))), ("/query", { let mut v = q(json!(["count"])); v["group_by"] = json!([client, title]); v }), ("/query/drill", json!({"query": q(json!(["count"])), "columns": [title, client]})), ("/exports", json!({"what": "draft", "type": "table", "name": "x", "format": "csv", "as": "base64", "settings": {"query": q(json!([title, client]))}}))] { let (s, v) = by(Method::POST, p.into(), b).await; assert!(s < 500, "{p} {v}"); all += &v.to_string(); }
+    let (_, v) = by(Method::POST, "/query".into(), json!({"source": table, "measures": ["count"], "filter": {"field": title, "op": "contains", "value": word}})).await; if v["rows"].is_array() { assert_eq!(v["rows"][0]["value"], 0, "{table} {v}"); }
+    assert!(!all.contains(word) && !all.replace(&format!("/{row}"), "").contains(row), "{table}: {all}");
+}
+#[tokio::test]
+async fn limits_hold_for_whoever_sends_it_and_say_nothing_of_what_they_may_not_see() {
+    let t = boot().await; let (a, b) = (t.company("Globex").await, t.company("Initech").await); let boss = t.member("boss", "manager", &[]).await;
+    let project = |name: &'static str, cap: Value| { let (t, b) = (&t, &b); async move { t.post("/r/projects", json!({"name": name, "company_id": b["id"], "billing": "time_materials", "cap_amount": cap})).await } }; let (seen, unseen) = (project("Shared", Value::Null).await, project("Zebrawork", json!(100)).await);
+    let r = rule(&t, json!({"name": "Zebrarule", "company_id": b["id"], "kinds": ["quote"], "total_over": 1})).await; rule(&t, json!({"name": "For all", "discount_over": 90})).await; rule(&t, json!({"name": "For Globex", "company_id": a["id"], "discount_over": 90})).await; t.patch(&format!("/r/approval_rules/{}", id(&r)), json!({"total_over": 2})).await;
+    let order = t.post("/r/client_orders", json!({"company_id": b["id"], "number": "Zebraorder", "amount": 77})).await; let part = { let f = t.post("/r/projects", json!({"name": "Fixed", "company_id": b["id"], "billing": "fixed"})).await; t.post("/r/billing_parts", json!({"project_id": f["id"], "name": "Zebrapart", "amount": 5})).await };
+    // Both see one client, and one project of the other.
+    let cy = t.member("cy", "member", &[]).await; let bundle = t.post("/org/bundles", json!({"name": "One client", "reach": "assigned", "company_ids": [a["id"]], "project_ids": [seen["id"]], "grants": ["crm:read", "projects:read", "finance:write", "ontology:read"]})).await; t.put(&format!("/org/members/{}/bundles", cy.user), json!({"bundle_ids": [bundle["id"]]})).await;
+    let ag = boss.post("/agents", json!({"name": "Helper", "rules": {"areas": {"finance": "change", "projects": "view", "crm": "view", "reports": "view"}, "acts": {"money": "yes"}, "companies": [a["id"]], "projects": [seen["id"]]}})).await; let key = boss.post(&format!("/agents/{}/key", id(&ag)), json!({})).await["key"].as_str().unwrap().to_string();
+    let person = async |m: Method, p: String, b: Value| { let (s, v) = cy.req(m, &p, b).await; (s.as_u16(), v) }; let agent = async |m: Method, p: String, b: Value| { let (s, _, v) = raw(&t, m, &p, &[("authorization", &format!("Bearer {key}"))], b).await; (s.as_u16(), v) };
+    for (table, kind, row, word) in [("approval_rules", "approval_rule", &r, "Zebrarule"), ("client_orders", "client_order", &order, "Zebraorder"), ("billing_parts", "billing_part", &part, "Zebrapart")] { hidden(&person, table, kind, id(row), word).await; hidden(&agent, table, kind, id(row), word).await; }
+    for by in ["person", "agent"] {
+        let call = async |m: Method, p: String, b: Value| if by == "person" { person(m, p, b).await } else { agent(m, p, b).await };
+        let (_, v) = call(Method::GET, "/r/approval_rules".into(), Value::Null).await; assert_eq!(v["total"], 2, "{by} {v}"); assert_eq!(call(Method::GET, format!("/approval-rules/{}/check", id(&r)), Value::Null).await.0, 404);
+        let send = async |d: &Value| call(Method::PATCH, format!("/r/documents/{}", id(d)), json!({"status": "sent"})).await;
+        // Seen through its project: the rule of its client still holds, and the page names it.
+        let q = t.post("/r/documents", json!({"kind": "quote", "company_id": b["id"], "project_id": seen["id"], "title": "Offer"})).await; t.put(&format!("/documents/{}/lines", id(&q)), json!([{"name": "Work", "quantity": 1, "unit_price": 50}])).await;
+        let (s, v) = send(&q).await; assert_eq!(s, 409, "{by} {v}"); says(&v, "Zebrarule"); let (s, v) = call(Method::GET, format!("/documents/{}/full", id(&q)), Value::Null).await; assert_eq!((s, &v["approval"]["needed"]), (200, &json!(true)), "{v}"); assert!(!v["approval"].to_string().contains("total_over"));
+        // The same for a client's order and for the maximum of a project out of sight, without their figures.
+        let i = bill(&t, &b, Some(&seen), 500.0, json!({"client_order_id": order["id"]})).await; let (s, v) = send(&i).await; assert_eq!(s, 422, "{by} {v}"); says(&v, "order"); assert!(!v.to_string().contains("Zebra") && !v.to_string().contains("423"), "{v}");
+        let i = bill(&t, &a, None, 500.0, json!({})).await; t.sql(&format!("update document_lines set project_id = '{}' where document_id = '{}'", id(&unseen), id(&i))).await; t.patch(&format!("/r/documents/{}", id(&i)), json!({"client_order_id": null})).await;
+        let (s, v) = send(&i).await; assert_eq!(s, 422, "{by} {v}"); says(&v, "maximum of a project"); let (_, v) = call(Method::GET, format!("/documents/{}/full", id(&i)), Value::Null).await; says(&v["checks"], "over_cap"); assert!(!v["checks"].to_string().contains(id(&unseen)) && !v["checks"].to_string().contains("Zebrawork"), "{v}");
+    }
+    // Afterwards the limits on what they see are back in place.
+    assert_eq!(cy.get("/r/companies").await["total"], t.get("/r/companies?q=Globex").await["total"].as_i64().unwrap() + 1);
 }

@@ -57,6 +57,17 @@ async fn an_address_cannot_reach_the_own_network() {
 }
 
 #[tokio::test]
+async fn a_provider_that_points_elsewhere_is_not_followed() {
+    use axum::response::{IntoResponse, Redirect};
+    let mut t = boot().await; let inside = ai().await; let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap(); let at = format!("http://{}", l.local_addr().unwrap()); let to = inside.url.clone();
+    tokio::spawn(async move { axum::serve(l, axum::Router::new().fallback(move |u: axum::http::Uri| { let to = format!("{to}{u}"); async move { Redirect::temporary(&to).into_response() } })).await.unwrap() });
+    let mut c = (*t.app.cfg).clone(); c.allow_private_egress = false; c.ai_private_hosts = vec![at.strip_prefix("http://").unwrap().into()]; t.app.cfg = c.into(); t.router = keystead_server::router(t.app.clone());
+    for (provider, address, model) in [("anthropic", at.clone(), "claude-opus-5-6"), ("other", format!("{at}/v1"), "small")] {
+        t.put("/assistant/connection", json!({"provider": provider, "address": address, "key": KEY, "model": model})).await; let r = t.post("/assistant/connection/test", json!({})).await; assert_eq!(r["ok"], false, "{r}"); assert!(!r.to_string().contains(KEY));
+    }
+    assert!(inside.got.lock().unwrap().is_empty(), "the key would have gone along");
+}
+#[tokio::test]
 async fn answers_come_from_tools_with_sources_and_invented_figures_are_marked() {
     for provider in ["anthropic", "other"] {
         let t = boot().await; let a = on_with(&t, provider).await; let c = company(&t, "Harbour").await; deal(&t, "One", &c, 1200).await; deal(&t, "Two", &c, 300).await;

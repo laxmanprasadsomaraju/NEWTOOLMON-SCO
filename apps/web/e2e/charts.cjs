@@ -12,13 +12,18 @@ const run = async () => {
   const page = async (who) => {
     if (people[who]) return people[who]
     const c = await b.newContext({ viewport: { width: 1360, height: 860 }, acceptDownloads: true }); c.setDefaultTimeout(8000); const p = await c.newPage(); p.bad = []
+    // What was clicked, what had the focus and how the export button stood, for when a step fails.
+    await p.addInitScript(() => { const l = window.__trail = [], note = (m) => { l.push(`${Math.round(performance.now())} ${m}`); if (l.length > 80) l.shift() }; let was = ''
+      for (const e of ['pointerdown', 'click', 'focusin', 'blur']) addEventListener(e, (v) => note(`${e} ${v.target?.dataset?.action ?? v.target?.getAttribute?.('role') ?? v.target?.tagName ?? 'window'}`), true)
+      new MutationObserver(() => { const b = document.querySelector('[data-action="export.open"]'), x = b ? `${b.dataset.state}${b.disabled ? ' disabled' : ''}, ${document.querySelectorAll('[role=menu]').length} menus` : 'not there'; if (x !== was) note(`export button ${was = x}`) }).observe(document, { subtree: true, childList: true, attributes: true }) })
+    
     p.on('pageerror', (e) => p.bad.push(e.message)); p.on('response', (r) => r.status() >= 500 && r.url().startsWith(d.url) && p.bad.push(`${r.status()} ${r.url()}`)); p.on('console', (m) => /Content Security Policy/.test(m.text()) && p.bad.push(m.text().slice(0, 200)))
     await p.goto(`${d.url}/login`); await p.locator('[data-action="auth.parts.submit"]:enabled').waitFor(); await p.getByLabel(/email/i).fill(d[who]); await p.getByLabel(/password/i).first().fill(d.password); await p.keyboard.press('Enter'); await p.waitForURL(/home|portal/)
     return (people[who] = p)
   }
   for (const s of steps) {
     let p
-    try { p = await page(s.who); p.bad.length = 0; await s.fn(p, page); if (p.bad.length) throw new Error(p.bad.join(' | ')); console.log('ok  ', s.name) } catch (e) { failed++; console.log('FAIL', s.name, '\n     ', e.message.split('\n').slice(0, 6).join('\n      ').slice(0, 900)); if (p) console.log('      then:', await p.evaluate(() => { const f = document.activeElement, b = document.querySelector('[data-action="export.open"]'); return JSON.stringify({ at: location.pathname, focus: f?.dataset?.action ?? f?.tagName, menus: document.querySelectorAll('[role=menu]').length, dialogs: document.querySelectorAll('[role=dialog]').length, exportButton: b && `${b.dataset.state}${b.disabled ? ', disabled' : ''}`, says: [...document.querySelectorAll('[role=alert], [data-sonner-toast], [role=status]')].map((x) => x.textContent?.trim()).filter(Boolean).slice(0, 4) }) }).catch(() => 'no page')) }
+    try { p = await page(s.who); p.bad.length = 0; await s.fn(p, page); if (p.bad.length) throw new Error(p.bad.join(' | ')); console.log('ok  ', s.name) } catch (e) { failed++; console.log('FAIL', s.name, '\n     ', e.message.split('\n').slice(0, 6).join('\n      ').slice(0, 900)); if (p) console.log('      then:', (await p.evaluate(() => window.__trail?.slice(-24).join(' | ')).catch(() => '')) ?? '', await p.evaluate(() => { const f = document.activeElement, b = document.querySelector('[data-action="export.open"]'); return JSON.stringify({ at: location.pathname, focus: f?.dataset?.action ?? f?.tagName, menus: document.querySelectorAll('[role=menu]').length, dialogs: document.querySelectorAll('[role=dialog]').length, exportButton: b && `${b.dataset.state}${b.disabled ? ', disabled' : ''}`, says: [...document.querySelectorAll('[role=alert], [data-sonner-toast], [role=status]')].map((x) => x.textContent?.trim()).filter(Boolean).slice(0, 4) }) }).catch(() => 'no page')) }
     if (shots && p) await p.screenshot({ path: `${shots}/${s.name.replace(/\W+/g, '-')}.png` })
   }
   await b.close(); process.exit(failed ? 1 : 0)

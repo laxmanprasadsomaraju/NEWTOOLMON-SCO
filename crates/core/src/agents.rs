@@ -408,6 +408,8 @@ PATCH /webhooks/* automation:change !automation !share
 DELETE /webhooks/* automation:delete !delete
 POST /webhooks/*/test automation:change !share
 GET /documents/*/full finance:view
+GET /documents/*/grid finance:view
+PUT /documents/*/grid finance:change
 PUT /documents/*/lines finance:change
 POST /documents/*/send finance:change !send
 POST /documents/*/remind finance:change !send
@@ -429,6 +431,16 @@ GET /document-designs/words finance:view
 GET /invoices/chase finance:view
 GET /invoices/ready finance:view projects:view
 POST /invoices/ready finance:create !bulk
+GET /projects/*/cap projects:view
+PUT /projects/*/cap projects:change !settings
+GET /projects/*/billing-plan projects:view
+PUT /projects/*/billing-plan projects:change
+POST /billing-parts/*/reached projects:change
+GET /client-orders finance:view
+GET /approvals finance:view
+GET /approvals/stand-ins finance:view
+PUT /approvals/stand-ins finance:change !access
+GET /approval-rules/*/check finance:view
 GET /projects/*/financials projects:view
 GET /projects/*/expected projects:view
 POST /time/start time:create
@@ -614,6 +626,9 @@ pub fn needs(method: &str, path: &str, query: &str, body: &Value) -> Option<Need
             if method != "GET" {
                 let all: Vec<&Value> = std::iter::once(body).chain(["create", "update", "upsert"].iter().flat_map(|k| body[*k].as_array().into_iter().flatten())).collect();
                 if *r == "payments" || *r == "documents" && all.iter().any(|b| !matches!(b["status"].as_str(), None | Some("draft"))) || *r == "recurring_rules" && all.iter().any(|b| b["template"]["issue"] == true) || *r == "retainers" && all.iter().any(|b| b["auto_invoice"] == true) { n.acts.push("money"); }
+                // Letting a document past a limit is an approval, whichever field says so.
+                if *r == "documents" && all.iter().any(|b| b["status"] == "approved" || b["allow_over"] == true) { n.acts.push("approve"); }
+                if *r == "approval_rules" { n.acts.push("settings"); }
                 if *r == "expenses" && all.iter().any(|b| matches!(b["status"].as_str(), Some("approved" | "rejected" | "reimbursed"))) { n.acts.push("approve"); }
                 if *r == "recurring_rules" && method != "DELETE" || *r == "saved_reports" && all.iter().any(|b| mails(b)) { n.acts.push("automation"); }
                 if *r == "dashboards" && !rest.is_empty() && all.iter().any(|b| opened(b)) { n.acts.push("access"); }
@@ -641,6 +656,7 @@ pub fn needs(method: &str, path: &str, query: &str, body: &Value) -> Option<Need
         ("POST", ["dashboards", _, "schedules"]) | ("PUT", ["dashboard-schedules", _]) => { let mut n = one("reports", if method == "POST" { Level::Create } else { Level::Change }); n.acts.push("export"); if body["enabled"] != false { n.acts.push("automation"); if count(body, &["outside"]) > 0 { n.acts.push("send"); } } n }
         ("POST", ["saved_reports"]) | ("PATCH", ["saved_reports", _]) => { let mut n = one("reports", if method == "POST" { Level::Create } else { Level::Change }); if mails(body) { n.acts.push("automation"); } n }
         ("PATCH", ["dashboards", _, "parts"]) if opened(body) => { let mut n = one("reports", Level::Change); n.acts.push("access"); n }
+        ("POST", ["invoices", "from-work" | "ready"]) if body["over_cap"] == "bill" => { let mut n = one("finance", Level::Create); if seg[1] == "ready" { n.acts.push("bulk"); } n.acts.push("approve"); n }
         ("PATCH", ["forms", _]) => { let mut n = one("work", Level::Change); if body["active"] == true { n.acts.push("share"); } n }
         _ => LINES.iter().find(|l| (l.methods == ["*"] || l.methods.contains(&method)) && l.path.len() == seg.len() && l.path.iter().zip(&seg).all(|(p, s)| *p == "*" || p == s))?.need.clone(),
     };

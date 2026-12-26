@@ -89,7 +89,7 @@ pub async fn check(tx: &mut Tx, b: &mut Body, old: Option<&Value>) -> Result<Opt
         let billable: Option<bool> = memo::once(|| format!("work-type:{work_type:?}"), async { Ok(sqlx::query_scalar("select billable from work_types where id = $1").bind(work_type).fetch_optional(&mut *tx.c).await?) }).await?;
         b.insert("billable".into(), json!(!non_billable && billable.unwrap_or(true)));
     }
-    Ok(priced.then(|| rates::Work { user, project, company: id(after(b, old, "company_id")), work_type, on }))
+    Ok(priced.then(|| rates::Work { user: Some(user), role: None, project, company: id(after(b, old, "company_id")), work_type, on }))
 }
 
 // ───────────── timers ─────────────

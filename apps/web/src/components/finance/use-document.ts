@@ -4,11 +4,13 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { api, ApiError, type Row } from '@/lib/api'
 import { fromRow, isEmptyLine, mergeLines, toPayload, type Line } from '@/lib/billing'
+import type { Check } from './doc-checks'
 
 export type Ref = { id: string; kind: string; number: string | null; title: string | null; status: string; total: number; currency: string }
 export type OrgCard = { name: string; base_currency?: string; settings?: Record<string, any> } // eslint-disable-line @typescript-eslint/no-explicit-any
-export type Approval = { id: string; approver_id: string; approver_name: string; status: 'pending' | 'approved' | 'rejected'; note: string | null; required: boolean; decided_at: string | null }
-export type Full = { document: Row; lines: Row[]; lines_version?: string; payments: Row[]; company: Row | null; contact: Row | null; project: Row | null; source: Ref | null; derived: Ref[]; org: OrgCard; approvals: Approval[] }
+export type Approval = { id: string; approver_id: string; approver_name: string; status: 'waiting' | 'pending' | 'approved' | 'rejected'; note: string | null; required: boolean; decided_at: string | null; step?: number; rule_id?: string | null; why?: string | null; stand_in_for?: string | null }
+export type Needs = { needed: boolean; reasons: { rule_id: string | null; text: string; done: boolean; steps: { people: string[]; need: 'all' | 'any' }[] }[] }
+export type Full = { document: Row; lines: Row[]; lines_version?: string; payments: Row[]; company: Row | null; contact: Row | null; project: Row | null; source: Ref | null; derived: Ref[]; org: OrgCard; approvals: Approval[]; approval?: Needs; client_order?: { id: string; number: string } | null; checks?: Check[] }
 export const useFull = (id: string) => useQuery({ queryKey: ['documents', 'full', id], queryFn: () => api.get<Full>(`/documents/${id}/full`) })
 const TOUCHED = ['documents', 'payments', 'deals', 'projects', 'time_entries', 'expenses', 'retainers', 'events', 'files', 'reports']
 /** Runs a document action such as `send`; refreshes everything it can affect. `quiet` leaves errors to the caller's form. */

@@ -138,7 +138,7 @@ pub async fn upkeep(tx: &mut Tx, id: Uuid) -> Result<Option<Uuid>> {
         line.tax_rate = tax; insert_line(tx, doc, i + 1, &line).await?;
         system_update(tx, "retainer_periods", period, json!({column: doc})).await?;
     }
-    lines::recalc(tx, doc, true).await?;
+    lines::recalc(tx, doc, true).await?; super::orders::attach(tx, doc).await?;
     if let Some(u) = r.created_by { notify(tx, u, "document", &format!("An invoice for {} is ready to send", r.name), None, ("document", doc), &format!("/documents/{doc}")).await?; }
     Ok(Some(doc))
 }

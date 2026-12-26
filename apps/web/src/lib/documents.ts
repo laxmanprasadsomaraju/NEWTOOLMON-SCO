@@ -14,7 +14,7 @@ export const KINDS: Record<Kind, Info> = {
 }
 export const kindInfo = (k: string): Info => KINDS[k as Kind] ?? KINDS.invoice
 export type ActionKey = 'send' | 'request-approval' | 'approve' | 'reject' | 'accept' | 'decline' | 'mark-received' | 'payment' | 'remind' | 'credit' | 'convert' | 'create-project' | 'reopen' | 'close' | 'void' | 'duplicate' | 'delete'
-export type Ctx = { kind: string; status: string; numbered: boolean; balance: number; paid: number; hasProject: boolean; canWrite: boolean; canProject: boolean; canApprove: boolean; hasLines: boolean; derived: boolean }
+export type Ctx = { kind: string; status: string; numbered: boolean; balance: number; paid: number; hasProject: boolean; canWrite: boolean; canProject: boolean; canApprove: boolean; /** a rule asks for an approval it doesn't have */ needsApproval?: boolean; hasLines: boolean; derived: boolean }
 /** Kinds whose numbers must be gap-free and whose content is final once issued. */
 export const statutory = (kind: string) => kind === 'invoice' || kind === 'prepayment_invoice' || kind === 'credit_note'
 /** Valid next steps, most likely first; the first one is the primary button. Mirrors `allowed` in the server's documents module. */
@@ -24,8 +24,9 @@ export function nextActions(c: Ctx): ActionKey[] {
   if (is('pending_approval') && c.canApprove) out.push('approve', 'reject')
   if (!c.canWrite) return out
   const agreement = k === 'quote' || k === 'order' || k === 'contract', offer = agreement || k === 'purchase_order', full = c.hasLines || k === 'contract'
-  if (is('draft', 'approved') && full) out.push(k === 'bill' ? 'mark-received' : 'send')
-  if (is('draft') && full) out.push('request-approval')
+  // What still needs somebody's yes can't go out, so asking comes first and sending isn't offered.
+  if (is('draft', 'approved') && full && !c.needsApproval) out.push(k === 'bill' ? 'mark-received' : 'send')
+  if ((is('draft') || (is('approved') && c.needsApproval)) && full) out.push('request-approval')
   if (agreement) {
     if (is('sent', 'viewed')) out.push('accept', 'decline')
     if (is('accepted') || (k !== 'quote' && is('approved', 'sent', 'viewed'))) out.push('convert')

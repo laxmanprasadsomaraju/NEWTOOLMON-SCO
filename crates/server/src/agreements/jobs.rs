@@ -105,7 +105,7 @@ async fn start_project(app: &App, org: Uuid, id: Uuid, job: Uuid) -> Result<()> 
     let mut tx = Tx::begin(&app.pool, Who::system(org, "system")).await?; let a = access::lock(&mut tx, id).await?;
     let project: Option<Uuid> = sqlx::query_scalar("select project_id from documents where id = $1").bind(a.document_id).fetch_optional(&mut *tx.c).await?.flatten();
     if let (Some(doc), None) = (a.document_id, project) {
-        let p = kickoff::create(&mut tx, doc, &kickoff::Create { template_id: util::id(&a.kickoff["template_id"]), with_tasks: a.kickoff["with_tasks"] == true }, a.owner_id).await?;
+        let p = kickoff::create(&mut tx, doc, &kickoff::Create { template_id: util::id(&a.kickoff["template_id"]), with_tasks: a.kickoff["with_tasks"] == true, with_bookings: a.kickoff["with_bookings"] == true, billing: serde_json::from_value(a.kickoff["billing"].clone()).unwrap_or_default(), maximum: a.kickoff["maximum"] == true && a.kickoff["billing"] == "time_materials", ..Default::default() }, a.owner_id).await?;
         util::system_update(&mut tx, "agreements", id, json!({"project_id": p["id"]})).await?;
     }
     done(&mut tx, job).await?; tx.commit().await

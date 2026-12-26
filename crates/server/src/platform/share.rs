@@ -46,6 +46,7 @@ async fn create(ctx: Ctx, Json(b): Json<NewLink>) -> Result<(StatusCode, Json<Va
     let name = crate::insight::addresses::readable(b.name.as_deref().unwrap_or_default());
     let mut tx = ctx.tx().await?;
     super::can_edit(&mut tx, &b.object_type, b.object_id).await?;
+    if b.object_type == "document" && business::approval::private(&mut tx, b.object_id).await? { return Err(Error::Conflict("This has to be approved before anybody outside sees it".into())); }
     // Only those who decide who sees a dashboard may show it to the world.
     if b.object_type == "dashboard" { crate::insight::dashboards::need(&mut tx, b.object_id, "share").await?; }
     if let Some(v) = b.view_id {
@@ -96,6 +97,7 @@ async fn resolve(app: &App, client: &Client, token: &str, password: Option<Strin
     let mut tx = Tx::begin(&app.pool, Who::system(org, "system")).await?;
     // A link an agent made is closed while the agent is off.
     if !super::visible(&mut tx, &kind, object).await? || crate::agents::later::stopped(&mut tx, "share_link", id).await? { return Err(not_found("Link")); }
+    if kind == "document" && business::approval::private(&mut tx, object).await? { return Err(not_found("Link")); }
     Ok((tx, Link { id, kind, object, access, view, decided }))
 }
 
@@ -190,7 +192,7 @@ fn only_shown(out: &mut Value) {
 /// The customer's copy of a quote or invoice: no unit costs, margins, hours, owners or internal references.
 pub async fn document(tx: &mut Tx, id: Uuid) -> Result<Value> {
     Ok(sqlx::query_scalar("select jsonb_build_object(
-        'document', jsonb_build_object('id', d.id, 'kind', d.kind, 'number', d.number, 'title', d.title, 'status', d.status, 'issue_date', d.issue_date, 'due_date', d.due_date, 'currency', d.currency, 'discount_pct', d.discount_pct, 'subtotal', d.subtotal, 'tax_total', d.tax_total, 'total', d.total, 'paid_total', d.paid_total, 'balance', d.balance, 'intro', d.intro, 'terms', d.terms, 'reference', d.reference, 'accepted_at', d.accepted_at, 'accepted_by_name', d.accepted_by_name),
+        'document', jsonb_build_object('id', d.id, 'kind', d.kind, 'number', d.number, 'title', d.title, 'status', d.status, 'issue_date', d.issue_date, 'due_date', d.due_date, 'currency', d.currency, 'discount_pct', d.discount_pct, 'subtotal', d.subtotal, 'tax_total', d.tax_total, 'total', d.total, 'paid_total', d.paid_total, 'balance', d.balance, 'intro', d.intro, 'terms', d.terms, 'reference', d.reference, 'client_order', coalesce(d.kept_order, (select o.number from client_orders o where o.id = d.client_order_id)), 'accepted_at', d.accepted_at, 'accepted_by_name', d.accepted_by_name),
         'lines', coalesce((select jsonb_agg(jsonb_build_object('id', l.id, 'section', l.section, 'name', l.name, 'description', l.description, 'quantity', l.quantity, 'unit', l.unit, 'unit_price', l.unit_price, 'discount_pct', l.discount_pct, 'tax_rate', l.tax_rate, 'amount', l.amount, 'tax_amount', l.tax_amount, 'optional', l.optional, 'selected', l.selected) order by l.position, l.created_at) from document_lines l where l.document_id = d.id and l.deleted_at is null), '[]'),
         'company', (select jsonb_build_object('name', c.name, 'address', c.address, 'vat_number', c.vat_number) || jsonb_strip_nulls(jsonb_build_object('name', d.kept_company->'name', 'address', d.kept_company->'address')) || case when d.kept_company is null then '{}' else jsonb_build_object('vat_number', d.kept_company->'vat_number') end from companies c where c.id = d.company_id),
         'contact', (select jsonb_build_object('name', c.name, 'email', c.email) from contacts c where c.id = d.contact_id),

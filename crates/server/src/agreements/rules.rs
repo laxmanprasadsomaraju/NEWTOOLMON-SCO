@@ -110,7 +110,7 @@ async fn agreement(tx: &mut Tx, b: &mut Body, old: Option<&Value>) -> Result<()>
     if let Some(u) = text(b, "redirect_url").filter(|u| !u.is_empty()) { web_address("redirect_url", u)?; }
     in_order(b, old, "effective_date", "end_date")?; range(b, "renewal_months", 1, 120)?; range(b, "notice_days", 0, 3650)?;
     if let Some(r) = b.get("reminders") { let n = |k: &str, lo, hi| r[k].is_null() || r[k].as_i64().is_some_and(|n| (lo..=hi).contains(&n)); if !r.is_object() || !n("first_days", 1, 365) || !n("every_days", 1, 365) || !n("max", 0, 50) { return field("reminders", "Send {first_days, every_days, max}; days from 1 to 365, at most 50 reminders"); } }
-    if b.get("kickoff").is_some_and(|k| !k.is_object()) { return field("kickoff", "Send {create_project, template_id?, with_tasks?}"); }
+    if b.get("kickoff").is_some_and(|k| !k.is_object()) { return field("kickoff", "Send {create_project, template_id?, with_tasks?, with_bookings?, billing?, maximum?}"); }
     if changes(b, old, "document_id") && let Some(d) = b.get("document_id").and_then(id) {
         if !tx.who.can(Module::Finance, Access::Read) { return Err(Error::Forbidden("Linking a quote needs access to finance".into())); }
         let d = crate::business::documents::load(tx, d).await?;

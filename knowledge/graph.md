@@ -28,6 +28,11 @@ graph LR
   crm["Companies, contacts, deals"]
   projects["Projects, phases, financials"]
   people["People, roles, calendars"]
+  billing-plan["A price paid in parts"]
+  client-orders["Orders clients send, drawn down by invoices"]
+  quote-grid["Quotes worked out in hours"]
+  approval-rules["Who has to approve documents"]
+  caps["Agreed maximums on work billed by time"]
   rates["Rate cards"]
   designs["Designs of documents: PDF, Word and web page, and the email that goes with them"]
   documents["Quotes, orders, invoices, bills"]
@@ -239,6 +244,18 @@ graph LR
   projects --> crm
   projects --> money
   people --> registry
+  billing-plan --> work-billing
+  billing-plan --> projects
+  billing-plan --> documents
+  client-orders --> documents
+  client-orders --> projects
+  quote-grid --> documents
+  quote-grid --> projects
+  approval-rules --> documents
+  approval-rules --> caps
+  caps --> work-billing
+  caps --> projects
+  caps --> documents
   rates --> people
   rates --> projects
   rates --> money
@@ -677,11 +694,16 @@ graph LR
 | **Search, my work & trash** (`search`) | items, boards, files, registry | calendar-feed | `crates/server/src/boards/search.rs` |
 | **Exact money maths & exchange rates** (`money`) | tenancy | crm, projects, rates, documents, expenses, ui-documents | `crates/core/src/money.rs`<br>`crates/server/src/business/util.rs`<br>`crates/server/migrations/0003_business.sql` |
 | **Companies, contacts, deals** (`crm`) | registry, money | agreements, projects, documents, metrics, duplicates, ui-crm | `crates/server/src/business/crm.rs` |
-| **Projects, phases, financials** (`projects`) | registry, crm, money | rates, project-kickoff, time, calendar, expenses, planner, reports, client-portal, ui-projects | `crates/server/src/business/crm.rs`<br>`crates/server/src/business/financials.rs` |
+| **Projects, phases, financials** (`projects`) | registry, crm, money | billing-plan, client-orders, quote-grid, caps, rates, project-kickoff, time, calendar, expenses, planner, reports, client-portal, ui-projects | `crates/server/src/business/crm.rs`<br>`crates/server/src/business/financials.rs` |
 | **People, roles, calendars** (`people`) | registry | rates, time, leave, calendar, planner, ui-settings | `crates/server/src/business/people.rs`<br>`crates/server/src/business/holidays.rs` |
+| **A price paid in parts** (`billing-plan`) | work-billing, projects, documents | — | `crates/server/src/business/plan.rs` |
+| **Orders clients send, drawn down by invoices** (`client-orders`) | documents, projects | — | `crates/server/src/business/orders.rs` |
+| **Quotes worked out in hours** (`quote-grid`) | documents, projects | — | `crates/server/src/business/grid.rs` |
+| **Who has to approve documents** (`approval-rules`) | documents, caps | — | `crates/server/src/business/approval.rs` |
+| **Agreed maximums on work billed by time** (`caps`) | work-billing, projects, documents | approval-rules | `crates/server/src/business/caps.rs` |
 | **Rate cards** (`rates`) | people, projects, money | time, ui-documents, ui-catalog, ui-settings | `crates/server/src/business/rates.rs` |
 | **Designs of documents: PDF, Word and web page, and the email that goes with them** (`designs`) | documents, email | ui-designs | `crates/server/src/business/designs.rs`<br>`crates/server/src/business/design_words.json`<br>`crates/paper/src/office.rs` |
-| **Quotes, orders, invoices, bills** (`documents`) | crm, money, events | agreements, designs, payments, conversions, project-kickoff, chase, work-billing, retainers, recurring, metrics, demo, client-portal, ui-documents | `crates/server/src/business/documents.rs`<br>`crates/server/src/business/lines.rs`<br>`crates/server/src/business/actions.rs` |
+| **Quotes, orders, invoices, bills** (`documents`) | crm, money, events | agreements, billing-plan, client-orders, quote-grid, approval-rules, caps, designs, payments, conversions, project-kickoff, chase, work-billing, retainers, recurring, metrics, demo, client-portal, ui-documents | `crates/server/src/business/documents.rs`<br>`crates/server/src/business/lines.rs`<br>`crates/server/src/business/actions.rs` |
 | **Payments, credit & overdue** (`payments`) | documents | conversions, reports, ui-documents | `crates/server/src/business/payments.rs`<br>`crates/server/src/business/jobs.rs` |
 | **Converting documents** (`conversions`) | documents, payments | ui-documents | `crates/server/src/business/convert.rs` |
 | **Quote to project** (`project-kickoff`) | documents, projects | — | `crates/server/src/business/kickoff.rs` |
@@ -691,7 +713,7 @@ graph LR
 | **Leave: allowance, balance and rules** (`leave`) | planner, people | — | `crates/server/src/business/leave.rs` |
 | **Calendar, connected calendars, what to log** (`calendar`) | time, people, planner, projects, boards | my-week, ui-calendar | `crates/server/src/business/calendar.rs`<br>`crates/server/src/business/feeds.rs`<br>`crates/server/src/business/suggest.rs`<br>`crates/server/src/business/tasks.rs`<br>`crates/server/src/business/free.rs`<br>`crates/server/src/business/booking.rs`<br>`crates/core/src/slots.rs`<br>`crates/core/src/ical.rs` |
 | **Expenses** (`expenses`) | projects, money | work-billing, reports, demo, ui-from-work, ui-expenses | `crates/server/src/business/expenses.rs` |
-| **Invoicing tracked work** (`work-billing`) | time, expenses, documents | ui-from-work | `crates/server/src/business/billing.rs`<br>`crates/server/src/business/fixed.rs`<br>`crates/server/src/business/ready.rs` |
+| **Invoicing tracked work** (`work-billing`) | time, expenses, documents | billing-plan, caps, ui-from-work | `crates/server/src/business/billing.rs`<br>`crates/server/src/business/fixed.rs`<br>`crates/server/src/business/ready.rs` |
 | **Planner, bookings, time off** (`planner`) | people, projects | leave, calendar, reports, ui-planner | `crates/server/src/business/planner.rs` |
 | **Retainers** (`retainers`) | time, documents | reports, ui-retainers | `crates/server/src/business/retainers.rs`<br>`crates/server/src/business/jobs.rs` |
 | **Recurring rules** (`recurring`) | documents | ui-recurring | `crates/server/src/business/recurring.rs`<br>`crates/server/src/business/recur.rs`<br>`crates/server/src/business/jobs.rs` |

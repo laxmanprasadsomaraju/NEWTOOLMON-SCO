@@ -2,12 +2,12 @@
 //   node apps/web/e2e/assistant.cjs demo.json [folder for pictures]     the engine needs AI_PRIVATE_HOSTS=127.0.0.1:8095
 const { chromium } = require('playwright'), model = require('./model.cjs')
 const d = JSON.parse(require('node:fs').readFileSync(process.argv[2], 'utf8')), shots = process.argv[3], KEY = 'sk-not-a-real-key-4711'
-let bad = 0, n = 0; const ok = (what, yes, more = '') => { n++; if (!yes) bad++; console.log(`${yes ? 'ok  ' : 'FAIL'} ${what}${yes ? '' : ` ${more}`}`) }
+let bad = 0, n = 0, front; const ok = (what, yes, more = '') => { n++; if (!yes) bad++; console.log(`${yes ? 'ok  ' : 'FAIL'} ${what}${yes ? '' : ` ${more}`}`) }
 const at = (p, id) => p.locator(`[data-action="${id}"]:visible`).first()
 ;(async () => {
   const ai = await model.listen(), b = await chromium.launch(), errors = [], outside = []
   const sign = async (who) => { const c = await b.newContext({ viewport: { width: 1360, height: 900 } }), p = await c.newPage(); p.setDefaultTimeout(15000); p.on('pageerror', (e) => errors.push(e.message)); p.on('request', (r) => { if (!r.url().startsWith(d.url) && /^http/.test(r.url())) outside.push(r.url()) }); await p.goto(`${d.url}/login`); await p.locator('[data-action="auth.parts.submit"]:enabled').waitFor(); await at(p, 'auth.login.email').fill(d[who]); await at(p, 'auth.login.password').fill(d.password); await p.keyboard.press('Enter'); await p.waitForURL(/home|portal/); return p }
-  const p = await sign('owner'), shot = async (name) => { if (!shots) return; await p.waitForTimeout(400); await p.screenshot({ path: `${shots}/${name}.png` }) }
+  const p = await sign('owner'); front = p; const shot = async (name) => { if (!shots) return; await p.waitForTimeout(400); await p.screenshot({ path: `${shots}/${name}.png` }) }
   const call = (q, path, method = 'GET', body) => q.request.fetch(`${d.url}/api/v1${path}`, { method, headers: { 'x-keystead': '1' }, ...(body && { data: body }) }).then(async (r) => ({ status: r.status(), body: await r.json().catch(() => null) }))
   const ask = async (text) => { await at(p, 'assistant.question').fill(text); await p.keyboard.press('Enter') }, ended = () => p.locator('[data-region="assistant.panel"] li[data-value="done"]').last().waitFor()
 
@@ -41,4 +41,4 @@ const at = (p, id) => p.locator(`[data-action="${id}"]:visible`).first()
   for (const [name, w, dark] of [['phone', 380, false], ['phone-dark', 380, true], ['wide-dark', 1360, true]]) { await p.setViewportSize({ width: w, height: 850 }); await p.emulateMedia({ colorScheme: dark ? 'dark' : 'light' }); await p.goto(`${d.url}/assistant?chat=${chat}`); await p.locator('mark').first().waitFor(); await at(p, 'assistant.source').click(); await p.locator('[data-item="source"] table').waitFor(); await shot(name); const wide = await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1); await p.goto(`${d.url}/settings/assistant`); await at(p, 'assistant.limits.value').waitFor(); await shot(`settings-${name}`); await p.goto(`${d.url}/home`); await at(p, 'shell.assistant').click(); await at(p, 'assistant.idea').waitFor(); await shot(`panel-${name}`); ok(`${name}: nothing runs off the side`, wide && await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)); if (w < 1000) await at(p, 'assistant.panel.close').click() }
   await call(p, '/assistant/connection', 'DELETE'); ok('without a key it is off', (await call(p, '/assistant/ask', 'POST', { question: 'x' })).status === 409); ok('no page loaded anything from outside', !outside.length, outside.slice(0, 3).join(' ')); ok('no errors on the pages', !errors.length, errors.slice(0, 3).join(' | '))
   await b.close(); ai.stop(); console.log(bad ? `${bad} of ${n} failed` : `ok   ${n} checks`); process.exit(bad ? 1 : 0)
-})().catch((e) => { console.error(e); process.exit(1) })
+})().catch(async (e) => { console.error(e); if (shots) await front?.screenshot({ path: `${shots}/failed.png` }).catch(() => {}); process.exit(1) })

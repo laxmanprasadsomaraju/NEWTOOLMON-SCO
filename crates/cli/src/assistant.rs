@@ -99,7 +99,9 @@ pub async fn run(c: &Client, cmd: Assistant, raw: bool) -> Res<()> {
             for (k, v) in [("price_in", number(&price_in, "--price-in")?), ("price_out", number(&price_out, "--price-out")?)] { if !v.is_null() { b[k] = v; } }
             let v = c.send(c.request(Method::PUT, "/assistant/connection").json(&b)).await?; if raw { show::json(&v); } else { show::out(&format!("Saved. Nothing was sent. Try it with `keystead assistant test{}`", if mine { " --mine" } else { "" })); }
         }
-        Assistant::Test { mine } => { let v = c.post("/assistant/connection/test", &json!({"mine": mine})).await?; if raw { show::json(&v); } if v["ok"] != true { return Err(Fail::Api(show::cell(&v["error"]))); } if !raw { show::out(&format!("{} answers", show::cell(&v["model"]))); } }
+        Assistant::Test { mine } => { let v = c.post("/assistant/connection/test", &json!({"mine": mine})).await?; if raw { show::json(&v); }
+        if v["ok"] != true { return Err(Fail::Api(show::cell(&v["error"]))); }
+        if !raw { show::out(&format!("{} answers", show::cell(&v["model"]))); } }
         Assistant::Models { mine: m } => table(&c.get(&format!("/assistant/connection/models{}", mine(m))).await?, &["id", "name"]),
         Assistant::Disconnect { mine: m } => { c.send(c.request(Method::DELETE, &format!("/assistant/connection{}", mine(m)))).await?; show::out("The key is gone"); }
     }

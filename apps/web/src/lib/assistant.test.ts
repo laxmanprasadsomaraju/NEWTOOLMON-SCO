@@ -24,5 +24,5 @@ describe('assistant', () => {
   it('places parts that say nothing about where they go', () => {
     expect(placed([{ type: 'number' }, { type: 'number' }, { type: 'bar', w: 8 }, { type: 'line', w: 12, h: 5 }]).map((p) => [p.x, p.y, p.w, p.h])).toEqual([[0, 0, 3, 2], [3, 0, 3, 2], [0, 2, 8, 4], [0, 6, 12, 5]]); expect(placed(null)).toEqual([])
   })
-  it('writes costs so that small ones can be read', () => { expect([dollars(0), dollars(0.0123), dollars(1234.5), dollars(null)]).toEqual(['$0.00', '$0.0123', '$1,234.50', '–']) })
+  it('writes costs so that small ones can be read', () => { expect([dollars('0'), dollars(0.0123), dollars(1234.5), dollars(null)]).toEqual(['$0.00', '$0.0123', '$1,234.50', '–']) })
 })

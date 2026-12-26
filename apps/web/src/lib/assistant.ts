@@ -8,7 +8,7 @@ export type Turn = { id: string; chat_id: string; question: string; answer: stri
 export type Chat = { id: string; title: string; last_at: string; questions?: number; running?: boolean; turns?: Turn[] }
 export type Limits = { enabled: boolean; own_keys: boolean; month_tokens: number | null; month_cost: number | null; person_tokens: number | null; person_cost: number | null; question_steps: number; question_seconds: number; question_tokens: number; question_cost: number | null; keep_questions: boolean; log_days: number; chat_days: number | null }
 export type Connection = { provider: string; address: string; has_key: boolean; model: string; price_in: number | null; price_out: number | null; tested_at: string | null; test_error: string | null }
-export type Settings = { enabled: boolean; ready: boolean; agent: string | null; own_keys: boolean; sends_to: { provider: string; host: string; model: string; own_key: boolean } | null; keep_questions: boolean; log_days: number; chat_days: number | null; used: { tokens: number; cost: number }; person_tokens: number | null; person_cost: number | null; own: Connection | null; providers: { key: string; name: string; address: string; needs_key: boolean }[]; can_change: boolean; settings?: Limits; connection?: Connection | null; everyone?: { tokens: number; cost: number }; priced?: boolean }
+export type Settings = { enabled: boolean; ready: boolean; agent: string | null; own_keys: boolean; sends_to: { provider: string; host: string; model: string; own_key: boolean } | null; keep_questions: boolean; log_days: number; chat_days: number | null; used: { tokens: number; cost: string }; person_tokens: number | null; person_cost: number | null; own: Connection | null; providers: { key: string; name: string; address: string; needs_key: boolean }[]; can_change: boolean; settings?: Limits; connection?: Connection | null; everyone?: { tokens: number; cost: string }; priced?: boolean }
 
 /** The panel beside every page. What is typed stays while it is closed. */
 export const usePanel = create<{ open: boolean; chat: string | null; draft: string }>(() => ({ open: false, chat: null, draft: '' }))
@@ -94,4 +94,4 @@ export function follow(id: string, on: (t: Turn) => void): () => void {
   return () => es.close()
 }
 /** What some prices in dollars look like: small ones keep the digits that matter. */
-export const dollars = (v: number | null | undefined) => (v === null || v === undefined ? '–' : `$${v !== 0 && Math.abs(v) < 0.1 ? v.toFixed(4).replace(/0+$/, '') : v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`)
+export const dollars = (x: number | string | null | undefined) => { if (x === null || x === undefined) return '–'; const v = Number(x); return `$${v !== 0 && Math.abs(v) < 0.1 ? v.toFixed(4).replace(/0+$/, '').replace(/\.$/, '.00') : v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` }

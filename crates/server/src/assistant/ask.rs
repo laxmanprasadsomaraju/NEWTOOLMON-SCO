@@ -24,7 +24,8 @@ pub fn show_sql() -> &'static str { SHOW }
 #[derive(Deserialize)] #[serde(deny_unknown_fields)] struct Question { question: String, chat_id: Option<Uuid>, page: Option<Page>, /** Answer only when it is finished. */ #[serde(default = "yes")] wait: bool }
 fn yes() -> bool { true }
 async fn ask(ctx: Ctx, Json(b): Json<Question>) -> Result<(StatusCode, Json<Value>)> {
-    member(&ctx)?; let q = b.question.trim().to_string(); if q.is_empty() { return field("question", "Write a question"); } if q.chars().count() > 8000 { return field("question", "Keep the question under 8,000 characters"); }
+    member(&ctx)?; let q = b.question.trim().to_string(); if q.is_empty() { return field("question", "Write a question"); }
+    if q.chars().count() > 8000 { return field("question", "Keep the question under 8,000 characters"); }
     ctx.app.limits.take("assistant", &ctx.user.to_string(), 120, 3600)?; let mut tx = ctx.tx().await?; let s = settings::settings(&mut tx).await?; let c = chosen(&mut tx, &s, ctx.user).await?; room(&mut tx, &s, &c, ctx.user).await?;
     let open: i64 = sqlx::query_scalar("select count(*) from assistant_turns where user_id = cur_user() and status = 'running'").fetch_one(&mut *tx.c).await?; if open >= 3 { return Err(Error::Conflict("Three questions are being answered already. Wait for one of them, or stop it.".into())); }
     let agent = agents::assistant(&mut tx).await?; agents::Agent::read(&mut tx, agent, None).await?;
@@ -135,7 +136,8 @@ impl Job {
         let s = settings::settings(&mut tx).await?; let said = |e: Error| match e { Error::Agent { message, .. } => Ok(Err(End::Limit(message))), Error::Conflict(m) => Ok(Err(End::Failed(m))), e => Err(e) };
         let c = match chosen(&mut tx, &s, user).await { Ok(c) => c, Err(e) => return said(e) }; if let Err(e) = room(&mut tx, &s, &c, user).await { return said(e); } tx.commit().await?;
         let over = |m: &str| Ok(Err(End::Limit(format!("This question reached the limit your organisation set for one question: {m}.")))); let u = &w.spent;
-        if self.started.elapsed().as_secs() >= s.question_seconds as u64 { return over("its time"); } if u.read() + u.output >= s.question_tokens { return over("its size"); }
+        if self.started.elapsed().as_secs() >= s.question_seconds as u64 { return over("its time"); }
+        if u.read() + u.output >= s.question_tokens { return over("its size"); }
         if let (Some(m), Some(c)) = (s.question_cost, w.cost) && c >= m { return over("its cost"); } Ok(Ok((s, c)))
     }
     async fn spend(&self, c: &Connection, u: Usage, w: &mut Work) -> Result<()> {
@@ -221,11 +223,13 @@ impl Job {
             let mut ask = args.clone(); if let Some(m) = ask.as_object_mut() { m.retain(|k, _| matches!(k.as_str(), "name" | "widgets" | "filters" | "start_with")); }
             let v = match self.call("check_dashboard", &ask, w).await? { Ok(Ok((st, v))) if st.is_success() => v, Ok(Ok((_, v))) => return no(v["error"]["message"].as_str().unwrap_or("That isn't a dashboard").into()), Ok(Err(e)) => return no(e.parts().2), Err(g) => return Ok(Err(g)) };
             if v["ok"] != true { return no(format!("Not shown. Put this right first: {}", plain(&v["problems"]))); }
-            let mut d = args; if let Some(m) = d.as_object_mut() { m.retain(|k, _| matches!(k.as_str(), "name" | "description" | "widgets" | "filters" | "start_with" | "look")); } d
+            let mut d = args; if let Some(m) = d.as_object_mut() { m.retain(|k, _| matches!(k.as_str(), "name" | "description" | "widgets" | "filters" | "start_with" | "look")); }
+            if let Some(l) = d["widgets"].as_array_mut() { crate::insight::dashboards::full(l); } d
         } else {
             let ask = json!({"type": args["type"], "settings": args["settings"], "filters": if args["filters"].is_object() { args["filters"].clone() } else { json!({}) }});
             match self.call("preview_chart", &ask, w).await? { Ok(Ok((st, v))) if st.is_success() => w.seen.add(&v), Ok(Ok((_, v))) => return no(format!("Not shown. {}", v["error"]["message"].as_str().unwrap_or("That isn't a report"))), Ok(Err(e)) => return no(e.parts().2), Err(g) => return Ok(Err(g)) }
-            let mut d = args; if let Some(m) = d.as_object_mut() { m.retain(|k, _| matches!(k.as_str(), "name" | "type" | "settings" | "filters")); } d
+            let mut d = args; if let Some(m) = d.as_object_mut() { m.retain(|k, _| matches!(k.as_str(), "name" | "type" | "settings" | "filters")); }
+            if let Some(x) = d["settings"].as_object_mut() { crate::insight::dashboards::spell_out(x); } d
         };
         // The last version of a page takes the place of the one before, so there is one to look at and one to keep.
         w.cards.retain(|c| !(c["kind"] == if dash { "dashboard" } else { "report" } && c["name"] == title.as_str())); w.cards.push(json!({"kind": if dash { "dashboard" } else { "report" }, "name": title, "id": id, "definition": def, "kept": false}));
@@ -233,7 +237,7 @@ impl Job {
     }
 }
 /// The last step: the results are there, now it has to say something.
-fn hurry(turns: &mut Vec<Turn>) { if let Some(Turn::Results(l)) = turns.last_mut() && let Some(x) = l.last_mut() { x.1.push_str("\n\nThis was the last tool call this question may make. Answer now with what you have, and say what is missing."); } }
+fn hurry(turns: &mut [Turn]) { if let Some(Turn::Results(l)) = turns.last_mut() && let Some(x) = l.last_mut() { x.1.push_str("\n\nThis was the last tool call this question may make. Answer now with what you have, and say what is missing."); } }
 fn guess(turns: &[Turn], text: &str) -> Usage { let n: usize = turns.iter().map(|t| match t { Turn::Ours(s) => s.len(), Turn::Theirs(v) => v.to_string().len(), Turn::Results(l) => l.iter().map(|x| x.1.len()).sum() }).sum::<usize>() + tools::SYSTEM.len() + tools::OFFERED.iter().map(|t| t.to_string().len()).sum::<usize>(); Usage { input: n as i64 / 4, output: text.len() as i64 / 4, estimated: true, ..Default::default() } }
 
 async fn fail(app: &App, org: Uuid, turn: Uuid, uses: Uuid) -> Result<()> {

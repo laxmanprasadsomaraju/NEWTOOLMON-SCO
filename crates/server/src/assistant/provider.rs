@@ -114,7 +114,7 @@ async fn compatible(app: &App, c: &Connection, a: Ask<'_>, on_text: &mut (dyn Fn
     // Some servers of one's own don't know this option. They are asked again without it.
     if res.status().as_u16() == 400 && c.provider == "other" { body.as_object_mut().map(|b| b.remove("stream_options")); res = egress::open(app, with(post(&body))).await.map_err(|e| gone(&e))?; }
     if !res.status().is_success() { let s = res.status().as_u16(); let mut b = vec![]; while let Ok(Some(x)) = res.chunk().await { b.extend_from_slice(&x); if b.len() > 65_536 { break; } } let v: Value = serde_json::from_slice(&b).unwrap_or_default(); return Err(status(s, v["error"]["code"].as_str().unwrap_or(""))); }
-    let (mut text, mut calls, mut stop, mut usage, mut ended): (String, BTreeMap<i64, (String, String, String)>, Option<String>, Option<Usage>, bool) = Default::default();
+    let (mut text, mut calls, mut stop, mut usage, mut ended) = (String::new(), BTreeMap::<i64, (String, String, String)>::new(), None::<String>, None::<Usage>, false);
     let mut bytes = res.bytes_stream(); let mut rest: Vec<u8> = vec![]; let mut size = 0;
     'all: while let Some(b) = bytes.next().await {
         let b = b.map_err(|e| if e.is_timeout() { late() } else { trouble("down", "The connection to the provider was lost.") })?; size += b.len(); if size > 32 << 20 { return Err(status(418, "")); } rest.extend_from_slice(&b);
@@ -126,7 +126,8 @@ async fn compatible(app: &App, c: &Connection, a: Ask<'_>, on_text: &mut (dyn Fn
             let ch = &v["choices"][0]; if let Some(f) = ch["finish_reason"].as_str() { stop = Some(f.into()); }
             match &ch["delta"]["content"] { Value::String(t) if !t.is_empty() => { text.push_str(t); on_text(t); } Value::Array(l) => for t in l.iter().filter_map(|x| x["text"].as_str()) { text.push_str(t); on_text(t); }, _ => {} }
             for (n, t) in ch["delta"]["tool_calls"].as_array().into_iter().flatten().enumerate() {
-                let k = t["index"].as_i64().unwrap_or(n as i64); let e = calls.entry(k).or_default(); if let Some(i) = t["id"].as_str().filter(|i| !i.is_empty()) { e.0 = i.into(); } if let Some(n) = t["function"]["name"].as_str() { e.1.push_str(n); }
+                let k = t["index"].as_i64().unwrap_or(n as i64); let e = calls.entry(k).or_default(); if let Some(i) = t["id"].as_str().filter(|i| !i.is_empty()) { e.0 = i.into(); }
+                if let Some(n) = t["function"]["name"].as_str() { e.1.push_str(n); }
                 match &t["function"]["arguments"] { Value::String(s) => e.2.push_str(s), v @ Value::Object(_) => e.2 = v.to_string(), _ => {} }
             }
         }

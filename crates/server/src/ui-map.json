@@ -11,7 +11,7 @@
 {"id":"agents.detail.change","kind":"button","label":"Change","pages":["/settings/[section]"],"screen_only":true},
 {"id":"agents.detail.end","kind":"button","label":"End it for good","pages":["/settings/[section]"],"opens":["agents.detail.end-confirm"]},
 {"id":"agents.detail.end-confirm","kind":"dialog","label":"End ?","pages":["/settings/[section]"],"calls":["DELETE /agents/{id}"]},
-{"id":"agents.detail.tabs","kind":"tabs","label":"Where Chosen records you can’t open A day Any number of calls, any number of cha","pages":["/settings/[section]"],"options":["limits","sees","activity","asked","connect"],"screen_only":true},
+{"id":"agents.detail.tabs","kind":"tabs","label":"Where Chosen records you can’t open A day Any number of calls, any number of cha","pages":["/settings/[section]"],"screen_only":true},
 {"id":"agents.editor","kind":"dialog","label":"Change","pages":["/settings/[section]"],"opens":["agents.editor.back","agents.editor.cancel","agents.editor.save","agents.editor.name","agents.editor.until","agents.editor.limits","agents.editor.area","agents.editor.act","agents.editor.where","agents.editor.companies","agents.editor.projects","agents.editor.boards","agents.editor.daily-calls","agents.editor.daily-changes","agents.editor.approver","agents.editor.note","agents.editor.preview"]},
 {"id":"agents.editor.act","kind":"choice","label":"","pages":["/settings/[section]"],"options":["no","ask","yes"],"saved_by":["agents.editor.save","agents.editor.preview"]},
 {"id":"agents.editor.approver","kind":"choice","label":"Who answers when it asks","pages":["/settings/[section]"],"saved_by":["agents.editor.save","agents.editor.preview"]},

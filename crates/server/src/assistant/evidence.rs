@@ -76,8 +76,8 @@ mod tests {
     fn missing(answer: &str, v: Value) -> Vec<String> { let mut s = Seen { sources: 2, ..Default::default() }; s.add(&v); check(answer, &s).into_iter().map(|c| c["text"].as_str().unwrap().to_string()).collect() }
     #[test]
     fn figures_are_found_however_they_are_written() {
-        let v = json!({"rows": [{"value": "12400.50", "share": 0.3421, "minutes": 480, "big": 2_345_678}, {"value": 7}]});
-        for ok in ["It is €12,400.50 [S1].", "12.400,50 €", "12’400.50", "About 12.4k", "34%", "34.2 %", "8 hours", "8h 0m", "2.3M", "2.35 million", "There are 2.", "INV-0099 from 2024-05-03 at 14:30, due 3 May 2026", "1. First\n2. Second", "In 2031 and Q3", "`99999`"] { assert_eq!(missing(ok, v.clone()), Vec::<String>::new(), "{ok}"); }
+        let v = json!({"rows": [{"value": "12400.50", "share": 0.3421, "minutes": 480, "big": 2_345_678}, {"value": 7, "value_2": "615.25", "value_3": 91}]});
+        for ok in ["It is €12,400.50 [S1].", "615.25 over 91 days", "12.400,50 €", "12’400.50", "About 12.4k", "34%", "34.2 %", "8 hours", "8h 0m", "2.3M", "2.35 million", "There are 2.", "INV-0099 from 2024-05-03 at 14:30, due 3 May 2026", "1. First\n2. Second", "In 2031 and Q3", "`99999`"] { assert_eq!(missing(ok, v.clone()), Vec::<String>::new(), "{ok}"); }
         for (bad, what) in [("It is 12,500", "12,500"), ("35%", "35%"), ("9 hours", "9 hours"), ("2.4M", "2.4M"), ("There are 3.", "3"), ("8h 5m", "8h 5m")] { assert_eq!(missing(bad, v.clone()), vec![what], "{bad}"); }
     }
     #[test]

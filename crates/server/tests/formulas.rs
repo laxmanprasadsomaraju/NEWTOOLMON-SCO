@@ -1,0 +1,166 @@
+//! Formulas in reports: the same answers as on boards, two levels, everywhere a field works, and nothing learnt that the reader may not see.
+mod common;
+#[path = "common/biz.rs"] mod biz;
+mod kit;
+use axum::http::Method;
+use biz::{id, n};
+use common::{T, boot};
+use keystead_core::{formula::{Env, Formula}, schedule::Calendar, value::Val};
+use serde_json::{Value, json};
+
+async fn ask(t: &T, q: Value) -> Value { t.post("/query", q).await }
+async fn check(t: &T, source: &str, f: &str) -> Value { t.post("/formulas/check", json!({"source": source, "formula": f})).await }
+fn f(key: &str, formula: &str) -> Value { json!({"key": key, "formula": formula}) }
+/// Projects with a client each and time on them, one without anything.
+async fn world(t: &T) -> Vec<Value> {
+    let ann = t.member("ann", "member", &[]).await; let mut out = vec![];
+    let a = t.post("/r/companies", json!({"name": "Globex", "owner_id": ann.user, "industry": "Energy"})).await; let b = t.post("/r/companies", json!({"name": "Initech", "owner_id": t.user})).await;
+    for (name, c, hours, m, amount) in [("Site", &a, 10, 120, 1000), ("App", &a, 20, 60, 3000), ("Care", &b, 0, 30, 500)] {
+        let p = t.post("/r/projects", json!({"name": name, "company_id": c["id"], "budget_hours": hours, "budget_amount": amount, "status": "active", "start_date": "2026-01-01", "due_date": if name == "Care" { "2026-02-01" } else { "2026-04-01" }})).await;
+        for billable in [true, false] { t.post("/r/time_entries", json!({"project_id": p["id"], "company_id": c["id"], "minutes": if billable { m } else { 30 }, "date": "2026-03-05", "billable": billable})).await; } out.push(p);
+    }
+    out.push(t.post("/r/projects", json!({"name": "Inside"})).await); out
+}
+
+#[tokio::test]
+async fn boards_and_reports_give_the_same_answers() {
+    let t = boot().await; let b = t.post("/boards", json!({"name": "Work", "template": "blank"})).await; let b = id(&b).to_string();
+    for (n, ty) in [("Hours", "number"), ("Rate", "number"), ("Due", "date"), ("Begin", "date"), ("Code", "text"), ("Paid", "checkbox")] { t.post(&format!("/boards/{b}/columns"), json!({"name": n, "type": ty})).await; }
+    let filled = json!({"hours": 7.5, "rate": 120, "due": "2026-03-10", "begin": "2026-01-31", "code": "Ab-12 é", "paid": true});
+    for (n, c) in [("one", filled.clone()), ("two", json!({"hours": -2, "rate": 0, "due": "2024-02-29", "begin": "2025-12-31", "code": "x"})), ("none", json!({}))] { let i = t.post(&format!("/boards/{b}/items"), json!({"name": n, "cells": c})).await; assert!(i["id"].is_string(), "{i}"); }
+    let list = ["{Hours} * {Rate}", "{Hours} + 1", "{Hours} - {Rate} * 2", "-{Hours} ^ 2", "{Hours} / {Rate}", "{Hours} / 4", "{Rate} % 7", "MOD({Hours}, 3)", "MOD({Hours}, -3)", "ROUND({Hours})", "ROUND({Hours} * 1.115, 2)", "ROUND({Rate} * 12.34, -2)", "ROUNDUP({Hours} / 7, 2)", "ROUNDDOWN({Hours} / 7, 2)", "CEILING({Hours}, 5)", "FLOOR({Hours}, 5)", "ABS({Hours})", "INT({Hours})", "TRUNC({Hours})", "SIGN({Hours})", "SQRT({Hours})", "LN({Hours})", "ROUND(LOG({Rate}), 6)", "ROUND(EXP(1), 6)", "POWER({Hours}, 3)", "POWER({Rate}, -1)", "ROUND(POWER({Rate}, 0.5), 6)", "PRODUCT({Hours}, {Rate}, 2)", "DIVIDE({Rate}, {Hours})", "MULTIPLY({Rate}, {Hours})", "MINUS({Rate}, {Hours})",
+        "SUM({Hours}, {Rate}, 1)", "AVG({Hours}, {Rate})", "MIN({Hours}, {Rate})", "MAX({Hours}, {Rate})", "MEDIAN({Hours}, {Rate}, 4)", "COUNT({Hours}, {Rate}, {Code})", "COUNT_DISTINCT({Hours}, {Rate}, 120)", "SUMIF({Hours} > 0, {Rate}, {Paid}, 5)", "COUNTIF({Hours} > 0, {Rate} > 0)", "AVGIF({Hours} > 0, {Rate}, {Paid}, 5)",
+        "IF({Hours} > 5, \"much\", \"little\")", "IF({Paid}, {Rate})", "IFS({Hours} > 5, 1, {Hours} > 0, 2, 3)", "SWITCH({Rate}, 120, \"full\", 0, \"none\", \"other\")", "AND({Paid}, {Hours} > 1)", "OR({Paid}, {Hours} < 0)", "XOR({Paid}, {Hours} < 0)", "NOT({Paid})", "ISBLANK({Code})", "ISBLANK({Due})", "ISNUMBER({Hours})", "ISERROR({Hours} / {Rate})", "IFERROR({Hours} / {Rate}, -1)", "COALESCE({Hours}, 99)", "COALESCE({Code}, \"nothing\")",
+        "{Hours} = 7.5", "{Hours} <> 0", "{Rate} = 0", "{Code} = \"AB-12 É\"", "{Code} = \"\"", "{Due} = \"2026-03-10\"", "{Due} > {Begin}", "{Due} <= \"2026-03-10\"", "{Paid} = TRUE", "{Hours} >= {Rate}",
+        "CONCAT({Code}, \"/\", {Hours})", "{Code} & {Hours} & {Due} & {Paid}", "JOIN(\", \", {Code}, {Hours}, \"z\")", "LEFT({Code}, 2)", "LEFT({Code}, -5)", "RIGHT({Code}, 2)", "RIGHT({Code}, -1)", "MID({Code}, 2, 3)", "MID({Code}, -9, 99999999999)", "LEN({Code})", "UPPER({Code})", "LOWER({Code})", "TRIM(\"  a   b \")", "PROPER(\"ada lovelace\")", "SUBSTITUTE({Code}, \"-\", \"+\")", "SUBSTITUTE({Code}, \"\", \"+\")", "REPLACE({Code}, 1, 2, \"XY\")", "REPLACE({Code}, 99, 99, \"XY\")", "SEARCH(\"B\", {Code})", "FIND(\"B\", {Code})", "SEARCH(\"12\", {Code}, 3)", "CONTAINS({Code}, \"12\")", "CONTAINS({Code}, \"%\")", "STARTSWITH({Code}, \"ab\")", "ENDSWITH({Code}, \"É\")", "EXACT({Code}, \"x\")", "REPT({Code}, 3)", "REPT(\"ab\", 99999999)", "NUMBER(\"1,234.5\")", "NUMBER({Code})", "TEXT({Hours}, \"#,##0.00\")", "TEXT({Rate} * 12345, \"€#,##0\")", "TEXT({Hours} / 100, \"0.0%\")", "TEXT({Hours})",
+        "DATE_DIFF({Begin}, {Due}, \"days\")", "DATE_DIFF({Begin}, {Due}, \"weeks\")", "DATE_DIFF({Begin}, {Due}, \"months\")", "DATE_DIFF({Begin}, {Due}, \"quarters\")", "DATE_DIFF({Due}, {Begin}, \"years\")", "DATE_DIFF({Begin}, {Due}, \"hours\")", "DATE_DIFF({Begin}, {Due}, \"minutes\")", "DAYS({Due}, {Begin})", "{Due} - {Begin}", "{Due} + 30", "{Due} - 1.9", "WORKDAYS({Due}, {Begin})", "WORKDAYS({Begin}, {Due})", "ADD_WORKDAYS({Due}, 7)", "ADD_WORKDAYS({Begin}, 1)", "ADD_WORKDAYS({Begin}, -8)", "ADD_DAYS({Due}, 9999999999)", "ADD_DAYS({Due}, 3)", "SUBTRACT_DAYS({Due}, 3)", "ADD_WEEKS({Due}, 2)", "SUBTRACT_WEEKS({Due}, 2)", "ADD_MONTHS({Begin}, 1)", "SUBTRACT_MONTHS({Begin}, 2)", "ADD_QUARTERS({Begin}, 1)", "SUBTRACT_QUARTERS({Begin}, 1)", "ADD_YEARS({Due}, 1)", "SUBTRACT_YEARS({Due}, 1)", "ADD_YEARS({Due}, 99999)",
+        "START_OF_WEEK({Due})", "END_OF_WEEK({Due})", "START_OF_MONTH({Due})", "END_OF_MONTH({Due})", "START_OF_QUARTER({Due})", "END_OF_QUARTER({Due})", "START_OF_YEAR({Due})", "END_OF_YEAR({Due})", "EOMONTH({Due}, 1)", "YEAR({Due})", "QUARTER({Due})", "MONTH({Due})", "DAY({Due})", "WEEKDAY({Due})", "WEEKNUM({Due})", "WEEK_IN_MONTH({Due})", "DAY_NAME({Due})", "MONTH_NAME({Due})", "FORMAT_DATE({Due})", "FORMAT_DATE({Due}, \"dddd D MMMM YYYY 'at' HH:mm\")", "TEXT({Due}, \"YYYY-MM\")", "DATE(2024, 2, 29)", "DATE(2026, 2, 29)", "DATE({Rate}, 1, 1)", "HOUR({Due})", "IF({Due} < {Begin}, 1, 2)", "MIN({Due}, {Begin})", "MAX({Due}, \"2030-01-01\")", "1 / 0", "IF({Rate} = 0, 0, 1 / {Rate})", "ROUND({Hours} / {Rate} * 100, 1)", "{Hours} / {Rate} + 1"];
+    let day = |s: &str| Val::Date(s.parse().unwrap()); let num = |s: &str| Val::Num(s.parse().unwrap());
+    let rows: [(&str, Vec<(&str, Val)>); 3] = [("one", vec![("Hours", num("7.5")), ("Rate", num("120")), ("Due", day("2026-03-10")), ("Begin", day("2026-01-31")), ("Code", Val::Str("Ab-12 é".into())), ("Paid", Val::Bool(true))]), ("two", vec![("Hours", num("-2")), ("Rate", num("0")), ("Due", day("2024-02-29")), ("Begin", day("2025-12-31")), ("Code", Val::Str("x".into())), ("Paid", Val::Bool(false))]), ("none", vec![("Paid", Val::Bool(false))])];
+    let env = Env { now: chrono::Utc::now().naive_utc(), calendar: Calendar::weekdays(), week_start: 1 }; let mut wrong = vec![];
+    for part in list.chunks(20) {
+        let q = json!({"source": format!("board:{b}"), "measures": std::iter::once(json!({"field": "name"})).chain((0..part.len()).map(|i| json!({"field": format!("formula.x{i}")}))).collect::<Vec<_>>(), "formulas": part.iter().enumerate().map(|(i, s)| json!({"key": format!("x{i}"), "formula": keyed(s), "kind": if s.contains('/') && !s.contains('"') && !s.starts_with("ISERROR") { json!("number") } else { Value::Null }})).collect::<Vec<_>>()});
+        let (s, v) = t.req(Method::POST, "/query", q).await; if s != 200 { for x in part { let c = check(&t, &format!("board:{b}"), x).await; if c["ok"] != true { wrong.push(format!("{x}: {}", c["message"])); } } if wrong.is_empty() { panic!("{v}"); } continue; }
+        for (name, cells) in &rows { let r = v["rows"].as_array().unwrap().iter().find(|r| r["name"] == *name).unwrap(); for (i, src) in part.iter().enumerate() {
+            let want = Formula::parse(src).unwrap().eval(&|k, _| Ok(cells.iter().find(|c| c.0 == k).map_or(Val::Null, |c| c.1.clone())), &env); let got = &r[format!("formula.x{i}")];
+            let same = match &want { Err(_) => got.is_null(), Ok(v) if v.is_empty() => got.is_null() || *got == "", Ok(Val::Num(d)) => { let share = src.contains(" / ") && !src.contains("/ 4") && !src.starts_with("ROUND(") ; let _ = share; got.is_number() && { let w: f64 = d.to_string().parse().unwrap(); (n(got) - w).abs() < 1e-6 * w.abs().max(1.0) } } Ok(Val::Bool(x)) => *got == *x, Ok(x) => got.as_str().is_some_and(|g| g == x.text() || g.starts_with(&x.text())) };
+            if !same { wrong.push(format!("{name}: {src} is {got}, on a board {want:?}")); }
+        } }
+    }
+    assert!(wrong.is_empty(), "{} of {}:\n{}", wrong.len(), list.len(), wrong.join("\n"));
+    // And a column on the board itself, read by a report formula like any other field.
+    t.post(&format!("/boards/{b}/columns"), json!({"name": "Fee", "type": "formula", "settings": {"expression": "{Hours} * {Rate}"}})).await;
+    let v = ask(&t, json!({"source": format!("board:{b}"), "measures": [{"field": "formula.x"}], "formulas": [f("x", "SUM({fee}) + MAX({due}) - MIN({due})")]})).await; assert_eq!(v["error"], Value::Null); let _ = v;
+}
+/// Boards read names, reports keep keys.
+fn keyed(s: &str) -> String { let mut s = s.to_string(); for k in ["Hours", "Rate", "Due", "Begin", "Code", "Paid"] { s = s.replace(&format!("{{{k}}}"), &format!("{{{}}}", k.to_lowercase())); } s }
+
+#[tokio::test]
+async fn a_formula_works_wherever_a_field_does() {
+    let t = boot().await; world(&t).await; let fs = json!([f("late", "DATE_DIFF({due_date}, \"2026-03-01\", \"days\")"), f("size", "IF({budget_amount} >= 1000, \"Large\", \"Small\")"), f("rate", "{budget_amount} / {budget_hours}"), f("who", "UPPER({company_id.owner_id})"), f("half", "{formula.late} / 2")]);
+    let with = |mut q: Value| { q["source"] = json!("projects"); q["formulas"] = fs.clone(); q };
+    let v = ask(&t, with(json!({"measures": ["name", "formula.late", "formula.size", "formula.rate", "formula.who", "formula.half"], "sort": ["-formula.late", "name"]}))).await; let r = v["rows"].as_array().unwrap();
+    assert_eq!(r.iter().map(|r| r["name"].as_str().unwrap()).collect::<Vec<_>>(), ["Care", "App", "Site", "Inside"]); assert_eq!((n(&r[0]["formula.late"]), n(&r[0]["formula.half"]), &r[0]["formula.rate"], &r[1]["formula.who"]), (28.0, 14.0, &Value::Null, &json!("ANN"))); assert_eq!(r[3]["formula.late"], Value::Null);
+    assert_eq!((v["columns"][1]["label"].as_str(), v["columns"][1]["format"].as_str(), v["columns"][3]["format"].as_str()), (Some("Late"), Some("number"), Some("money")));
+    let v = ask(&t, with(json!({"measures": ["count", "sum:formula.late", "avg:formula.rate"], "group_by": ["formula.size"], "filter": {"field": "formula.late", "op": "not_empty"}, "having": {"field": "count", "op": "gt", "value": 0}, "sort": ["formula.size"], "subtotals": true}))).await;
+    assert_eq!(v["rows"].as_array().unwrap().iter().map(|r| (r["formula.size"].as_str().unwrap().to_string(), n(&r["value"]), n(&r["value_2"]))).collect::<Vec<_>>(), [("Large".into(), 2.0, -62.0), ("Small".into(), 1.0, 28.0)]); assert_eq!(n(&v["subtotals"][0]["value_2"]), -34.0);
+    // Opened down to the records, and by a date worked out here.
+    let q = with(json!({"measures": ["sum:formula.late"], "group_by": ["formula.size"]})); let d = t.post("/query/drill", json!({"query": q, "path": [{"field": "formula.size", "value": "Large"}], "columns": ["name", "formula.rate"]})).await; assert_eq!((n(&d["value"]), d["rows"].as_array().unwrap().len(), n(&d["rows"][0]["amount"])), (-62.0, 2, -31.0)); assert_eq!(d["trail"][0]["value"], "Large");
+    let mut q = with(json!({"measures": ["count"], "group_by": [{"field": "formula.end", "bucket": "month"}]})); q["formulas"] = json!([f("end", "ADD_MONTHS({due_date}, 1)")]); assert_eq!(ask(&t, q).await["rows"].as_array().unwrap().iter().map(|r| r["formula.end"].clone()).collect::<Vec<_>>(), [json!("2026-03"), json!("2026-05"), Value::Null]);
+    // Kept in a report, with everything that happens to one.
+    let rep = t.post("/r/saved_reports", json!({"name": "Late work", "type": "query", "settings": {"query": with(json!({"measures": [{"field": "formula.late"}], "group_by": ["formula.size"]}))}})).await; let ran = t.get(&format!("/saved_reports/{}/run", id(&rep))).await; assert!(ran.to_string().contains("Large"), "{ran}");
+    let copy = t.post(&format!("/saved_reports/{}/duplicate", id(&rep)), json!({})).await; let c = t.get(&format!("/r/saved_reports/{}", id(&copy))).await; assert_eq!(c["settings"]["query"]["formulas"][0]["key"], "late");
+    let c = t.post("/query/check", json!({"query": with(json!({"measures": ["formula.nope"]}))})).await; assert_eq!(c["ok"], false);
+    let c = t.post("/query/check", json!({"query": {"source": "projects", "measures": ["formula.a"], "formulas": [f("a", "{name} * 2")]}})).await; assert!(c["problems"].to_string().contains("this is text"), "{c}");
+}
+
+#[tokio::test]
+async fn shares_are_worked_out_on_totals() {
+    let t = boot().await; world(&t).await; let fs = json!([f("billable", "SUMIF({billable}, {minutes}) / SUM({minutes})"), f("mean", "SUM({minutes}) / COUNT_DISTINCT({project_id})"), f("twice", "{formula.billable} * 2"), f("ratio", "{minutes} / {project_id.budget_hours}")]);
+    let with = |mut q: Value| { q["source"] = json!("time_entries"); q["formulas"] = fs.clone(); q };
+    let v = ask(&t, with(json!({"measures": ["sum:minutes", {"field": "formula.billable", "label": "Share"}, "formula.mean", "formula.twice"], "group_by": ["project_id.company_id"], "subtotals": true, "sort": ["-formula.billable"]}))).await; let r = v["rows"].as_array().unwrap();
+    assert_eq!(v["columns"][2], json!({"key": "value_2", "label": "Share", "format": "percent", "agg": "formula", "field": "formula.billable"})); assert_eq!((n(&r[0]["value_2"]), n(&r[1]["value_2"])), (75.0, 50.0), "{v}"); assert_eq!((n(&r[0]["value_3"]), n(&r[0]["value_4"])), (120.0, 150.0));
+    // 210 of 300, not the average of 75 % and 50 %.
+    assert_eq!(n(&v["subtotals"][0]["value_2"]), 70.0); assert_eq!(n(&ask(&t, with(json!({"measures": ["formula.billable"]}))).await["rows"][0]["value"]), 70.0);
+    let cut = ask(&t, with(json!({"measures": ["formula.billable"], "group_by": ["project_id.company_id"], "having": {"field": "formula.billable", "op": "gt", "value": 60}}))).await; assert_eq!(cut["rows"].as_array().unwrap().len(), 1);
+    let none = ask(&t, with(json!({"measures": ["formula.billable", "formula.mean"], "filter": {"field": "minutes", "op": "gt", "value": 9999}}))).await; assert_eq!((&none["rows"][0]["value"], &none["rows"][0]["value_2"]), (&Value::Null, &Value::Null));
+    let d = t.post("/query/drill", json!({"query": with(json!({"measures": ["formula.billable"], "group_by": ["project_id"]}))})).await; assert_eq!((n(&d["value"]), d["adds_up"].as_bool(), d["count"].as_i64()), (70.0, Some(false), Some(6)));
+    for (q, said) in [(json!({"measures": ["sum:formula.billable"], "group_by": ["project_id"]}), "worked out on totals"), (json!({"measures": ["count"], "group_by": ["formula.billable"]}), "Unknown field"), (json!({"measures": ["count"], "filter": {"field": "formula.billable", "op": "gt", "value": 1}}), "Unknown")] { let e = t.fails(Method::POST, "/query", with(q), 400).await; assert!(e.to_string().contains(said), "{e}"); }
+    for (src, said) in [("{minutes} / SUM({minutes})", "differs from record to record"), ("SUM(SUM({minutes}))", "already being added up"), ("SUM({minutes} / {minutes})", "Percentages can't be added up"), ("SUM({note})", "needs a number")] { let c = check(&t, "time_entries", src).await; assert!(c["ok"] == false && c["message"].as_str().unwrap().contains(said), "{src}: {c}"); }
+    let c = check(&t, "time_entries", "SUM({minutes}) / COUNT_RECORDS()").await; assert_eq!((c["level"].as_str(), c["ok"].as_bool()), (Some("totals"), Some(true))); assert_eq!(n(&c["examples"]["all"]), 50.0);
+}
+
+#[tokio::test]
+async fn writing_one_is_answered_at_the_right_place() {
+    let t = boot().await; world(&t).await;
+    for (src, from, to, said) in [("1 + ", 4, 4, "ends"), ("{Name} * 2", 0, 6, "text"), ("  UPPER({Nope})", 8, 14, "no field"), ("DATE_DIFF({Start date}, {Due date}, \"moons\")", 36, 43, "unit"), ("{Company › Owner} + 1", 18, 19, "text"), ("IF({Budget hours} > \"many\", 1, 2)", 20, 26, "isn't a number"), ("1 + DAYS({Start date}, {Budget hours})", 23, 37, "date goes here")] {
+        let c = check(&t, "projects", src).await; assert_eq!(c["ok"], false, "{src}: {c}"); assert_eq!((c["at"]["from"].as_i64(), c["at"]["to"].as_i64()), (Some(from), Some(to)), "{src}: {c}"); assert!(c["message"].as_str().unwrap().contains(said), "{src}: {c}"); }
+    let c = check(&t, "projects", "DATE_DIFF({Start date}, {Due date}, \"days\") & \" for \" & {Company › Owner}").await; assert_eq!(c["formula"], "DATE_DIFF({start_date}, {due_date}, \"days\") & \" for \" & {company_id.owner_id}", "{c}"); assert_eq!(c["shown"], "DATE_DIFF({Start date}, {Due date}, \"days\") & \" for \" & {Company › Owner}");
+    assert_eq!((c["level"].as_str(), c["kind"].as_str(), c["examples"]["rows"].as_array().unwrap().len()), (Some("record"), Some("text"), 4)); 
+    let c = check(&t, "projects", "{budget_amount} / {budget_hours}").await; assert_eq!((c["kind"].as_str(), c["better"].as_object()), (Some("money"), None));
+    let c = t.post("/formulas/check", json!({"source": "projects", "formula": "{budget_hours} / {budget_amount}", "kind": "percent"})).await; assert_eq!(c["better"]["formula"], "SUM({budget_hours}) / SUM({budget_amount})", "{c}");
+    let c = t.post("/formulas/check", json!({"source": "projects", "formula": "{name}", "kind": "date"})).await; assert!(c["message"].as_str().unwrap().contains("can't be shown as"), "{c}");
+    // A status is compared by its name or its key.
+    for s in ["active", "Active"] { assert_eq!(n(&check(&t, "projects", &format!("COUNTIF({{status}} = \"{s}\")")).await["examples"]["all"]), 3.0); }
+    let l = t.get("/formulas/functions").await; assert!(l["functions"].as_array().unwrap().iter().any(|x| x["name"] == "DATE_DIFF" && x["slots"][0]["kind"] == "date"));
+    let s = t.get("/formulas/suggestions?source=time_entries").await; assert!(s["data"].as_array().unwrap().iter().any(|x| x["name"] == "Billable share" && x["level"] == "totals"), "{s}"); let s = t.get("/formulas/suggestions?source=projects").await; assert!(s["data"].as_array().unwrap().iter().any(|x| x["name"] == "Days overdue"), "{s}");
+}
+
+#[tokio::test]
+async fn nothing_typed_becomes_part_of_the_question_to_the_database() {
+    let t = boot().await; world(&t).await; let evil = ["'; drop table projects; --", "' or 1=1 --", "\\'); select pg_sleep(9); --", "$1", "%s", "{name}", "\u{0}x", "fx.v[1]", "''", "\\"];
+    for e in evil {
+        let lit = e.replace('\\', "\\\\").replace('"', "\"\""); let q = json!({"source": "projects", "measures": ["name", "formula.a", "formula.b"], "formulas": [f("a", &format!("\"{lit}\" & {{name}}")), f("b", &format!("FORMAT_DATE({{due_date}}, \"{lit}\") & TEXT({{budget_hours}}, \"{lit}0\")"))]});
+        let (s, v) = t.req(Method::POST, "/query", q).await; if e.contains('\u{0}') { assert!(s.is_client_error(), "{s} {v}"); continue; } assert_eq!(s, 200, "{e}: {v}"); let r = v["rows"].as_array().unwrap(); assert_eq!(r.len(), 4); assert!(r.iter().all(|r| r["formula.a"].as_str().unwrap() == format!("{e}{}", r["name"].as_str().unwrap())), "{v}");
+    }
+    for bad in ["pg_sleep(9)", "CURRENT_USER", "{name}; DROP TABLE x", "{name') --}", "{t.id}", "{id::text}", "{name} || 1", "`x`", "SUM(*)", "(select 1)"] { let c = check(&t, "projects", bad).await; assert_eq!(c["ok"], false, "{bad}: {c}"); t.fails(Method::POST, "/query", json!({"source": "projects", "measures": ["formula.a"], "formulas": [f("a", bad)]}), 400).await; }
+    for k in ["a b", "a'", "A", "", "x\"y", "formula.a"] { t.fails(Method::POST, "/query", json!({"source": "projects", "measures": ["count"], "formulas": [f(k, "1")]}), 400).await; }
+    // Too deep, too long, too many, and ones that double with every step.
+    let deep = format!("{}1{}", "(".repeat(5000), ")".repeat(5000)); let nots = format!("{}TRUE{}", "NOT(".repeat(900), ")".repeat(900)); let long = vec!["{name}"; 700].join(" & ");
+    for x in [&deep, &nots, &long] { let c = check(&t, "projects", x).await; assert_eq!(c["ok"], false); t.fails(Method::POST, "/query", json!({"source": "projects", "measures": ["formula.a"], "formulas": [f("a", x)]}), 400).await; }
+    let doubling: Vec<Value> = (0..19).map(|i| f(&format!("d{i}"), &if i == 0 { "{budget_hours}".to_string() } else { format!("{{formula.d{0}}} + {{formula.d{0}}} * {{formula.d{0}}}", i - 1) })).collect(); let at = std::time::Instant::now(); let (s, _) = t.req(Method::POST, "/query", json!({"source": "projects", "measures": ["formula.d18"], "formulas": doubling})).await; assert!(s == 400 && at.elapsed().as_secs() < 5, "{s} {:?}", at.elapsed());
+    t.fails(Method::POST, "/query", json!({"source": "projects", "measures": ["count"], "formulas": (0..21).map(|i| f(&format!("k{i}"), "1")).collect::<Vec<_>>()}), 400).await;
+    let grow = format!("{}\"abcdefghij\"{}", "REPT(".repeat(8), ", 1000)".repeat(8)); assert_eq!(ask(&t, json!({"source": "projects", "measures": ["formula.g"], "formulas": [f("g", &grow)]})).await["rows"][0]["formula.g"], Value::Null);
+    assert_eq!(t.get("/r/projects").await["total"], 4);
+}
+
+#[tokio::test]
+async fn kept_formulas_belong_to_a_table_and_its_editors() {
+    let t = boot().await; world(&t).await; let ann = t.member("bea", "member", &[]).await; let cat = t.member("cat", "member", &[]).await;
+    let late = ann.post("/formulas", json!({"source": "projects", "name": "Days late", "formula": "DATE_DIFF({Due date}, \"2026-03-01\", \"days\")", "editors": []})).await; assert_eq!((late["key"].as_str(), late["formula"].as_str(), late["level"].as_str(), late["may_edit"].as_bool()), (Some("days_late"), Some("DATE_DIFF({due_date}, \"2026-03-01\", \"days\")"), Some("record"), Some(true)), "{late}");
+    let q = |s: &str, f: &str| json!({"source": s, "measures": [format!("sum:{f}")]}); assert_eq!(n(&ask(&cat, q("projects", "formula.days_late")).await["rows"][0]["value"]), -34.0);
+    // Through a link, in a formula of another table, and among the fields.
+    assert_eq!(n(&ask(&t, q("time_entries", "project_id.formula.days_late")).await["rows"][0]["value"]), -68.0); assert!(t.get("/query/fields?source=projects").await["fields"].as_array().unwrap().iter().any(|f| f["key"] == "formula.days_late")); assert!(t.get("/query/fields?source=time_entries&via=project_id").await["fields"].as_array().unwrap().iter().any(|f| f["key"] == "project_id.formula.days_late"));
+    let p = format!("/formulas/{}", id(&late)); cat.fails(Method::PATCH, &p, json!({"name": "Mine"}), 403).await; cat.fails(Method::DELETE, &p, Value::Null, 403).await; cat.fails(Method::POST, "/formulas", json!({"source": "projects", "name": "Days late", "formula": "1"}), 409).await;
+    let rep = ann.post("/r/saved_reports", json!({"name": "Late", "type": "query", "visibility": "private", "settings": {"query": q("projects", "formula.days_late")}})).await; let u = t.get(&format!("{p}/uses")).await; assert_eq!(u["total"], 1, "{u}"); let u = cat.get(&format!("{p}/uses")).await; assert_eq!((u["total"].as_i64(), u["hidden"].as_i64(), u["data"].as_array().unwrap().len()), (Some(1), Some(1), 0)); assert!(!u.to_string().contains(id(&rep)));
+    let e = ann.fails(Method::PATCH, &p, json!({"formula": "1"}), 409).await; assert!(e.to_string().contains("Late"), "{e}"); ann.patch(&p, json!({"name": "Days behind"})).await; ann.fails(Method::DELETE, &p, Value::Null, 409).await;
+    // Circles, one after the other and across two.
+    let a = t.post("/formulas", json!({"source": "projects", "name": "A", "formula": "{formula.days_late} + 1"})).await; let b = t.post("/formulas", json!({"source": "projects", "name": "B", "formula": "{A} * 2"})).await; assert_eq!(b["formula"], "{formula.a} * 2"); assert_eq!(b["shown"], "{A} * 2");
+    let e = t.fails(Method::PATCH, &format!("/formulas/{}", id(&a)), json!({"formula": "{formula.b}", "anyway": true}), 422).await; assert!(e.to_string().contains("circle"), "{e}"); t.fails(Method::PATCH, &format!("/formulas/{}", id(&a)), json!({"formula": "{formula.a}", "anyway": true}), 422).await;
+    // One already closed, by whatever way, is refused quickly and leaves the rest alone.
+    t.sql("update formulas set formula = '{formula.b}' where key = 'a'").await; t.fails(Method::POST, "/query", q("projects", "formula.a"), 400).await; assert_eq!(n(&ask(&t, q("projects", "formula.days_late")).await["rows"][0]["value"]), -34.0); t.get("/query/fields?source=projects").await;
+    t.del(&format!("{p}?anyway=true")).await; t.fails(Method::POST, "/query", q("projects", "formula.days_late"), 400).await;
+}
+
+#[tokio::test]
+async fn nobody_learns_what_they_may_not_see() {
+    let t = boot().await; let p = world(&t).await; let bob = t.member("bob", "member", &[]).await; t.sql(&format!("update memberships set grants = '{{projects:write,work:write,crm:read}}' where user_id = '{}'", bob.user)).await;
+    let keep = t.post("/formulas", json!({"source": "projects", "name": "Big", "formula": "IF({budget_amount} > 2000, \"yes\", \"no\")"})).await;
+    let own = json!([f("x", "{budget_amount} * 2"), f("y", "{formula.x} > 100"), f("z", "SUM({budget_amount})"), f("e", "ISBLANK({budget_amount})"), f("i", "IFERROR({budget_amount}, 0)")]);
+    if t.get("/query/fields?source=projects").await["fields"].as_array().unwrap().iter().any(|f| f["key"] == "budget_amount") && !bob.get("/query/fields?source=projects").await["fields"].as_array().unwrap().iter().any(|f| f["key"] == "budget_amount") {} else { panic!("bob was meant not to see money") }
+    for k in ["x", "y", "z", "e", "i", "big"] { let k = format!("formula.{k}");
+        for q in [json!({"measures": ["name", &k]}), json!({"measures": [&k]}), json!({"measures": ["count"], "group_by": [&k]}), json!({"measures": ["count"], "filter": {"field": &k, "op": "not_empty"}}), json!({"measures": ["name"], "sort": [&k]}), json!({"measures": ["count"], "group_by": ["name"], "having": {"field": &k, "op": "gt", "value": 1}}), json!({"measures": ["count"], "path": [{"field": &k, "value": "yes"}]})] {
+            let mut q = q; q["source"] = json!("projects"); q["formulas"] = own.clone(); let (s, v) = bob.req(Method::POST, "/query", q.clone()).await; assert_eq!(s, 400, "{q}: {v}"); let e = v.to_string(); assert!(!e.contains("budget_amount") && !e.contains("3000") && !e.contains("2000"), "{e}"); } }
+    let c = bob.post("/formulas/check", json!({"source": "projects", "formula": "{budget_amount}"})).await; let no = bob.post("/formulas/check", json!({"source": "projects", "formula": "{budget_amounx}"})).await; assert_eq!(c.to_string().replace("budget_amount", "·"), no.to_string().replace("budget_amounx", "·"));
+    assert_eq!(bob.get("/formulas?source=projects").await["total"], 0); for m in [Method::GET, Method::DELETE] { bob.fails(m, &format!("/formulas/{}", id(&keep)), Value::Null, 404).await; } bob.fails(Method::GET, &format!("/formulas/{}/uses", id(&keep)), Value::Null, 404).await; assert!(!bob.get("/query/fields?source=projects").await.to_string().contains("formula.big"));
+    let link = bob.post("/formulas/check", json!({"source": "time_entries", "formula": "{project_id.budget_amount}"})).await; assert_eq!(link["ok"], false); assert!(!bob.get("/formulas/suggestions?source=projects").await.to_string().contains("budget_amount"));
+    // Only some clients: totals, examples and links stop there.
+    let near = p[0]["company_id"].as_str().unwrap(); let eve = t.member("eve", "member", &[]).await; t.sql(&format!("update memberships set reach = 'assigned', reach_companies = array['{near}'::uuid], grants = '{{projects:read,crm:read,time:read,work:read}}' where user_id = '{}'", eve.user)).await;
+    let v = eve.post("/formulas/check", json!({"source": "projects", "formula": "COUNT_RECORDS()"})).await; assert_eq!(n(&v["examples"]["all"]), 2.0, "{v}"); let v = eve.post("/formulas/check", json!({"source": "projects", "formula": "{name} & {company_id.name}"})).await; assert!(!v.to_string().contains("Care") && !v.to_string().contains("Initech"), "{v}");
+    // Another organisation sees neither the formula nor that there is one.
+    let mut far = t.fork(); far.signup("far@example.com", "Elsewhere").await; assert_eq!(far.get("/formulas").await["total"], 0); far.fails(Method::GET, &format!("/formulas/{}", id(&keep)), Value::Null, 404).await; far.fails(Method::PATCH, &format!("/formulas/{}", id(&keep)), json!({"name": "x"}), 404).await; far.fails(Method::POST, "/query", json!({"source": "projects", "measures": ["count"], "group_by": ["formula.big"]}), 400).await;
+    // An agent has no more than its rules.
+    let a = t.post("/agents", json!({"name": "Reader", "rules": {"areas": {"reports": "view", "projects": "view"}}})).await; let k = t.post(&format!("/agents/{}/key", id(&a)), json!({})).await["key"].as_str().unwrap().to_string(); let by = async |m: Method, p: &str, b: Value| { let (s, _, v) = kit::raw(&t, m, p, &[("authorization", &format!("Bearer {k}"))], b).await; (s.as_u16(), v) };
+    assert_eq!(by(Method::GET, "/formulas?source=projects", Value::Null).await.0, 200); assert_eq!(by(Method::POST, "/formulas", json!({"source": "projects", "name": "Q", "formula": "1"})).await.0, 403); assert_eq!(by(Method::PATCH, &format!("/formulas/{}", id(&keep)), json!({"name": "Q"})).await.0, 403); assert_eq!(by(Method::DELETE, &format!("/formulas/{}", id(&keep)), Value::Null).await.0, 403);
+    let (s, v) = by(Method::POST, "/formulas/check", json!({"source": "documents", "formula": "SUM({total})"})).await; assert!(s >= 400 || v["ok"] == false, "{s} {v}");
+}

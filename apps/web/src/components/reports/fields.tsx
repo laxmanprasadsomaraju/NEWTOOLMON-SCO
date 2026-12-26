@@ -25,7 +25,7 @@ export function FieldTree({ className, top, ...p }: TreeProps) {
   return <div className={cn('grid min-h-0 grid-rows-[auto_minmax(0,1fr)] gap-2', className)}><SearchInput data-action="reports.fields.search" className="w-full" placeholder="Find a field" value={q} onChange={setQ} /><div className="overflow-y-auto overscroll-contain" role="group" aria-label="Fields">{top?.(text)}<Level {...p} via="" q={text} deep={0} /></div></div>
 }
 function Level({ via, q, deep, ...p }: Omit<TreeProps, 'top' | 'className'> & { via: string; q: string; deep: number }) {
-  const { fields, ready } = useAskFields(p.source, via ? [via] : []), mine = fields.filter((f) => (via ? f.key.startsWith(`${via}.`) && !f.key.slice(via.length + 1).replace(/^custom\./, '').includes('.') : !f.key.replace(/^custom\./, '').includes('.'))), [open, setOpen] = useState<string[]>([])
+  const { fields, ready } = useAskFields(p.source, via ? [via] : []), mine = fields.filter((f) => (via ? f.key.startsWith(`${via}.`) && !f.key.slice(via.length + 1).replace(/^(custom|formula)\./, '').includes('.') : !f.key.replace(/^custom\./, '').includes('.'))), [open, setOpen] = useState<string[]>([])
   if (!ready) return <div className="grid gap-1.5 py-1" style={{ paddingLeft: deep * 14 }}><Skeleton className="h-6" /><Skeleton className="h-6" /><Skeleton className="h-6" /></div>
   const seen = mine.filter((f) => (!q || fits(f, q)) && (!p.only || p.only(f))), leads = mine.filter((f) => f.link), Row = p.drag ? Dragged : Plain
   return <ul className="grid">{mine.filter((f) => seen.includes(f) || leads.includes(f)).map((f) => { const show = seen.includes(f), searching = q.length > 1 && deep < 2, on = open.includes(f.key) || (searching && !show)

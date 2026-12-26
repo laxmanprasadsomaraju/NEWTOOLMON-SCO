@@ -145,6 +145,37 @@
   ]
  },
  {
+  "id": "ask-assistant",
+  "group": "Getting started",
+  "title": "Ask about your work and see where the answer comes from",
+  "who": "everyone",
+  "result": "You get answers from your own records with their sources, and a dashboard from one sentence.",
+  "minutes": 3,
+  "steps": [
+   {
+    "text": "An admin connects your organisation’s own key once, or a model on a server of yours. Nothing is sent before it was tested and switched on, and the page says what goes where.",
+    "href": "/settings/assistant",
+    "shot": "ask-assistant-1.webp"
+   },
+   {
+    "text": "Open the assistant on any page and ask in your own words. It knows which page you have open.",
+    "shot": "ask-assistant-2.webp"
+   },
+   {
+    "text": "Click a number to see the data behind a statement. A figure that is in no source is underlined, so you notice it.",
+    "shot": "ask-assistant-3.webp"
+   },
+   {
+    "text": "Ask for a dashboard. You see it with your figures before anything is kept. Say what should be different, and keep it when it is right.",
+    "shot": "ask-assistant-4.webp"
+   },
+   {
+    "text": "When it should change something, it asks you first and shows exactly what would happen.",
+    "shot": "ask-assistant-5.webp"
+   }
+  ]
+ },
+ {
   "id": "win-client",
   "group": "Winning work",
   "title": "Take a lead from first contact to won",

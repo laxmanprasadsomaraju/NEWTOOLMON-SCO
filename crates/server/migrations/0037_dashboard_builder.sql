@@ -5,8 +5,9 @@ alter table dashboards drop constraint dashboards_everyone_check, add constraint
 alter table saved_reports add column everyone text not null default 'edit' check (everyone in ('view','edit','share'));
 
 -- A tree of folders. Only the topmost one says who may see it: everything inside follows it.
-create table report_folders (name text not null check (length(name) between 1 and 120), parent_id uuid references report_folders on delete cascade, visibility text not null default 'private' check (visibility in ('main','private')),
-  everyone text not null default 'view' check (everyone in ('view','edit','share')), check (parent_id is null or parent_id <> id)); select std('report_folders'); create index on report_folders (parent_id);
+create table report_folders (name text not null check (length(name) between 1 and 120), parent_id uuid, visibility text not null default 'private' check (visibility in ('main','private')),
+  everyone text not null default 'view' check (everyone in ('view','edit','share'))); select std('report_folders');
+alter table report_folders add foreign key (parent_id) references report_folders on delete cascade, add check (parent_id <> id); create index on report_folders (parent_id);
 -- What lies in a folder. The same report can lie in somebody's own folder and in a shared one. A folder shows it only to those who may open it anyway.
 create table report_folder_items (folder_id uuid not null references report_folders on delete cascade, object_type text not null check (object_type in ('dashboard','saved_report')), object_id uuid not null,
   org_id uuid not null default cur_org() references orgs on delete cascade, created_by uuid default cur_user() references users on delete set null, created_at timestamptz not null default now(), primary key (folder_id, object_type, object_id));

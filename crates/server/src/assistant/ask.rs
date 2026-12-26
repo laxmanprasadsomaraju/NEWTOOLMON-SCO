@@ -204,7 +204,7 @@ impl Job {
         if t.effect != Effect::Read && w.asks >= ASKS { log(w, "refused"); return no("Enough has been asked for in one question. Say what is still open.".into()); }
         w.doing = Some(t.title.into()); let (st, v) = match self.call(t.name, &args, w).await? { Ok(Ok(r)) => r, Ok(Err(e)) => { log(w, "failed"); return no(e.parts().2); } Err(g) => return Ok(Err(g)) };
         if st == StatusCode::ACCEPTED && v["approval"].is_object() { w.asks += 1; log(w, "asked"); w.cards.push(json!({"kind": "request", "id": v["approval"]["id"], "name": v["approval"]["summary"]})); return Ok(Ok((plain(&v), false))); }
-        if !st.is_success() { log(w, "failed"); return no(format!("{} ({})", v["error"]["message"].as_str().unwrap_or("That didn't work"), st.as_u16())); }
+        if !st.is_success() { log(w, if st == StatusCode::FORBIDDEN { "refused" } else { "failed" }); return no(format!("{} ({})", v["error"]["message"].as_str().unwrap_or("That didn't work"), st.as_u16())); }
         log(w, "ok"); if t.effect != Effect::Read { w.cards.push(json!({"kind": "done", "name": t.title})); }
         let text = plain(&v); if text.len() > RESULT { return no(format!("The result is too large ({} KB). Ask for fewer rows or fields, a narrower filter, or let query_data add it up.", text.len() / 1024)); }
         w.seen.add(&v); w.seen.text(&args.to_string());

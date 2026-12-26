@@ -30,6 +30,31 @@
    "one-page"
   ]
  },
+ "/assistant": {
+  "title": "Assistant",
+  "what": "Your conversations with the assistant. It answers from your data and shows its sources. Only you can open them.",
+  "steps": [
+   {
+    "text": "Ask in your own words. Go on with “and last year?” or “only the big ones”."
+   },
+   {
+    "text": "The small numbers are sources. Click one to see the data an answer rests on."
+   },
+   {
+    "text": "A figure that is in no source is underlined. Look it up before you use it."
+   },
+   {
+    "text": "Ask for a dashboard, say what should be different, and keep it once it is right."
+   },
+   {
+    "text": "Find an older conversation, rename or delete it.",
+    "at": "assistant.chats.search"
+   }
+  ],
+  "cases": [
+   "ask-assistant"
+  ]
+ },
  "/inbox": {
   "title": "Inbox",
   "what": "Everything meant for you: mentions, assignments, approvals and answers. Clear it like email.",
@@ -1025,6 +1050,28 @@
    }
   ],
   "cases": []
+ },
+ "/settings/assistant": {
+  "title": "Assistant",
+  "what": "Whether the assistant is on, who reads the questions, what it may use, and what yours may do.",
+  "steps": [
+   {
+    "text": "Read here what is sent with a question, and to whom."
+   },
+   {
+    "text": "Admins connect the organisation’s own key. Nothing is sent until it was tested and switched on.",
+    "at": "assistant.connection.edit"
+   },
+   {
+    "text": "Admins set what it may use in a month, for each person and for one question."
+   },
+   {
+    "text": "Change what your own assistant may do. At first it only looks, and asks you about everything else."
+   }
+  ],
+  "cases": [
+   "ask-assistant"
+  ]
  },
  "/settings/agents": {
   "title": "Agents",

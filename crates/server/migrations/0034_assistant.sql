@@ -11,8 +11,8 @@ create unique index ai_connections_user on ai_connections (org_id, user_id) wher
 
 -- Off until an admin switches it on. Costs are US dollars, months are the organisation's.
 create table ai_settings (org_id uuid primary key default cur_org() references orgs on delete cascade, enabled boolean not null default false, own_keys boolean not null default false,
-  month_tokens bigint, month_cost numeric(14,2), person_tokens bigint, person_cost numeric(14,2),
-  question_steps int not null default 12 check (question_steps between 1 and 40), question_seconds int not null default 180 check (question_seconds between 10 and 900), question_tokens bigint not null default 400000 check (question_tokens > 0), question_cost numeric(14,2),
+  month_tokens bigint, month_cost numeric(14,6), person_tokens bigint, person_cost numeric(14,6),
+  question_steps int not null default 12 check (question_steps between 1 and 40), question_seconds int not null default 180 check (question_seconds between 10 and 900), question_tokens bigint not null default 400000 check (question_tokens > 0), question_cost numeric(14,6),
   keep_questions boolean not null default false, log_days int not null default 180 check (log_days between 1 and 3650), chat_days int check (chat_days between 1 and 3650),
   updated_at timestamptz not null default now(), updated_by uuid references users on delete set null);
 select secure('ai_settings');

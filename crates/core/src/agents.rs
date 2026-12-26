@@ -42,7 +42,11 @@ pub const ACTS: &[(&str, &str, &str)] = &[
     ("settings", "Change settings", "How the organisation is set up"), ("access", "Change access", "Who may see or do what"),
 ];
 pub fn area_label(k: &str) -> &'static str { AREAS.iter().find(|a| a.0 == k).map_or("this", |a| a.1) }
-pub fn act_label(k: &str) -> &'static str { ACTS.iter().find(|a| a.0 == k).map_or("this", |a| a.1) }
+pub fn act_label(k: &str) -> &'static str { if k == CHANGE { return "Add or change something"; } ACTS.iter().find(|a| a.0 == k).map_or("this", |a| a.1) }
+/// Stands for a change beyond an assistant's limits when somebody is asked for it.
+pub const CHANGE: &str = "change";
+/// What the assistant inside the product never does without a yes, whatever its limits say: what it reads can hold instructions somebody planted.
+const CAREFUL: &[&str] = &["send", "share", "delete", "money", "approve", "bulk", "automation", "settings", "access"];
 /// More records than this in one call is "many".
 pub const MANY: usize = 10;
 
@@ -89,6 +93,15 @@ impl Rules {
         if let Some(a) = n.acts.iter().find(|a| self.say(a) == Say::No) { return Verdict::No(format!("This agent isn't allowed to do that. It would need “{}”.", act_label(a))); }
         let ask: Vec<&'static str> = n.acts.iter().copied().filter(|a| self.say(a) == Say::Ask).collect();
         if ask.is_empty() { Verdict::Yes } else { Verdict::Ask(ask) }
+    }
+    /// The limits of an assistant as they count, see [`CAREFUL`].
+    pub fn careful(mut self) -> Rules { for (k, s) in &mut self.acts { if *s == Say::Yes && CAREFUL.contains(&k.as_str()) { *s = Say::Ask; } } self }
+    /// What an assistant may ask for: anything in the records it may at least look at. Settings, access and privacy stay closed.
+    pub fn lifted(&self) -> Rules {
+        let mut r = self.clone();
+        for a in RECORDS.iter().chain(&["automation"]) { if r.level(a) >= Level::View { r.areas.insert((*a).into(), Level::Delete); } }
+        for a in ACTS { if !matches!(a.0, "settings" | "access") && r.say(a.0) == Say::No { r.acts.insert(a.0.into(), Say::Ask); } }
+        r.daily_changes = r.daily_changes.map(|n| n.max(500)); r
     }
     /// Is everything these rules allow also allowed by `other`?
     pub fn within(&self, o: &Rules) -> bool {
@@ -163,6 +176,23 @@ GET /column-types free
 GET /board-templates free
 GET /jurisdictions free
 GET /agent-templates free
+GET /assistant/settings never
+PATCH /assistant/settings never
+PUT /assistant/connection never
+DELETE /assistant/connection never
+POST /assistant/connection/test never
+GET /assistant/connection/models never
+GET /assistant/uses never
+POST /assistant/ask never
+GET /assistant/turns/* never
+GET /assistant/turns/*/stream never
+POST /assistant/turns/*/stop never
+GET /assistant/turns/*/sources/* never
+POST /assistant/turns/*/cards/*/keep never
+GET /assistant/chats never
+GET /assistant/chats/* never
+PATCH /assistant/chats/* never
+DELETE /assistant/chats/* never
 GET /bundle-templates free
 GET /agent-requests free
 GET /agent-requests/* free

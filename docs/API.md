@@ -150,6 +150,26 @@ Dashboards and reports, for agents: `Export` for files, schedules and sending no
 `GET /operations?q&limit` finds a call in this contract by what it does.
 - Command line: `keystead agents list|show|templates|new|change|pause|resume|end|sees|log|requests|withdraw|ask-more`. A command that waits for a person's yes ends with code 6, never as if it were done.
 
+### Assistant
+Answers questions with the organisation's own key at a model provider. It works as an agent of whoever asks: one per person, listed under `GET /agents` with `assistant: true`, at first with the `look-only` limits. Agents (`ks_agt_…`) can't call anything under `/assistant`.
+
+- `POST /assistant/ask {question, chat_id?, page?:{path,type,id}, wait?}` → the finished answer. With `wait: false` it answers `202 {id, chat_id, status: "running"}` at once.
+- `GET /assistant/turns/{id}` → `{question, answer, sources:[{n,tool,title,args,cited}], cards, checks, status: running|done|stopped|failed|limit, doing, error}`. `GET …/stream` sends the same object as server-sent events each time something was added. `POST …/stop` stops it.
+- Statements carry their source as `[S1]`, records are linked as `[Name](company:id)`. `checks` lists what doesn't hold: `{kind: figure|source|link, text}`, where a `figure` is a number that is in no result, in no rounding, unit or percentage.
+- `GET /assistant/turns/{id}/sources/{n}` asks the same tool the same question again, with the rights that hold now. Results themselves aren't stored.
+- `cards`: `{kind: dashboard|report, name, definition, id?, kept}` is a page shown before it is kept; `POST /assistant/turns/{id}/cards/{n}/keep` keeps it as the person, or changes the one it names → `{id, object_type, path, version, changed}`. `{kind: request, id, name}` is something the person was asked to allow, see `/agent-requests`. `{kind: done, name}` is something that was done.
+- `GET /assistant/chats?q&limit&offset`, `GET|PATCH|DELETE /assistant/chats/{id}` (`{title}`): one's own conversations and nobody else's. Deleting is for good.
+
+Settings, for admins:
+- `GET /assistant/settings`: for everybody whether it is on, where questions go (`sends_to`) and one's own use this month; for admins also `settings`, `connection` and everybody's use. `PATCH /assistant/settings {enabled, own_keys, month_tokens, month_cost, person_tokens, person_cost, question_steps, question_seconds, question_tokens, question_cost, keep_questions, log_days, chat_days}`. Costs are US dollars, `null` is no limit. A monthly limit is looked at before every exchange with the provider, so the last one can go over it by what that exchange takes.
+- `PUT /assistant/connection {provider: anthropic|openai|mistral|other, address?, key?, model?, price_in?, price_out?, price_cached?, mine?}`: prices are dollars per million tokens. The key is sealed and never comes back. A new address needs the key again, and any change of address, key or model has to be tested before it is used. `mine: true` is the person's own key, where `own_keys` allows it. `DELETE /assistant/connection?mine` forgets it.
+- `POST /assistant/connection/test {mine?}` → `{ok, error, model}` sends one short sentence and no data. `GET /assistant/connection/models?mine` lists the models of the key with their known prices.
+- `GET /assistant/uses?user_id&before&limit&all` → `{data, people, period}`: who asked, which tools ran, tokens and cost. `question` is only there with `keep_questions`.
+
+Refused with `assistant_limit` (429) when a monthly limit is used up.
+
+Command line: `keystead ask <question> [--chat <id>]` writes the answer as it comes, its sources, and on stderr what to check; Ctrl-C stops it. `keystead assistant status|chats|show|rename|forget|source|keep` are for everybody, `usage|set|connect|test|models|disconnect` for admins (`--mine` for one's own key). The key is asked for or read from stdin, never taken as an argument. MCP has the same as tools (`ask_assistant`, `list_assistant_chats`, `assistant_usage` and so on), except entering a key.
+
 ### Client portal
 A seat ties a guest to one company: `finance` (sees sent quotes and invoices), `decide` (may accept quotes), `project_ids` (null = every shared project). A project shows nothing until `PUT /projects/{id}/portal {shares: ["tasks","messages","budget","time"] | null}`. Clients never get people, custom columns, descriptions, health, prices or cost.
 - Clients: `GET /portal` (projects, documents, boards and agreements shared with them), `POST /portal/agreements/{id}/link` (their own signing link), `GET /portal/projects/{id}`, `POST /portal/projects/{id}/messages {body,file_ids?}`, `POST /portal/files`, `GET /portal/files/{id}`, `GET /portal/documents/{id}`, `POST /portal/documents/{id}/decision {decision:accept|decline,line_ids?}`.

@@ -1,6 +1,6 @@
 'use client'
 import { lazy, type ComponentType, type ReactNode } from 'react'
-import { FileText, Shapes, type LucideIcon } from 'lucide-react'
+import { FileText, Shapes, Sparkles, type LucideIcon } from 'lucide-react'
 import { titleFor } from '@/components/settings/nav'
 import { FOOT, NAV } from './nav'
 
@@ -12,6 +12,7 @@ const d = (path: string, title: string, load: () => Promise<unknown>, name: stri
 const crm = () => import('@/components/crm/companies-page')
 export const ROUTES: Def[] = [
   d('/home', 'Home', () => import('@/components/home'), 'Home'), d('/inbox', 'Inbox', () => import('@/components/inbox'), 'Inbox'), d('/my-work', 'My work', () => import('@/components/boards/my-work'), 'MyWork'),
+  d('/assistant', 'Assistant', () => import('@/components/assistant'), 'AssistantPage'),
   d('/access', 'Requests for access', () => import('@/components/boards/access'), 'AccessRequests'),
   d('/boards', 'Boards', () => import('@/components/boards/board-index'), 'BoardIndex'), d('/boards/[id]', 'Board', () => import('@/components/boards/board-page'), 'BoardPage'), d('/items/[id]', 'Item', () => import('@/components/boards/item-page'), 'ItemPage'),
   d('/calendar', 'Calendar', () => import('@/components/calendar/calendar-page'), 'CalendarPage'), d('/my-week', 'My week', () => import('@/components/time/my-week-page'), 'MyWeekPage'), d('/time', 'Time', () => import('@/components/time/time-page'), 'TimePage'), d('/time-off', 'Time off', () => import('@/components/time/time-off-page'), 'TimeOffPage'), d('/planner', 'Planner', () => import('@/components/planner/planner-page'), 'PlannerPage'),
@@ -40,7 +41,7 @@ export function match(href: string): { def: Def; params: P } | null {
 }
 const ICONS = new Map([...NAV.flatMap((s) => s.links), ...FOOT].map((l) => [l.href.split('/')[1]!, l.icon]))
 const LIKE: Record<string, string> = { items: 'my-work', documents: 'invoices', r: 'ontology' }
-export const iconFor = (href: string): LucideIcon => { const k = href.split(/[/?#]/)[1] ?? ''; return ICONS.get(k) ?? ICONS.get(LIKE[k] ?? '') ?? (k === 'access' ? FileText : Shapes) }
+export const iconFor = (href: string): LucideIcon => { const k = href.split(/[/?#]/)[1] ?? ''; return ICONS.get(k) ?? ICONS.get(LIKE[k] ?? '') ?? (k === 'access' ? FileText : k === 'assistant' ? Sparkles : Shapes) }
 /** A list is called what the sidebar calls it; a page about one thing carries that thing's name. */
 export const ownName = (href: string) => !!match(href)?.def.path.includes('[')
 export const nameFor = (href: string) => { const m = match(href); return m ? (m.def.path === '/settings/[section]' && titleFor(m.params.section!)) || m.def.title : 'Page' }

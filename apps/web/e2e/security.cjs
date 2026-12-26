@@ -11,6 +11,8 @@ const api = (p, method, path, body) => p.evaluate(async ([m, u, x]) => { const r
 const fits = async (p) => is(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'the page scrolls sideways')
 const act = (p, id) => p.locator(`[data-action="${id}"]`)
 const pick = async (p, id, label) => { await act(p, id).first().click(); await p.getByRole('option', { name: label }).first().click() }
+/** Chooses a rule and waits until the server has it: a page left at once takes the request with it. */
+const rule = async (p, id, label) => { const kept = p.waitForResponse((r) => r.url().endsWith('/org/security') && r.request().method() === 'PATCH' && r.ok()); await pick(p, id, label); await kept }
 const open = async (p, tab) => { await p.goto(`${d.url}/settings/protection?tab=${tab}`); await p.getByRole('tab', { selected: true }).waitFor() }
 const signIn = async (p, email) => { await p.goto(`${d.url}/login`); await p.locator('[data-action="auth.parts.submit"]:enabled').waitFor(); await p.getByLabel('Email').fill(email); await p.getByLabel('Password', { exact: true }).fill(d.password); await act(p, 'auth.parts.submit').click() }
 const sql = (q) => execFileSync('psql', [db, '-Atqc', `set app.system = 'on'; ${q}`], { encoding: 'utf8' }).trim()
@@ -37,7 +39,7 @@ step('the checklist says what is open and leads there', 'owner', async (p) => {
 step('tabs work with the keyboard', 'owner', async (p) => { await open(p, 'overview'); await p.getByRole('tab', { name: 'Checklist' }).focus(); await p.keyboard.press('ArrowRight'); await p.getByText('1. Your email domains').waitFor() })
 step('an administrator reads, an owner changes', 'manager', async (p) => { await p.goto(`${d.url}/settings/protection`); await p.getByText("You can't change this").waitFor() })
 step('rules are kept and hold at once', 'owner', async (p, _, page) => {
-  await open(p, 'rules'); await pick(p, 'settings.protection.rules.idle-time', 'After 4 hours'); await pick(p, 'settings.protection.rules.token-life', '90 days'); await pick(p, 'settings.protection.rules.tokens', 'Owners and admins')
+  await open(p, 'rules'); await rule(p, 'settings.protection.rules.idle-time', 'After 4 hours'); await rule(p, 'settings.protection.rules.token-life', '90 days'); await rule(p, 'settings.protection.rules.tokens', 'Owners and admins')
   await p.reload(); await act(p, 'settings.protection.rules.idle-time').getByText('After 4 hours').waitFor()
   await p.goto(`${d.url}/settings/api`); await act(p, 'settings.api-access.new-token').click(); await act(p, 'settings.api-access.expires').click(); await p.getByRole('option', { name: 'In 90 days' }).waitFor(); is(!(await p.getByRole('option', { name: 'Never' }).count()), 'a token may still live for ever'); await p.keyboard.press('Escape'); await p.keyboard.press('Escape')
   const m = await page('member'); await m.goto(`${d.url}/settings/api`); await m.getByText('Ask an administrator').waitFor(); is(!(await act(m, 'settings.api-access.new-token').count()), 'a member is offered a token')

@@ -11,8 +11,8 @@ What is being built, on which branch, and what still has to be retried. `main` o
 | `wip/reports` (next) | My week, ready to invoice, to send and to chase, leave balance, expected cost and margin of a project (migration 0031) | Done, tested | On `main` |
 | `wip/api` | REST for any language, fast bulk import and export | Done, tested | On `main` |
 | `wip/export` | Dashboards and reports as PDF, Excel, CSV and pictures, emails on a schedule, own addresses, history, log of openings (migration 0032) | Done, tested | On `main` |
-| `wip/assistant` | Assistant with your own key: answers with evidence, dashboards from a sentence (migration 0034) | Being built | Review, then merge |
-| `wip/money` | Capped contracts, milestone billing, client orders, approval rules, role grid on quotes (migration 0033) | Being built | Review, then merge |
+| `wip/assistant` | Assistant with your own key: answers with evidence, dashboards from a sentence (migration 0034) | Done, tested | On `main` |
+| `wip/money` | Capped contracts, milestone billing, client orders, approval rules, role grid on quotes (migration 0033) | Done, tested | On `main` |
 | `wip/report-builder` | Report builder by drag, click or keyboard: several figures, linked fields, filters on totals, saved records behind a figure, dashboard filters through links, formula fields, dashboard building (migration 0035) | Being built, merged in parts | Review each part |
 | `wip/agents` | Agents with their own access, templates per role | Done, tested | On `main` |
 
@@ -43,3 +43,4 @@ What is being built, on which branch, and what still has to be retried. `main` o
 | Install walk, `charts.cjs`, export menu of a report (three runs) | A menu closed while it was still coming in lingered; opened again in that moment it closed itself. Quick people could meet it in every menu | Fixed for all menus, popovers and dialogs, with a test that fails without the fix |
 | `use-cases.cjs`, "Add a form view" | The test looked once after 0.9 s, too early on a busy machine | Fixed: waits for the form |
 | `agreements.cjs` on 26 December | Three builds and three groups of tests at once | Passes 24 of 24 on a quiet machine. Not more than one full test run at a time |
+| `security.cjs`, "rules are kept" | The test left the page before the last rule was saved | Fixed: waits for each save |

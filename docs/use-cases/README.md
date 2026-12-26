@@ -49,6 +49,7 @@ Whole jobs, step by step. Every picture is taken by `apps/web/e2e/use-cases.cjs`
 
 - [Build the page you look at every Monday](management-overview.md): Sales, delivery and money on one page, always up to date.
 - [Let your data suggest the chart](chart-from-data.md): A chart that suits the data, chosen in a minute, with the reason why.
+- [Build a report by pressing fields](build-a-report.md): A report with the figures, groups and linked fields you want, and the records behind every figure.
 - [Give a report your colours and your words](report-look.md): A report that reads the way your team or client talks, and stays right when the figures change.
 - [Set how a dashboard looks](dashboard-look.md): One style for the whole page, and every client or person in the same colour on every chart.
 - [Send or share a dashboard](dashboard-send.md): The right people get the right figures, as a file, by mail or behind a link.

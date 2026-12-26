@@ -810,12 +810,40 @@
     "shot": "chart-from-data-2.webp"
    },
    {
-    "text": "Change your mind at any time. Suggest charts for this data also says which kinds fit less well, and why. You may use those too.",
+    "text": "Change your mind at any time. Ideas also says which kinds fit less well, and why. You may use those too.",
     "shot": "chart-from-data-3.webp"
    },
    {
     "text": "Under the chart you read what stands out, such as a trend, an unusual period or one client who makes up most of it, with the way to the records. It never guesses at causes.",
     "shot": "chart-from-data-4.webp"
+   }
+  ]
+ },
+ {
+  "id": "build-a-report",
+  "group": "Knowing how it goes",
+  "title": "Build a report by pressing fields",
+  "who": "anyone who wants an answer from the data",
+  "needs": "work",
+  "result": "A report with the figures, groups and linked fields you want, and the records behind every figure.",
+  "minutes": 3,
+  "steps": [
+   {
+    "text": "Start a new report and choose the table it is about.",
+    "href": "/reports/new",
+    "shot": "build-a-report-1.webp"
+   },
+   {
+    "text": "Press the fields you want to see, or drag them. A project groups the hours, the minutes are added up, and the chart draws itself.",
+    "shot": "build-a-report-2.webp"
+   },
+   {
+    "text": "Open a linked table with the arrow, such as the client of the project, and use its fields the same way.",
+    "shot": "build-a-report-3.webp"
+   },
+   {
+    "text": "Press any part of the chart to see the records behind it. Add columns, move them, sort and filter, then keep the arrangement for this report.",
+    "shot": "build-a-report-4.webp"
    }
   ]
  },

@@ -45,7 +45,7 @@ const HIDDEN = /secret|token|password|recovery|otpauth|hash|signature|credential
 function sample(v, depth = 0) {
   if (typeof v === 'string') { const s = v.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, fake).replace(/(ks_[a-z]+_)[\w-]+/g, '$1…').replace(/\b[A-Za-z0-9_-]{40,}\b/g, '…').replace(/^\d{4}-\d\d-\d\dT[\d:.]+(Z|\+00:00)$/, '2026-01-31T09:00:00Z'); return s.length > 80 ? s.slice(0, 77) + '…' : s }
   if (Array.isArray(v)) return depth > 3 ? [] : v.slice(0, 1).map((x) => sample(x, depth + 1))
-  if (v && typeof v === 'object') return depth > 3 ? {} : Object.fromEntries(Object.entries(v).slice(0, 24).map(([k, x]) => [k, UUID.test(k) ? null : HIDDEN.test(k) && x !== null && typeof x !== 'boolean' && typeof x !== 'number' ? (Array.isArray(x) ? [] : typeof x === 'object' ? {} : '…') : sample(x, depth + 1)]).filter(([k]) => !UUID.test(k)))
+  if (v && typeof v === 'object') return depth > 3 ? {} : Object.fromEntries(Object.entries(v).slice(0, 24).map(([k, x]) => [k, UUID.test(k) ? null : (HIDDEN.test(k) || /^sk-/.test(x)) && x !== null && typeof x !== 'boolean' && typeof x !== 'number' ? (Array.isArray(x) ? [] : typeof x === 'object' ? {} : '…') : sample(x, depth + 1)]).filter(([k]) => !UUID.test(k)))
   return v
 }
 const weight = (v) => { const n = JSON.stringify(v ?? null).length; return n < 4 ? 0 : n > 1500 ? 1 / n : n }

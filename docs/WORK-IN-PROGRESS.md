@@ -13,13 +13,14 @@ What is being built, on which branch, and what still has to be retried. `main` o
 | `wip/export` | Dashboards and reports as PDF, Excel, CSV and pictures, emails on a schedule, own addresses, history, log of openings (migration 0032) | Done, tested | On `main` |
 | `wip/assistant` | Assistant with your own key: answers with evidence, dashboards from a sentence (migration 0034) | Being built | Review, then merge |
 | `wip/money` | Capped contracts, milestone billing, client orders, approval rules, role grid on quotes (migration 0033) | Being built | Review, then merge |
+| `wip/report-builder` | Report builder by drag, click or keyboard: several figures, linked fields, filters on totals, saved records behind a figure, dashboard filters through links, formula fields, dashboard building (migration 0035) | Being built, merged in parts | Review each part |
 | `wip/agents` | Agents with their own access, templates per role | Done, tested | On `main` |
 
 ## Not started, in this order
 
-1. Capped contracts, milestone billing, client orders with drawdown.
-2. Approval rules by discount, margin or total. Role grid on quotes.
-3. Assistant with your own key. Mail connection for Gmail and Microsoft.
+1. Security pass over the whole platform.
+2. Remaining checks of a working day per role.
+3. Mail connection for Gmail and Microsoft.
 
 ## Failures to retry
 
@@ -39,4 +40,6 @@ What is being built, on which branch, and what still has to be retried. `main` o
 | `workflows.cjs`, publishing | A tab took its name from the status in the heading, not from the name being typed | Fixed in the app, and checked in the walk |
 | `privacy_person`, nothing half erased | Same content, but the test listed the tables in a changing order | Fixed order; passes six times in a row |
 | Engine on 22ce1f9, `a_filled_database_moves_over_whole` | The upgrade passed; deleting the test database by force met the database's own cleaning process | Deleted the normal way |
-| Install walk on c88e5c5, `charts.cjs`, export menu of a report | Did not open once. Not found: about 700 repeats here without a failure | Open. The check was repeated, and the walk now says what the page shows when a step fails |
+| Install walk, `charts.cjs`, export menu of a report (three runs) | A menu closed while it was still coming in lingered; opened again in that moment it closed itself. Quick people could meet it in every menu | Fixed for all menus, popovers and dialogs, with a test that fails without the fix |
+| `use-cases.cjs`, "Add a form view" | The test looked once after 0.9 s, too early on a busy machine | Fixed: waits for the form |
+| `agreements.cjs` on 26 December | Three builds and three groups of tests at once | Passes 24 of 24 on a quiet machine. Not more than one full test run at a time |

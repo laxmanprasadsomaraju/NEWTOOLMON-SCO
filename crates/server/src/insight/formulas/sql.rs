@@ -93,7 +93,8 @@ impl<'a> Reader<'a> {
     fn of(&mut self, f: &Field) -> E {
         let x = &f.target.expr;
         let mut e = match (f.target.ty, &f.label) {
-            (Ty::Num, _) => E::new(x, T::Num).unit(match f.format { Some("money") => U::Money, Some("percent") => U::Percent, Some("minutes") => U::Minutes, Some("hours") => U::Hours, _ => U::Plain }, false),
+            // Whole numbers would be divided without a rest.
+            (Ty::Num, _) => E::new(format!("({x})::numeric"), T::Num).unit(match f.format { Some("money") => U::Money, Some("percent") => U::Percent, Some("minutes") => U::Minutes, Some("hours") => U::Hours, _ => U::Plain }, false),
             (Ty::Bool, _) => E::new(x, T::Bool), (Ty::Date, _) => E::new(x, T::Date), (Ty::Datetime, _) => { let tz = self.lit(&self.clock.tz.clone()); E::new(format!("({x} at time zone {tz})"), T::Time) }
             (Ty::List, l) => { let (v, options) = match l { Label::Options(o) => { let o = names(o); let m = self.lit(&Value::Object(o.clone()).to_string()); (format!("coalesce({m}::jsonb->>l.v, l.v)"), Some(o)) } l => ((self.label)(l, "l.v").unwrap_or_else(|| "l.v".into()), None) }; let mut e = E::new(format!("(select coalesce(jsonb_agg(to_jsonb({v})), '[]') from jsonb_array_elements_text(coalesce({x}, '[]')) l(v))"), T::List); e.options = options; e }
             (_, Label::Options(o)) => { let o = names(o); let m = self.lit(&Value::Object(o.clone()).to_string()); let mut e = E::new(format!("coalesce({m}::jsonb->>({x})::text, ({x})::text)"), T::Text); e.options = Some(o); e }

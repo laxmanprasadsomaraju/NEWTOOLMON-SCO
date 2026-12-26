@@ -8,7 +8,7 @@ select std('formulas'); create unique index on formulas (org_id, source, key) wh
 -- What formulas need in SQL. Each gives null where the same function on a board gives an error, so one odd record never fails a report.
 create function f_int(n numeric) returns int language sql immutable parallel safe as $$ select least(greatest(trunc(n), -2000000000), 2000000000)::int $$;
 create function f_num(n numeric) returns numeric language sql immutable parallel safe as $$ select case when abs(n) < 1e28 then trim_scale(round(n, 10)) end $$;
-create function f_days(d date, n numeric) returns date language sql immutable parallel safe as $$ select case when abs(n) <= 4000000 and d + f_int(n) between '0001-01-01'::date and '9999-12-31'::date then d + f_int(n) end $$;
+create function f_days(d date, n numeric) returns date language sql immutable parallel safe as $$ select case when trunc(n) between '0001-01-01'::date - d and '9999-12-31'::date - d then d + f_int(n) end $$;
 create function f_months(d date, n numeric) returns date language sql immutable parallel safe as $$ select case when extract(year from d) * 12 + extract(month from d) - 1 + trunc(n) between 12 and 119999 then (d + make_interval(months => f_int(n)))::date end $$;
 create function f_months_between(a date, z date) returns numeric language sql immutable parallel safe as $$
   select m - (m > 0 and extract(day from z) < extract(day from a))::int + (m < 0 and extract(day from z) > extract(day from a))::int from (select (extract(year from z) - extract(year from a)) * 12 + extract(month from z) - extract(month from a) as m) x $$;

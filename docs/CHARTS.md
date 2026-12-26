@@ -17,6 +17,11 @@ A palette can be of the organisation (`brand:<key>`); it is looked up when the c
 ## Figures
 Written as `written` does: money with its symbol, at most two digits, short from 10,000 on an axis or label (`€12K`), in full in a table. Minutes are hours (`7:30`, on an axis `8 h`). A period is `Mar 26`, `Q2 26`, `6 Apr`. What has no figure stays empty; a period without anything between two others is zero, unless `gaps` says otherwise.
 
+## Several figures
+One question can ask for several figures (`measures`). Figures with the same unit and similar size share one picture: a colour each in the order they were chosen, bars side by side, lines on one axis. Figures of different units, or so different in size that one would lie flat on the axis, are drawn one under the other with the same groups, each with its own axis. A pie, gauge, single number or heatmap takes one figure only and says so instead of being offered. In a table every figure is a column, and subtotals come from the engine: an average or a distinct count of a group is worked out from its records, never from the rows above it.
+
+The kind of chart follows from the fields until somebody picks one (`best` in `apps/web/src/lib/ask.ts`): no figure, plain rows; a date first, a line; two groups, stacked bars; else bars. What was picked stays as long as it can show the question.
+
 ## Axes
 Steps are 1, 2, 2.5, 5 or 10 times a power of ten, whole numbers for what can only be counted and whole hours for time. Bars, stacks and areas start at zero; lines and dots may start elsewhere when `value_axis.min` says so. A stack puts what is below zero under the line. Lines to compare with (`lines`, `target`) are always within reach.
 

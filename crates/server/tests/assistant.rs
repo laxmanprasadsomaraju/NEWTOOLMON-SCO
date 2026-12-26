@@ -187,3 +187,28 @@ async fn people_can_use_their_own_key_where_admins_allow_it() {
     assert_eq!(t.req(Method::POST, "/assistant/ask", json!({"question": "x"})).await.0, S::TOO_MANY_REQUESTS); let v = t.get("/assistant/settings").await; assert_eq!(v["own"], Value::Null); assert!(!v.to_string().contains("sk-mine")); assert_eq!(m.get("/assistant/settings").await["sends_to"]["own_key"], true);
     t.patch("/assistant/settings", json!({"own_keys": false})).await; assert_eq!(m.req(Method::POST, "/assistant/ask", json!({"question": "x"})).await.0, S::TOO_MANY_REQUESTS, "back on the organisation's"); assert_eq!(m.req(Method::DELETE, "/assistant/connection?mine=true", Value::Null).await.0, S::NO_CONTENT);
 }
+
+#[tokio::test]
+async fn it_builds_reports_with_several_figures_and_linked_fields() {
+    let t = boot().await; let a = on(&t).await; let c = company(&t, "Harbour").await; deal(&t, "One", &c, 1200).await; deal(&t, "Two", &c, 617).await;
+    let query = json!({"source": "deals", "measures": ["count", {"agg": "sum", "field": "value", "label": "Worth"}], "group_by": ["company_id.name"], "having": {"field": "value_2", "op": "gt", "value": 100}, "sort": "-value_2"}); let settings = json!({"query": query, "records": {"columns": ["name", "company_id.owner_id"], "sort": "name"}});
+    // What the tables hold is at hand from the start, and a wrong field comes back with what would be right.
+    a.plan([call("list_query_fields", json!({"source": "deals", "via": "company_id"})), call("check_query", json!({"query": {"source": "deals", "measures": ["sum:worth"]}})), call("query_data", query.clone()), call("show_report", json!({"name": "Worth by client", "type": "table", "settings": settings})), say("Two deals are worth 1,817 together [S3], not 4,444.")]);
+    let r = ask(&t, "What are our deals worth by client?").await; let first = a.sent()[0].to_string(); for n in ["list_query_sources", "list_query_fields", "check_query"] { assert!(first.contains(&format!("\"{n}\"")), "{n}"); }
+    assert_eq!(r["cards"][0]["kind"], "report", "{r} {}", results(&a)); assert_eq!(r["sources"].as_array().unwrap().len(), 3, "{}", a.sent()[3]["messages"]); let odd = r["checks"].to_string(); assert!(!odd.contains("1,817") && r.to_string().contains("4,444"), "{r}");
+    let k = t.post(&format!("/assistant/turns/{}/cards/0/keep", r["id"].as_str().unwrap()), json!({})).await; let kept = t.get(&format!("/r/saved_reports/{}", k["id"].as_str().unwrap())).await; assert_eq!((&kept["settings"]["query"]["measures"][1]["label"], &kept["settings"]["records"]["columns"][1]), (&json!("Worth"), &json!("company_id.owner_id")), "{kept}"); assert_eq!(kept["settings"]["query"]["sort"], json!(["-value_2"]));
+    // The same in a dashboard, with a filter that follows links. A copy of something kept is asked about first.
+    a.plan([call("show_dashboard", json!({"name": "Clients", "filters": [{"key": "client", "kind": "record", "of": "companies", "label": "Client", "links": true}], "widgets": [{"type": "table", "title": "Worth", "settings": settings}]})), call("use_tool", json!({"name": "duplicate_report", "args": {"id": k["id"]}})), say("Look.")]);
+    let r = ask(&t, "As a dashboard, and copy the report").await; assert_eq!((&r["cards"][0]["kind"], &r["cards"][1]["kind"]), (&json!("dashboard"), &json!("request")), "{r} {}", results(&a)); assert_eq!(t.get("/r/saved_reports").await["total"], 1);
+}
+
+#[tokio::test]
+async fn conversations_and_keys_have_no_other_way_out() {
+    let t = boot().await; let a = on(&t).await; let m = join(&t, "max@example.com", "member").await; a.plan([say("Quagga.")]); let r = ask(&m, "Zebraquestion").await; let chat = r["chat_id"].as_str().unwrap().to_string();
+    let mut all = String::new(); for p in ["/org/export", "/events?limit=200", "/org/audit?limit=500", "/org/audit-log", "/search?q=Zebraquestion", "/graph/search?q=Zebraquestion", "/assistant/chats", "/context/export"] { let (s, v) = t.req(Method::GET, p, Value::Null).await; assert!(!s.is_server_error(), "{p} {v}"); all += &v.to_string(); }
+    for (table, kind) in [("ai_connections", "ai_connection"), ("ai_settings", "ai_settings"), ("ai_uses", "ai_use"), ("assistant_chats", "assistant_chat"), ("assistant_turns", "assistant_turn"), ("stand_ins", "stand_in"), ("record_views", "record_view")] {
+        for p in [format!("/r/{table}"), format!("/r/{table}/{chat}"), format!("/query/fields?source={table}"), format!("/events?object_type={kind}&object_id={chat}"), format!("/history/{kind}/{chat}"), format!("/graph/{kind}/{chat}")] { let (s, v) = t.req(Method::GET, &p, Value::Null).await; assert!(s.is_client_error() || v["data"] == json!([]), "{p} {s} {v}"); }
+        for (p, b) in [("/query", json!({"source": table, "measures": ["count"]})), ("/query/drill", json!({"query": {"source": table, "measures": ["count"]}}))] { let (s, v) = t.req(Method::POST, p, b).await; assert!(s.is_client_error(), "{table} {s} {v}"); }
+    }
+    assert!(!all.contains("Zebraquestion") && !all.contains("Quagga") && !all.contains(KEY), "{all}");
+}

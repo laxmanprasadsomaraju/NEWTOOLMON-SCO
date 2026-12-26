@@ -5,7 +5,7 @@ use keystead_core::tools::{self, Effect, Tool};
 use serde_json::{Value, json};
 use std::sync::LazyLock;
 
-const CORE: &[&str] = &["find_context", "query_data", "drill_data", "metric_value", "run_report", "search", "get_record", "list_records", "get_schema", "describe_table", "list_boards", "get_board", "query_items", "get_item", "my_work", "my_week", "calendar", "get_planner", "get_project_financials",
+const CORE: &[&str] = &["find_context", "query_data", "list_query_sources", "list_query_fields", "check_query", "drill_data", "metric_value", "run_report", "search", "get_record", "list_records", "get_schema", "describe_table", "list_boards", "get_board", "query_items", "get_item", "my_work", "my_week", "calendar", "get_planner", "get_project_financials",
     "invoices_to_chase", "ready_to_invoice", "traverse_graph", "list_dashboards", "get_dashboard", "read_dashboard", "describe_dashboards", "suggest_charts", "how_to", "find_control"];
 /// Pages are shown before they are kept, raw calls would go around the descriptions, and its limits are for its person to widen.
 const NOT_HERE: &[&str] = &["call_api", "find_api", "request_more_access", "create_dashboard", "update_dashboard", "edit_dashboard", "save_report", "edit_report", "check_dashboard", "whoami"];
@@ -18,7 +18,7 @@ pub static OFFERED: LazyLock<Vec<Value>> = LazyLock::new(|| {
     l.push(json!({"name": "use_tool", "description": "Runs a tool that find_tool named.", "parameters": {"type": "object", "properties": {"name": {"type": "string", "description": "Name of the tool."}, "args": {"type": "object", "description": "Its arguments."}}, "required": ["name", "args"]}}));
     let widgets = json!({"type": "array", "items": {"type": "object"}, "description": "All widgets: [{\"type\",\"title\",\"settings\",\"filters\",\"w\",\"h\"}]. Read describe_dashboards first."});
     l.push(json!({"name": "show_dashboard", "description": "Shows the person a dashboard as it would look, with live figures. Nothing is kept until they click to keep it. To change one you showed before or one that exists, send the whole definition again, with id if it exists; leave the ids of widgets that stay.", "parameters": {"type": "object", "properties": {"name": {"type": "string"}, "description": {"type": "string"}, "widgets": widgets, "filters": {"type": "array", "items": {"type": "object"}, "description": "Filters of the page. The usual three when left out."}, "start_with": {"type": "object", "description": "What the filters are set to at first, e.g. {\"period\":\"this_month\"}."}, "look": {"type": "object"}, "id": {"type": "string", "description": "Id of the dashboard this changes."}}, "required": ["name", "widgets"]}}));
-    l.push(json!({"name": "show_report", "description": "Shows the person one chart or table with live figures, which they can then keep as a report. Same settings as a widget.", "parameters": {"type": "object", "properties": {"name": {"type": "string"}, "type": {"type": "string", "description": "Widget type, e.g. bar, line, table."}, "settings": {"type": "object", "description": "Its settings: query or report, and look."}, "filters": {"type": "object", "description": "What the filters are set to, e.g. {\"period\":\"this_year\"}."}}, "required": ["name", "type", "settings"]}}));
+    l.push(json!({"name": "show_report", "description": "Shows the person one chart or table with live figures, which they can then keep as a report. Same settings as a widget.", "parameters": {"type": "object", "properties": {"name": {"type": "string"}, "type": {"type": "string", "description": "Widget type, e.g. bar, line, table."}, "settings": {"type": "object", "description": "Its settings: query or report, look, and records for the columns behind a figure."}, "filters": {"type": "object", "description": "What the filters are set to, e.g. {\"period\":\"this_year\"}."}}, "required": ["name", "type", "settings"]}}));
     l
 });
 
@@ -42,6 +42,7 @@ How to answer
 
 How to work
 - For a question about data call find_context first: it names the right tables, metrics and rules. Then query_data, metric_value or run_report rather than listing rows.
+- A question can hold several figures (measures) and fields of linked tables, written with dots, such as project_id.company_id.name. list_query_fields names them, check_query says what is wrong.
 - What no tool here covers, find_tool finds and use_tool runs.
 - The words \"this\", \"here\" or \"this client\" usually mean the page the person has open, which is given with the question.
 - Asked for a dashboard or report, read describe_dashboards, then use show_dashboard or show_report. The person sees it with live figures and decides whether to keep it, so don't describe every part in words. For a change send it whole again.

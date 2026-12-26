@@ -23,6 +23,6 @@ export function WidgetBody({ widget: { type, title, settings: s }, data, prev, t
     case 'activity': return <ActivityView rows={rowsOf(data as never[])} link={links} />
     case 'goal': { const d = data as { goal?: Row; key_results?: Row[] } & Row; const goal = d.goal ?? d; return <GoalView goal={goal} krs={d.key_results ?? []} live={live} /> }
     case 'report': return <ReportView data={data as ReportData} before={prev as { totals?: Row | null } | undefined} title={title} view={table ? 'table' : s.report?.view} look={s.look} column={s.report?.column} target={s.target} lines={s.lines} onDrill={onReport} />
-    default: return <MeasureView type={type} title={title} settings={s} data={(data ?? {}) as Result} prev={prev as Result | undefined} trend={trend} weekStart={weekStart} fields={fields} onDrill={onDrill} slots={slots} table={table} plain={plain} />
+    default: return <MeasureView type={type} title={title} settings={s} data={(data ?? {}) as Result} prev={prev as Result | undefined} trend={trend} weekStart={weekStart} fields={fields} onDrill={onDrill} slots={slots} table={table} plain={plain} open={open} />
   }
 }

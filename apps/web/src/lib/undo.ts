@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
 import { back, begin, forth, step, type History } from './look'
-/** A value whose changes can be taken back. Changes in quick succession, such as typing, count as one. */
+/** Typing and sliding change a value many times over; pressing something changes it once. */
+const flowing = () => !!document.activeElement?.matches('input, textarea, [contenteditable=true], [role=slider]')
+/** A value whose changes can be taken back. What is typed or slid in one go counts as one change. */
 export function useUndo<T>(start: T) {
-  const [h, setH] = useState<History<T> & { at: number }>(() => ({ ...begin(start), at: 0 })), set = useCallback((v: T | ((old: T) => T)) => setH((o) => { const now = typeof v === 'function' ? (v as (x: T) => T)(o.now) : v, t = Date.now(); return t - o.at < 500 && o.past.length ? { ...o, now, next: [], at: t } : { ...step(o, now), at: t } }), [])
+  const [h, setH] = useState<History<T> & { at: number }>(() => ({ ...begin(start), at: 0 })), set = useCallback((v: T | ((old: T) => T)) => setH((o) => { const now = typeof v === 'function' ? (v as (x: T) => T)(o.now) : v, t = Date.now(); return t - o.at < 500 && o.past.length && flowing() ? { ...o, now, next: [], at: t } : { ...step(o, now), at: t } }), [])
   const undo = useCallback(() => setH((o) => ({ ...back(o), at: 0 })), []), redo = useCallback(() => setH((o) => ({ ...forth(o), at: 0 })), [])
   return { value: h.now, set, undo: h.past.length ? undo : undefined, redo: h.next.length ? redo : undefined }
 }

@@ -12,7 +12,7 @@ For anyone who reports on work. About 2 minutes.
 
 ![Step 2](../../apps/web/public/help/chart-from-data-2.webp)
 
-## 3. Change your mind at any time. Suggest charts for this data also says which kinds fit less well, and why. You may use those too.
+## 3. Change your mind at any time. Ideas also says which kinds fit less well, and why. You may use those too.
 
 ![Step 3](../../apps/web/public/help/chart-from-data-3.webp)
 

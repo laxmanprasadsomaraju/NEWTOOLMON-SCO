@@ -41,7 +41,7 @@ export function ChoiceInput({ col, value, onChange }: { col: Column; value: stri
   const opts: Option[] = kindOf(col) === 'people' ? [{ value: 'me', label: 'Me, whoever is looking' }, ...[...people.values()].filter((p) => col.type === 'people' || p.kind === 'user').map((p) => ({ value: p.id, label: p.name, icon: <Avatar name={p.name} src={p.avatar} color={p.color} size={18} /> }))] : col.type === 'tags' ? [...names.tags].map(([id, t]) => ({ value: id, label: t.name, color: t.color })) : col.type === 'country' ? countries().map((c) => ({ value: c.code, label: `${flag(c.code)} ${c.name}` })) : options(col).map((o) => ({ value: o.id, label: o.label, color: o.color }))
   if (col.type === 'relation' || col.type === 'record' || col.type === 'dependency') return <LinkedChoice col={col} value={value} onChange={onChange} />
   const chosen = opts.filter((o) => value.includes(o.value))
-  return <Popover trigger={<Chosen list={chosen} />}><OptionList search multiple options={opts} value={value} onPick={(v) => onChange(value.includes(v) ? value.filter((x) => x !== v) : [...value, v])} /></Popover>
+  return <Popover trigger={<Chosen list={chosen} />}><OptionList data-action="boards.filter-builder.option-list" search multiple options={opts} value={value} onPick={(v) => onChange(value.includes(v) ? value.filter((x) => x !== v) : [...value, v])} /></Popover>
 }
 /** Linked items and records are searched, not listed: there may be thousands. */
 function LinkedChoice({ col, value, onChange }: { col: Column; value: string[]; onChange: (v: string[]) => void }) {

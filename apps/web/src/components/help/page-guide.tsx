@@ -18,7 +18,8 @@ export const guideFor = (page: string): PageGuide | undefined => ALL[page]
 /** One settings page can have its own guide; the others share one. */
 const useGuidePage = () => { const path = usePathname(), page = usePage(); return ALL[path] ? path : page }
 /** The visible control with this id, or nothing when this person or this moment doesn't have it. */
-const find = (id?: string) => id ? [...document.querySelectorAll<HTMLElement>(`[data-action="${id}"]`)].find((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.right > 0 && r.left < innerWidth }) : undefined
+/** An open list has no button of its own: its search box stands for it. */
+const find = (id?: string) => id ? [...document.querySelectorAll<HTMLElement>(`[data-action="${id}"], [data-action="${id}.search"]`)].find((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.right > 0 && r.left < innerWidth }) : undefined
 export const showTour = (steps: GuideStep[]) => window.dispatchEvent(new CustomEvent('ks:tour', { detail: steps }))
 
 /** The help for the page you are on: a button that is always in the same place, and a line of introduction the first time. */

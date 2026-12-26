@@ -10,11 +10,11 @@ import { boardIdOf, useFields } from '@/lib/fields'
 import { iso } from '@/lib/format'
 import { asked } from '@/lib/look'
 import { rowsOf } from '@/lib/rows'
-import { defaultDate, missing, rangeOf, USUAL, WIDGETS, type Control, type Cross, type DashFilters, type Range, type Result, type Widget } from '@/lib/widgets'
+import { defaultDate, missing, rangeOf, USUAL, WIDGETS, type Control, type Cross, type DashFilters, type Range, type Records, type Result, type Widget } from '@/lib/widgets'
 
 export type Draft = Pick<Widget, 'type' | 'title' | 'settings'> & { id?: string }
 /** The dashboard a widget is on: its filters, and what a click in a chart may do there. */
-export const OnDashboard = createContext<{ controls: Control[]; /** False outside a dashboard, such as in the report builder. */ on?: boolean; cross?: (c: Cross) => void; /** Keeps what was done with a widget's table. */ table?: (id: string, v: TableView | undefined) => void }>({ controls: USUAL })
+export const OnDashboard = createContext<{ controls: Control[]; /** False outside a dashboard, such as in the report builder. */ on?: boolean; cross?: (c: Cross) => void; /** Keeps what was done with a widget's table. */ table?: (id: string, v: TableView | undefined) => void; /** Keeps how the records behind a figure are laid out; `all` for every chart on the same table. Missing for those who may only look. */ records?: { keep: (id: string | undefined, r: Records) => Promise<unknown>; all?: (source: string, r: Records) => Promise<unknown> } }>({ controls: USUAL })
 export type Answer = { data: unknown; before?: Result & { totals?: Row }; trend?: { bucket: string; points: { at: string; value: number }[] }; ask?: Ask; slots?: unknown[]; filters?: { key: string; field?: string }[]; left_out?: string[] }
 /** Loads what a widget shows. The engine applies the dashboard's filters and says which ones reached it. */
 export function useWidgetData(w: Draft, filters: DashFilters, month: Date) {
@@ -41,5 +41,5 @@ export function useWidgetData(w: Draft, filters: DashFilters, month: Date) {
     },
   })
   const names = new Map([...controls.map((c) => [c.key, c.label] as const), ...(filters.cross ?? []).map((c) => [c.key, c.label] as const)])
-  return { ...q, need, reads, fields, titleKey: res?.title, skipped: (q.data?.left_out ?? []).map((k) => (names.get(k) ?? k).toLowerCase()), applied: (q.data?.filters ?? []).map((f) => ({ label: names.get(f.key) ?? f.key, field: f.field })) }
+  return { ...q, need, reads, fields, titleKey: res?.title, leftOut: !!q.data?.left_out?.length && q.data.left_out.every((k) => s.reach?.[k] === false), skipped: (q.data?.left_out ?? []).map((k) => (names.get(k) ?? k).toLowerCase()), applied: (q.data?.filters ?? []).map((f) => ({ label: names.get(f.key) ?? f.key, field: f.field })) }
 }

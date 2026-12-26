@@ -1,5 +1,5 @@
 //! One picture per widget. Follows `components/dashboards/measure-views.tsx` and `components/charts-more.tsx`.
-use crate::{figures::{Grid, Row, Series, Widget, bucket_label, day, fill_time, is_num, long_day, measure_key, num, said, to_chart, to_grid, total}, look::{self, Mark, OTHER, Painter, around, ink_on, key_of, lines_of, mix, pct, places, ticks, under, written}, plot::{Plot, ruled}, svg::{At, DARK, LIGHT, Svg, Tone, n, short, squares, wide}};
+use crate::{figures::{Grid, asked, Row, Series, Widget, bucket_label, day, fill_time, is_num, long_day, measure_key, num, said, to_chart, to_grid, total}, look::{self, Mark, OTHER, Painter, around, ink_on, key_of, lines_of, mix, pct, places, ticks, under, written}, plot::{Plot, ruled}, svg::{At, DARK, LIGHT, Svg, Tone, n, short, squares, wide}};
 use chrono::{Datelike, Days, NaiveDate};
 use serde_json::{Value, json};
 
@@ -31,20 +31,34 @@ fn body(p: &mut Pen, s: &mut Svg, w: f64, h: f64) -> Option<f64> {
     if d["rows"].as_array().is_none_or(Vec::is_empty) { s.text(w / 2.0, h / 2.0, "Nothing to show for this selection.", 12.0, p.t.ink3, At::Middle); return Some(h); }
     let groups = p.w.groups(); let f = p.w.format();
     match kind { "histogram" => { histogram(p, s, w, h); return Some(h); } "box" => return Some(boxes(p, s, w, h)), "change" => return if p.w.before["rows"].is_array() { Some(change(p, s, w, h)) } else { None }, "heatmap" => return Some(heat(p, s, w, h)), "sankey" => { flow(p, s, w, h); return Some(h); } "treemap" if groups.len() > 1 => { treemap(p, s, w, h, None); return Some(h); } _ => {} }
-    let label = |g: &str, r: &Value| p.w.label(g, r); let (rows, series) = to_chart(d, &groups, &label, p.p.pal.len()); if rows.is_empty() { return None; } let bucket = p.w.bucket().map(String::from);
+    let label = |g: &str, r: &Value| p.w.label(g, r); let (rows, mut series) = to_chart(d, &groups, &label, p.p.pal.len()); if rows.is_empty() { return None; } let several = asked(d).len() > 1 && groups.len() == 1; if several && !SIDE.contains(&kind) { series.truncate(1); } let bucket = p.w.bucket().map(String::from);
     match kind { "battery" => { battery(p, s, w, h, &rows, &f); return Some(h); } "calendar_heat" => { calendar(p, s, w, h, &rows, &f); return Some(h); } "waterfall" => { waterfall(p, s, w, h, rows, bucket.is_some(), &f); return Some(h); } "treemap" => { treemap(p, s, w, h, Some(&rows)); return Some(h); } "bullet" => return Some(bullets(p, s, w, h, &rows, &f)), "scatter" => { dots(p, s, w, h, rows, &f); return Some(h); } _ => {} }
+    // One axis for money and hours would flatten one of them: every figure gets a strip with its own.
+    if several && !matches!(kind, "combo" | "radar" | "multiples") { let unit = |k: &str| asked(d).iter().find(|c| c["key"] == k).and_then(|c| c["format"].as_str()).unwrap_or("number").to_string(); let far = |k: &str| rows.iter().map(|r| r.get(k).abs()).fold(0.0, f64::max); let sizes: Vec<f64> = series.iter().map(|x| far(&x.key)).filter(|v| *v > 0.0).collect();
+        if series.iter().any(|x| unit(&x.key) != unit("value")) || sizes.iter().copied().fold(0.0, f64::max) > 8.0 * sizes.iter().copied().fold(f64::INFINITY, f64::min) { strips(p, s, w, h, rows, series, bucket, &unit); return Some(h); } }
     chart(p, s, w, h, rows, series, bucket, &f); Some(h)
+}
+/// Charts that can show several figures of one question.
+const SIDE: [&str; 9] = ["bar", "hbar", "stacked_bar", "grouped_bar", "share_bar", "line", "area", "multiples", "radar"];
+#[allow(clippy::too_many_arguments)]
+fn strips(p: &mut Pen, s: &mut Svg, w: f64, h: f64, mut rows: Vec<Row>, series: Vec<Series>, bucket: Option<String>, unit: &dyn Fn(&str) -> String) {
+    if let Some(b) = bucket.as_deref() { let zero: Vec<(String, f64)> = series.iter().map(|x| (x.key.clone(), 0.0)).collect(); rows = fill_time(rows, b, &zero); } else { let all = rows.len(); let top = most("grouped_bar"); rows.truncate(top); if all > top { p.said.push(format!("The first {top} of {all} groups are drawn. The table has them all.")); } }
+    let tall = h / series.len() as f64; let kind = if bucket.is_some() && matches!(p.w.kind.as_str(), "line" | "area") { p.w.kind.clone() } else { "bar".into() }; let last = series.len() - 1;
+    for (i, x) in series.into_iter().enumerate() { let y = i as f64 * tall; s.text(0.0, y + 8.0, &short(&x.label, w, 11.0), 11.0, p.t.ink2, At::Start); let c = p.p.paint(&Mark { raw: x.key.clone(), place: Some(i), series: true, ..Default::default() });
+        let mut l = p.l.clone(); if let Some(m) = l.as_object_mut() { for q in ["values", "rules", "value_axis"] { m.remove(q); } } l["legend"] = json!({"place": "off"}); l["group_axis"]["show"] = json!(i == last && p.l["group_axis"]["show"] != false);
+        let q = Plot { gutter: Some(60.0), timed: bucket.is_some(), ..plot(p, &kind, rows.clone(), vec![Series { raw: None, color: Some(c), ..x.clone() }], &unit(&x.key), l) }; s.within(0.0, y + 18.0, |s| q.draw(s, p.t, w, tall - 22.0)); }
 }
 
 fn plot(p: &Pen, kind: &str, rows: Vec<Row>, series: Vec<Series>, f: &str, look: Value) -> Plot { Plot { kind: kind.into(), rows, series, format: f.into(), look, page: p.w.page.clone(), slots: p.w.slots.clone(), currency: p.w.currency.clone(), dark: p.p.dark, ..Default::default() } }
 #[allow(clippy::too_many_arguments)]
 fn chart(p: &mut Pen, s: &mut Svg, w: f64, h: f64, mut rows: Vec<Row>, series: Vec<Series>, bucket: Option<String>, f: &str) {
-    let set = &p.w.settings; let kind = p.w.kind.as_str(); let round = matches!(kind, "pie" | "donut"); let combo = kind == "combo"; let second = p.w.also("second"); if combo && let Some(x) = &second { for r in &mut rows { r.vals.insert("second".into(), x.get(&r.key()).copied().unwrap_or(0.0)); } }
+    let set = &p.w.settings; let kind = p.w.kind.as_str(); let several = kind != "combo" && asked(&p.w.data).len() > 1 && series.len() > 1; let round = matches!(kind, "pie" | "donut"); let combo = kind == "combo"; let mut series = series; if combo { series.truncate(1); } let second = p.w.also("second"); if combo && let Some(x) = &second { for r in &mut rows { r.vals.insert("second".into(), x.get(&r.key()).copied().unwrap_or(0.0)); } }
     let mut zero: Vec<(String, f64)> = if p.l["gaps"].as_str().unwrap_or("zero") == "zero" { series.iter().map(|x| (x.key.clone(), 0.0)).collect() } else { vec![] }; if combo && !zero.is_empty() { zero.push(("second".into(), 0.0)); }
     let adds = p.w.adds(); let crowd = rows.len() > 8 || rows.iter().any(|r| r.label.chars().count() > 22); let lost = rows.iter().filter(|r| r.get("value") < 0.0).count(); let by_data = rows.iter().any(|r| r.color.is_some());
     if let Some(b) = bucket.as_deref().filter(|_| adds && kind != "funnel" && !round) { rows = fill_time(rows, b, &zero); for r in &mut rows { for (k, v) in &zero { r.vals.entry(k.clone()).or_insert(*v); } } }
     if kind == "multiples" { return multiples(p, s, w, h, &rows, &series, bucket.is_some(), f); }
-    let ctype = if kind == "radar" && rows.len() < 3 { p.said.push("A radar needs at least three groups, so these are bars.".into()); if series.len() > 1 { "grouped_bar" } else { "bar" } } else if kind == "bar" && crowd && bucket.is_none() { "hbar" } else { kind }; if ctype == "radar" && rows.iter().any(|r| r.vals.values().any(|v| *v < 0.0)) { p.said.push("Figures below zero stand in the middle.".into()); } let mut series = series; if series.len() == 1 && let Some(n) = set["label"].as_str().filter(|n| !n.is_empty()) { series[0].label = n.into(); }
+    let ctype = if kind == "radar" && rows.len() < 3 { p.said.push("A radar needs at least three groups, so these are bars.".into()); if series.len() > 1 { "grouped_bar" } else { "bar" } } else if several && matches!(kind, "bar" | "hbar") { "grouped_bar" } else if kind == "bar" && crowd && bucket.is_none() { "hbar" } else { kind }; if ctype == "radar" && rows.iter().any(|r| r.vals.values().any(|v| *v < 0.0)) { p.said.push("Figures below zero stand in the middle.".into()); }
+    if series.len() == 1 && let Some(n) = set["label"].as_str().filter(|n| !n.is_empty()) { series[0].label = n.into(); }
     if combo && second.is_some() { series.push(Series { key: "second".into(), raw: Some(json!("second")), label: p.w.name_of("second"), line: true, ..Default::default() }); }
     let groups = p.w.groups(); if let (Some(b), Some(prev), 1, true) = (bucket.as_deref(), p.w.before["rows"].as_array(), groups.len(), adds && !round) { let k = measure_key(&p.w.before); let past: Vec<Row> = prev.iter().filter(|r| r[&groups[0]].is_string()).map(|r| Row { raw: r[&groups[0]].clone(), vals: [("before".to_string(), num(&r[&k]))].into(), ..Default::default() }).collect(); let past = fill_time(past, b, &[("before".into(), 0.0)]);
         if !past.is_empty() { for (r, q) in rows.iter_mut().zip(&past) { r.vals.insert("before".into(), q.get("before")); } series.push(Series { key: "before".into(), label: "Period before".into(), faint: true, ..Default::default() }); } }

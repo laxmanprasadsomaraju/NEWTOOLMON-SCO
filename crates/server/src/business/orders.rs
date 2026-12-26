@@ -77,6 +77,10 @@ async fn mine(tx: &mut Tx, order: Uuid, doc: Uuid) -> Result<Decimal> { Ok(sqlx:
 
 /// What speaks against drawing this document from its order.
 pub async fn trouble(tx: &mut Tx, d: &Doc, lock: bool) -> Result<Option<String>> {
+    let a = aside(tx).await?; let r = everywhere(tx, d, lock).await; let b = back(tx, a).await; let said = r?; b?; let Some(said) = said else { return Ok(None) };
+    Ok(Some(if let Some(o) = d.client_order_id && in_sight(tx, "client_orders", o).await? { said } else { "This doesn’t fit the client’s order it draws from".into() }))
+}
+async fn everywhere(tx: &mut Tx, d: &Doc, lock: bool) -> Result<Option<String>> {
     let Some(order) = d.client_order_id.filter(|_| matches!(d.kind.as_str(), "invoice" | "prepayment_invoice")) else { return Ok(None) };
     if lock { sqlx::query("select 1 from client_orders where id = $1 for no key update").bind(order).execute(&mut *tx.c).await?; }
     let Some(o): Option<Order> = sqlx::query_as(&format!("{ORDER} and o.id = $1")).bind(order).fetch_optional(&mut *tx.c).await? else { return Ok(None) };

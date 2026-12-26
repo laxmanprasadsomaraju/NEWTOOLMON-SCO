@@ -131,7 +131,7 @@ pub async fn in_words(tx: &mut Tx, f: &Value, controls: &Value, o: &crate::busin
     for c in f["cross"].as_array().into_iter().flatten().take(8) { let (Some(s), Some(k)) = (c["source"].as_str(), c["field"].as_str()) else { continue }; let label = label_of(tx, s, k).await?; let v = match c["bucket"].as_str() { Some(b) => keystead_charts::figures::bucket_label(&keystead_charts::look::key_of(&c["value"]), b), None => named(tx, &label, &c["value"]).await? }; out.push(("Selected".into(), v)); }
     Ok(out)
 }
-async fn label_of(tx: &mut Tx, source: &str, name: &str) -> Result<Label> { match Source::open(tx, source, &[name.to_string()], None).await { Ok(s) => Ok(s.field(tx, name).map_or(Label::None, |f| f.label)), Err(e) if e.parts().0.is_server_error() => Err(e), Err(_) => Ok(Label::None) } }
+async fn label_of(tx: &mut Tx, source: &str, name: &str) -> Result<Label> { match Source::open(tx, source, &[name.to_string()], &[]).await { Ok(s) => Ok(s.field(tx, name).map_or(Label::None, |f| f.label)), Err(e) if e.parts().0.is_server_error() => Err(e), Err(_) => Ok(Label::None) } }
 async fn named(tx: &mut Tx, l: &Label, v: &Value) -> Result<String> {
     if v.is_null() { return Ok("None".into()); }
     if let Some(sql) = label_sql(tx, l, "$1") { let n: Option<String> = sqlx::query_scalar(&format!("select ({sql})::text")).bind(v.as_str().unwrap_or_default()).fetch_one(&mut *tx.c).await?; return Ok(n.unwrap_or_else(|| "Unavailable".into())); }

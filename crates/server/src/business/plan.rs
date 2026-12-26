@@ -50,7 +50,11 @@ pub async fn sum(tx: &mut Tx, project: Uuid) -> Result<Option<Decimal>> { Ok(sql
 
 /// Before an invoice counts for anyone: no part of it may be billed for more than it is worth.
 pub async fn check(tx: &mut Tx, d: &Doc) -> Result<()> {
-    if !matches!(d.kind.as_str(), "invoice" | "prepayment_invoice") { return Ok(()); }
+    let a = aside(tx).await?; let r = everywhere(tx, d).await; let b = back(tx, a).await; let said = r?; b?; let Some((p, said)) = said else { return Ok(()) };
+    field("lines", if in_sight(tx, "projects", p).await? { said } else { "This bills more than the plan of a project you can’t see has left".into() })
+}
+async fn everywhere(tx: &mut Tx, d: &Doc) -> Result<Option<(Uuid, String)>> {
+    if !matches!(d.kind.as_str(), "invoice" | "prepayment_invoice") { return Ok(None); }
     let projects: Vec<Uuid> = sqlx::query_scalar("select distinct b.project_id from document_lines l join billing_parts b on b.id = l.billing_part_id where l.document_id = $1 and l.deleted_at is null order by 1").bind(d.id).fetch_all(&mut *tx.c).await?;
     for p in projects {
         sqlx::query("select 1 from projects where id = $1 for no key update").bind(p).execute(&mut *tx.c).await?;
@@ -58,10 +62,10 @@ pub async fn check(tx: &mut Tx, d: &Doc) -> Result<()> {
         let mine: Vec<(Option<Uuid>, Decimal, Decimal)> = sqlx::query_as("select part_id, coalesce(sum(net) filter (where document_id = $2), 0), coalesce(sum(net) filter (where issued and document_id <> $2), 0) from project_billed($1) where part_id is not null group by 1").bind(p).bind(d.id).fetch_all(&mut *tx.c).await?;
         for (r, w) in rows.iter().zip(worth) {
             let Some((_, here, before)) = mine.iter().find(|m| m.0 == Some(r.id)) else { continue }; let Some(w) = w else { continue };
-            if *here > Decimal::ZERO && *here + *before > w { return field("lines", if *before > Decimal::ZERO { format!("{} was invoiced already: {before} of {w}. Take it off this invoice.", r.name) } else { format!("{} comes to {w} in the billing plan, and this bills {here}. Change the line or the plan.", r.name) }); }
+            if *here > Decimal::ZERO && *here + *before > w { return Ok(Some((p, if *before > Decimal::ZERO { format!("{} was invoiced already: {before} of {w}. Take it off this invoice.", r.name) } else { format!("{} comes to {w} in the billing plan, and this bills {here}. Change the line or the plan.", r.name) }))); }
         }
     }
-    Ok(())
+    Ok(None)
 }
 
 async fn project(tx: &mut Tx, id: Uuid) -> Result<Value> { crud::fetch(tx, crud::resource("projects")?, id).await }

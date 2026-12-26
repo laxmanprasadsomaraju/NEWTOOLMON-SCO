@@ -57,8 +57,9 @@ impl Rule {
     }
 }
 /// Everything about this document that needs somebody's approval, satisfied or not.
+/// Read past what the caller may see: a rule somebody doesn't know of holds for their document all the same.
 pub async fn reasons(tx: &mut Tx, d: &Doc) -> Result<Vec<Reason>> {
-    let rules: Vec<Rule> = sqlx::query_as("select id, name, kinds, company_id, discount_over, margin_under, total_over, steps from approval_rules where active and deleted_at is null order by created_at").fetch_all(&mut *tx.c).await?;
+    let rules: Vec<Rule> = sqlx::query_as("select id, name, kinds, company_id, discount_over, margin_under, total_over, steps from document_rules($1)").bind(d.id).fetch_all(&mut *tx.c).await?;
     let mut out = vec![]; if !rules.is_empty() { let off = discount(tx, d).await?; out.extend(rules.into_iter().filter(|r| r.holds(d, off)).map(|r| Reason { rule: Some(r.id), kind: None, steps: steps(&r.steps), text: r.name })); }
     if caps::excess(tx, d, false).await?.iter().any(|x| x.project.cap.cap_then == "approval") { out.push(Reason { rule: None, kind: Some("over_cap"), text: "It goes over an agreed maximum".into(), steps: vec![Step { approver_ids: vec![], need: Need::Any }] }); }
     Ok(out)

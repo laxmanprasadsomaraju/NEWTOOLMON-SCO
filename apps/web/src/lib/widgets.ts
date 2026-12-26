@@ -6,11 +6,18 @@ import type { Line, Look } from './look'
 
 export type Agg = 'count' | 'sum' | 'avg' | 'min' | 'max' | 'median' | 'count_distinct'
 export type Bucket = 'day' | 'week' | 'month' | 'quarter' | 'year'
-export type Query = { source: string; measure: { agg: Agg; field?: string }; group_by?: { field: string; bucket?: Bucket }[]; filter?: Filter; limit?: number; sort?: string }
-export type Column = { key: string; label: string; format?: string }
+export type Names = Record<string, string>
+/** One thing shown. Without `agg` it is the field itself, and its sum or count once something is grouped. */
+export type Shown = { agg?: Agg; field?: string; label?: string; format?: string; names?: Names }
+export type GroupBy = { field: string; bucket?: Bucket; label?: string; names?: Names }
+export type SortBy = string | { field: string; desc?: boolean; empty?: 'first' | 'last' }
+/** `measures` empty but there: nothing chosen yet, so `measure` only counts along until something is. */
+export type Query = { source: string; measure: { agg?: Agg; field?: string }; measures?: Shown[]; group_by?: GroupBy[]; filter?: Filter; having?: Filter; limit?: number; sort?: SortBy | SortBy[]; subtotals?: boolean; include_subitems?: boolean }
+export type Column = { key: string; label: string; format?: string; kind?: string; /** There when the question named several figures. */ agg?: Agg; field?: string }
 /** `all_columns` is there when a report shows only some of them. */
-export type Result = { columns: Column[]; all_columns?: Column[]; rows: Record<string, unknown>[]; left?: { groups: number }; spread?: { count: number; lowest: number; highest: number; average: number; q1: number; middle: number; q3: number; format?: string }; field?: string; of?: string }
-export type Settings = { query?: Query; metric?: string; metric_group?: string; report?: { name?: string; group_by?: string; view?: 'table' | 'chart' | 'number'; column?: string }; /** Which field each dashboard filter goes by; `false` leaves this widget out. */ reach?: Record<string, string | false>; second?: Second; third?: Second; trend?: boolean; lines?: Line[]; notes?: { at: string; text: string }[]; board_id?: string; goal_id?: string; source?: string; filter?: Filter; sort?: string; columns?: string[]; limit?: number; format?: string; target?: number; max?: number; label?: string; date?: string; date_field?: string; person_field?: string; url?: string; content?: Record<string, unknown>; compare?: boolean; unit?: string; look?: Look }
+export type Result = { columns: Column[]; all_columns?: Column[]; rows: Record<string, unknown>[]; /** The records themselves, one per row. */ plain?: boolean; count?: number; subtotals?: Record<string, unknown>[]; left?: { groups: number }; spread?: { count: number; lowest: number; highest: number; average: number; q1: number; middle: number; q3: number; format?: string }; field?: string; of?: string }
+export type Settings = { query?: Query; metric?: string; metric_group?: string; report?: { name?: string; group_by?: string; view?: 'table' | 'chart' | 'number'; column?: string }; /** Which field each dashboard filter goes by; `false` leaves this widget out. */ reach?: Record<string, string | false>; second?: Second; third?: Second; trend?: boolean; lines?: Line[]; notes?: { at: string; text: string }[]; board_id?: string; goal_id?: string; source?: string; filter?: Filter; sort?: string; columns?: string[]; limit?: number; /** How the records behind it are laid out. */ records?: Records; format?: string; target?: number; max?: number; label?: string; date?: string; date_field?: string; person_field?: string; url?: string; content?: Record<string, unknown>; compare?: boolean; unit?: string; look?: Look }
+export type Records = { columns?: string[]; sort?: string; filter?: Filter }
 export type Second = { measure: Query['measure']; filter?: Filter; label?: string }
 export type Widget = Row & { dashboard_id: string; type: WidgetType; title: string; settings: Settings; x: number; y: number; w: number; h: number }
 export type WidgetType = 'number' | 'bar' | 'line' | 'area' | 'pie' | 'donut' | 'stacked_bar' | 'battery' | 'table' | 'progress' | 'goal' | 'workload' | 'list' | 'text' | 'embed' | 'calendar' | 'gantt' | 'activity' | 'report' | 'funnel' | 'gauge' | 'countdown' | 'hbar' | 'combo' | 'multiples' | 'treemap' | 'waterfall' | 'sankey' | 'heatmap' | 'calendar_heat' | 'scatter' | 'bullet' | 'pivot' | 'grouped_bar' | 'share_bar' | 'histogram' | 'box' | 'change' | 'radar'
@@ -46,7 +53,7 @@ export const WIDGETS: Record<WidgetType, { label: string; hint: string; icon: st
   change: { label: 'Change', hint: 'Each group against the period before, largest change first', icon: 'arrow-up-down', kind: 'Charts', shape: 'measure', groups: [1, 1], w: 6, h: 4 },
   bullet: { label: 'Target bars', hint: 'A bar per group with a mark at the target', icon: 'target', kind: 'Numbers', shape: 'measure', groups: [1, 1], w: 6, h: 3, target: true },
   pivot: { label: 'Pivot table', hint: 'Rows by columns, with subtotals', icon: 'table-properties', kind: 'Charts', shape: 'measure', groups: [2, 3], w: 8, h: 5 },
-  table: { label: 'Summary table', hint: 'Totals by one or two groups', icon: 'table-2', kind: 'Charts', shape: 'measure', groups: [1, 2], w: 6, h: 4 },
+  table: { label: 'Summary table', hint: 'The records themselves, or totals by up to three groups', icon: 'table-2', kind: 'Charts', shape: 'measure', groups: [0, 3], w: 6, h: 4 },
   report: { label: 'Business report', hint: 'Utilisation, profitability, cash flow and more', icon: 'chart-no-axes-combined', kind: 'Charts', shape: 'report', w: 8, h: 5 },
   list: { label: 'Records', hint: 'Rows from a board or any record type', icon: 'list', kind: 'Work', shape: 'records', w: 6, h: 4 },
   calendar: { label: 'Calendar', hint: 'Dated records in a month', icon: 'calendar', kind: 'Work', shape: 'records', w: 6, h: 5 },
@@ -62,7 +69,7 @@ export const WIDGETS: Record<WidgetType, { label: string; hint: string; icon: st
 export type DashFilters = { period?: string; from?: string; to?: string; users?: string[]; project_id?: string; /** Choices for the filters a dashboard has of its own, by key. */ more?: Record<string, string[]>; /** What was clicked in a chart to narrow the others. */ cross?: Cross[]; /** What was done with tables: by widget, or `report`. */ tables?: Record<string, TableView> }
 export type Cross = { key: string; source: string; field: string; bucket?: string; value: unknown; label: string; /** Widget it was clicked in. */ from?: string }
 /** A filter of a dashboard. Without a list of its own it has the usual three. */
-export type Control = { key: string; kind: 'period' | 'person' | 'record' | 'choice'; label: string; of?: string; field?: string; source?: string }
+export type Control = { key: string; kind: 'period' | 'person' | 'record' | 'choice'; label: string; of?: string; field?: string; source?: string; /** Also finds its field behind the links of a table: the client of the project of an hour. */ links?: boolean }
 export const USUAL: Control[] = [{ key: 'period', kind: 'period', label: 'Period' }, { key: 'people', kind: 'person', label: 'People' }, { key: 'project', kind: 'record', of: 'projects', label: 'Project' }]
 export const chosenFor = (f: DashFilters, c: Control): string[] => (c.key === 'people' ? f.users ?? [] : c.key === 'project' ? (f.project_id ? [f.project_id] : f.more?.project ?? []) : f.more?.[c.key] ?? [])
 export function choose(f: DashFilters, c: Control, v: string[]): DashFilters { const more = { ...f.more }; if (c.key === 'people') return { ...f, users: v.length ? v : undefined }; delete more[c.key]; if (c.key === 'project' && v.length < 2) return { ...f, project_id: v[0], more }; if (c.key === 'project') return { ...f, project_id: undefined, more: { ...more, project: v } }; return { ...f, more: v.length ? { ...more, [c.key]: v } : more } }
@@ -87,12 +94,15 @@ const dates = (fields: FieldDef[]) => fields.filter((f) => f.kind === 'date')
 export const defaultDate = (fields: FieldDef[]) => DATE_FIRST.map((k) => dates(fields).find((f) => f.key === k)).find(Boolean)?.key ?? dates(fields).find((f) => !['created_at', 'updated_at', 'created_by'].includes(f.key))?.key ?? (fields.some((f) => f.key === 'created_at') ? 'created_at' : undefined)
 export const defaultPerson = (fields: FieldDef[]) => { const u = fields.filter((f) => f.kind === 'user'); return (['assignee', 'user_id', 'owner_id', 'manager_id'].map((k) => u.find((f) => f.key === k)).find(Boolean) ?? u.find((f) => f.key !== 'created_by') ?? u[0])?.key }
 // ── results ──
+/** The figures of a question that asks for several: `value`, `value_2` and on. */
+export const asked = (r: Result) => (r.all_columns ?? r.columns).filter((c) => c.agg)
 export const measureKey = (r: Result) => { const c = r.all_columns ?? r.columns; return c.some((x) => x.key === 'value') || !c.length ? 'value' : c.at(-1)!.key }
 export const total = (r: Result | { value?: unknown } | undefined): number => (!r ? 0 : 'rows' in r ? r.rows.reduce((s, x) => s + Number(x[measureKey(r)] ?? 0), 0) : Number(r.value ?? 0))
 export type LabelOf = (field: string, value: unknown, row: Record<string, unknown>) => string
 /** Turns grouped rows into chart rows. A second grouping becomes one series per value, biggest first, with the tail folded into "Other". */
 export function toChart(r: Result, groups: string[], label: LabelOf, maxSeries = 6): { rows: Record<string, unknown>[]; series: { key: string; label: string; color?: string; raw?: unknown }[] } {
   const v = measureKey(r), [a, b] = groups; if (!a) return { rows: [], series: [] }
+  const all = asked(r), other = (x: Record<string, unknown>) => (x._other ? { _other: x._other } : {}); if (all.length > 1) return { rows: r.rows.map((x) => ({ label: label(a, x[a], x), _raw: x[a] ?? null, ...other(x), ...Object.fromEntries(all.map((c) => [c.key, Number(x[c.key] ?? 0)])) })), series: all.map((c) => ({ key: c.key, label: r.columns.find((x) => x.key === c.key)?.label ?? c.label, raw: c.key })) }
   if (!b) return { rows: r.rows.map((x) => ({ label: label(a, x[a], x), value: Number(x[v] ?? 0), _raw: x[a] ?? null, _color: x[`${a}_color`], ...(x._other ? { _other: x._other } : {}) })), series: [{ key: 'value', label: r.columns.find((c) => c.key === v)?.label ?? 'Value' }] }
   const sums = new Map<string, { label: string; sum: number; raw?: unknown; color?: string }>(); for (const x of r.rows) { const k = String(x[b] ?? ''), o = sums.get(k) ?? { label: label(b, x[b], x), sum: 0, raw: x[b] ?? null, color: x[`${b}_color`] as string | undefined }; o.sum += Math.abs(Number(x[v] ?? 0)); sums.set(k, o) }
   const order = [...sums].sort((p, q) => q[1].sum - p[1].sum), keep = order.length > maxSeries ? order.slice(0, maxSeries - 1) : order, kept = new Map(keep.map(([k], i) => [k, `s${i}`])); const rows = new Map<string, Record<string, unknown>>()
@@ -109,11 +119,14 @@ export function fillTime<T extends { _raw?: unknown }>(rows: T[], b: Bucket, zer
   return out
 }
 export const bucketLabel = (v: unknown, b: Bucket) => { const s = /^(\d{4})-Q(\d)$/.exec(String(v)); if (s) return `Q${s[2]} ${s[1]!.slice(2)}`; const d = parseISO(String(v)); return isNaN(d.getTime()) ? String(v ?? '') : b === 'day' ? format(d, 'd MMM') : b === 'week' ? `${format(d, 'd MMM')}` : b === 'month' ? format(d, 'MMM yy') : b === 'quarter' ? `Q${Math.floor(d.getMonth() / 3) + 1} ${format(d, 'yy')}` : format(d, 'yyyy') }
+const many = (q: Query) => (q.measures?.length ?? 0) > 1
+/** Charts where several figures stand in for the second grouping. */
+export const TOGETHER: WidgetType[] = ['stacked_bar', 'grouped_bar', 'share_bar', 'multiples']
 /** What stops a widget from showing anything, in words, or null when it is ready. */
 export function missing(type: WidgetType, s: Settings): string | null {
   const w = WIDGETS[type], n = s.query?.group_by?.filter((g) => g.field).length ?? 0
   switch (w.shape) {
-    case 'measure': if (s.metric) return w.groups![0] > 0 && !s.metric_group ? 'Choose what to group by' : null; if (!s.query?.source) return 'Choose where the data comes from'; if (s.query.measure.agg !== 'count' && !s.query.measure.field) return 'Choose the field to measure'; if ((type === 'histogram' || type === 'box') && !s.query.measure.field) return 'Choose the number to look at'; if (n < w.groups![0]) return n ? 'Choose a second grouping' : 'Choose what to group by'; return w.second && !s.second?.measure?.agg ? 'Choose the second figure' : null
+    case 'measure': if (s.metric) return w.groups![0] > 0 && !s.metric_group ? 'Choose what to group by' : null; if (!s.query?.source) return 'Choose where the data comes from'; if (s.query.measures && !s.query.measures.length && !n) return 'Choose what to show'; if (s.query.measure.agg && s.query.measure.agg !== 'count' && !s.query.measure.field) return 'Choose the field to measure'; if ((type === 'histogram' || type === 'box') && !s.query.measure.field) return 'Choose the number to look at'; if (n < w.groups![0] && !(n === w.groups![0] - 1 && n > 0 && many(s.query) && TOGETHER.includes(type))) return n ? 'Choose a second grouping' : 'Choose what to group by'; return w.second && !s.second?.measure?.agg && !many(s.query) ? 'Choose the second figure' : null
     case 'records': return s.source ? null : 'Choose where the records come from'; case 'report': return s.report?.name ? null : 'Choose a report'; case 'goal': return s.goal_id ? null : 'Choose a goal'
     case 'board': return s.board_id ? null : 'Choose a board'; case 'url': return embedUrl(s.url) ? null : 'Enter an address that starts with https://'; case 'date': return s.date ? null : 'Choose a date'; default: return null
   }

@@ -121,7 +121,9 @@ pub fn describe() -> Value {
 
 // ── the parts that change the figures ──
 
-pub fn adds(q: &Value) -> bool { matches!(q["measure"]["agg"].as_str(), None | Some("count" | "sum")) }
+pub fn adds(q: &Value) -> bool { let one = |m: &Value| matches!(m["agg"].as_str(), None | Some("count" | "sum")); one(&q["measure"]) && q["measures"].as_array().is_none_or(|l| l.iter().all(one)) }
+/// The figures a row of an answer holds: `value`, `value_2` and on.
+fn figures(r: &Value) -> Vec<String> { r.as_object().into_iter().flat_map(|m| m.keys()).filter(|k| *k == "value" || k.strip_prefix("value_").is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()))).cloned().collect() }
 pub fn num(v: &Value) -> f64 { v.as_f64().or_else(|| v.as_str().and_then(|s| s.parse().ok())).unwrap_or(0.0) }
 /// A figure as JSON without a tail of binary dust.
 pub fn tidy(n: f64) -> Value { let r = (n * 1e4).round() / 1e4; if r.fract() == 0.0 && r.abs() < 9e15 { json!(r as i64) } else { json!(r) } }
@@ -159,12 +161,12 @@ async fn rest_of(tx: &mut Tx, s: &Value, with: &[Value], span: Option<(NaiveDate
     let second = groups.get(1).and_then(|g| g["field"].as_str());
     if adds(&s["query"]) {
         let mut out: Vec<Value> = vec![];
-        for r in rest { let n = num(&r["value"]); match out.iter_mut().find(|o| second.is_none_or(|k| o[k] == r[k])) { Some(o) => o["value"] = tidy(num(&o["value"]) + n), None => { let mut o = r; if let Some(m) = o.as_object_mut() { m.retain(|k, _| k == "value" || second.is_some_and(|s| k.starts_with(s))); } o["value"] = tidy(n); out.push(o); } } }
+        for r in rest { let all = figures(&r); match out.iter_mut().find(|o| second.is_none_or(|k| o[k] == r[k])) { Some(o) => for k in &all { o[k] = tidy(num(&o[k]) + num(&r[k])); }, None => { let mut o = r; if let Some(m) = o.as_object_mut() { m.retain(|k, _| all.contains(k) || second.is_some_and(|s| k.starts_with(s))); } out.push(o); } } }
         return Ok(out);
     }
     let field = &groups[0]["field"]; let some: Vec<&Value> = kept.iter().filter(|v| !v.is_null()).collect(); let not = json!({"field": field, "op": "not_in", "value": some}); let empty = |op: &str| json!({"field": field, "op": op});
     let others = if kept.iter().any(Value::is_null) { json!({"and": [not, empty("not_empty")]}) } else { json!({"or": [not, empty("empty")]}) };
-    let mut t = s.clone(); t["query"]["group_by"] = json!(&groups[1..]); t["query"]["filter"] = both(&s["query"]["filter"], &others); if let Some(q) = t["query"].as_object_mut() { q.remove("sort"); }
+    let mut t = s.clone(); t["query"]["group_by"] = json!(&groups[1..]); t["query"]["filter"] = both(&s["query"]["filter"], &others); if let Some(q) = t["query"].as_object_mut() { for k in ["sort", "having", "subtotals"] { q.remove(k); } }
     Ok(saved::table(tx, &t, with.to_vec(), span, only).await?["rows"].as_array().cloned().unwrap_or_default())
 }
 /// Names, order and absence of columns. The field itself keeps its name everywhere else.
@@ -179,7 +181,8 @@ fn columns(l: &Value, out: &mut Value) {
 pub async fn slots(tx: &mut Tx, kind: &str, s: &Value, data: &Value, narrowed: bool) -> Result<Value> {
     let groups = s["query"]["group_by"].as_array().cloned().unwrap_or_default(); let by_group = s["look"]["color_by"] == "group" || matches!(kind, "pie" | "donut" | "battery" | "treemap");
     let g = match groups.len() { 0 => return Ok(Value::Null), 1 if !by_group => return Ok(Value::Null), 1 => &groups[0], _ if matches!(kind, "treemap" | "sankey") => &groups[0], _ => &groups[1] }; if g["bucket"].is_string() { return Ok(Value::Null); }
-    let key = g["field"].as_str().unwrap_or_default(); let own; let rows = if narrowed || data["left"].is_object() { let mut t = s.clone(); t["query"]["group_by"] = json!([g]); if let Some(q) = t["query"].as_object_mut() { q.remove("path"); q.remove("sort"); q.insert("limit".into(), json!(200)); } own = saved::table(tx, &t, vec![], None, &reports::Only::default()).await?; &own["rows"] } else { &data["rows"] };
+    let key = g["field"].as_str().unwrap_or_default(); let own; let rows = if narrowed || data["left"].is_object() { let mut t = s.clone(); t["query"]["group_by"] = json!([g]); if let Some(q) = t["query"].as_object_mut() { for k in ["path", "sort", "having", "subtotals"] { q.remove(k); }
+    if let Some(m) = q.get_mut("measures").and_then(Value::as_array_mut) { m.truncate(1); } q.insert("limit".into(), json!(200)); } own = saved::table(tx, &t, vec![], None, &reports::Only::default()).await?; &own["rows"] } else { &data["rows"] };
     let mut sums: Vec<(Value, f64)> = vec![]; for r in rows.as_array().into_iter().flatten() { match sums.iter_mut().find(|x| x.0 == r[key]) { Some(x) => x.1 += num(&r["value"]).abs(), None => sums.push((r[key].clone(), num(&r["value"]).abs())) } }
     sums.sort_by(|a, b| b.1.total_cmp(&a.1)); sums.truncate(8);
     // The first six have a place in every palette, the last two only in the larger ones.

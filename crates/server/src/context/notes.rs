@@ -76,7 +76,7 @@ async fn check_query(tx: &mut Tx, q: &Value) -> Result<Value> {
     if q.to_string().len() > 20_000 { return field("query", "That question is too long"); }
     let parsed: Query = serde_json::from_value(q.clone()).map_err(|e| Error::Field { field: "query".into(), message: format!("This isn't a question we can run: {e}") })?;
     query::run(tx, &Query { limit: Some(1), ..parsed }).await.map_err(|e| match e { Error::Bad(m) => Error::Field { field: "query".into(), message: m }, e => e })?;
-    let mut v = q.clone(); if let Some(m) = v.as_object_mut() { m.retain(|k, _| ["source", "measure", "group_by", "filter", "limit", "sort", "include_subitems"].contains(&k.as_str())); } Ok(v)
+    let mut v = q.clone(); if let Some(m) = v.as_object_mut() { m.retain(|k, _| ["source", "measure", "measures", "group_by", "filter", "having", "subtotals", "limit", "sort", "include_subitems"].contains(&k.as_str())); } Ok(v)
 }
 async fn record(tx: &mut Tx, id: Uuid, action: &str, before: Option<Value>, after: Option<Value>, n: (&str, &str), from: (&str, Option<&str>)) -> Result<()> {
     sqlx::query("insert into context_history (note_id, about, kind, action, before, after, origin, origin_name) values ($1,$2,$3,$4,$5,$6,$7,$8)").bind(id).bind(n.0).bind(n.1).bind(action).bind(before).bind(after).bind(from.0).bind(from.1).execute(&mut *tx.c).await?; Ok(())

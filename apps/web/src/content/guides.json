@@ -823,19 +823,27 @@
  },
  "/reports/new": {
   "title": "Report builder",
-  "what": "Choose the data. You see the charts that suit it, drawn from your own figures, and can change everything about them.",
+  "what": "Choose a table, then press or drag the fields you want to see. The chart that suits them is drawn at once.",
   "steps": [
    {
-    "text": "Choose the data first.",
-    "at": "source-picker.data-source"
+    "text": "Choose the table the report is about.",
+    "at": "reports.question.table"
    },
    {
-    "text": "Or choose the kind of chart yourself.",
-    "at": "reports.builder.open-label"
+    "text": "Press a field to add it, or drag it to Show or Group by. The arrow opens the fields of a linked table.",
+    "at": "reports.fields.add"
+   },
+   {
+    "text": "Press a field you added to change its name, how it is added up, and the order.",
+    "at": "reports.question.field"
+   },
+   {
+    "text": "Choose another kind of chart. Those that don’t suit say what is missing.",
+    "at": "reports.question.kinds"
    },
    {
     "text": "Under Look, set colours, labels, titles and axes.",
-    "at": "reports.builder.tabs.look"
+    "at": "reports.builder.look"
    },
    {
     "text": "Save it, for you or for the team.",
@@ -843,6 +851,7 @@
    }
   ],
   "cases": [
+   "build-a-report",
    "chart-from-data",
    "report-look",
    "management-overview"

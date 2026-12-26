@@ -38,8 +38,8 @@ impl Reader {
         let names = |v: &Value| -> List { match v { Value::Array(a) => a.iter().filter_map(|x| x.as_str().or_else(|| x["field"].as_str()).map(Into::into)).collect(), Value::String(s) => s.split(',').map(|s| s.trim().trim_start_matches('-').to_string()).filter(|s| !s.is_empty()).collect(), _ => vec![] } };
         for q in [&s["query"], s] {
             let Some(src) = q["source"].as_str().or_else(|| q["resource"].as_str()).or_else(|| q["board_id"].as_str()) else { continue };
-            let mut f = filter_fields(&q["filter"]); f.extend(filter_fields(&q["conditions"])); f.extend(names(&q["group_by"]).into_iter().chain(names(&q["columns"])).chain(names(&q["sort"])));
-            f.extend([&q["measure"]["field"], &q["measure"]["date_field"], &s["date_field"], &s["person_field"], &q["field"], &q["column"], &q["column_key"]].into_iter().filter_map(|x| x.as_str().map(Into::into))); f.retain(|k| k != "value");
+            let mut f = filter_fields(&q["filter"]); f.extend(filter_fields(&q["conditions"])); f.extend(names(&q["group_by"]).into_iter().chain(names(&q["measures"])).chain(names(&q["columns"])).chain(names(&q["sort"])));
+            f.extend([&q["measure"]["field"], &q["measure"]["date_field"], &s["date_field"], &s["person_field"], &q["field"], &q["column"], &q["column_key"]].into_iter().filter_map(|x| x.as_str().map(Into::into))); f.retain(|k| k != "value" && !k.starts_with("value_") && k != "count");
             asks(src, f);
         }
         if let Some(n) = s["report"]["name"].as_str().or_else(|| s["measure"]["name"].as_str().filter(|_| s["measure"]["type"] == "report")) { for t in report_tables(n) { asks(t, vec![]); } }

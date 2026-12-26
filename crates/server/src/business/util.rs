@@ -38,6 +38,16 @@ pub fn in_order(b: &Body, old: Option<&Value>, from: &str, to: &str) -> Result<(
 }
 
 #[derive(Clone)] pub struct Org { pub base: String, pub week_start: i32, pub locked_until: Option<NaiveDate>, pub today: NaiveDate, pub name: String }
+/// Limits that hold for a document hold for whoever sends it, also where they can't see what sets the limit. Between `aside` and
+/// [`back`] a check reads everything of the organisation; what it then says may name only what [`in_sight`] confirms.
+pub struct Aside(String, String);
+pub async fn aside(tx: &mut Tx) -> Result<Aside> {
+    let (reach, scope) = sqlx::query_as("select coalesce(current_setting('app.reach', true), ''), coalesce(current_setting('app.agent_scope', true), '')").fetch_one(&mut *tx.c).await?;
+    sqlx::query("select set_config('app.reach', '', true), set_config('app.agent_scope', '', true)").execute(&mut *tx.c).await?; Ok(Aside(reach, scope))
+}
+pub async fn back(tx: &mut Tx, a: Aside) -> Result<()> { sqlx::query("select set_config('app.reach', $1, true), set_config('app.agent_scope', $2, true)").bind(a.0).bind(a.1).execute(&mut *tx.c).await?; Ok(()) }
+pub async fn in_sight(tx: &mut Tx, table: &'static str, id: Uuid) -> Result<bool> { Ok(sqlx::query_scalar(&format!("select exists (select 1 from {table} where id = $1)")).bind(id).fetch_one(&mut *tx.c).await?) }
+
 pub async fn org(tx: &mut Tx) -> Result<Org> {
     crate::wire::memo::once(|| "org".into(), async {
         let (base, week_start, locked_until, today, name) = sqlx::query_as("select base_currency, week_start, time_locked_until, org_today(), name from orgs where id = cur_org()").fetch_one(&mut *tx.c).await?;

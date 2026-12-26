@@ -16,7 +16,7 @@ pub fn matches(f: &Filter, get: &dyn Fn(&str) -> Option<Val>, today: NaiveDate) 
     })
 }
 /// Field names used anywhere in a filter.
-pub fn fields(f: &Filter) -> Vec<&str> { match f { Filter::All(_) => vec![], Filter::Not { not } => fields(not), Filter::And { and: v } | Filter::Or { or: v } => v.iter().flat_map(fields).collect(), Filter::Cond { field, .. } => vec![field] } }
+pub fn fields(f: &Filter) -> Vec<&str> { match f { Filter::All(_) => vec![], Filter::Not { not } => fields(not), Filter::And { and: v } | Filter::Or { or: v } => v.iter().flat_map(fields).collect(), Filter::Cond { field, value, .. } => std::iter::once(field.as_str()).chain(crate::filter::other(value)).collect() } }
 /// Rewrites every condition, e.g. to turn `me` into an id or a label into an option id.
 pub fn map(f: Filter, go: &dyn Fn(String, Op, Value) -> (String, Op, Value)) -> Filter {
     match f { Filter::Not { not } => Filter::Not { not: Box::new(map(*not, go)) }, Filter::And { and } => Filter::And { and: and.into_iter().map(|x| map(x, go)).collect() }, Filter::Or { or } => Filter::Or { or: or.into_iter().map(|x| map(x, go)).collect() }, Filter::Cond { field, op, value } => { let (field, op, value) = go(field, op, value); Filter::Cond { field, op, value } } all => all }

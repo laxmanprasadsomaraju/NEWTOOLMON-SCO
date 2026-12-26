@@ -2,7 +2,7 @@
 //! Asked for with `evidence`, worked out with the same question and the same rights as the figure, so both always agree.
 //! Nothing is stored: `id` names the question, `fingerprint` the answer, and `recheck` asks again.
 use super::{catalogue::{self, Catalogue, Table, table_name}, find::line, uses};
-use crate::{ctx::Tx, error::{Error, Result}, insight::{fields::{Source, humanise}, query::{self, Agg, Group, Measure, Query}}, platform, sqlfilter};
+use crate::{ctx::Tx, error::{Error, Result}, insight::{fields::{Source, humanise}, query::{self, Agg, Measure, Query}}, platform, sqlfilter};
 use chrono::{DateTime, Datelike, Days, Months, NaiveDate, Utc};
 use keystead_core::{caps::{Access, Module}, filter::Filter, registry};
 use serde_json::{Map, Value, json};
@@ -31,7 +31,7 @@ fn records_at(source: &str, filter: &Value) -> Value {
 }
 type Behind = (i64, Option<DateTime<Utc>>, Vec<(Uuid, Option<String>, Option<Uuid>)>);
 async fn behind(tx: &mut Tx, q: &Query) -> Result<Behind> {
-    let filter = Filter::parse(&q.filter).map_err(Error::Bad)?; let used: Vec<String> = keystead_core::matching::fields(&filter).into_iter().map(Into::into).chain(q.path.iter().map(|s| s.field.clone())).collect(); let src = Source::open(tx, &q.source, &used, None).await?; let filter = src.meant(filter); let week_start = crate::business::util::org(tx).await?.week_start; let items = q.source == "tasks" || q.source.starts_with("board:");
+    let filter = Filter::parse(&q.filter).map_err(Error::Bad)?; let used: Vec<String> = keystead_core::matching::fields(&filter).into_iter().map(Into::into).chain(q.path.iter().map(|s| s.field.clone())).collect(); let src = Source::open(tx, &q.source, &used, &[]).await?; let filter = src.meant(filter); let week_start = crate::business::util::org(tx).await?.week_start; let items = q.source == "tasks" || q.source.starts_with("board:");
     let title = if items { "t.name".to_string() } else { registry::get(&q.source).map_or("null".into(), |r| format!("t.{}::text", r.title)) };
     let mut b = QueryBuilder::new(format!("with s as materialized (select t.id, {title} as title, {} as board, t.updated_at", if items { "t.board_id" } else { "null::uuid" })); src.push_from(&mut b, tx, "", q.include_subitems); b.push(" and "); sqlfilter::push(&mut b, &filter, &|n| src.compared(tx, n))?; query::push_path(&mut b, &src, tx, &q.path, week_start)?;
     b.push(format!(") select (select count(*) from s), (select max(updated_at) from s), coalesce((select jsonb_agg(jsonb_build_array(id, title, board)) from (select * from s order by updated_at desc, id limit {SHOWN}) x), '[]')"));
@@ -40,10 +40,10 @@ async fn behind(tx: &mut Tx, q: &Query) -> Result<Behind> {
 async fn open(tx: &mut Tx) -> Result<Option<Catalogue>> { if tx.who.can(Module::Ontology, Access::Read) { Ok(Some(Catalogue::load(tx).await?)) } else { Ok(None) } }
 
 pub async fn of_query(tx: &mut Tx, q: &Query, result: &Value, a: About<'_>) -> Result<Value> {
-    let c = open(tx).await?; let (rows, fresh, sample) = behind(tx, q).await?; let (now, tz, currency): (DateTime<Utc>, String, String) = sqlx::query_as("select now(), timezone, base_currency from orgs where id = cur_org()").fetch_one(&mut *tx.c).await?;
+    let q = &q.settled(tx).await?; let c = open(tx).await?; let (rows, fresh, sample) = behind(tx, q).await?; let (now, tz, currency): (DateTime<Utc>, String, String) = sqlx::query_as("select now(), timezone, base_currency from orgs where id = cur_org()").fetch_one(&mut *tx.c).await?;
     let blank = Table { name: if q.source.starts_with("board:") { "Items".into() } else { table_name(&q.source) }, at: q.source.clone(), ..Default::default() }; let t = c.as_ref().and_then(|c| c.tables.iter().find(|t| t.source.as_deref() == Some(&q.source))).unwrap_or(&blank);
     let metric = a.metric.and_then(|k| c.as_ref()?.metric(k)); let format = metric.map_or_else(|| result["columns"].as_array().and_then(|c| c.last()).and_then(|c| c["format"].as_str()).unwrap_or("number").to_string(), |m| m.format.clone());
-    let agg = match q.measure.agg { Agg::Count => "count", Agg::Sum => "sum", Agg::Avg => "avg", Agg::Min => "min", Agg::Max => "max", Agg::Median => "median", Agg::CountDistinct => "count_distinct" };
+    let agg = q.measure.agg.key();
     let org = c.as_ref().map(|c| c.org.clone()).unwrap_or_else(|| catalogue::Basics { name: String::new(), currency: currency.clone(), timezone: tz.clone(), week_starts: "", working_days: vec![], hours_per_day: 0.0, today: String::new(), first_day: 1 });
     let mut v = json!({"id": hash("ev_", &format!("{}{}{}{}", tx.who.org, a.again.0, a.again.1, a.again.2)), "fingerprint": hash("", &result["rows"].to_string()), "kind": a.kind, "title": a.title,
         "definition": line(&catalogue::define(t, &json!({"agg": agg, "field": q.measure.field}), &q.filter, &format, &org)), "filters": line(&catalogue::say(t, &q.filter)), "filter": q.filter, "source": q.source, "source_name": t.name,
@@ -51,12 +51,12 @@ pub async fn of_query(tx: &mut Tx, q: &Query, result: &Value, a: About<'_>) -> R
         "records": {"total": rows, "shown": sample.into_iter().map(|(id, title, board)| json!({"id": id, "title": title, "url": platform::path_of(registry::get(&q.source).map_or("item", |r| r.singular), id, board)})).collect::<Vec<_>>(), "all": records_at(&q.source, &q.filter)},
         "recheck": {"method": a.again.0, "path": a.again.1, "body": a.again.2}});
     if let Some(m) = metric { v["about"] = json!(m.about); v["certified"] = m.certified.clone().unwrap_or_default(); v["metric"] = m.key.clone().into(); v["url"] = format!("/context?tab=metrics&metric={}", m.key).into(); } else if c.is_some() && !t.kind.is_empty() { v["url"] = format!("/context?ref={}", t.at).into(); }
-    let grouped: Vec<(String, Option<String>)> = q.group_by.iter().map(|g| match g { Group::Full { field, bucket } => (field.clone(), bucket.clone()), Group::Name(n) => match n.split_once(':') { Some((f, b)) if !b.is_empty() => (f.into(), Some(b.into())), _ => (n.clone(), None) } }).collect();
+    let grouped: Vec<(String, Option<String>)> = q.group_by.iter().map(|g| { let (f, b) = g.parts(); (f.to_string(), b.map(String::from)) }).collect();
     let mut looked: Vec<String> = q.measure.field.iter().cloned().chain(uses::filter_fields(&q.filter)).chain(grouped.iter().map(|g| g.0.clone())).map(|f| format!("{}.{}", t.at, catalogue::plain(&f))).collect(); looked.push(t.at.clone()); if let Some(k) = a.metric { looked.push(format!("metric:{k}")); } looked.push("org".into());
     v["rules"] = c.iter().flat_map(|c| &c.notes).filter(|n| matches!(n.kind.as_str(), "rule" | "caution") && looked.contains(&n.about)).take(20).map(|n| { let mut r = json!({"kind": n.kind, "text": line(&n.body), "about": n.about_name}); if n.unconfirmed() { r["unconfirmed"] = true.into(); } r }).collect();
     if grouped.is_empty() { return Ok(v); }
     // Every line of a grouped answer gets its own filter and count, so each can be cited by itself.
-    let counts = query::run(tx, &Query { measure: Measure { agg: Agg::Count, field: None }, limit: Some(5000), sort: None, ..q.clone() }).await?;
+    let counts = query::run(tx, &Query { measure: Measure::default(), measures: vec![], having: Value::Null, subtotals: false, limit: Some(5000), sort: None, ..q.clone() }).await?;
     let same = |a: &Value, b: &Value| grouped.iter().all(|(k, _)| a[k] == b[k]); let mut out = vec![];
     for r in result["rows"].as_array().into_iter().flatten().take(GROUPS) {
         let parts = grouped.iter().map(|(k, b)| { let x = &r[k]; let dated = x.as_str().filter(|_| b.is_some() || t.fields.iter().any(|f| f.key == catalogue::plain(k) && matches!(f.raw.as_str(), "date" | "datetime" | "timeline" | "week")) || k.ends_with("_at")).and_then(|v| period(v, b.as_deref().unwrap_or("day")));
@@ -70,7 +70,7 @@ pub async fn of_query(tx: &mut Tx, q: &Query, result: &Value, a: About<'_>) -> R
 /// A built-in report is worked out from several tables at once. It names them, how fresh each is, and the choices made.
 pub async fn of_report(tx: &mut Tx, name: &str, title: &str, result: &Value, a: About<'_>) -> Result<Value> {
     let (now, tz, currency): (DateTime<Utc>, String, String) = sqlx::query_as("select now(), timezone, base_currency from orgs where id = cur_org()").fetch_one(&mut *tx.c).await?; let c = open(tx).await?; let mut from = vec![];
-    for t in uses::report_tables(name) { if !crate::insight::ontology::readable(tx, t) { continue; } let q = Query { source: t.to_string(), measure: Measure { agg: Agg::Count, field: None }, group_by: vec![], filter: json!({}), limit: None, sort: None, include_subitems: false, path: vec![] }; let (rows, fresh, _) = behind(tx, &q).await?; from.push(json!({"source": t, "name": table_name(t), "rows": rows, "fresh_at": fresh, "all": records_at(t, &json!({}))})); }
+    for t in uses::report_tables(name) { if !crate::insight::ontology::readable(tx, t) { continue; } let q = Query { source: t.to_string(), filter: json!({}), ..Default::default() }; let (rows, fresh, _) = behind(tx, &q).await?; from.push(json!({"source": t, "name": table_name(t), "rows": rows, "fresh_at": fresh, "all": records_at(t, &json!({}))})); }
     let span = match (result["from"].as_str(), result["to"].as_str()) { (Some(a), Some(z)) => format!(", {a} to {z}"), _ => String::new() }; let cols: Vec<&str> = result["columns"].as_array().into_iter().flatten().filter_map(|c| c["label"].as_str()).collect();
     let tables: Vec<String> = uses::report_tables(name).iter().map(|s| s.to_string()).collect();
     Ok(json!({"id": hash("ev_", &format!("{}{}{}{}", tx.who.org, a.again.0, a.again.1, a.again.2)), "fingerprint": hash("", &result["rows"].to_string()), "kind": a.kind, "title": a.title, "report": name, "definition": format!("{title}{span}. {} Columns: {}.", result["how"].as_str().unwrap_or_default(), cols.join(", ")), "sources": from, "rows": result["rows"].as_array().map_or(0, Vec::len), "as_of": now, "fresh_at": from.iter().filter_map(|f| f["fresh_at"].as_str()).max(), "timezone": tz, "currency": currency,

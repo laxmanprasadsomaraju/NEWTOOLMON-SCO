@@ -1,0 +1,101 @@
+# Pictures
+
+Taken from the running app with a made-up company. `tools/pictures.cjs` takes them again.
+
+## Start the day
+
+**Home: today's tasks, your week, what waits for you**
+
+![Home: today's tasks, your week, what waits for you](pictures/home.webp)
+
+**My week: what was planned beside what you logged**
+
+![My week: what was planned beside what you logged](pictures/my-week.webp)
+
+**Calendar: meetings, tasks and logged hours together**
+
+![Calendar: meetings, tasks and logged hours together](pictures/calendar.webp)
+
+**Time: the week's hours, ready to submit**
+
+![Time: the week's hours, ready to submit](pictures/time.webp)
+
+## Run the work
+
+**A board: groups, statuses, owners, timelines and dependencies**
+
+![A board: groups, statuses, owners, timelines and dependencies](pictures/board.webp)
+
+**The same board in the dark**
+
+![The same board in the dark](pictures/board-dark.webp)
+
+**A project: hours, budget, revenue and margin**
+
+![A project: hours, budget, revenue and margin](pictures/project.webp)
+
+**Planner: who works on what, and who has time**
+
+![Planner: who works on what, and who has time](pictures/planner.webp)
+
+## Win and bill
+
+**Deals by stage, with their weighted value**
+
+![Deals by stage, with their weighted value](pictures/deals.webp)
+
+**A client: money, projects, files and logins in one place**
+
+![A client: money, projects, files and logins in one place](pictures/company.webp)
+
+**A quote with sections, prices and cost**
+
+![A quote with sections, prices and cost](pictures/quote.webp)
+
+**An invoice made from tracked hours**
+
+![An invoice made from tracked hours](pictures/invoice.webp)
+
+**Agreement templates, ready to send for signing**
+
+![Agreement templates, ready to send for signing](pictures/agreements.webp)
+
+**What a client sees after signing in**
+
+![What a client sees after signing in](pictures/portal.webp)
+
+## See how it goes
+
+**A dashboard: click any figure to see the records behind it**
+
+![A dashboard: click any figure to see the records behind it](pictures/dashboard.webp)
+
+**The same dashboard in the dark**
+
+![The same dashboard in the dark](pictures/dashboard-dark.webp)
+
+**Ready-made reports**
+
+![Ready-made reports](pictures/reports.webp)
+
+**Connections: how clients, projects, people and papers belong together**
+
+![Connections: how clients, projects, people and papers belong together](pictures/graph.webp)
+
+## Shape and protect it
+
+**Ontology: record types, your own tables and how they link**
+
+![Ontology: record types, your own tables and how they link](pictures/ontology.webp)
+
+**Agents with their own access, which you can switch off**
+
+![Agents with their own access, which you can switch off](pictures/agents.webp)
+
+**Two-factor sign-in, passkeys and open sessions**
+
+![Two-factor sign-in, passkeys and open sessions](pictures/security.webp)
+
+## On a phone
+
+<p><img src="pictures/phone-home.webp" width="31%" alt="Home on a phone"> <img src="pictures/phone-board.webp" width="31%" alt="A board on a phone"> <img src="pictures/phone-dashboard.webp" width="31%" alt="A dashboard on a phone, in the dark"></p>

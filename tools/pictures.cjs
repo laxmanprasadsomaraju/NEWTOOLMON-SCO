@@ -1,0 +1,43 @@
+// Pictures of the app for the README and docs/GALLERY.md, from demo data only:
+//   node tools/demo.mjs http://localhost:3000 > demo.json && node tools/pictures.cjs demo.json docs/pictures
+// Then 'python3 tools/pictures.py <folder> docs/pictures' makes them small. SEEDED=1 uses a company that was filled before; ONLY=home,board takes just those.
+const { chromium } = require('playwright'), fs = require('node:fs')
+const d = JSON.parse(fs.readFileSync(process.argv[2], 'utf8')), out = process.argv[3] ?? 'docs/pictures', only = process.env.ONLY?.split(','), { ids } = d
+fs.mkdirSync(out, { recursive: true })
+const get = (p, u) => p.evaluate(async (u) => (await fetch(`/api/v1${u}`)).json(), u)
+const post = (p, u, b) => p.evaluate(async ([u, b]) => { const r = await fetch(`/api/v1${u}`, { method: 'POST', headers: { 'x-keystead': '1', 'content-type': 'application/json' }, body: JSON.stringify(b) }); return r.json() }, [u, b])
+const te = 'time_entries', sum = 'sum:minutes', q = (source, measure, group_by, more = {}) => ({ query: { source, measure, group_by }, ...more })
+// The demo company has a few days of work; a fuller two months make the charts and calendars worth looking at.
+const seed = async (p) => {
+  const rows = async (r) => (await get(p, `/r/${r}?limit=100`)).data, day = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10), projects = await rows('projects'), companies = await rows('companies'), who = (await get(p, '/org/members')), people = (who.data ?? who).filter((m) => ['owner', 'admin', 'manager', 'member'].includes(m.role)), stages = (await rows('deal_stages')).sort((a, b) => a.position - b.position)
+  const must = (r) => { if (r.error) throw new Error(JSON.stringify(r.error)); return r }
+  const app = must(await post(p, '/r/projects', { name: 'Fleet app', company_id: companies.find((c) => c.name === 'Atlas Mobility').id, budget_amount: 42000, budget_hours: 320, currency: 'EUR' })), all = [...projects, app], entries = []
+  for (let n = -56; n < 0; n++) { const w = new Date(Date.now() + n * 864e5).getUTCDay(); if (w && w < 6) people.forEach((m, i) => entries.push({ user_id: m.user_id ?? m.id, project_id: all[(i + (n % 3 ? 0 : 1)) % all.length].id, date: day(n), minutes: 180 + ((i * 7 + n * -11) % 8) * 30, note: ['Design', 'Build', 'Client review', 'Planning'][(i - n) % 4], billable: true })) }
+  for (let i = 0; i < entries.length; i += 20) await Promise.all(entries.slice(i, i + 20).map(async (e) => must(await post(p, '/r/time_entries', e))))
+  const monday = -((new Date().getUTCDay() + 6) % 7)
+  for (const [d, h, len, subject] of [[0, 8, 1, 'Weekly planning'], [0, 13, 2, 'Fleet app: first screens'], [1, 9, 1, 'Harbour website weekly'], [1, 9, 2, 'Interview, designer'], [2, 10, 1.5, 'Menu redesign review'], [2, 13, 1, 'Call with Fennel & Rye'], [3, 8, 2, 'Workshop'], [3, 12, 1, 'Budget check'], [4, 9, 1, 'Demo for Harbour Coffee'], [4, 13, 1, 'Week in review']]) must(await post(p, '/r/activities', { kind: 'meeting', subject, starts_at: new Date(Date.parse(`${day(monday + d)}T00:00:00Z`) + h * 36e5).toISOString(), ends_at: new Date(Date.parse(`${day(monday + d)}T00:00:00Z`) + (h + len) * 36e5).toISOString() }))
+  const pipeline = stages[0].pipeline_id
+  for (const [name, c, value, at] of [['Seasonal campaign', 0, 7200, 0], ['Loyalty card', 0, 12500, 1], ['Packaging', 1, 15800, 2], ['Fleet dashboards', 2, 28000, 3], ['Driver onboarding', 2, 9400, 0]]) must(await post(p, '/r/deals', { name, company_id: companies.filter((x) => x.kind !== 'supplier')[c % 3].id, value, stage_id: stages[at].id, pipeline_id: pipeline, currency: 'EUR', expected_close: day(20 + at * 9) }))
+  for (const [name, template] of [['Reporting helper', 'look-only'], ['Planning helper', 'look-only']]) { const r = await post(p, '/agents', { name, template }); if (r.error) console.log('note: no agent', JSON.stringify(r.error).slice(0, 200)) }
+}
+let made; const dashboard = async (p) => `/dashboards/${made ??= (await post(p, '/dashboards/build', { name: 'Studio overview', visibility: 'main', widgets: [
+  { type: 'number', title: 'Hours this quarter', settings: q(te, sum, [], { trend: true }), w: 3, h: 2 }, { type: 'number', title: 'Pipeline', settings: q('deals', 'sum:value', []), w: 3, h: 2 }, { type: 'gauge', title: 'Pipeline against target', settings: q('deals', 'sum:value', [], { target: 100000 }), w: 3, h: 2 }, { type: 'number', title: 'Open tasks', settings: q('tasks', 'count', []), w: 3, h: 2 },
+  { type: 'stacked_bar', title: 'Hours by project', settings: q(te, sum, ['date:week', 'project_id']), w: 8, h: 4 }, { type: 'donut', title: 'Tasks by status', settings: q('tasks', 'count', ['status']), w: 4, h: 4 },
+  { type: 'hbar', title: 'Deals by client', settings: q('deals', 'sum:value', ['company_id']), w: 6, h: 4 }, { type: 'sankey', title: 'Who works on what', settings: q(te, sum, ['user_id', 'project_id']), w: 6, h: 4 }] })).id}`
+// name, who, where, how the screen looks, and what to do before the picture
+const LIST = [
+  ['home', 'owner', '/home'], ['board', 'owner', `/boards/${ids.board}`], ['board-dark', 'owner', `/boards/${ids.board}`, { dark: true }], ['dashboard', 'owner', dashboard], ['dashboard-dark', 'owner', dashboard, { dark: true }],
+  ['project', 'owner', `/projects/${ids.project}`], ['planner', 'owner', '/planner'], ['calendar', 'owner', '/calendar'], ['my-week', 'member', '/my-week'], ['time', 'member', '/time'], ['deals', 'owner', '/deals'], ['company', 'owner', `/companies/${ids.company}`],
+  ['quote', 'owner', `/documents/${ids.quote}`], ['invoice', 'owner', `/documents/${ids.invoice}`], ['agreements', 'owner', '/agreements/templates'], ['reports', 'owner', '/reports'], ['graph', 'owner', '/graph'], ['ontology', 'owner', '/ontology'], ['agents', 'owner', '/settings/agents'], ['security', 'owner', '/settings/security'], ['portal', 'client', '/portal'],
+  ['phone-home', 'owner', '/home', { phone: true }], ['phone-board', 'owner', `/boards/${ids.board}`, { phone: true }], ['phone-dashboard', 'owner', dashboard, { phone: true, dark: true }],
+]
+void (async () => {
+  const b = await chromium.launch(), open = {}
+  const page = async (who, o) => { const k = `${who}${o.phone ? ' phone' : ''}${o.dark ? ' dark' : ''}`; if (open[k]) return open[k]
+    const c = await b.newContext({ viewport: o.phone ? { width: 390, height: 844 } : { width: 1440, height: 900 }, deviceScaleFactor: 2, colorScheme: o.dark ? 'dark' : 'light', reducedMotion: 'reduce' }); c.setDefaultTimeout(20000); const p = await c.newPage()
+    await p.goto(`${d.url}/login`); await p.locator('[data-action="auth.parts.submit"]:enabled').waitFor(); await p.getByLabel(/email/i).fill(d[who]); await p.getByLabel(/password/i).first().fill(d.password); await p.keyboard.press('Enter'); await p.waitForURL(/home|portal/); return (open[k] = p) }
+  let bad = 0; if (!process.env.SEEDED) await seed(await page('owner', {})); const quiet = new Set()
+  for (const [name, who, at, o = {}] of LIST) { if (only && !only.includes(name)) continue
+    try { const p = await page(who, o); await p.goto(d.url + (typeof at === 'string' ? at : await at(p))); await p.waitForLoadState('networkidle').catch(() => {}); await p.locator('main .animate-pulse').first().waitFor({ state: 'detached' }).catch(() => {}); await p.waitForTimeout(1200); if (!quiet.has(who)) { quiet.add(who); await p.locator('[data-action="shell.tip.no-more-tips"]').click({ timeout: 3000 }).catch(() => {}); await p.waitForTimeout(800) } await p.mouse.move(1, 1); await p.screenshot({ path: `${out}/${name}.png` }); console.log('ok  ', name) } catch (e) { bad++; console.log('FAIL', name, e.message.split('\n')[0]) } }
+  await b.close(); process.exit(bad ? 1 : 0)
+})()

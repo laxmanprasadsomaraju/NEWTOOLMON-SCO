@@ -2,6 +2,18 @@
 
 One open-source system for running work and the business around it. Tasks, clients, projects, time, money and agreements live on one connected data model, so a won deal becomes a quote, a quote becomes a project, and tracked hours become an invoice without retyping anything.
 
+## How it looks
+
+![A dashboard in Keystead](docs/pictures/dashboard.webp)
+
+<table>
+<tr><td width="50%"><img src="docs/pictures/board.webp" alt="Boards"><br><sub>Boards</sub></td><td width="50%"><img src="docs/pictures/board-dark.webp" alt="Light or dark"><br><sub>Light or dark</sub></td></tr>
+<tr><td width="50%"><img src="docs/pictures/calendar.webp" alt="Calendar"><br><sub>Calendar</sub></td><td width="50%"><img src="docs/pictures/deals.webp" alt="Deals"><br><sub>Deals</sub></td></tr>
+<tr><td width="50%"><img src="docs/pictures/invoice.webp" alt="Invoices from tracked hours"><br><sub>Invoices from tracked hours</sub></td><td width="50%"><img src="docs/pictures/graph.webp" alt="How everything connects"><br><sub>How everything connects</sub></td></tr>
+</table>
+
+[All pictures](docs/GALLERY.md), with the client portal, planner, reports and phone.
+
 ## What's in it
 
 | | |

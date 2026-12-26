@@ -58,7 +58,7 @@ impl<'a> Reader<'a> {
     pub fn over(&mut self, f: &Formula, column: &str) -> R<E> { self.total = true; self.column = column.into(); let r = self.node(f.node()); self.total = false; r }
 
     /// Bound with the others as one array, so nothing typed is ever part of the SQL.
-    fn lit(&mut self, v: &str) -> String { let i = self.lits.iter().position(|l| l == v).unwrap_or_else(|| { self.lits.push(v.into()); self.lits.len() - 1 }) + 1; if self.total { format!("(select v[{i}] from fq)") } else { format!("fx.v[{i}]") } }
+    fn lit(&mut self, v: &str) -> String { let i = self.lits.iter().position(|l| l == v).unwrap_or_else(|| { self.lits.push(v.into()); self.lits.len() - 1 }) + 1; if self.total || !self.column.is_empty() { format!("(select v[{i}] from fq)") } else { format!("fx.v[{i}]") } }
     fn node(&mut self, n: &Node) -> R<E> {
         let e = match n {
             Node::Lit(v, _) => self.value(v),
@@ -276,7 +276,7 @@ impl<'a> Reader<'a> {
     fn figure(&mut self, e: &E, p: &Node) -> R<E> {
         let Some(v) = literal(p) else { return no(p.at(), "Write the pattern in quotes, such as \"#,##0.00\"") }; let pat = v.text(); let is = |c: char| matches!(c, '0' | '#' | ',' | '.'); let (Some(a), Some(b)) = (pat.find(is), pat.rfind(is)) else { return Ok(E::new(e.text(), T::Text).like(&[e])) };
         let core = &pat[a..=b]; let places = core.split_once('.').map_or(0, |x| x.1.len().min(20)); let (before, after) = (self.lit(&pat[..a]), self.lit(&pat[b + 1..]));
-        Ok(E::new(format!("f_format({}, {places}, {}, {}, {before}, {after})", e.or("0"), core.contains(','), pat[b + 1..].trim_start().starts_with('%')), T::Text).like(&[e]))
+        Ok(E::new(format!("f_format({}, {places}, {}, {}, {before}, {after})", if e.blank { e.sql.clone() } else { e.or("0") }, core.contains(','), pat[b + 1..].trim_start().starts_with('%')), T::Text).like(&[e]))
     }
 
     // ───────────── the answer ─────────────

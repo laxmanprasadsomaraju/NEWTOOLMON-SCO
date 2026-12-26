@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { FieldDef } from './fields'
-import { bucketLabel, choose, chosenFor, defaultDate, embedUrl, fillTime, isSet, missing, rangeOf, toChart, total, USUAL } from './widgets'
+import { bucketLabel, choose, chosenFor, defaultDate, embedUrl, fillTime, free, held, isSet, missing, rangeOf, sandbox, toChart, total, USUAL } from './widgets'
 const f = (key: string, kind: FieldDef['kind']): FieldDef => ({ key, label: key, kind }), now = new Date(2026, 4, 14); const lab = (_: string, v: unknown) => String(v ?? 'None')
 const cols = [{ key: 'a', label: 'A' }, { key: 'value', label: 'Total' }]
 describe('periods', () => {
@@ -27,3 +27,9 @@ describe('time', () => {
   it('shows stretches without anything', () => { expect(fillTime([{ _raw: '2026-01', v: 1 }, { _raw: '2026-04', v: 2 }], 'month', { v: 0 }).map((r) => [r._raw, (r as { v: number }).v])).toEqual([['2026-01', 1], ['2026-02', 0], ['2026-03', 0], ['2026-04', 2]]); expect(fillTime([{ _raw: '2025-Q4' }, { _raw: '2026-Q2' }], 'quarter', {}).map((r) => r._raw)).toEqual(['2025-Q4', '2026-Q1', '2026-Q2']); expect(fillTime([{ _raw: '2026-03-23' }, { _raw: '2026-04-06' }], 'week', {})).toHaveLength(3) })
 })
 it('says what a widget still needs', () => { expect(missing('stacked_bar', { query: { source: 'deals', measure: { agg: 'count' }, group_by: [{ field: 'x' }] } })).toBe('Choose a second grouping'); expect(missing('number', { query: { source: 'deals', measure: { agg: 'sum' } } })).toBe('Choose the field to measure'); expect(missing('bar', { metric: 'm' })).toBe('Choose what to group by'); expect(missing('text', {})).toBeNull(); expect(embedUrl('javascript:alert(1)')).toBeNull(); expect(embedUrl('http://x.y')).toBeNull() })
+describe('locked filters', () => {
+  const client = { key: 'client', kind: 'record' as const, of: 'companies', label: 'Client', locked: true }, own = { period: 'this_month', more: { client: ['a'] } }, controls = [{ ...USUAL[0]!, locked: true }, client, USUAL[1]!]
+  it('keep their value whatever an address says', () => { expect(held({ period: 'custom', from: '2020-01-01', to: '2030-01-01', users: ['x'], more: { client: ['b'] } }, controls, own)).toEqual({ period: 'this_month', users: ['x'], more: { client: ['a'] } }) })
+  it('don’t count as chosen', () => { expect(isSet(free(own, controls))).toBe(false); expect(isSet(free({ ...own, users: ['x'] }, controls))).toBe(true) })
+})
+it('keeps pages inside their frame', () => { expect(sandbox('https://maps.example/a', 'app.example')).toContain('allow-same-origin'); expect(sandbox('https://app.example/x', 'app.example')).not.toContain('allow-same-origin'); expect(sandbox('https://maps.example/a', 'app.example')).not.toContain('navigation') })

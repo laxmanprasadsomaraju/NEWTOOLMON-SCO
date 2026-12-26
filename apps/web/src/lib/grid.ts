@@ -22,4 +22,11 @@ export function findSpace(boxes: Box[], w: number, h: number): { x: number; y: n
   for (let y = 0; y <= bottom; y++) for (let x = 0; x + w <= COLS; x++) if (!boxes.some((b) => b.x < x + w && x < b.x + b.w && b.y < y + h && y < b.y + b.h)) return { x, y }
   return { x: 0, y: bottom }
 }
+/** Where something carried over the grid would go: the cell under the pointer, with the thing held at its top left. */
+export const cellAt = (at: { x: number; y: number }, grid: { left: number; top: number; width: number }, gap: number, row: number, w: number) => ({ x: Math.max(0, Math.min(COLS - w, Math.floor((at.x - grid.left) / ((grid.width + gap) / COLS)))), y: Math.max(0, Math.floor((at.y - grid.top) / (row + gap))) })
+/** Puts a new tile among the others. Without a place it takes the first gap and nothing else moves. */
+export function put(boxes: Box[], w: number, h: number, at?: { x: number; y: number } | null): { box: { x: number; y: number; w: number; h: number }; rest: Box[] } {
+  const on = compact(boxes); if (!at) return { box: { ...findSpace(on, w, h), w, h }, rest: on }
+  const all = moveBox([...on, { id: 'new', ...at, w, h }], 'new', at.x, at.y), { id: _, ...box } = all.find((b) => b.id === 'new')!; return { box, rest: all.filter((b) => b.id !== 'new') }
+}
 export const changed = (before: Box[], after: Box[]) => after.filter((a) => { const b = before.find((x) => x.id === a.id); return !b || b.x !== a.x || b.y !== a.y || b.w !== a.w || b.h !== a.h })

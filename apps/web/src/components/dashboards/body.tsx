@@ -3,9 +3,10 @@ import { useState } from 'react'
 import type { Row } from '@/lib/api'
 import type { FieldDef } from '@/lib/fields'
 import { rowsOf } from '@/lib/rows'
-import { defaultDate, embedUrl, type Result, type Widget } from '@/lib/widgets'
+import { defaultDate, embedUrl, sandbox, type Result, type Widget } from '@/lib/widgets'
 import { RichText } from '@/components/editor'
 import { MeasureView, type Drill } from './measure-views'
+import { PictureView } from './picture'
 import { ActivityView, CalendarView, CountdownView, GanttView, GoalView, RecordsView, ReportView, WorkloadView, type Open, type ReportData, type ReportDrill } from './work-views'
 
 export type BodyProps = { widget: Pick<Widget, 'type' | 'title' | 'settings'>; data: unknown; prev?: unknown; trend?: { bucket: string; points: { at: string; value: number }[] }; fields?: FieldDef[]; titleKey?: string; onDrill?: Drill; open?: Open; /** A cell, bar or total of a built-in report. */ onReport?: ReportDrill; live?: (k: Row) => number | null | undefined; month?: Date; onMonth?: (d: Date) => void; weekStart?: number; links?: boolean; slots?: unknown[]; table?: boolean; plain?: boolean }
@@ -14,7 +15,8 @@ export function WidgetBody({ widget: { type, title, settings: s }, data, prev, t
   const [own, setOwn] = useState(() => new Date())
   switch (type) {
     case 'text': return <div className="prose-ks h-full overflow-auto text-sm">{s.content ? <RichText value={s.content} /> : null}</div>
-    case 'embed': { const u = embedUrl(s.url); return u ? <iframe title={title || 'Embedded page'} src={u} sandbox="allow-scripts allow-same-origin allow-forms allow-popups" referrerPolicy="no-referrer" loading="lazy" className="size-full rounded border-0 bg-white" /> : null }
+    case 'image': return <PictureView s={s} title={title} />
+    case 'embed': { const u = embedUrl(s.url); return u ? <iframe title={title || 'Web page'} src={u} sandbox={sandbox(u)} referrerPolicy="no-referrer" loading="lazy" className="size-full rounded border-0 bg-white" /> : null }
     case 'countdown': return s.date ? <CountdownView to={s.date} label={s.label} /> : null
     case 'list': { const d = data as { data?: Row[]; total?: number }; return <RecordsView rows={rowsOf(d)} total={d?.total ?? 0} fields={fields} columns={s.columns} titleKey={titleKey} open={open} look={s.look} /> }
     case 'calendar': return <CalendarView rows={rowsOf(data as Row[])} dateField={s.date_field ?? defaultDate(fields) ?? 'date'} titleKey={titleKey} month={month ?? own} onMonth={onMonth ?? setOwn} weekStart={weekStart} open={open} />

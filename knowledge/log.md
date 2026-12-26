@@ -320,3 +320,12 @@ A quote's grid lives on the document; saving turns it into lines with a key of t
 Approval rules, agreed maximums, billing plans and clients' orders are checked against everything the organisation has, also where the sender is limited to some clients or is an agent with a smaller scope. `document_rules` (0035) and `aside`/`back` in `business/util.rs` set those limits aside for the check alone. What the answer says names a project or an order only if the caller may see it. Before, a row out of sight was a check left out. Row policies can therefore stay strict: approval rules of other clients are not listed, reported or found.
 
 The organisation's full export leaves out conversations with the assistant and the connections to model providers.
+
+## [2026-12-26] dashboards | A linked report is looked up for whoever reads
+A widget that shows a saved report keeps only the report's id. Its kind, question and name are read each time under the reader's own rights, so a shared dashboard can't pass on a private report, and a deleted and a closed one sound the same. The report's own period and people stay behind: on a dashboard its filters decide. Public links read under whoever made the link.
+
+## [2026-12-26] dashboards | A lock is about the dashboard, not about rights
+The engine puts the stored value of a locked filter in place of whatever is sent, for editors too, so a figure, its file, its mail and its records always agree. Readers can still ask the same question elsewhere if their rights allow it. Whoever must not see something needs less access, not a lock.
+
+## [2026-12-26] dashboards | Folders never open anything
+Access to a folder comes from its topmost folder and decides who finds and arranges it. What lies in it keeps its own access and is neither listed nor counted for those who may not open it. Deleting a folder never deletes content.

@@ -1,15 +1,16 @@
 'use client'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { Bookmark, Check, Trash2, X } from 'lucide-react'
+import { Bookmark, Check, CircleHelp, Lock, Trash2, X } from 'lucide-react'
 import { useDeferredValue, useState } from 'react'
 import { toast } from 'sonner'
-import { api, qs, type Page } from '@/lib/api'
+import { api, qs, type Page, type Row } from '@/lib/api'
 import { useAction, useMembers, useResource, useSchema } from '@/lib/data'
 import { useFields } from '@/lib/fields'
+import { date } from '@/lib/format'
 import { useRows } from '@/lib/rows'
-import { choose, chosenFor, isSet, PERIODS, USUAL, type Control, type DashFilters } from '@/lib/widgets'
+import { choose, chosenFor, free, held, isSet, PERIODS, rangeOf, USUAL, type Control, type DashFilters } from '@/lib/widgets'
 import { MultiSelect } from '@/components/filter-builder'
-import { Avatar, Button, Checkbox, Dialog, FormField, IconButton, Input, OptionList, Popover, Select } from '@/components/ui'
+import { Avatar, Button, Checkbox, Dialog, FormField, IconButton, Input, OptionList, Popover, Select, Tip } from '@/components/ui'
 
 /** Several records of one kind, found by typing. */
 export function RefMulti({ of, value, onChange, label, 'data-action': act, 'data-item': item }: { of: string; value: string[]; onChange: (v: string[]) => void; label: string; 'data-action'?: string; 'data-item'?: string }) {
@@ -30,13 +31,26 @@ function Values({ c, value, onChange }: { c: Control; value: string[]; onChange:
   const q = useQuery({ queryKey: ['query', 'values', c.source, c.field], staleTime: 300_000, enabled: !!c.source && !!c.field, queryFn: () => api.post<{ rows: Record<string, unknown>[] }>('/query', { source: c.source, measure: { agg: 'count' }, group_by: [{ field: c.field }], limit: 200 }) }), options = (q.data?.rows ?? []).flatMap((r) => { const v = r[c.field!]; return v === null || v === undefined || v === '' ? [] : [{ value: String(v), label: String(r[`${c.field}_label`] ?? v) }] })
   return <MultiSelect data-action="dashboards.filters.value" label={c.label} placeholder={`Any ${c.label.toLowerCase()}`} className="h-7.5! w-36" value={value} onChange={onChange} options={[...options, ...value.filter((v) => !options.some((o) => o.value === v)).map((v) => ({ value: v, label: v }))]} />
 }
+/** What one filter is set to, and the means to change it. */
+export function FilterValue({ c, value: f, onChange }: { c: Control; value: DashFilters; onChange: (f: DashFilters) => void }) {
+  const set = (p: Partial<DashFilters>) => onChange({ ...f, ...p })
+  if (c.kind !== 'period') return <Choice c={c} value={chosenFor(f, c)} onChange={(v) => onChange(choose(f, c, v))} />
+  return <><Select data-action="dashboards.filters.period" aria-label={c.label} className="h-7.5 w-36" clearable placeholder="Any time" value={f.period} options={PERIODS.map(([value, label]) => ({ value, label }))} onChange={(p) => set({ period: p ?? undefined, ...(p === 'custom' ? {} : { from: undefined, to: undefined }) })} />
+    {f.period === 'custom' && <><Input data-action="dashboards.filters.from" type="date" aria-label="From" className="h-7.5 w-36" value={f.from ?? ''} max={f.to} onChange={(e) => set({ from: e.target.value || undefined })} /><Input data-action="dashboards.filters.to" type="date" aria-label="To" className="h-7.5 w-36" value={f.to ?? ''} min={f.from} onChange={(e) => set({ to: e.target.value || undefined })} /></>}</>
+}
+/** A filter readers can't change: its name and what it is set to. */
+function Held({ c, f }: { c: Control; f: DashFilters }) {
+  const ids = chosenFor(f, c), members = useMembers().data ?? [], options = useFields(c.source).find((x) => x.key === c.field)?.options, res = useResource(c.of ?? ''), special = c.of === 'boards', rec = c.kind === 'record' && ids.length > 0
+  const named = useQuery({ queryKey: [c.of, 'names', ids], enabled: rec, queryFn: () => (special ? Promise.all(ids.map((i) => api.get<Row>(`/boards/${i}`).catch(() => ({ id: i }) as Row))) : api.get<Page>(`/r/${c.of}${qs({ limit: 50, filter: { field: 'id', op: 'in', value: ids } })}`).then((r) => r.data)) }).data, r = c.kind === 'period' ? rangeOf(f) : null
+  const say = c.kind === 'period' ? (f.period === 'custom' ? (r ? `${date(r.from)} to ${date(r.to)}` : 'Any time') : PERIODS.find(([k]) => k === f.period)?.[1] ?? 'Any time') : !ids.length ? 'All' : ids.map((v) => (c.kind === 'person' ? (v === 'me' ? 'Me' : members.find((m) => m.user_id === v)?.name) : rec ? named?.find((x) => x.id === v)?.[res?.title ?? 'name'] as string | undefined : options?.find((o) => o.value === v)?.label ?? v) ?? 'Not open to you').join(', ')
+  return <Tip label={c.about || 'Set for everyone who opens this dashboard'}><span tabIndex={0} role="note" data-region="dashboards.locked-filter" data-item={c.key} aria-label={`${c.label}: ${say}. Set for everyone.`} className="inline-flex h-7.5 max-w-72 items-center gap-1.5 rounded-md bg-sunken px-2.5 text-sm"><Lock className="size-3.5 shrink-0 text-ink-3" /><span className="text-ink-2">{c.label}</span><span className="truncate font-medium">{say}</span></span></Tip>
+}
 /** The filters of a page of figures. Everything chosen is visible, also what was clicked in a chart. */
 export function FilterBar({ value: f, onChange, controls = USUAL, end }: { value: DashFilters; onChange: (f: DashFilters) => void; controls?: Control[]; end?: React.ReactNode }) {
-  const set = (p: Partial<DashFilters>) => onChange({ ...f, ...p }), res = useSchema().data?.resources, can = (c: Control) => c.kind !== 'record' || c.of === 'boards' || !!res?.some((r) => r.key === c.of)
-  return <div className="no-print flex flex-wrap items-center gap-2">{controls.map((c) => c.kind === 'period' ? <span key={c.key} data-item={c.key} className="contents"><Select data-action="dashboards.filters.period" aria-label={c.label} className="h-7.5 w-36" clearable placeholder="Any time" value={f.period} options={PERIODS.map(([value, label]) => ({ value, label }))} onChange={(p) => set({ period: p ?? undefined, ...(p === 'custom' ? {} : { from: undefined, to: undefined }) })} />
-    {f.period === 'custom' && <><Input data-action="dashboards.filters.from" type="date" aria-label="From" className="h-7.5 w-36" value={f.from ?? ''} max={f.to} onChange={(e) => set({ from: e.target.value || undefined })} /><Input data-action="dashboards.filters.to" type="date" aria-label="To" className="h-7.5 w-36" value={f.to ?? ''} min={f.from} onChange={(e) => set({ to: e.target.value || undefined })} /></>}</span> : can(c) && <Choice key={c.key} c={c} value={chosenFor(f, c)} onChange={(v) => onChange(choose(f, c, v))} />)}
-    {f.cross?.map((c) => <button key={c.key} data-action="dashboards.filters.remove-selection" data-item={c.key} onClick={() => set({ cross: f.cross!.filter((x) => x.key !== c.key) })} className="inline-flex h-7.5 max-w-52 items-center gap-1 rounded-md bg-accent px-2.5 text-sm text-on-accent" aria-label={`Stop filtering by ${c.label}`}><span className="truncate">{c.label}</span><X className="size-3.5 shrink-0" /></button>)}
-    {isSet(f) && <Button data-action="dashboards.filters.clear" variant="ghost" icon={X} onClick={() => onChange({})}>Clear</Button>}{end}</div>
+  const res = useSchema().data?.resources, can = (c: Control) => c.kind !== 'record' || c.of === 'boards' || !!res?.some((r) => r.key === c.of)
+  return <div className="no-print flex flex-wrap items-center gap-2">{controls.map((c) => c.locked ? <Held key={c.key} c={c} f={f} /> : can(c) && <span key={c.key} data-item={c.key} className={c.about ? 'inline-flex items-center gap-0.5' : 'contents'}><FilterValue c={c} value={f} onChange={onChange} />{c.about && <Tip label={c.about}><span tabIndex={0} role="note" aria-label={`${c.label}: ${c.about}`} className="grid size-5 place-items-center rounded text-ink-3"><CircleHelp className="size-3.5" /></span></Tip>}</span>)}
+    {f.cross?.map((c) => <button key={c.key} data-action="dashboards.filters.remove-selection" data-item={c.key} onClick={() => onChange({ ...f, cross: f.cross!.filter((x) => x.key !== c.key) })} className="inline-flex h-7.5 max-w-52 items-center gap-1 rounded-md bg-accent px-2.5 text-sm text-on-accent" aria-label={`Stop filtering by ${c.label}`}><span className="truncate">{c.label}</span><X className="size-3.5 shrink-0" /></button>)}
+    {isSet(free(f, controls)) && <Button data-action="dashboards.filters.clear" variant="ghost" icon={X} onClick={() => onChange(held({}, controls, f))}>Clear</Button>}{end}</div>
 }
 
 type FilterSet = { id: string; name: string; choices: DashFilters; shared: boolean; starts: boolean; mine: boolean; by?: string }

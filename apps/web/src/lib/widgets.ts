@@ -16,12 +16,12 @@ export type Query = { source: string; measure: { agg?: Agg; field?: string }; me
 export type Column = { key: string; label: string; format?: string; kind?: string; /** There when the question named several figures. */ agg?: Agg; field?: string }
 /** `all_columns` is there when a report shows only some of them. */
 export type Result = { columns: Column[]; all_columns?: Column[]; rows: Record<string, unknown>[]; /** The records themselves, one per row. */ plain?: boolean; count?: number; subtotals?: Record<string, unknown>[]; left?: { groups: number }; spread?: { count: number; lowest: number; highest: number; average: number; q1: number; middle: number; q3: number; format?: string }; field?: string; of?: string }
-export type Settings = { query?: Query; metric?: string; metric_group?: string; report?: { name?: string; group_by?: string; view?: 'table' | 'chart' | 'number'; column?: string }; /** Which field each dashboard filter goes by; `false` leaves this widget out. */ reach?: Record<string, string | false>; second?: Second; third?: Second; trend?: boolean; lines?: Line[]; notes?: { at: string; text: string }[]; board_id?: string; goal_id?: string; source?: string; filter?: Filter; sort?: string; columns?: string[]; limit?: number; /** How the records behind it are laid out. */ records?: Records; format?: string; target?: number; max?: number; label?: string; date?: string; date_field?: string; person_field?: string; url?: string; content?: Record<string, unknown>; compare?: boolean; unit?: string; look?: Look }
+export type Settings = { /** A saved report shown here. The widget holds nothing else of it, so changes to the report follow. */ report_id?: string; /** A picture: a file of this dashboard, or an address. `src` only comes with public links. */ file_id?: string; src?: string; alt?: string; fit?: 'contain' | 'cover'; query?: Query; metric?: string; metric_group?: string; report?: { name?: string; group_by?: string; view?: 'table' | 'chart' | 'number'; column?: string }; /** Which field each dashboard filter goes by; `false` leaves this widget out. */ reach?: Record<string, string | false>; second?: Second; third?: Second; trend?: boolean; lines?: Line[]; notes?: { at: string; text: string }[]; board_id?: string; goal_id?: string; source?: string; filter?: Filter; sort?: string; columns?: string[]; limit?: number; /** How the records behind it are laid out. */ records?: Records; format?: string; target?: number; max?: number; label?: string; date?: string; date_field?: string; person_field?: string; url?: string; content?: Record<string, unknown>; compare?: boolean; unit?: string; look?: Look }
 export type Records = { columns?: string[]; sort?: string; filter?: Filter }
 export type Second = { measure: Query['measure']; filter?: Filter; label?: string }
 export type Widget = Row & { dashboard_id: string; type: WidgetType; title: string; settings: Settings; x: number; y: number; w: number; h: number }
-export type WidgetType = 'number' | 'bar' | 'line' | 'area' | 'pie' | 'donut' | 'stacked_bar' | 'battery' | 'table' | 'progress' | 'goal' | 'workload' | 'list' | 'text' | 'embed' | 'calendar' | 'gantt' | 'activity' | 'report' | 'funnel' | 'gauge' | 'countdown' | 'hbar' | 'combo' | 'multiples' | 'treemap' | 'waterfall' | 'sankey' | 'heatmap' | 'calendar_heat' | 'scatter' | 'bullet' | 'pivot' | 'grouped_bar' | 'share_bar' | 'histogram' | 'box' | 'change' | 'radar'
-export type Shape = 'measure' | 'records' | 'report' | 'goal' | 'board' | 'board?' | 'planner' | 'text' | 'url' | 'date'
+export type WidgetType = 'number' | 'bar' | 'line' | 'area' | 'pie' | 'donut' | 'stacked_bar' | 'battery' | 'table' | 'progress' | 'goal' | 'workload' | 'list' | 'text' | 'embed' | 'calendar' | 'gantt' | 'activity' | 'report' | 'funnel' | 'gauge' | 'countdown' | 'hbar' | 'combo' | 'multiples' | 'treemap' | 'waterfall' | 'sankey' | 'heatmap' | 'calendar_heat' | 'scatter' | 'bullet' | 'pivot' | 'grouped_bar' | 'share_bar' | 'histogram' | 'box' | 'change' | 'radar' | 'image'
+export type Shape = 'measure' | 'records' | 'report' | 'goal' | 'board' | 'board?' | 'planner' | 'text' | 'url' | 'date' | 'picture'
 /** What each widget needs to be told, and how big it starts. `groups` = how many groupings it needs [min, max]. */
 export const WIDGETS: Record<WidgetType, { label: string; hint: string; icon: string; kind: 'Numbers' | 'Charts' | 'Work' | 'Content'; shape: Shape; groups?: [number, number]; w: number; h: number; target?: boolean; second?: boolean }> = {
   number: { label: 'Number', hint: 'One figure, with change over the period before', icon: 'hash', kind: 'Numbers', shape: 'measure', groups: [0, 0], w: 3, h: 2 },
@@ -62,19 +62,24 @@ export const WIDGETS: Record<WidgetType, { label: string; hint: string; icon: st
   goal: { label: 'Goal', hint: 'A goal and its key results', icon: 'target', kind: 'Work', shape: 'goal', w: 4, h: 3 },
   activity: { label: 'Activity', hint: 'What changed, as it happens', icon: 'activity', kind: 'Work', shape: 'board?', w: 4, h: 4 },
   text: { label: 'Text', hint: 'Notes, headings and links', icon: 'type', kind: 'Content', shape: 'text', w: 4, h: 3 },
-  embed: { label: 'Embed', hint: 'Another web page', icon: 'app-window', kind: 'Content', shape: 'url', w: 6, h: 5 },
+  image: { label: 'Picture', hint: 'A logo, a photo or a drawing', icon: 'image', kind: 'Content', shape: 'picture', w: 4, h: 4 },
+  embed: { label: 'Web page', hint: 'Another page, shown inside this one', icon: 'app-window', kind: 'Content', shape: 'url', w: 6, h: 5 },
 }
 
 // ── dashboard-wide filters ──
 export type DashFilters = { period?: string; from?: string; to?: string; users?: string[]; project_id?: string; /** Choices for the filters a dashboard has of its own, by key. */ more?: Record<string, string[]>; /** What was clicked in a chart to narrow the others. */ cross?: Cross[]; /** What was done with tables: by widget, or `report`. */ tables?: Record<string, TableView> }
 export type Cross = { key: string; source: string; field: string; bucket?: string; value: unknown; label: string; /** Widget it was clicked in. */ from?: string }
 /** A filter of a dashboard. Without a list of its own it has the usual three. */
-export type Control = { key: string; kind: 'period' | 'person' | 'record' | 'choice'; label: string; of?: string; field?: string; source?: string; /** Also finds its field behind the links of a table: the client of the project of an hour. */ links?: boolean }
+export type Control = { key: string; kind: 'period' | 'person' | 'record' | 'choice'; label: string; of?: string; field?: string; source?: string; /** Also finds its field behind the links of a table: the client of the project of an hour. */ links?: boolean; /** What it is for, shown beside it. */ about?: string; /** Readers see its value but can't change it. The engine holds it everywhere. */ locked?: boolean }
 export const USUAL: Control[] = [{ key: 'period', kind: 'period', label: 'Period' }, { key: 'people', kind: 'person', label: 'People' }, { key: 'project', kind: 'record', of: 'projects', label: 'Project' }]
 export const chosenFor = (f: DashFilters, c: Control): string[] => (c.key === 'people' ? f.users ?? [] : c.key === 'project' ? (f.project_id ? [f.project_id] : f.more?.project ?? []) : f.more?.[c.key] ?? [])
 export function choose(f: DashFilters, c: Control, v: string[]): DashFilters { const more = { ...f.more }; if (c.key === 'people') return { ...f, users: v.length ? v : undefined }; delete more[c.key]; if (c.key === 'project' && v.length < 2) return { ...f, project_id: v[0], more }; if (c.key === 'project') return { ...f, project_id: undefined, more: { ...more, project: v } }; return { ...f, more: v.length ? { ...more, [c.key]: v } : more } }
 /** Whether anything is chosen, leaving empty lists aside. */
 export const isSet = (f: DashFilters) => !!(f.period || f.users?.length || f.project_id || f.cross?.length || Object.values(f.more ?? {}).some((v) => v.length))
+/** Locked filters keep the value the dashboard was given, whatever an address or a kept choice says. */
+export const held = (f: DashFilters, controls: Control[], own: DashFilters): DashFilters => controls.filter((c) => c.locked).reduce((o, c) => (c.kind === 'period' ? { ...o, period: own.period, from: own.from, to: own.to } : choose(o, c, chosenFor(own, c))), f)
+/** What the reader chose, without what is locked. */
+export const free = (f: DashFilters, controls: Control[]) => held(f, controls, {})
 export type Range = { from: string; to: string }
 export const PERIODS: [string, string][] = [['this_week', 'This week'], ['last_week', 'Last week'], ['this_month', 'This month'], ['last_month', 'Last month'], ['this_quarter', 'This quarter'], ['last_quarter', 'Last quarter'], ['this_year', 'This year'], ['last_30', 'Last 30 days'], ['last_90', 'Last 90 days'], ['next_30', 'Next 30 days'], ['custom', 'Custom range']]
 export function rangeOf(f: DashFilters, now = new Date(), weekStart: 0 | 1 | 2 | 3 | 4 | 5 | 6 = 1): Range | null {
@@ -124,11 +129,14 @@ const many = (q: Query) => (q.measures?.length ?? 0) > 1
 export const TOGETHER: WidgetType[] = ['stacked_bar', 'grouped_bar', 'share_bar', 'multiples']
 /** What stops a widget from showing anything, in words, or null when it is ready. */
 export function missing(type: WidgetType, s: Settings): string | null {
+  if (s.report_id) return null
   const w = WIDGETS[type], n = s.query?.group_by?.filter((g) => g.field).length ?? 0
   switch (w.shape) {
     case 'measure': if (s.metric) return w.groups![0] > 0 && !s.metric_group ? 'Choose what to group by' : null; if (!s.query?.source) return 'Choose where the data comes from'; if (s.query.measures && !s.query.measures.length && !n) return 'Choose what to show'; if (s.query.measure.agg && s.query.measure.agg !== 'count' && !s.query.measure.field) return 'Choose the field to measure'; if ((type === 'histogram' || type === 'box') && !s.query.measure.field) return 'Choose the number to look at'; if (n < w.groups![0] && !(n === w.groups![0] - 1 && n > 0 && many(s.query) && TOGETHER.includes(type))) return n ? 'Choose a second grouping' : 'Choose what to group by'; return w.second && !s.second?.measure?.agg && !many(s.query) ? 'Choose the second figure' : null
     case 'records': return s.source ? null : 'Choose where the records come from'; case 'report': return s.report?.name ? null : 'Choose a report'; case 'goal': return s.goal_id ? null : 'Choose a goal'
-    case 'board': return s.board_id ? null : 'Choose a board'; case 'url': return embedUrl(s.url) ? null : 'Enter an address that starts with https://'; case 'date': return s.date ? null : 'Choose a date'; default: return null
+    case 'board': return s.board_id ? null : 'Choose a board'; case 'url': return embedUrl(s.url) ? null : 'Enter an address that starts with https://'; case 'date': return s.date ? null : 'Choose a date'; case 'picture': return s.file_id || s.src || embedUrl(s.url) ? null : 'Choose a picture'; default: return null
   }
 }
 export function embedUrl(u?: string): string | null { try { const x = new URL(u ?? ''); return x.protocol === 'https:' ? x.href : null } catch { return null } }
+/** What a page inside a widget may do. A page from this very address gets no origin of its own, or it could reach out of its frame. None may move the page around it. */
+export const sandbox = (u: string, here = typeof location === 'undefined' ? '' : location.host) => `allow-scripts allow-forms allow-popups${new URL(u).host === here ? '' : ' allow-same-origin'}`

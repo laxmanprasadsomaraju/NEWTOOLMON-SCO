@@ -10,12 +10,20 @@ Last updated: 26 December 2026. This is the page to start from when picking the 
 
 ## Being built now
 
-| What | Where | State |
-|---|---|---|
-| **Report builder**: build by drag, click or keyboard, several figures in one report, fields of linked tables, filters on records and on totals, grouping of rows, own names for columns, charts that fit the question, duplicate, saved layouts of the records behind a figure, dashboard filters that reach through links | `wip/report-builder` (migration 0035) | Built. Engine tests passed on the version merged with `main`. Browser walks, security review and merge still to do |
-| **Formula fields** | `wip/formulas` (migration 0036) | Started |
-| **Dashboard builder** | `wip/dashboards` (migration 0037) | Started |
-| **Security pass** | `wip/security` | Begun, paused while reporting goes first. See [SECURITY-CHECKS.md](SECURITY-CHECKS.md) |
+State of 26 December 2026, afternoon (UTC). Everything below is saved on GitHub.
+
+| What | Where | State | Next step |
+|---|---|---|---|
+| **Report builder** (migration 0035) with the first part of the **security pass** | `wip/guide`, merged with `main` | Finished and reviewed for security. All attack tests pass, and 17 of 19 browser walks | The last points listed below, then `main` |
+| **Dashboard builder** (migration 0037) | `wip/dashboards` | Written, **not tested**: Add panel, linked reports, pictures, locked filters, live figures; in the engine also folders and access for reports | Test these; then lists with trash, preview, changing values behind a figure, option table for agents |
+| **Formula fields** (migration 0036) | `wip/formulas` | Engine written, **not tested**: new functions, translation to the database, live check, kept for a table, suggestions. Tests begun | Finish and run the tests; then the formula box on the screen, describe in words, option table for agents |
+
+### Before the report builder goes to `main`
+
+1. `crates/server/tests/attack_sweep.rs`: the code style check stops at one place in it
+2. Walk `context.cjs`: "where a field comes from and goes" and the step after it fail. Find out whether the app or the test is wrong
+3. Walk `guides.cjs`: hints of `/reports/new` point at controls that only show after a table is chosen
+4. All engine tests on the merged state
 
 ## Next: reporting
 

@@ -82,10 +82,12 @@ async fn sound(tx: &mut Tx, name: &str, kind: &str, set: &Value, filters: &Value
     dashboards::refuse_as(&c.problems, |at| at.strip_prefix("widgets[0].").unwrap_or(at).replace("start_with", "filters"))?; let mut s = c.widgets.first().map(|w| w["settings"].clone()).unwrap_or_default(); let f = &c.head["settings"]["filters"]; if f.is_object() { s["filters"] = f.clone(); } Ok(s)
 }
 fn answer(r: &Value) -> Value { let id: Uuid = r["id"].as_str().and_then(|i| i.parse().ok()).unwrap_or_default(); json!({"id": id, "name": r["name"], "description": r["description"], "type": r["type"], "settings": r["settings"], "visibility": r["visibility"], "every": r["every"], "recipients": r["recipients"], "attach": r["attach"], "url": platform::mail::absolute(&platform::path_of("saved_report", id, None))}) }
-async fn report_h(ctx: Ctx, Json(b): Json<Report>) -> Result<(StatusCode, Json<Value>)> {
-    let mut tx = ctx.tx().await?; let name = b.name.clone().unwrap_or_default(); if name.trim().is_empty() { return field("name", "Give the report a name"); } let kind = b.kind.clone().unwrap_or_default(); if !b.settings.is_object() { return field("settings", "Say what it shows, as in the settings of a dashboard widget"); }
-    let s = sound(&mut tx, name.trim(), &kind, &b.settings, &b.filters).await?; let mut row = Map::from_iter([("name".to_string(), name.trim().into()), ("type".into(), kind.into()), ("settings".into(), s), ("visibility".into(), "private".into())]); b.rest(&mut row);
-    let r = crud::insert(&mut tx, crud::resource("saved_reports")?, Value::Object(row)).await?; tx.commit().await?; Ok((StatusCode::CREATED, Json(answer(&r))))
+async fn report_h(ctx: Ctx, Json(b): Json<Report>) -> Result<(StatusCode, Json<Value>)> { let mut tx = ctx.tx().await?; let v = keep(&mut tx, b).await?; tx.commit().await?; Ok((StatusCode::CREATED, Json(v))) }
+pub async fn make(tx: &mut Tx, b: Value) -> Result<Value> { keep(tx, serde_json::from_value(b).map_err(|e| crate::error::Error::Bad(format!("This isn't a report: {e}")))?).await }
+async fn keep(tx: &mut Tx, b: Report) -> Result<Value> {
+    let name = b.name.clone().unwrap_or_default(); if name.trim().is_empty() { return field("name", "Give the report a name"); } let kind = b.kind.clone().unwrap_or_default(); if !b.settings.is_object() { return field("settings", "Say what it shows, as in the settings of a dashboard widget"); }
+    let s = sound(tx, name.trim(), &kind, &b.settings, &b.filters).await?; let mut row = Map::from_iter([("name".to_string(), name.trim().into()), ("type".into(), kind.into()), ("settings".into(), s), ("visibility".into(), "private".into())]); b.rest(&mut row);
+    let r = crud::insert(tx, crud::resource("saved_reports")?, Value::Object(row)).await?; Ok(answer(&r))
 }
 async fn edit_h(ctx: Ctx, Path(id): Path<Uuid>, Json(b): Json<Report>) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?; let res = crud::resource("saved_reports")?; let old = crud::fetch(&mut tx, res, id).await?; let mut row = Map::new(); if let Some(n) = &b.name { row.insert("name".into(), n.trim().into()); }

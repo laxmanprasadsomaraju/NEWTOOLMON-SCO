@@ -11,6 +11,7 @@
 "date":{"en":"Date","de":"Datum","fr":"Date","es":"Fecha","it":"Data","nl":"Datum","pt":"Data"},
 "due":{"en":"Due","de":"Fällig am","fr":"Échéance","es":"Vencimiento","it":"Scadenza","nl":"Vervaldatum","pt":"Vencimento"},
 "valid_until":{"en":"Valid until","de":"Gültig bis","fr":"Valable jusqu’au","es":"Válido hasta","it":"Valido fino al","nl":"Geldig tot","pt":"Válido até"},
+"client_order":{"en":"Your order","de":"Ihre Bestellung","fr":"Votre commande","es":"Su pedido","it":"Vostro ordine","nl":"Uw bestelling","pt":"Sua encomenda"},
 "reference":{"en":"Reference","de":"Referenz","fr":"Référence","es":"Referencia","it":"Riferimento","nl":"Referentie","pt":"Referência"},
 "project":{"en":"Project","de":"Projekt","fr":"Projet","es":"Proyecto","it":"Progetto","nl":"Project","pt":"Projeto"},
 "hours_total":{"en":"Hours","de":"Stunden","fr":"Heures","es":"Horas","it":"Ore","nl":"Uren","pt":"Horas"},

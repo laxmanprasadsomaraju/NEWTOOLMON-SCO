@@ -24,6 +24,7 @@ chrono.workspace = true
 [dev-dependencies]
 keystead-server = { path = "../server" }
 axum = "0.8"
+futures = "0.3"
 tower = { version = "0.5", features = ["util"] }
 sqlx = { version = "0.8", default-features = false, features = ["postgres", "runtime-tokio"] }
 uuid.workspace = true

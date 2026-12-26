@@ -26,9 +26,12 @@ fn differs(a: &BTreeMap<String, Vec<String>>, b: &BTreeMap<String, Vec<String>>)
 #[tokio::test]
 async fn every_id_column_is_accounted_for() {
     let t = boot().await; let mut x = tx(&t).await;
-    let loose: Vec<(String, String)> = sqlx::query_as("select c.table_name::text, c.column_name::text from information_schema.columns c join information_schema.tables b using (table_schema, table_name) where c.table_schema = 'core' and b.table_type = 'BASE TABLE' and c.udt_name in ('uuid', '_uuid', 'jsonb', 'json')
-        and exists (select 1 from information_schema.columns o where o.table_schema = 'core' and o.table_name = c.table_name and o.column_name = 'org_id')
-        and not exists (select 1 from information_schema.key_column_usage k join information_schema.referential_constraints r using (constraint_schema, constraint_name) where k.table_schema = 'core' and k.table_name = c.table_name and k.column_name = c.column_name)").fetch_all(&mut *x.c).await.unwrap();
+    // The catalogue views are read once each: joined freely, the planner sometimes takes minutes for it.
+    let loose: Vec<(String, String)> = sqlx::query_as("with c as materialized (select * from information_schema.columns where table_schema = 'core'), b as materialized (select * from information_schema.tables where table_schema = 'core'),
+        f as materialized (select k.table_name, k.column_name from information_schema.key_column_usage k join information_schema.referential_constraints r using (constraint_schema, constraint_name) where k.table_schema = 'core')
+        select c.table_name::text, c.column_name::text from c join b using (table_name) where b.table_type = 'BASE TABLE' and c.udt_name in ('uuid', '_uuid', 'jsonb', 'json')
+        and exists (select 1 from c o where o.table_name = c.table_name and o.column_name = 'org_id')
+        and not exists (select 1 from f where f.table_name = c.table_name and f.column_name = c.column_name)").fetch_all(&mut *x.c).await.unwrap();
     let mut wrong = vec![];
     for (table, col) in &loose {
         if refs::standard(col) { continue; }

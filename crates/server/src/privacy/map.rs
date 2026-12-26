@@ -56,7 +56,7 @@ fn t(name: &'static str, label: &'static str, rows: Rows, cols: &'static str) ->
 }
 
 /// Lists, settings and counters that aren't about people.
-pub const NOTHING: &[&str] = &["counters", "exchange_rates", "taxes", "ledger_accounts", "job_roles", "work_types", "holidays", "holiday_calendars", "time_policies", "leave_policies", "pipelines", "deal_stages", "link_types", "rate_cards", "file_orphans", "restricted_records", "duplicate_index", "duplicate_keys", "org_domains", "security_log_heads", "agent_days", "agent_marks"];
+pub const NOTHING: &[&str] = &["counters", "ai_settings", "exchange_rates", "taxes", "ledger_accounts", "job_roles", "work_types", "holidays", "holiday_calendars", "time_policies", "leave_policies", "pipelines", "deal_stages", "link_types", "rate_cards", "file_orphans", "restricted_records", "duplicate_index", "duplicate_keys", "org_domains", "security_log_heads", "agent_days", "agent_marks"];
 /// Added to tenant tables by `std()`, so not repeated in every line below.
 pub const STANDARD: &[(&str, K)] = &[("custom", K::Json), ("created_by", K::User)];
 
@@ -67,6 +67,10 @@ pub static MAP: LazyLock<Vec<Table>> = LazyLock::new(|| { use Rows::*; vec![
     t("users", "Account", Apart, "email:email name:own password_hash:secret avatar_url:own color title:own phone:own timezone locale totp_secret:secret settings:own recovery_codes:secret"),
     t("memberships", "Membership", Delete, "user_id:who role grants bundle_grants reach reach_companies:computed reach_projects:computed"),
     t("agents", "Agents", Delete, "user_id:who name:own description:own color template rules:json status approver_id:user"),
+    t("ai_connections", "Keys at model providers", Delete, "user_id:who provider address secret:secret model limits test_error"),
+    t("assistant_chats", "Conversations with the assistant", Delete, "user_id:who title:text"),
+    t("assistant_turns", "Questions to the assistant and its answers", Delete, "user_id:who question:text page answer:text sources:json cards:json checks:json status doing error model"),
+    t("ai_uses", "What the assistant used", Clear("question = null"), "user_id:who kind provider model tools outcome question:own"),
     t("agent_requests", "What agents asked for", Delete, "user_id:who agent_id approver_id:user method path:text body:secret acts title:text preview:json fingerprint:secret status decided_by:user note:text answer:secret"),
     t("agent_calls", "Calls of agents", Scrub, "method path:text outcome note:text"),
     t("sessions", "Sign-ins", Delete, "token_hash:secret user_id:who method user_agent:own ip:own"),
@@ -129,7 +133,7 @@ pub static MAP: LazyLock<Vec<Table>> = LazyLock::new(|| { use Rows::*; vec![
     t("deals", "Deals", Scrub, "name:text contact_id:contact currency lost_reason:text source:text owner_id:user tags:texts notes:text"),
     t("activities", "Calls, meetings and notes", Clear("subject = 'Removed', body = null, custom = '{}'"), "kind subject:own body:own contact_id:about owner_id:user attendee_ids:users"),
     // ── projects and time ──
-    t("projects", "Projects", Scrub, "name:text number contact_id:contact manager_id:user status health billing currency tags:texts color description:text portal"),
+    t("projects", "Projects", Scrub, "name:text number contact_id:contact manager_id:user status health billing currency tags:texts color description:text portal cap_then cap_levels:json"),
     t("project_statuses", "Project statuses", Scrub, "name:text color counts_as"),
     t("project_phases", "Project phases", Scrub, "name:text status"),
     t("project_members", "Project members", Scrub, "user_id:user"),
@@ -145,17 +149,21 @@ pub static MAP: LazyLock<Vec<Table>> = LazyLock::new(|| { use Rows::*; vec![
     t("work_schedules", "Working hours", Delete, "user_id:who hours:own day_start:own note:own"),
     t("holiday_calendar_people", "Who has which holidays", Delete, "user_id:who"),
     t("time_blocks", "Blocked time", Scrub, "name:text note:text start_time end_time team_ids:computed user_ids:users"),
+    t("approval_rules", "Approval rules", Scrub, "name:text kinds steps:json"),
+    t("stand_ins", "Who stands in for whom", Delete, "user_id:who stand_in_id:user"),
+    t("client_orders", "Client orders", Scrub, "number title:text currency status project_ids:computed owner_id:user levels:json note:text"),
+    t("billing_parts", "Billing plans", Scrub, "name:text"),
     t("retainers", "Retainers", Scrub, "name:text period currency"),
     t("rates", "Rates", Scrub, "user_id:user"),
     t("budget_targets", "Targets", Scrub, "scope user_id:user metric"),
     // ── money ──
-    t("documents", "Quotes, invoices and other financial documents", Scrub, "kind number title:text status contact_id:contact currency intro:text terms:text reference:text owner_id:user approved_by:user accepted_by_name:text kept_contact:text kept_company:json kept_design:json"),
+    t("documents", "Quotes, invoices and other financial documents", Scrub, "kind number title:text status contact_id:contact currency intro:text terms:text reference:text owner_id:user approved_by:user accepted_by_name:text kept_contact:text kept_company:json kept_design:json kept_order grid:json"),
     t("document_designs", "Document designs", Scrub, "name:text description:text kinds settings:json before:json after:json email_subject:text email_message:text reminder_subject:text reminder_message:text"),
-    t("document_lines", "Document lines", Scrub, "section:text name:text description:text unit"),
+    t("document_lines", "Document lines", Scrub, "section:text name:text description:text unit grid_key"),
     t("payments", "Payments", Scrub, "method reference:text"),
     t("expenses", "Expenses", Clear("note = null"), "name:text user_id:who currency category status note:own"),
     t("products", "Products and services", Scrub, "name:text code kind unit category description:text components:json"),
-    t("approvals", "Approvals", Clear("note = null"), "object_type approver_id:who status note:own"),
+    t("approvals", "Approvals", Clear("note = null"), "object_type approver_id:who stand_in_for:user status reason note:own"),
     // ── agreements: what was sent can't change without losing its proof, so signers are handled in `signers.rs` ──
     t("agreements", "Agreements", Scrub, "kind title:text number status visibility format content:json variables:json contact_id:contact owner_id:user collaborator_ids:users reader_ids:computed reminders subject:text message:text redirect_url:text kickoff:json document_type governing_law language signature_level level_achieved level_declared_by:text content_hash approved_hash evidence_head tags:texts request_key:computed"),
     t("agreement_recipients", "People asked to sign", Scrub, "role role_key:text name:own email:email phone:own contact_id:about user_id:who auth country:own language:own meaning consent:own signature:own status decline_reason:own"),

@@ -1,5 +1,6 @@
 //! Runs the real binary against a real server on a free port.
 #[path = "../../server/tests/common/mod.rs"] mod common;
+#[path = "../../server/tests/ai/mod.rs"] mod ai;
 use axum::{Json, Router, routing::{get, post}};
 use common::{T, boot};
 use serde_json::{Value, json};
@@ -153,4 +154,17 @@ async fn large_files_go_in_and_whole_lists_come_out() {
     let l = c.json(&["import", "jobs"]).await; let id = l["data"].as_array().unwrap().iter().find(|j| j["created"] == 2500).unwrap()["id"].as_str().unwrap().to_string();
     let o = c.run(&["import", "job", &id, "--undo"]).await; assert!(o.out.contains("undone"), "{} {}", o.out, o.err); assert_eq!(t.get("/r/companies").await["total"], 1);
     let r = cli(&t, "read").await; assert_ne!(r.run(&["import", &f, "--into", "companies"]).await.code, 0); assert_eq!(c.run(&["import"]).await.code, 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_question_is_answered_with_its_sources() {
+    let t = boot().await; let c = cli(&t, "write").await; let a = ai::ai().await; t.post("/r/companies", json!({"name": "Globex"})).await;
+    assert!(c.run(&["ask", "Hi"]).await.err.contains("switched off")); assert!(c.run(&["assistant", "status"]).await.out.starts_with("Off"));
+    let o = Cli::finish(c.cmd(&["assistant", "connect", "anthropic", "--address", &a.url]), "sk-secret-key\n").await; assert!(o.code == 0 && o.out.contains("Nothing was sent") && !o.out.contains("sk-secret"), "{} {}", o.out, o.err);
+    assert!(c.run(&["assistant", "test"]).await.out.contains("answers")); let o = c.run(&["assistant", "set", "enabled=true", "month_cost=50", "person_tokens=none"]).await; assert!(o.out.starts_with("On") && o.out.contains("Questions go to Anthropic"), "{} {}", o.out, o.err);
+    a.plan([ai::call("list_records", json!({"resource": "companies"})), ai::say("You have one company, Globex [S1].\nIt is worth 98765.")]); let o = c.run(&["ask", "which", "companies?"]).await;
+    assert!(o.code == 0 && o.out.contains("You have one company") && o.out.contains("Sources") && o.err.contains("98765 is in none of the sources"), "{} {}", o.out, o.err); let h = c.run(&["assistant", "chats", "globex"]).await; assert!(h.out.contains("which companies?"), "{}", h.out);
+    a.plan([ai::say("Yes.")]); let id = c.json(&["assistant", "chats"]).await["data"][0]["id"].as_str().unwrap().to_string(); let v = c.json(&["ask", "Sure?", "--chat", &id]).await; assert_eq!((&v["status"], &v["chat_id"]), (&json!("done"), &json!(id)));
+    let first = c.json(&["assistant", "show", &id]).await["turns"][0]["id"].as_str().unwrap().to_string(); assert!(c.run(&["assistant", "source", &first, "1"]).await.out.contains("Globex")); assert!(c.run(&["assistant", "usage"]).await.out.contains("claude-opus-5-6"));
+    assert_eq!(c.run(&["assistant", "forget", &id]).await.code, 0); assert_eq!(c.json(&["assistant", "chats"]).await["total"], 0); assert_eq!(c.run(&["assistant", "disconnect"]).await.code, 0);
 }

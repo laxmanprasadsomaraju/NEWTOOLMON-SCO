@@ -26,7 +26,7 @@ pub struct Provider {
 /// Only signatures made with a private key the provider keeps. Never `none`, and never one made with our own client secret.
 const ALGS: [Algorithm; 9] = [Algorithm::RS256, Algorithm::RS384, Algorithm::RS512, Algorithm::PS256, Algorithm::PS384, Algorithm::PS512, Algorithm::ES256, Algorithm::ES384, Algorithm::EdDSA];
 
-async fn call(app: &App, mut r: Req) -> Result<Res> { r.sign_in = true; r.timeout = Duration::from_secs(10); egress::send(app, r).await }
+async fn call(app: &App, mut r: Req) -> Result<Res> { r.lane = egress::Lane::SignIn; r.timeout = Duration::from_secs(10); egress::send(app, r).await }
 async fn json<T: serde::de::DeserializeOwned>(app: &App, url: &str, what: &str) -> Result<T> {
     let r = call(app, Req::new(reqwest::Method::GET, url).header("accept", "application/json")).await?;
     if r.status != 200 { return bad(format!("The provider answered {} when asked for {what}", r.status)); }
@@ -36,7 +36,7 @@ async fn json<T: serde::de::DeserializeOwned>(app: &App, url: &str, what: &str) 
 /// Without the slash at the end, which people add and leave out as they like. What the provider calls itself decides.
 pub fn issuer(app: &App, s: &str) -> Result<String> {
     let s = s.trim().trim_end_matches("/.well-known/openid-configuration");
-    let u = egress::check_sign_in(app, s).map_err(|e| Error::Field { field: "issuer".into(), message: e.to_string() })?;
+    let u = egress::check_lane(app, s, egress::Lane::SignIn).map_err(|e| Error::Field { field: "issuer".into(), message: e.to_string() })?;
     if u.query().is_some() || u.fragment().is_some() { return field("issuer", "Leave out everything after ? or #"); }
     Ok(s.into())
 }
@@ -46,7 +46,7 @@ pub async fn discover(app: &App, issuer: &str, fresh: bool) -> Result<Provider> 
     // Otherwise one provider could pass itself off as another.
     if p.issuer != issuer { return field("issuer", format!("The provider at this address calls itself {}. Enter exactly that.", p.issuer.chars().take(200).collect::<String>())); }
     if p.code_challenge_methods_supported.as_ref().is_some_and(|m| !m.iter().any(|m| m == "S256")) { return field("issuer", "This provider doesn't support PKCE with S256, which we need to sign people in safely"); }
-    for u in [&p.authorization_endpoint, &p.token_endpoint, &p.jwks_uri].into_iter().chain(&p.userinfo_endpoint) { egress::check_sign_in(app, u).map_err(|_| Error::Bad("The provider's settings name an address that isn't allowed".into()))?; }
+    for u in [&p.authorization_endpoint, &p.token_endpoint, &p.jwks_uri].into_iter().chain(&p.userinfo_endpoint) { egress::check_lane(app, u, egress::Lane::SignIn).map_err(|_| Error::Bad("The provider's settings name an address that isn't allowed".into()))?; }
     PROVIDERS.put(issuer, p.clone()); Ok(p)
 }
 

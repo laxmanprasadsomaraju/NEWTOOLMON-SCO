@@ -30,6 +30,31 @@
    "one-page"
   ]
  },
+ "/assistant": {
+  "title": "Assistant",
+  "what": "Your conversations with the assistant. It answers from your data and shows its sources. Only you can open them.",
+  "steps": [
+   {
+    "text": "Ask in your own words. Go on with “and last year?” or “only the big ones”."
+   },
+   {
+    "text": "The small numbers are sources. Click one to see the data an answer rests on."
+   },
+   {
+    "text": "A figure that is in no source is underlined. Look it up before you use it."
+   },
+   {
+    "text": "Ask for a dashboard, say what should be different, and keep it once it is right."
+   },
+   {
+    "text": "Find an older conversation, rename or delete it.",
+    "at": "assistant.chats.search"
+   }
+  ],
+  "cases": [
+   "ask-assistant"
+  ]
+ },
  "/inbox": {
   "title": "Inbox",
   "what": "Everything meant for you: mentions, assignments, approvals and answers. Clear it like email.",
@@ -366,7 +391,9 @@
    }
   ],
   "cases": [
-   "quote-to-project"
+   "quote-to-project",
+   "quote-in-hours",
+   "approve-documents"
   ]
  },
  "/invoices": {
@@ -388,12 +415,17 @@
    {
     "text": "See only the late ones.",
     "at": "finance.document-table.status"
+   },
+   {
+    "text": "See the orders your clients sent, what is left of each and which one ends soon.",
+    "at": "finance.invoices-page.tabs.orders"
    }
   ],
   "cases": [
    "bill-work",
    "invoice-design",
-   "get-paid"
+   "get-paid",
+   "client-orders"
   ]
  },
  "/ready-to-invoice": {
@@ -417,7 +449,9 @@
    }
   ],
   "cases": [
-   "bill-work"
+   "bill-work",
+   "milestone-billing",
+   "capped-contract"
   ]
  },
  "/to-chase": {
@@ -449,6 +483,12 @@
   "what": "Draft it, send it, and follow what happens to it. Costs and margin are only for your team.",
   "steps": [
    {
+    "text": "Work a quote out in hours: roles or people across weeks or phases. Prices and margin follow, and the hours become its lines."
+   },
+   {
+    "text": "When a rule asks for approval, it says who and why before anything is sent."
+   },
+   {
     "text": "See exactly what the client gets, and pick another design.",
     "at": "finance.document-page.preview"
    },
@@ -468,7 +508,9 @@
   "cases": [
    "quote-to-project",
    "bill-work",
-   "get-paid"
+   "get-paid",
+   "quote-in-hours",
+   "approve-documents"
   ]
  },
  "/designs/[id]": {
@@ -571,6 +613,9 @@
     "at": "projects.project-page.number-completed.budget"
    },
    {
+    "text": "Under Budget, agree a maximum, or split a fixed price into parts you invoice when they are reached."
+   },
+   {
     "text": "Choose what the client sees.",
     "at": "projects.project-page.number-completed.client"
    }
@@ -578,7 +623,10 @@
   "cases": [
    "watch-margin",
    "client-portal",
-   "bill-work"
+   "bill-work",
+   "capped-contract",
+   "milestone-billing",
+   "client-orders"
   ]
  },
  "/planner": {
@@ -1035,6 +1083,28 @@
   ],
   "cases": []
  },
+ "/settings/assistant": {
+  "title": "Assistant",
+  "what": "Whether the assistant is on, who reads the questions, what it may use, and what yours may do.",
+  "steps": [
+   {
+    "text": "Read here what is sent with a question, and to whom."
+   },
+   {
+    "text": "Admins connect the organisation’s own key. Nothing is sent until it was tested and switched on.",
+    "at": "assistant.connection.edit"
+   },
+   {
+    "text": "Admins set what it may use in a month, for each person and for one question."
+   },
+   {
+    "text": "Change what your own assistant may do. At first it only looks, and asks you about everything else."
+   }
+  ],
+  "cases": [
+   "ask-assistant"
+  ]
+ },
  "/settings/agents": {
   "title": "Agents",
   "what": "Helpers with a key of their own: assistants, scripts and automations that work for you within limits you set, and that you can stop at any time.",
@@ -1114,6 +1184,9 @@
   "steps": [
    {
     "text": "Choose who can do and see what with access bundles."
+   },
+   {
+    "text": "Under Approval rules, say which quotes and invoices somebody has to agree to first."
    }
   ],
   "cases": [
@@ -1121,7 +1194,8 @@
    "first-day",
    "connect-agents",
    "quiet",
-   "passkey"
+   "passkey",
+   "approve-documents"
   ]
  },
  "/r": {

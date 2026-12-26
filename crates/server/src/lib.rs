@@ -1,5 +1,6 @@
 pub mod agents;
 pub mod agreements;
+pub mod assistant;
 pub mod auth;
 pub mod automation;
 pub mod boards;
@@ -73,7 +74,7 @@ pub fn spawn_workers(app: &App) {
     automation::spawn(app);
     privacy::spawn(app);
     agreements::spawn(app);
-    agents::spawn(app);
+    agents::spawn(app); assistant::spawn(app);
     duplicates::scan::spawn(app);
     security::spawn(app);
     tokio::spawn(business::jobs::run(app.clone())); bulk::spawn(app);
@@ -85,7 +86,7 @@ pub fn router(app: App) -> Router {
         .route("/schema", get(crud::schema_h))
         .merge(ops::routes())
         .merge(auth::routes())
-        .merge(agents::routes())
+        .merge(agents::routes()).merge(assistant::routes())
         .merge(agreements::routes())
         .merge(boards::routes())
         .merge(platform::routes())

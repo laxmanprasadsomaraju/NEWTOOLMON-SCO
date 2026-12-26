@@ -33,6 +33,6 @@ export function ways(fig: Pick<Figure, 'fields' | 'groups' | 'trail'>): { value:
   const open = new Set(fig.trail.map((t) => t.field)); return fig.fields.filter((f) => f.group && f.key !== 'id').flatMap((f) => (f.kind === 'date' ? [['month', 'month'], ['quarter', 'quarter'], ['week', 'week'], ['day', 'day']].map(([b, l]) => ({ value: `${f.key}:${b}`, label: `${f.label}, by ${l}` })) : open.has(f.key) ? [] : [{ value: f.key, label: f.label }]))
 }
 /** Months, quarters and days come as text that sorts; people read them as dates. */
-export const said = (s: string): string => (/^\d{4}-\d\d$/.test(s) ? date(`${s}-01`, 'MMM yyyy') : /^\d{4}-Q\d$/.test(s) ? `${s.slice(5)} ${s.slice(0, 4)}` : /^\d{4}-\d\d-\d\d$/.test(s) ? date(s) : /^[a-z]+(_[a-z]+)+$/.test(s) ? human(s) : s)
+export const said = (s: string): string => (/^\d{4}-\d\d$/.test(s) ? date(`${s}-01`, 'MMM yyyy') : /^\d{4}-Q\d$/.test(s) ? `${s.slice(5)} ${s.slice(0, 4)}` : /^\d{4}-\d\d-\d\d(T\d\d:\d\d[\d:.]*(Z|[+-]\d\d:?\d\d))?$/.test(s) ? date(s) : /^[a-z]+(_[a-z]+)+$/.test(s) ? human(s) : s)
 /** Rows from the engine in the shape the widgets draw. */
 export const asRows = (rows: Figure['rows'] = []): Row[] => rows.map((r, i) => ({ ...r, id: r._record?.id ?? String(i), _labels: Object.fromEntries(Object.entries(r).filter(([k, v]) => k.endsWith('_label') && v !== null).map(([k, v]) => [k.slice(0, -6), String(v)])) }))

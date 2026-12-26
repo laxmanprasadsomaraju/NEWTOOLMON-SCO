@@ -413,13 +413,14 @@ fn refuse(problems: &[Problem]) -> Result<()> { refuse_as(problems, str::to_stri
 /// The same, with places named the way the caller sent them.
 pub fn refuse_as(problems: &[Problem], named: impl Fn(&str) -> String) -> Result<()> { let problems: Vec<Problem> = problems.iter().map(|p| Problem { at: named(&p.at), message: p.message.clone(), choices: p.choices.clone() }).collect(); let problems = &problems[..]; match problems { [] => Ok(()), [p, rest @ ..] => field(&p.at, if rest.is_empty() { p.said() } else { format!("{} (and {} more: {})", p.said(), rest.len(), rest.iter().take(8).map(Problem::said).collect::<Vec<_>>().join("; ")) }) } }
 /// Makes a dashboard with its filters and widgets, or nothing at all.
-async fn build_h(ctx: Ctx, Json(mut b): Json<Value>) -> Result<(StatusCode, Json<Value>)> {
-    let mut tx = ctx.tx().await?; tx.who.need_on(crud::resource("dashboards")?, Access::Write)?;
-    if let Some(key) = b["template"].as_str().map(String::from) { let mut t = gallery::open(&mut tx, &key).await?; for (k, v) in b.as_object_mut().unwrap() { if k != "template" && !v.is_null() { t[k] = v.take(); } } b = t; }
-    let c = check(&mut tx, &b).await?; refuse(&c.problems)?;
-    let d = crud::insert(&mut tx, crud::resource("dashboards")?, Value::Object(c.head)).await?; let id: Uuid = d["id"].as_str().unwrap().parse().unwrap(); fill(&mut tx, id, c.widgets).await?;
-    let out = definition(&mut tx, id).await?; tx.commit().await?;
-    Ok((StatusCode::CREATED, Json(json!({"id": id, "url": platform::mail::absolute(&platform::path_of("dashboard", id, None)), "definition": out}))))
+async fn build_h(ctx: Ctx, Json(b): Json<Value>) -> Result<(StatusCode, Json<Value>)> { let mut tx = ctx.tx().await?; let v = build(&mut tx, b).await?; tx.commit().await?; Ok((StatusCode::CREATED, Json(v))) }
+pub async fn build(tx: &mut Tx, mut b: Value) -> Result<Value> {
+    tx.who.need_on(crud::resource("dashboards")?, Access::Write)?;
+    if let Some(key) = b["template"].as_str().map(String::from) { let mut t = gallery::open(tx, &key).await?; for (k, v) in b.as_object_mut().unwrap() { if k != "template" && !v.is_null() { t[k] = v.take(); } } b = t; }
+    let c = check(tx, &b).await?; refuse(&c.problems)?;
+    let d = crud::insert(tx, crud::resource("dashboards")?, Value::Object(c.head)).await?; let id: Uuid = d["id"].as_str().unwrap().parse().unwrap(); fill(tx, id, c.widgets).await?;
+    let out = definition(tx, id).await?;
+    Ok(json!({"id": id, "url": platform::mail::absolute(&platform::path_of("dashboard", id, None)), "definition": out}))
 }
 pub async fn load(tx: &mut Tx, id: Uuid) -> Result<(Value, Vec<Value>)> {
     let d = crud::fetch(tx, crud::resource("dashboards")?, id).await?;
@@ -432,11 +433,12 @@ pub async fn definition(tx: &mut Tx, id: Uuid) -> Result<Value> {
 pub fn controls(d: &Value) -> Value { let c = &d["settings"]["controls"]; if c.is_array() { c.clone() } else { usual() } }
 async fn definition_h(ctx: Ctx, Path(id): Path<Uuid>) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; Ok(Json(definition(&mut tx, id).await?)) }
 /// Replaces the whole dashboard with a new definition. Its address, access and history stay.
-async fn redefine_h(ctx: Ctx, Path(id): Path<Uuid>, Json(b): Json<Value>) -> Result<Json<Value>> {
-    let mut tx = ctx.tx().await?; load(&mut tx, id).await?; need(&mut tx, id, "edit").await?; let mut c = check(&mut tx, &b).await?; refuse(&c.problems)?;
-    let old = crud::fetch(&mut tx, crud::resource("dashboards")?, id).await?; for k in ["visibility", "everyone", "workspace_id"] { if c.head.get(k) == Some(&old[k]) { c.head.remove(k); } }
-    crud::update(&mut tx, crud::resource("dashboards")?, id, Value::Object(c.head)).await?; refill(&mut tx, id, c.widgets, &b).await?;
-    let out = definition(&mut tx, id).await?; tx.commit().await?; Ok(Json(json!({"id": id, "definition": out})))
+async fn redefine_h(ctx: Ctx, Path(id): Path<Uuid>, Json(b): Json<Value>) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; let v = redefine(&mut tx, id, &b).await?; tx.commit().await?; Ok(Json(v)) }
+pub async fn redefine(tx: &mut Tx, id: Uuid, b: &Value) -> Result<Value> {
+    load(tx, id).await?; need(tx, id, "edit").await?; let mut c = check(tx, b).await?; refuse(&c.problems)?;
+    let old = crud::fetch(tx, crud::resource("dashboards")?, id).await?; for k in ["visibility", "everyone", "workspace_id"] { if c.head.get(k) == Some(&old[k]) { c.head.remove(k); } }
+    crud::update(tx, crud::resource("dashboards")?, id, Value::Object(c.head)).await?; refill(tx, id, c.widgets, b).await?;
+    Ok(json!({"id": id, "definition": definition(tx, id).await?}))
 }
 /// A filter can also be given by its key, the way a definition names it.
 pub fn by_key(filters: &mut Value, controls: &Value) {

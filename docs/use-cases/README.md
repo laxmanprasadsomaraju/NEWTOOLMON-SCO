@@ -9,6 +9,7 @@ Whole jobs, step by step. Every picture is taken by `apps/web/e2e/use-cases.cjs`
 - [Keep everything you need on one page](one-page.md): Pages stay open as tabs or side by side, so you never lose your place.
 - [Give people exactly the access their job needs](access.md): A bundle for each job, so a consultant sees their own projects and a bookkeeper sees the money.
 - [Let an AI assistant or a script work with your data](connect-agents.md): Your assistant works for you within limits you chose, asks before anything that is hard to take back, and stops when you say so.
+- [Ask about your work and see where the answer comes from](ask-assistant.md): You get answers from your own records with their sources, and a dashboard from one sentence.
 - [Sign in without a password](passkey.md): Your fingerprint, face or security key opens your account, and a stolen password does not.
 - [Choose what reaches you, and when](quiet.md): What matters comes at once, the rest comes as one summary, and evenings stay quiet.
 
@@ -16,6 +17,8 @@ Whole jobs, step by step. Every picture is taken by `apps/web/e2e/use-cases.cjs`
 
 - [Take a lead from first contact to won](win-client.md): Every opportunity has a next step, and you know what is likely to come in.
 - [Turn a quote into a project](quote-to-project.md): The client accepts online, and phases, tasks and budget come from what you quoted.
+- [Work out a quote in hours](quote-in-hours.md): Price, cost and margin follow the hours as you type, and the same hours become the plan once you win.
+- [Have big discounts approved first](approve-documents.md): Nothing that needs a second pair of eyes leaves the company without it, however it is sent.
 - [Send a contract and have it signed](sign-contract.md): Both sides sign online, and you keep a sealed copy with the record of who did what and when.
 - [Give a client one page for the whole deal](client-room.md): Proposal, files, papers to sign and next steps are on one link instead of in ten emails.
 
@@ -34,6 +37,9 @@ Whole jobs, step by step. Every picture is taken by `apps/web/e2e/use-cases.cjs`
 ## Money
 
 - [Invoice the work you tracked](bill-work.md): No hour or expense is forgotten or billed twice.
+- [Bill by time up to an agreed maximum](capped-contract.md): You hear in time that the money runs out, and no invoice goes over by accident.
+- [Bill a fixed price in parts](milestone-billing.md): Each part goes on an invoice when it is reached, once, with deposits and credit notes counted.
+- [Invoice against a client’s order](client-orders.md): The order number stands on every invoice, and you hear before an order is used up or ends.
 - [Give invoices and quotes your own look](invoice-design.md): Every document that leaves the company looks and reads the way you want.
 - [Keep track of who still owes you](get-paid.md): Late invoices are chased, and part payments are booked properly.
 - [Claim an expense and get it approved](expense-approval.md): Receipts are attached, managers decide once, and billable costs reach the client’s invoice.

@@ -91,6 +91,7 @@ With a proxy on the same machine, publish the port to that machine only: `PORT=1
 | `OPEN_SIGNUP` | api, web | `true` lets anyone create an organisation. |
 | `SMTP_URL`, `MAIL_FROM` | api | `smtp://user:password@host:587`. Without it, email waits under Settings, Email. |
 | `SSO_PRIVATE_HOSTS` | api | Sign-in servers on private addresses that may be used, as `host` or `host:port` with commas between. |
+| `AI_PRIVATE_HOSTS` | api | Model servers of your own on private addresses that the assistant may use, as `host` or `host:port` with commas between. |
 | `METRICS_TOKEN` | api | Opens `/api/v1/metrics`. |
 | `LOG_FORMAT`, `RUST_LOG` | api | `json` for one JSON object a line. `RUST_LOG=debug` says more. |
 | `SECURE_COOKIES` | api | Follows `PUBLIC_URL`. |

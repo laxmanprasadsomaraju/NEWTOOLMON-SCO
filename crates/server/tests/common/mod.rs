@@ -29,7 +29,7 @@ pub async fn boot() -> T {
     sqlx::query("select pg_advisory_lock(7411, $1)").bind((uuid::Uuid::new_v4().as_u128() % 4) as i32).execute(&mut *gate).await.unwrap();
     let url = format!("{}/{name}", base.rsplit_once('/').unwrap().0);
     let own = std::sync::Arc::new(Own { base: base.clone(), dir: std::env::temp_dir().join(&name).display().to_string(), name });
-    let cfg = Config { database_url: url, bind: String::new(), public_url: "http://localhost:3000".into(), data_dir: own.dir.clone(), secure_cookies: false, open_signup: true, smtp_url: None, mail_from: "t@example.com".into(), proxy_secret: None, secret_key: None, allow_private_egress: true, sso_private_hosts: vec![], metrics_token: None, import_space: 20 << 30 };
+    let cfg = Config { database_url: url, bind: String::new(), public_url: "http://localhost:3000".into(), data_dir: own.dir.clone(), secure_cookies: false, open_signup: true, smtp_url: None, mail_from: "t@example.com".into(), proxy_secret: None, secret_key: None, allow_private_egress: true, sso_private_hosts: vec![], ai_private_hosts: vec![], metrics_token: None, import_space: 20 << 30 };
     let app = keystead_server::connect(cfg).await.unwrap();
     drop(gate); admin.close().await;
     let router = keystead_server::router(app.clone());

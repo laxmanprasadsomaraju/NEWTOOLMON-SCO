@@ -96,7 +96,7 @@ fn chosen(b: &Body) -> Result<Rules> {
 /// The limits in words, and what they add up to for the person asking. Changes nothing.
 async fn check_h(ctx: Ctx, Json(b): Json<Body>) -> Result<Json<Value>> {
     let r = chosen(&b)?; let mut tx = ctx.tx().await?; check(&mut tx, &b, Some(&r)).await?; let mut who = ctx.who.clone(); let id = Uuid::nil();
-    who.agent = Some(std::sync::Arc::new(super::Agent { id, name: b.name.unwrap_or_default(), person: String::new(), approver: ctx.user, rules: r.clone(), expires_at: None, approved: None }));
+    who.agent = Some(std::sync::Arc::new(super::Agent { id, name: b.name.unwrap_or_default(), person: String::new(), approver: ctx.user, rules: r.clone(), expires_at: None, approved: None, assistant: false }));
     let tools = super::tools_for(&who); let sees = if b.sees { Some(platform::access::sees(&mut tx, who.clone(), SEES).await?) } else { None };
     Ok(Json(json!({"sees": sees, "rules": r, "words": r.words(), "lacks": lacks(&ctx.who, &r), "tools": tools.iter().map(|t| json!({"name": t.name, "title": t.title})).collect::<Vec<_>>()})))
 }
@@ -120,12 +120,20 @@ async fn create(ctx: Ctx, Json(b): Json<Body>) -> Result<(StatusCode, Json<Value
     let v = load(&mut tx, id).await?; platform::audit(&mut tx, "created", "agent", id, v["name"].as_str().unwrap_or(""), json!({"rules": r, "template": b.template})).await?; tx.commit().await?;
     Ok((StatusCode::CREATED, Json(v)))
 }
+/// The person's own assistant, made the first time they ask something: it reads and changes nothing until they say otherwise.
+pub(crate) async fn assistant(tx: &mut Tx) -> Result<Uuid> {
+    const FIND: &str = "select id from agents where user_id = cur_user() and assistant and status <> 'ended' and deleted_at is null";
+    if let Some(id) = sqlx::query_scalar(FIND).fetch_optional(&mut *tx.c).await? { return Ok(id); }
+    let r = core::template("look-only").map(|t| t.rules()).unwrap_or_default();
+    let new: Option<Uuid> = sqlx::query_scalar("insert into agents (user_id, name, description, template, rules, assistant) values (cur_user(), 'Assistant', 'Answers questions inside Keystead', 'look-only', $1, true) on conflict (org_id, user_id) where assistant and status <> 'ended' and deleted_at is null do nothing returning id").bind(json!(r)).fetch_optional(&mut *tx.c).await?;
+    match new { Some(id) => { platform::audit(tx, "created", "agent", id, "Assistant", json!({"rules": r, "template": "look-only"})).await?; Ok(id) } None => Ok(sqlx::query_scalar(FIND).fetch_one(&mut *tx.c).await?) }
+}
 /// An agent can't outlive what the organisation allows its key.
 fn earliest(e: Option<DateTime<Utc>>, ctx: &Ctx) -> Option<DateTime<Utc>> { match (e, ctx.policy.token_max_days.map(|d| Utc::now() + chrono::Duration::days(d))) { (Some(a), Some(b)) => Some(a.min(b)), (a, b) => a.or(b) } }
 
 async fn update(ctx: Ctx, Path(id): Path<Uuid>, Json(b): Json<Body>) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?; let old = load(&mut tx, id).await?; let before: Rules = serde_json::from_value(old["rules"].clone()).map_err(anyhow::Error::from)?;
-    let owner = old["user_id"] == json!(ctx.user); let rules = b.rules.clone().map(read).transpose()?;
+    let owner = old["user_id"] == json!(ctx.user); let rules = b.rules.clone().map(read).transpose()?.map(|r| if old["assistant"] == true { r.careful() } else { r });
     if old["status"] == "ended" { return Err(Error::Conflict("This agent was ended. Set up a new one instead.".into())); }
     // An admin can rein in anybody's agent, but only the person can let it do more in their name.
     if !owner && (rules.as_ref().is_some_and(|r| !r.within(&before)) || b.approver_id.is_some() || b.expires_at.is_some_and(|e| old["expires_at"].as_str().and_then(|s| s.parse::<DateTime<Utc>>().ok()).is_some_and(|o| e.is_none_or(|e| e > o)))) { return Err(Error::Forbidden("Only the person it works for can let an agent do more".into())); }
@@ -155,6 +163,7 @@ async fn end(ctx: Ctx, Path(id): Path<Uuid>) -> Result<StatusCode> {
 async fn key(ctx: Ctx, Path(id): Path<Uuid>) -> Result<(StatusCode, Json<Value>)> {
     session_only(&ctx)?; ctx.may("tokens")?; let mut tx = ctx.tx().await?; let v = load(&mut tx, id).await?;
     if v["user_id"] != json!(ctx.user) { return Err(Error::Forbidden("Only the person it works for can make its key".into())); }
+    if v["assistant"] == true { return Err(Error::Conflict("The assistant works inside Keystead and has no key. Set up another agent for a program of yours.".into())); }
     if v["status"] == "ended" || v["status"] == "expired" { return Err(Error::Conflict("This agent has ended".into())); }
     let token = new_token("ks_agt_"); let name = v["name"].as_str().unwrap_or("");
     sqlx::query("update api_tokens set revoked_at = now() where agent_id = $1 and revoked_at is null").bind(id).execute(&mut *tx.c).await?;

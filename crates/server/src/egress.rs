@@ -5,9 +5,11 @@ use reqwest::{Method, header::HeaderMap};
 use std::{net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr}, time::Duration};
 use url::{Host, Url};
 
-pub struct Req { pub method: Method, pub url: String, pub headers: Vec<(String, String)>, pub body: Option<Vec<u8>>, pub timeout: Duration, /** Longer responses are an error. */ pub max_bytes: usize, /** Single sign-on: may reach the sign-in servers the operator listed. */ pub sign_in: bool }
+pub struct Req { pub method: Method, pub url: String, pub headers: Vec<(String, String)>, pub body: Option<Vec<u8>>, pub timeout: Duration, /** Longer responses are an error. */ pub max_bytes: usize, /** Which of the operator's own servers it may reach. */ pub lane: Lane }
+/// Addresses inside the operator's network are closed, except those the operator listed for one purpose. An organisation can't add to these lists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)] pub enum Lane { Public, /** Single sign-on: `SSO_PRIVATE_HOSTS`. */ SignIn, /** Model servers: `AI_PRIVATE_HOSTS`. */ Model }
 impl Req {
-    pub fn new(method: Method, url: impl Into<String>) -> Self { Self { method, url: url.into(), headers: vec![], body: None, timeout: Duration::from_secs(15), max_bytes: 1 << 20, sign_in: false } }
+    pub fn new(method: Method, url: impl Into<String>) -> Self { Self { method, url: url.into(), headers: vec![], body: None, timeout: Duration::from_secs(15), max_bytes: 1 << 20, lane: Lane::Public } }
     pub fn header(mut self, k: &str, v: impl Into<String>) -> Self { self.headers.push((k.into(), v.into())); self }
     pub fn json(self, v: &serde_json::Value) -> Self { let mut s = self.header("content-type", "application/json"); s.body = Some(v.to_string().into_bytes()); s }
 }
@@ -27,26 +29,25 @@ fn public_v6(ip: Ipv6Addr) -> bool {
 }
 pub fn is_public(ip: IpAddr) -> bool { match ip.to_canonical() { IpAddr::V4(v) => public_v4(v), IpAddr::V6(v) => public_v6(v) } }
 
-/// Is this one of the sign-in servers the operator named in `SSO_PRIVATE_HOSTS`? An organisation can't add to that list.
-fn listed(app: &App, u: &Url) -> bool {
-    let Some(h) = u.host_str() else { return false };
+fn listed(app: &App, u: &Url, lane: Lane) -> bool {
+    let list = match lane { Lane::Public => return false, Lane::SignIn => &app.cfg.sso_private_hosts, Lane::Model => &app.cfg.ai_private_hosts }; let Some(h) = u.host_str() else { return false };
     let name = match u.port() { Some(p) => format!("{h}:{p}"), None => h.to_string() };
-    app.cfg.sso_private_hosts.contains(&name)
+    list.contains(&name)
 }
 /// What can be judged before resolving anything; used when an address is saved.
-pub fn check_url(app: &App, url: &str) -> Result<Url> { check(app, url, false) }
-/// The address of a sign-in server: https, unless the operator listed it.
-pub fn check_sign_in(app: &App, url: &str) -> Result<Url> {
-    let u = check(app, url, true)?;
-    if u.scheme() != "https" && !app.cfg.allow_private_egress && !listed(app, &u) { return field("url", "Use an address starting with https://"); }
+pub fn check_url(app: &App, url: &str) -> Result<Url> { check(app, url, Lane::Public) }
+/// An address secrets are sent to, of a sign-in or a model server: https, unless the operator listed it.
+pub fn check_lane(app: &App, url: &str, lane: Lane) -> Result<Url> {
+    let u = check(app, url, lane)?;
+    if u.scheme() != "https" && !app.cfg.allow_private_egress && !listed(app, &u, lane) { return field("url", "Use an address starting with https://"); }
     Ok(u)
 }
-fn check(app: &App, url: &str, sign_in: bool) -> Result<Url> {
+fn check(app: &App, url: &str, lane: Lane) -> Result<Url> {
     let u = match Url::parse(url.trim()) { Ok(u) => u, Err(_) => return field("url", "Enter a full address starting with https://") };
     if !matches!(u.scheme(), "http" | "https") || u.host().is_none() { return field("url", "Enter a full address starting with https://"); }
     if !u.username().is_empty() || u.password().is_some() { return field("url", "Put credentials in a header, not in the address"); }
     if u.as_str().len() > 2000 { return field("url", "That address is too long"); }
-    if app.cfg.allow_private_egress || (sign_in && listed(app, &u)) { return Ok(u); }
+    if app.cfg.allow_private_egress || listed(app, &u, lane) { return Ok(u); }
     let blocked = match u.host() { Some(Host::Ipv4(i)) => !is_public(i.into()), Some(Host::Ipv6(i)) => !is_public(i.into()), Some(Host::Domain(d)) => { let d = d.trim_end_matches('.'); d == "localhost" || d.ends_with(".localhost") || d.ends_with(".internal") || d.ends_with(".local") || !d.contains('.') } None => true };
     if blocked { return field("url", "That address is on a private network"); }
     Ok(u)
@@ -66,8 +67,8 @@ pub async fn send(app: &App, r: Req) -> Result<Res> {
 pub fn failed(e: reqwest::Error) -> Error { Error::Bad(if e.is_timeout() { "The other server took too long to answer".into() } else if e.is_connect() { "Couldn't connect to the other server".into() } else { "The request to the other server failed".to_string() }) }
 /// The answer before its body is read, for callers that keep it on disk. They must limit how much they read.
 pub async fn open(app: &App, r: Req) -> Result<reqwest::Response> {
-    let u = if r.sign_in { check_sign_in(app, &r.url)? } else { check_url(app, &r.url)? };
-    let open = app.cfg.allow_private_egress || (r.sign_in && listed(app, &u));
+    let u = if r.lane == Lane::Public { check_url(app, &r.url)? } else { check_lane(app, &r.url, r.lane)? };
+    let open = app.cfg.allow_private_egress || listed(app, &u, r.lane);
     let port = u.port_or_known_default().unwrap_or(443);
     let mut client = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).timeout(r.timeout).connect_timeout(Duration::from_secs(10)).user_agent("Keystead")
         // A proxy would resolve the name again and undo the pinning.

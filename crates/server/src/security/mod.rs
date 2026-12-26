@@ -71,9 +71,9 @@ impl Policy {
     pub fn over(&self, age: f64, idle: f64) -> bool { self.session_hours.is_some_and(|h| age > h as f64 * 3600.0) || self.idle_minutes.is_some_and(|m| idle > m as f64 * 60.0) }
     fn rule(&self, what: &str) -> &str { match what { "tokens" => &self.tokens, "links" => &self.links, "guests" => &self.guests, _ => &self.exports } }
     pub fn may(&self, what: &str, role: &str) -> Result<()> {
-        let ok = match self.rule(what) { "nobody" => false, "admins" => matches!(role, "owner" | "admin"), _ => true };
+        let rule = self.rule(what); let ok = match rule { "nobody" => false, "admins" => matches!(role, "owner" | "admin"), _ => true };
         let what = match what { "tokens" => "access tokens", "links" => "public links", "guests" => "guest invitations", _ => "exports" };
-        if ok { Ok(()) } else { Err(Error::Forbidden(if self.rule(what) == "nobody" { format!("Your organisation has switched off {what}") } else { format!("Your organisation doesn't let you use {what}. Ask an admin.") })) }
+        if ok { Ok(()) } else { Err(Error::Forbidden(if rule == "nobody" { format!("Your organisation has switched off {what}") } else { format!("Your organisation doesn't let you use {what}. Ask an admin.") })) }
     }
     /// What the web app needs to know to hide what won't work.
     pub fn allows(&self, role: &str) -> Value { json!({"tokens": self.may("tokens", role).is_ok(), "links": self.may("links", role).is_ok(), "guests": self.may("guests", role).is_ok(), "exports": self.may("exports", role).is_ok(), "token_max_days": self.token_max_days, "sso": self.sso}) }

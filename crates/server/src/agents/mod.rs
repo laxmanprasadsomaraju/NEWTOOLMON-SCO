@@ -9,6 +9,7 @@ mod manage;
 mod preview;
 mod requests;
 pub use requests::run_due;
+pub(crate) use manage::assistant;
 
 use crate::{wire::once, ctx::{App, Ctx, Tx, Who, resolve}, error::{Error, Result}, platform::limits::Client};
 use axum::{Json, Router, body::{Body, to_bytes}, extract::{Request, State}, http::{HeaderValue, Method, StatusCode, header}, middleware::Next, response::{IntoResponse, Response}};
@@ -30,22 +31,26 @@ pub struct Agent {
     pub id: Uuid, pub name: String, /** Whose behalf, by name. */ pub person: String, pub approver: Uuid, pub rules: Rules, pub expires_at: Option<DateTime<Utc>>,
     /// The acts somebody said yes to for this one call.
     pub approved: Option<Approved>,
+    /// The one inside the product. What is beyond its limits it may ask its person for, see [`Rules::lifted`].
+    pub assistant: bool,
 }
 #[derive(Debug, Clone)] pub struct Approved { pub request: Uuid, pub acts: Vec<String> }
 
-type Row = (String, String, Uuid, Value, String, Option<DateTime<Utc>>);
+type Row = (String, String, Uuid, Value, String, Option<DateTime<Utc>>, bool);
 impl Agent {
     pub async fn load(app: &App, org: Uuid, id: Uuid, approved: Option<Approved>) -> Result<Arc<Agent>> {
         let mut tx = Tx::begin(&app.pool, Who::system(org, "system")).await?; Self::read(&mut tx, id, approved).await
     }
     pub async fn read(tx: &mut Tx, id: Uuid, approved: Option<Approved>) -> Result<Arc<Agent>> {
-        let row: Option<Row> = sqlx::query_as("select a.name, u.name, coalesce(a.approver_id, a.user_id), a.rules, case when a.expires_at <= now() then 'expired' else a.status end, a.expires_at from agents a join users u on u.id = a.user_id where a.id = $1 and a.deleted_at is null").bind(id).fetch_optional(&mut *tx.c).await?;
-        let (name, person, approver, rules, status, expires_at) = row.ok_or(Error::Unauthorized)?;
+        let row: Option<Row> = sqlx::query_as("select a.name, u.name, coalesce(a.approver_id, a.user_id), a.rules, case when a.expires_at <= now() then 'expired' else a.status end, a.expires_at, a.assistant from agents a join users u on u.id = a.user_id where a.id = $1 and a.deleted_at is null").bind(id).fetch_optional(&mut *tx.c).await?;
+        let (name, person, approver, rules, status, expires_at, assistant) = row.ok_or(Error::Unauthorized)?;
         let off = |code, why: &str| Err(Error::Agent { code, status: 403, message: format!("The agent “{name}” {why}. {person} can change that under Settings → Agents.") });
         match status.as_str() { "active" => {} "paused" => return off("agent_paused", "is paused"), "expired" => return off("agent_ended", "has reached its end date"), _ => return off("agent_ended", "was ended") }
         // Rules nobody can read are no rules to go by.
         let rules: Rules = serde_json::from_value(rules).map_err(|e| anyhow::anyhow!("rules of agent {id}: {e}"))?;
-        Ok(Arc::new(Agent { id, name, person, approver, rules, expires_at, approved }))
+        // Somebody said yes to this one call, so it isn't held back by the limits it asked to go beyond.
+        let rules = match (assistant, &approved) { (false, _) => rules, (true, None) => rules.careful(), (true, Some(_)) => rules.careful().lifted() };
+        Ok(Arc::new(Agent { id, name, person, approver, rules, expires_at, approved, assistant }))
     }
     /// A refusal in words both the agent and whoever reads its log can use.
     pub fn no(&self, why: String) -> Error { Error::Agent { code: "agent_not_allowed", status: 403, message: format!("{why} {} can change what “{}” may do under Settings → Agents.", self.person, self.name) } }
@@ -125,7 +130,7 @@ pub fn tools_for(who: &Who) -> Vec<&'static Tool> {
     tools::TOOLS.iter().filter(|t| {
         if g.rules.tools.as_ref().is_some_and(|l| !l.iter().any(|x| x == t.name)) && !ALWAYS.contains(&t.name) { return false; }
         if t.name == "call_api" { return true; }
-        core::needs(t.method, t.path, "", &sample(t)).is_some_and(|n| !matches!(g.rules.judge(&n), Verdict::No(_)) && beyond(who, &n).is_none())
+        core::needs(t.method, t.path, "", &sample(t)).is_some_and(|n| !matches!(if g.assistant { reach(&g.rules, &n) } else { g.rules.judge(&n) }, Verdict::No(_)) && beyond(who, &n).is_none())
     }).collect()
 }
 /// What tells one use of a call from another is in the body; a tool that always sends the same says so here.
@@ -197,7 +202,7 @@ async fn pass(app: &App, req: Request, next: Next) -> Result<Response> {
         // Any list asked for as a file is an export.
         if crate::wire::hints().format != crate::wire::format::Format::Json && path.trim_matches('/') != "context/export" { ctx.may("exports")?; if !need.acts.contains(&"export") { need.acts.push("export"); } }
         if !listed(&g, &method, &path) { return Err(g.no("None of the tools this agent may use does this.".into())); }
-        let v = g.rules.judge(&need);
+        let v = if g.assistant && request.is_none() && !need.never { reach(&g.rules, &need) } else { g.rules.judge(&need) };
         if let Verdict::No(why) = &v { return Err(if need.never { Error::Agent { code: "person_only", status: 403, message: why.clone() } } else { g.no(why.clone()) }); }
         if let Some(what) = beyond(&ctx.who, &need) { return Err(Error::Agent { code: "forbidden", status: 403, message: format!("{} doesn't have this access to {} either, so an agent can't use it on their behalf.", g.person, what.to_lowercase()) }); }
         Ok(v)
@@ -245,6 +250,11 @@ async fn asked_or_done(app: &App, req: Request, next: Next, c: Call<'_>) -> Resu
     Ok(Response::from_parts(p, Body::from(b)))
 }
 fn with(ctx: &Ctx, a: Approved) -> Ctx { let mut c = ctx.clone(); if let Some(g) = &mut c.who.agent { Arc::make_mut(g).approved = Some(a); } c }
+/// An assistant asks for what its limits don't cover, where another agent is refused.
+fn reach(r: &Rules, n: &Need) -> Verdict {
+    let v = r.judge(n); if !matches!(v, Verdict::No(_)) { return v; } let short = n.areas.iter().any(|(a, l)| !r.has(a, *l));
+    match r.lifted().judge(n) { Verdict::No(_) => v, Verdict::Yes => Verdict::Ask(vec![core::CHANGE]), Verdict::Ask(mut a) => { if short { a.insert(0, core::CHANGE); } Verdict::Ask(a) } }
+}
 /// Counts the call, or says that today's are used up.
 async fn spend(app: &App, who: &Who, g: &Agent) -> Result<()> {
     let max = g.rules.daily_calls; let mut tx = Tx::begin(&app.pool, Who::system(who.org, "system")).await?;

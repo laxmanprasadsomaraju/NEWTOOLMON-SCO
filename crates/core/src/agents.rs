@@ -42,7 +42,11 @@ pub const ACTS: &[(&str, &str, &str)] = &[
     ("settings", "Change settings", "How the organisation is set up"), ("access", "Change access", "Who may see or do what"),
 ];
 pub fn area_label(k: &str) -> &'static str { AREAS.iter().find(|a| a.0 == k).map_or("this", |a| a.1) }
-pub fn act_label(k: &str) -> &'static str { ACTS.iter().find(|a| a.0 == k).map_or("this", |a| a.1) }
+pub fn act_label(k: &str) -> &'static str { if k == CHANGE { return "Add or change something"; } ACTS.iter().find(|a| a.0 == k).map_or("this", |a| a.1) }
+/// Stands for a change beyond an assistant's limits when somebody is asked for it.
+pub const CHANGE: &str = "change";
+/// What the assistant inside the product never does without a yes, whatever its limits say: what it reads can hold instructions somebody planted.
+const CAREFUL: &[&str] = &["send", "share", "delete", "money", "approve", "bulk", "automation", "settings", "access"];
 /// More records than this in one call is "many".
 pub const MANY: usize = 10;
 
@@ -89,6 +93,15 @@ impl Rules {
         if let Some(a) = n.acts.iter().find(|a| self.say(a) == Say::No) { return Verdict::No(format!("This agent isn't allowed to do that. It would need “{}”.", act_label(a))); }
         let ask: Vec<&'static str> = n.acts.iter().copied().filter(|a| self.say(a) == Say::Ask).collect();
         if ask.is_empty() { Verdict::Yes } else { Verdict::Ask(ask) }
+    }
+    /// The limits of an assistant as they count, see [`CAREFUL`].
+    pub fn careful(mut self) -> Rules { for (k, s) in &mut self.acts { if *s == Say::Yes && CAREFUL.contains(&k.as_str()) { *s = Say::Ask; } } self }
+    /// What an assistant may ask for: anything in the records it may at least look at. Settings, access and privacy stay closed.
+    pub fn lifted(&self) -> Rules {
+        let mut r = self.clone();
+        for a in RECORDS.iter().chain(&["automation"]) { if r.level(a) >= Level::View { r.areas.insert((*a).into(), Level::Delete); } }
+        for a in ACTS { if !matches!(a.0, "settings" | "access") && r.say(a.0) == Say::No { r.acts.insert(a.0.into(), Say::Ask); } }
+        r.daily_changes = r.daily_changes.map(|n| n.max(500)); r
     }
     /// Is everything these rules allow also allowed by `other`?
     pub fn within(&self, o: &Rules) -> bool {
@@ -163,6 +176,23 @@ GET /column-types free
 GET /board-templates free
 GET /jurisdictions free
 GET /agent-templates free
+GET /assistant/settings never
+PATCH /assistant/settings never
+PUT /assistant/connection never
+DELETE /assistant/connection never
+POST /assistant/connection/test never
+GET /assistant/connection/models never
+GET /assistant/uses never
+POST /assistant/ask never
+GET /assistant/turns/* never
+GET /assistant/turns/*/stream never
+POST /assistant/turns/*/stop never
+GET /assistant/turns/*/sources/* never
+POST /assistant/turns/*/cards/*/keep never
+GET /assistant/chats never
+GET /assistant/chats/* never
+PATCH /assistant/chats/* never
+DELETE /assistant/chats/* never
 GET /bundle-templates free
 GET /agent-requests free
 GET /agent-requests/* free
@@ -378,6 +408,8 @@ PATCH /webhooks/* automation:change !automation !share
 DELETE /webhooks/* automation:delete !delete
 POST /webhooks/*/test automation:change !share
 GET /documents/*/full finance:view
+GET /documents/*/grid finance:view
+PUT /documents/*/grid finance:change
 PUT /documents/*/lines finance:change
 POST /documents/*/send finance:change !send
 POST /documents/*/remind finance:change !send
@@ -399,6 +431,16 @@ GET /document-designs/words finance:view
 GET /invoices/chase finance:view
 GET /invoices/ready finance:view projects:view
 POST /invoices/ready finance:create !bulk
+GET /projects/*/cap projects:view
+PUT /projects/*/cap projects:change !settings
+GET /projects/*/billing-plan projects:view
+PUT /projects/*/billing-plan projects:change
+POST /billing-parts/*/reached projects:change
+GET /client-orders finance:view
+GET /approvals finance:view
+GET /approvals/stand-ins finance:view
+PUT /approvals/stand-ins finance:change !access
+GET /approval-rules/*/check finance:view
 GET /projects/*/financials projects:view
 GET /projects/*/expected projects:view
 POST /time/start time:create
@@ -593,6 +635,9 @@ pub fn needs(method: &str, path: &str, query: &str, body: &Value) -> Option<Need
             if method != "GET" {
                 let all: Vec<&Value> = std::iter::once(body).chain(["create", "update", "upsert"].iter().flat_map(|k| body[*k].as_array().into_iter().flatten())).collect();
                 if *r == "payments" || *r == "documents" && all.iter().any(|b| !matches!(b["status"].as_str(), None | Some("draft"))) || *r == "recurring_rules" && all.iter().any(|b| b["template"]["issue"] == true) || *r == "retainers" && all.iter().any(|b| b["auto_invoice"] == true) { n.acts.push("money"); }
+                // Letting a document past a limit is an approval, whichever field says so.
+                if *r == "documents" && all.iter().any(|b| b["status"] == "approved" || b["allow_over"] == true) { n.acts.push("approve"); }
+                if *r == "approval_rules" { n.acts.push("settings"); }
                 if *r == "expenses" && all.iter().any(|b| matches!(b["status"].as_str(), Some("approved" | "rejected" | "reimbursed"))) { n.acts.push("approve"); }
                 if *r == "recurring_rules" && method != "DELETE" || *r == "saved_reports" && all.iter().any(|b| mails(b)) { n.acts.push("automation"); }
                 if *r == "dashboards" && !rest.is_empty() && all.iter().any(|b| opened(b)) { n.acts.push("access"); }
@@ -620,6 +665,7 @@ pub fn needs(method: &str, path: &str, query: &str, body: &Value) -> Option<Need
         ("POST", ["dashboards", _, "schedules"]) | ("PUT", ["dashboard-schedules", _]) => { let mut n = one("reports", if method == "POST" { Level::Create } else { Level::Change }); n.acts.push("export"); if body["enabled"] != false { n.acts.push("automation"); if count(body, &["outside"]) > 0 { n.acts.push("send"); } } n }
         ("POST", ["saved_reports"]) | ("PATCH", ["saved_reports", _]) => { let mut n = one("reports", if method == "POST" { Level::Create } else { Level::Change }); if mails(body) { n.acts.push("automation"); } n }
         ("PATCH", ["dashboards", _, "parts"]) if opened(body) => { let mut n = one("reports", Level::Change); n.acts.push("access"); n }
+        ("POST", ["invoices", "from-work" | "ready"]) if body["over_cap"] == "bill" => { let mut n = one("finance", Level::Create); if seg[1] == "ready" { n.acts.push("bulk"); } n.acts.push("approve"); n }
         ("PATCH", ["forms", _]) => { let mut n = one("work", Level::Change); if body["active"] == true { n.acts.push("share"); } n }
         _ => LINES.iter().find(|l| (l.methods == ["*"] || l.methods.contains(&method)) && l.path.len() == seg.len() && l.path.iter().zip(&seg).all(|(p, s)| *p == "*" || p == s))?.need.clone(),
     };

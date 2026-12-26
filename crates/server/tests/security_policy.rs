@@ -113,6 +113,8 @@ async fn what_may_be_handed_out() {
     assert_eq!(t.req(M::POST, "/org/invites", json!({"email": "g@example.com", "role": "guest"})).await.0, S::FORBIDDEN);
     assert_eq!(t.get("/org/share-links").await["data"].as_array().unwrap().len(), 1); t.patch("/org/security", json!({"links": "nobody"})).await; assert_eq!(t.req(M::POST, "/share-links", share).await.0, S::FORBIDDEN); assert_eq!(raw(&t, M::POST, &format!("/public/share/{url}"), &[], json!({})).await.0, S::NOT_FOUND, "links that exist stop opening");
     // How long tokens live, for old ones as well.
+    // The refusal says what is so: nobody may, not "ask an admin".
+    t.patch("/org/security", json!({"tokens": "nobody"})).await; let (st, v) = t.req(M::POST, "/auth/tokens", json!({"name": "x"})).await; assert_eq!((st, v["error"]["message"].as_str()), (S::FORBIDDEN, Some("Your organisation has switched off access tokens")), "{v}");
     t.patch("/org/security", json!({"tokens": "anyone", "token_max_days": 30})).await; assert_eq!(a.req(M::POST, "/auth/tokens", json!({"name": "x", "expires_in_days": 31})).await.0, S::UNPROCESSABLE_ENTITY); a.post("/auth/tokens", json!({"name": "y"})).await; assert!(one(&t, "select expires_at from api_tokens where name = 'y'").await["expires_at"].is_string());
     sql(&t, "update api_tokens set created_at = now() - interval '31 days' where name = 'old'").await; assert_eq!(raw(&t, M::GET, "/auth/me", &[("authorization", &auth)], Value::Null).await.0, S::UNAUTHORIZED);
     let l = t.get("/org/tokens").await; let id = l["data"].as_array().unwrap().iter().find(|x| x["name"] == "y").unwrap()["id"].as_str().unwrap().to_string(); assert!(!l.to_string().contains("token_hash")); t.del(&format!("/org/tokens/{id}")).await;

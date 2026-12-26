@@ -71,10 +71,17 @@ enum Cmd {
     Report { name: String, #[arg(long)] from: Option<String>, #[arg(long)] to: Option<String>, #[arg(long)] group_by: Option<String>, #[arg(long)] project: Option<String>, #[arg(long)] company: Option<String>, #[arg(long)] user: Option<String>, /// Show the records behind this figure, by its key: `--behind margin`
         #[arg(long)] behind: Option<String>, /// Open one group first: `--open month=2026-03`. Repeat to go deeper
         #[arg(long, value_name = "FIELD=VALUE")] open: Vec<String> },
-    /// Count, sum or average: `keystead query deals --agg sum --field value --by stage_id`
+    /// Tables to ask, or the fields of one: `keystead fields time_entries --via project_id`
+    Fields { /// Record type, or board:<id>; all tables if left out
+        source: Option<String>, /// A link to follow, such as project_id.company_id
+        #[arg(long)] via: Option<String> },
+    /// Figures or records: `keystead query time_entries --show sum:minutes --show count --by project_id.company_id`
     Query { /// Record type, or board:<id>
-        source: String, #[arg(long, default_value = "count")] agg: String, #[arg(long)] field: Option<String>, /// field, or field:month (day, week, month, quarter, year)
-        #[arg(long)] by: Vec<String>, #[arg(long)] filter: Option<String>, #[arg(long)] limit: Option<u32> },
+        source: String, /// A figure or field, such as sum:minutes, count or name. Repeat for several; without --by, plain fields list the records
+        #[arg(long)] show: Vec<String>, #[arg(long, default_value = "count")] agg: String, #[arg(long)] field: Option<String>, /// field, or field:month (day, week, month, quarter, year)
+        #[arg(long)] by: Vec<String>, #[arg(long)] filter: Option<String>, /// Filter on the figures, JSON or @file
+        #[arg(long)] having: Option<String>, /// Field or figure, - for largest first. Repeat
+        #[arg(long, allow_hyphen_values = true)] sort: Vec<String>, #[arg(long)] subtotals: bool, #[arg(long)] limit: Option<u32> },
     /// Bring data in from a file or another tool
     #[command(args_conflicts_with_subcommands = true, arg_required_else_help = true, after_help = import::EXAMPLES)]
     Import { #[command(subcommand)] cmd: Option<import::Import>, #[command(flatten)] load: import::Load },
@@ -300,9 +307,12 @@ async fn run(cli: Cli) -> Res<()> {
                 show::table(&heads, &v["rows"].as_array().into_iter().flatten().map(|r| keys.iter().map(|k| { let l = &r[format!("{k}_label")]; show::cell(if l.is_null() { &r[*k] } else { l }) }).collect()).collect::<Vec<_>>()); }
         }
         Cmd::Report { name, from, to, group_by, project, company, user, .. } => print(&c.get(&format!("/reports/{}{}", encode(&name), query(&[("from", from), ("to", to), ("group_by", group_by), ("project_id", project), ("company_id", company), ("user_id", user)]))).await?, &[]),
-        Cmd::Query { source, agg, field, by, filter, limit } => {
-            if agg != "count" && field.is_none() { return usage(format!("--agg {agg} needs --field")); }
+        Cmd::Fields { source: None, .. } => { let v = c.get("/query/sources").await?; if cli.json { show::json(&v); } else { print(&v["sources"], &["key".into(), "label".into(), "kind".into()]); } }
+        Cmd::Fields { source, via } => { let v = c.get(&format!("/query/fields{}", query(&[("source", source), ("via", via)]))).await?; if cli.json { show::json(&v); } else { print(&v["fields"], &["key".into(), "label".into(), "kind".into()]); } }
+        Cmd::Query { source, show, agg, field, by, filter, having, sort, subtotals, limit } => {
+            if show.is_empty() && agg != "count" && field.is_none() { return usage(format!("--agg {agg} needs --field")); }
             let mut b = json!({"source": source, "measure": {"agg": agg}, "group_by": by.iter().map(|g| match g.split_once(':') { Some((f, k)) => json!({"field": f, "bucket": k}), None => json!({"field": g}) }).collect::<Vec<_>>()}); if let Some(f) = field { b["measure"]["field"] = f.into(); }
+            if !show.is_empty() { b["measures"] = json!(show); } if let Some(h) = having { b["having"] = json_arg(&h)?; } if !sort.is_empty() { b["sort"] = json!(sort); } if subtotals { b["subtotals"] = true.into(); }
             if let Some(f) = filter { b["filter"] = json_arg(&f)?; }
             if let Some(l) = limit { b["limit"] = l.into(); }
             print(&c.post("/query", &b).await?, &[]);

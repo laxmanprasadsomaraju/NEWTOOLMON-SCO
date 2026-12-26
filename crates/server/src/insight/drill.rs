@@ -23,6 +23,8 @@ pub struct Ask {
     pub group_by: Option<Group>, pub format: Option<String>,
     /// Which figure was clicked when there are several: `value_2`, or `sum:minutes`.
     pub measure: Option<String>,
+    /// How a report or widget keeps its records laid out. Holds wherever nothing else is asked; what the reader may not see is left out.
+    pub records: Option<Value>,
     /// More rows than a page has, for what is shown whole.
     #[serde(skip)] pub most: i64,
 }
@@ -142,7 +144,8 @@ async fn query_h(ctx: Ctx, Json(b): Json<Body>) -> Result<Response> { let mut tx
 pub async fn query_drill(tx: &mut Tx, q: &Query, ask: &Ask) -> Result<Value> {
     if ask.path.len() + q.path.len() > 12 { return bad("That is as deep as it goes"); }
     let q = &one(&q.settled(tx).await?, ask.measure.as_deref())?; let mut also = q.asked(&Filter::parse(&q.filter).map_err(Error::Bad)?).0; also.extend(matching::fields(&Filter::parse(&ask.filter).map_err(Error::Bad)?).into_iter().map(String::from)); also.extend(ask.path.iter().map(|s| s.field.clone())); also.extend(ask.group_by.iter().map(|g| g.parts().0.to_string())); also.extend(ask.columns.iter().cloned()); also.extend(ask.sort.iter().flat_map(|s| s.split(',')).map(|s| query::Sort::Name(s.trim().into()).parts().0.to_string()));
-    let src = Source::whole(tx, &q.source, &also).await?; let fields = fields_of(tx, &src).await?; let week_start = org(tx).await?.week_start;
+    if let Some(r) = &ask.records { also.extend(super::records::Records::read("records", r)?.names()); }
+    let src = Source::whole(tx, &q.source, &also).await?; let fields = fields_of(tx, &src).await?; let ask = &super::records::laid(ask, &|n| src.field(tx, n).is_some())?; let week_start = org(tx).await?.week_start;
     let mut within = q.clone(); within.having = Value::Null; within.subtotals = false;
     // Records without the field aren't among those that have it.
     if let (Agg::Count, Some(m)) = (q.measure.agg, q.measures.first()) && let Some(n) = &m.field && let Some(f) = src.field(tx, n) { within.filter = both(&within.filter, &if f.target.ty == Ty::Bool { json!({"field": n, "op": "eq", "value": true}) } else { json!({"field": n, "op": "not_empty"}) }); } within.path.extend(ask.path.iter().cloned()); within.filter = both(&within.filter, &narrowed(&fields, ask)?); within.group_by = vec![]; within.sort = None; within.limit = None;

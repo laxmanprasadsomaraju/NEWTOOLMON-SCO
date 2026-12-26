@@ -23,7 +23,18 @@ const DEEPEST: usize = 3;
 
 pub fn humanise(s: &str) -> String { let s = s.trim_end_matches("_id").replace('_', " "); let mut c = s.chars(); c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default() }
 
+/// A field as a question names it, its own short name, and the table it opens.
+pub struct Known { pub key: String, pub name: String, pub field: Field, pub link: Option<&'static str> }
 impl Source {
+    /// The fields of a table, or of the one `via` leads to, and which of them lead on. Also the key of the table they stand in.
+    pub async fn known(tx: &mut Tx, source: &str, via: Option<&str>) -> Result<(String, Vec<Known>)> {
+        let src = Source::whole(tx, source, &via.map(|v| format!("{v}.id")).into_iter().collect::<Vec<_>>()).await?;
+        let Some(via) = via else { let names = src.of.names(tx).await?; return Ok((source.into(), names.into_iter().filter_map(|n| { let f = src.of.field(tx, &n)?; Some(Known { link: src.of.link(tx, &n).map(|l| l.0), name: f.name.clone(), key: n, field: f }) }).collect())) };
+        let no = || Error::Bad(format!("`{via}` leads to no table you can open")); let mut at = &src; let mut rest = via; let mut deep = 0;
+        loop { let l = at.links.iter().find(|l| rest == l.via || rest.strip_prefix(l.via.as_str()).is_some_and(|r| r.starts_with('.'))).ok_or_else(no)?; deep += 1; at = &l.src; if rest == l.via { break; } rest = &rest[l.via.len() + 1..]; }
+        let names = at.of.names(tx).await?; let full = Source::open(tx, source, &names.iter().map(|n| format!("{via}.{n}")).collect::<Vec<_>>(), &[]).await?; let table = match &at.of { Base::Resource(r, _) => r.key.to_string(), Base::Board(b, ..) => format!("board:{b}"), Base::Tasks(_) => "tasks".into() };
+        Ok((table, names.into_iter().filter_map(|n| { let key = format!("{via}.{n}"); let own = at.of.field(tx, &n)?; Some(Known { field: full.field(tx, &key)?, link: at.of.link(tx, &n).map(|l| l.0).filter(|_| deep < DEEPEST), name: own.name, key }) }).collect()))
+    }
     /// With every computed column worked out: for choosing among the fields, not for asking one question.
     /// `also` are names through links, which are only there when somebody asks.
     pub async fn whole(tx: &mut Tx, source: &str, also: &[String]) -> Result<Source> {

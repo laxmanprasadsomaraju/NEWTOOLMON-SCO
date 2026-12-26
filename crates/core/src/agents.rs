@@ -444,6 +444,14 @@ GET /reports/* reports:view
 POST /reports/*/drill reports:view
 POST /query reports:view
 POST /query/drill reports:view
+GET /query/sources reports:view
+GET /query/fields reports:view
+POST /query/check reports:view
+GET /query/records reports:view
+PUT /query/records reports:create
+PUT /query/records/default settings:change !settings
+POST /dashboards/*/records reports:change
+POST /saved_reports/*/duplicate reports:create
 GET /charts/* reports:view
 POST /charts/* reports:view
 PUT /charts/palettes settings:change !settings

@@ -54,6 +54,7 @@ const SETTINGS: &[(&str, &str, &str, &[Shape])] = &[
     ("source", "text", "Where the records come from", &[Records]), ("filter", "object", "Only these records", &[Records]), ("columns", "list", "Fields to show", &[Records]), ("sort", "text", "Field to sort by, `-` in front for largest first", &[Records]), ("limit", "number", "How many rows at most", &[Records, MaybeBoard]),
     ("date_field", "text", "Field that the dashboard's period applies to. Left out, the source's own date", &[Measure, Records]), ("person_field", "text", "Field that the dashboard's people apply to", &[Measure, Records]),
     ("board_id", "text", "Id of a board", &[Board, MaybeBoard]), ("goal_id", "text", "Id of a goal", &[Goal]), ("text", "text", "Plain text, one paragraph per line; `# ` starts a heading", &[Text]), ("content", "object", "Rich text, instead of `text`", &[Text]), ("url", "text", "Address that starts with https://", &[Url]), ("date", "text", "YYYY-MM-DD", &[Date]), ("label", "text", "What happens on that day, or a caption", &[Date, Measure, Records]),
+    ("records", "object", "How the records behind a figure are laid out: {columns: [fields, also linked ones], sort: \"-due,name\", filter}. Left out, a new widget starts with the way you kept last for this table", &[Measure, Report, Records]),
     ("look", "object", "How it is drawn: colours, labels, axes, order, names of columns. Its settings are under `look` in this answer", &[Measure, Report, Records]), ("unit", "text", "A word after the figure", &[Measure]),
 ];
 const AGGS: &[(&str, &str)] = &[("count", "How many there are"), ("sum", "Total of a number"), ("avg", "Average of a number"), ("median", "Middle value of a number"), ("min", "Lowest number or first date"), ("max", "Highest number or last date"), ("count_distinct", "How many different values")];
@@ -67,7 +68,7 @@ const FILTERS: &[(&str, &str, &str)] = &[("period", "A stretch of time", "{\"per
 pub fn usual() -> Value { json!([{"key": "period", "kind": "period", "label": "Period"}, {"key": "people", "kind": "person", "label": "People"}, {"key": "project", "kind": "record", "of": "projects", "label": "Project"}]) }
 
 /// What is wrong, where, and what would be right.
-pub struct Problem { at: String, message: String, choices: Vec<String> }
+pub struct Problem { pub at: String, pub message: String, pub choices: Vec<String> }
 impl Problem {
     fn json(&self) -> Value { let mut v = json!({"at": self.at, "message": self.message}); if !self.choices.is_empty() { v["choices"] = json!(self.choices); } v }
     fn said(&self) -> String { format!("{}: {}{}", self.at, self.message, if self.choices.is_empty() { String::new() } else { format!(". Choose from {}", self.choices.join(", ")) }) }
@@ -87,7 +88,7 @@ fn nearest<'a>(got: &str, from: &[&'a str]) -> Option<&'a str> {
     let far = |a: &str, b: &str| { let b: Vec<char> = b.chars().collect(); let mut row: Vec<usize> = (0..=b.len()).collect(); for (i, x) in a.chars().enumerate() { let mut last = row[0]; row[0] = i + 1; for (j, y) in b.iter().enumerate() { let next = (row[j + 1] + 1).min(row[j] + 1).min(last + (x != *y) as usize); last = row[j + 1]; row[j + 1] = next; } } row[b.len()] };
     from.iter().map(|w| (if w.starts_with(&g) || g.starts_with(w) || w.trim_end_matches("_id") == g { 1 } else { far(&g, w) }, *w)).filter(|(d, w)| *d <= 1 + w.len() / 3).min_by_key(|x| x.0).map(|x| x.1)
 }
-const SOURCES: &[&str] = &["tasks", "projects", "time_entries", "deals", "documents", "expenses", "payments", "companies", "contacts", "activities", "agreements", "obligations", "risks", "project_phases", "bookings", "time_off", "goals", "key_results", "retainers", "budget_targets", "rooms", "document_lines", "products"];
+pub const SOURCES: &[&str] = &["tasks", "projects", "time_entries", "deals", "documents", "expenses", "payments", "companies", "contacts", "activities", "agreements", "obligations", "risks", "project_phases", "bookings", "time_off", "goals", "key_results", "retainers", "budget_targets", "rooms", "document_lines", "products"];
 
 /// A filter written with letters is kept as what it stands for, the same as one built by clicks. A wrong one stays, for the check to name.
 fn in_full(f: &mut Value) { if let Ok(v) = keystead_core::filter::spelled(f) { *f = v; } }
@@ -116,6 +117,7 @@ pub fn together(l: &[String]) -> String { match l { [] => String::new(), [a] => 
 pub fn most(kind: &str) -> usize { match kind { "table" => 40, "combo" => 2, "scatter" => 3, "bar" | "hbar" | "stacked_bar" | "grouped_bar" | "share_bar" | "line" | "area" | "multiples" | "radar" => 8, _ => 1 } }
 /// What must hold for any widget, however it is saved. `widgets` written record by record are held to this.
 fn sane(b: &Body) -> Result<()> {
+    if let Some(r) = b.get("settings").map(|s| &s["records"]) { super::records::Records::read("settings.records", r)?; }
     if let Some(t) = b.get("type").and_then(Value::as_str) && kind(t).is_none() { let all: Vec<&str> = KINDS.iter().map(|k| k.key).collect(); let mut r = Notes::default(); r.pick("type", t, "kind of widget", &all); return field("type", format!("{}. Choose from {}", r.found[0].message, all.join(", "))); }
     if let Some(s) = b.get("settings") { if !(s.is_object() || s.is_null()) { return field("settings", "Send settings as an object"); }
         if s.to_string().len() > 200_000 { return field("settings", "That widget holds too much"); }

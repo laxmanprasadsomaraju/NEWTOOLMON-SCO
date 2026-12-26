@@ -281,7 +281,7 @@ pub async fn open(tx: &mut Tx, name: &str, q: Q, column: Option<&str>, ask: &Ask
     let own: Vec<&str> = KINDS.iter().map(|k| k.0).filter(|k| f.from.contains(&format!("select '{k}'::text as kind"))).collect();
     let readable: Vec<&str> = own.iter().copied().filter(|k| *k == "capacity" || registry::get(k).is_some_and(|r| crud::may_read(&tx.who, r).is_ok())).collect();
     let open = format!("fact.kind in ('capacity'{})", readable.iter().map(|k| format!(", '{k}'")).collect::<String>());
-    let fields = fields(tx, &f, &own.iter().copied().filter(|k| *k != "capacity").collect::<Vec<_>>(), &open).await?;
+    let fields = fields(tx, &f, &own.iter().copied().filter(|k| *k != "capacity").collect::<Vec<_>>(), &open).await?; let ask = &crate::insight::records::laid(ask, &|n| fields.iter().any(|f| f.0 == n))?;
 
     // Which facts the figure is made of.
     let mut parts: Vec<(String, Option<String>)> = vec![]; let mut said = vec![];

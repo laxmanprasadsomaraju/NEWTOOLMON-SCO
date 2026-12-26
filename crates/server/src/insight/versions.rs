@@ -38,7 +38,7 @@ fn title(w: &Value) -> String { match w["title"].as_str().map(str::trim).filter(
 /// Settings that differ, by the name people know them under.
 fn parts(a: &Value, b: &Value) -> Vec<&'static str> {
     let (none, mut out) = (Map::new(), vec![]); let (x, y) = (a.as_object().unwrap_or(&none), b.as_object().unwrap_or(&none));
-    for k in x.keys().chain(y.keys()) { if x.get(k).unwrap_or(&Value::Null) != y.get(k).unwrap_or(&Value::Null) { let w = match k.as_str() { "look" => "look", "query" | "source" | "filter" | "metric" | "report" | "board_id" | "goal_id" | "second" | "third" | "metric_group" => "data", "filters" => "what it starts with", "controls" | "reach" => "filters", "table" | "columns" | "sort" => "table", "refresh" => "refresh", "content" | "text" => "text", "target" | "lines" | "notes" | "max" => "targets and lines", _ => "settings" }; if !out.contains(&w) { out.push(w); } } }
+    for k in x.keys().chain(y.keys()) { if x.get(k).unwrap_or(&Value::Null) != y.get(k).unwrap_or(&Value::Null) { let w = match k.as_str() { "look" => "look", "query" | "source" | "filter" | "metric" | "report" | "board_id" | "goal_id" | "second" | "third" | "metric_group" => "data", "filters" => "what it starts with", "controls" | "reach" => "filters", "table" | "columns" | "sort" => "table", "records" => "records behind it", "refresh" => "refresh", "content" | "text" => "text", "target" | "lines" | "notes" | "max" => "targets and lines", _ => "settings" }; if !out.contains(&w) { out.push(w); } } }
     out
 }
 /// What is different, in words, and whether it is only where things stand.

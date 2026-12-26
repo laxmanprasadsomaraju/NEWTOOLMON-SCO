@@ -57,6 +57,16 @@ use('connect-agents', { group: 'Getting started', title: 'Let an AI assistant or
   ['See what it did, and switch it off at any time. What it asks waits in your inbox under Approvals.', undefined, async (p) => { await at(p, 'agents.detail.tabs.activity').click(); await p.waitForTimeout(500) }, 'agents.on-off'],
 ])
 
+// The stand-in for a provider is a small program beside the test: the engine needs AI_PRIVATE_HOSTS=127.0.0.1:8095.
+const model = require('./model.cjs'); let helper
+use('ask-assistant', { group: 'Getting started', title: 'Ask about your work and see where the answer comes from', who: 'everyone', result: 'You get answers from your own records with their sources, and a dashboard from one sentence.', minutes: 3 }, [
+  ['An admin connects your organisation’s own key once, or a model on a server of yours. Nothing is sent before it was tested and switched on, and the page says what goes where.', '/settings/assistant', async (p) => { helper ??= await model.listen().catch(() => ({})); await go(p, '/home'); await api(p, 'PUT', '/assistant/connection', { provider: 'other', address: model.address, key: 'example', model: 'stand-in', price_in: 2, price_out: 8 }); await api(p, 'POST', '/assistant/connection/test', {}); await api(p, 'PATCH', '/assistant/settings', { enabled: true }); await go(p, '/settings/assistant'); await see(p, 'What is sent, and to whom') }, 'assistant.connection.test'],
+  ['Open the assistant on any page and ask in your own words. It knows which page you have open.', undefined, async (p) => { await go(p, '/invoices'); await at(p, 'shell.assistant').click(); await at(p, 'assistant.question').fill('Which invoices are overdue?') }, 'assistant.send'],
+  ['Click a number to see the data behind a statement. A figure that is in no source is underlined, so you notice it.', undefined, async (p) => { await at(p, 'assistant.send').click(); await at(p, 'assistant.open-source').click(); await p.locator('[data-item="source"] table').waitFor() }],
+  ['Ask for a dashboard. You see it with your figures before anything is kept. Say what should be different, and keep it when it is right.', undefined, async (p) => { await at(p, 'assistant.panel.new').click(); await at(p, 'assistant.question').fill('Show me a dashboard of open deals by stage'); await at(p, 'assistant.send').click(); await at(p, 'assistant.keep').waitFor(); await p.waitForTimeout(1500) }, 'assistant.keep'],
+  ['When it should change something, it asks you first and shows exactly what would happen.', undefined, async (p) => { await at(p, 'assistant.panel.new').click(); await at(p, 'assistant.question').fill('Rename Harbour Coffee to Harbour Coffee Group'); await at(p, 'assistant.send').click(); await at(p, 'agents.request.approve').waitFor(); await p.waitForTimeout(400) }, 'agents.request.approve'],
+])
+
 // ── Winning work ──
 use('win-client', { group: 'Winning work', title: 'Take a lead from first contact to won', who: 'sales and account managers', needs: 'crm', result: 'Every opportunity has a next step, and you know what is likely to come in.', minutes: 5 }, [
   ['Add the company.', '/companies', async (p) => { await go(p, '/companies'); await at(p, 'records.new').click(); await label(p, /^Name/).fill('Juniper Hotels'); await dialog(p).getByRole('button', { name: /^Create/ }).click(); await see(p, 'Juniper Hotels') }],

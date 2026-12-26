@@ -19,7 +19,7 @@ describe('assistant', () => {
   })
   it('shows any result as a table', () => {
     const s = shown({ data: [{ id: ID, stage_id: ID, _labels: { stage_id: 'Won' }, name: 'Site', value: 5, org_id: ID, meta: {} }], total: 1 }); expect(s.cols.map((c) => c.key)).toEqual(['name', 'stage_id', 'value']); expect(s.total).toBe(1)
-    expect(shown({ columns: [{ key: 'v', label: 'Value', format: 'money' }], rows: [{ v: 3 }] }).cols).toEqual([{ key: 'v', label: 'Value', format: 'money' }]); expect(shown({ name: 'Acme', value: 3, x: null }).facts).toEqual([['name', 'Acme'], ['value', 3]]); expect(shown('text').rows).toEqual([])
+    expect(shown({ columns: [{ key: 'v', label: 'Value', format: 'money' }], rows: [{ v: 3 }] }).cols).toEqual([{ key: 'v', label: 'Value', format: 'money' }]); expect(shown({ name: 'Acme', value: 3, x: null }).facts).toEqual([['name', 'Acme'], ['value', 3]]); expect(shown({ ages: [{ k: 1 }, { k: 2 }], late: [{ id: ID, number: 'INV-1' }] }).cols.map((c) => c.key)).toEqual(['number']); expect(shown('text').rows).toEqual([])
   })
   it('places parts that say nothing about where they go', () => {
     expect(placed([{ type: 'number' }, { type: 'number' }, { type: 'bar', w: 8 }, { type: 'line', w: 12, h: 5 }]).map((p) => [p.x, p.y, p.w, p.h])).toEqual([[0, 0, 3, 2], [3, 0, 3, 2], [0, 2, 8, 4], [0, 6, 12, 5]]); expect(placed(null)).toEqual([])

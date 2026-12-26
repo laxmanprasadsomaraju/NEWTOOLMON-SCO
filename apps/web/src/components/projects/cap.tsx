@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react'
 import { api, ApiError, type Row } from '@/lib/api'
 import { useAction, useList } from '@/lib/data'
 import { cn, date, money, pct } from '@/lib/format'
+import { Meter } from '@/components/ui-meter'
 import { Button, Checkbox, Dialog, ErrorState, FormField, Input, Select } from '@/components/ui'
 import { Rows, Section } from '@/components/business'
 
@@ -13,9 +14,6 @@ export type Cap = { capped: boolean; billing: string; then: string; levels: numb
 const THEN = [{ value: 'warn', label: 'Warn, and let somebody allow it' }, { value: 'approval', label: 'Needs an approval' }, { value: 'not_billable', label: 'It isn’t billed' }]
 export const useCap = (id: string, enabled = true) => useQuery({ queryKey: ['projects', 'cap', id], enabled, queryFn: () => api.get<Cap>(`/projects/${id}/cap`) })
 
-function Bar({ value, label }: { value: number; label: string }) {
-  return <div role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100, Math.round(value))} aria-valuetext={pct(value, 0)} className="h-2 overflow-hidden rounded-full bg-sunken"><div className={cn('h-full rounded-full', value > 100 ? 'bg-danger' : value >= 80 ? 'bg-warn' : 'bg-ink')} style={{ width: `${Math.min(100, Math.max(0, value))}%` }} /></div>
-}
 /** The most a client agreed to pay for work billed by time: used, left, and when it runs out. */
 export function CapSection({ project }: { project: Row }) {
   const timed = project.billing === 'time_materials', q = useCap(project.id, timed), v = q.data, [edit, setEdit] = useState(false); if (!timed) return null
@@ -23,10 +21,10 @@ export function CapSection({ project }: { project: Row }) {
   const m = (x: unknown) => money(x, v.currency), used = Number(v.used_pct ?? 0), whole = v.used_pct !== null && v.used_pct !== undefined
   return <Section title="Agreed maximum" actions={(v.can_change || (v.can_warn && v.capped)) && <Button data-action="projects.cap.change" icon={Gauge} onClick={() => setEdit(true)}>{!v.capped ? 'Set a maximum' : v.can_change ? 'Change' : 'When to warn'}</Button>}>
     {!v.capped ? <p className="text-sm text-ink-3">No maximum. All billable work is invoiced.</p> : <div className="card grid gap-4 p-4 text-sm">
-      {whole && <div className="grid gap-2"><p className="flex flex-wrap items-baseline justify-between gap-x-4"><span className="font-semibold">{pct(used, 0)} used</span>{v.cap && <span className="tabular-nums text-ink-2">{m(v.used)} of {m(v.cap)}</span>}</p><Bar value={used} label="Used of the maximum" />
+      {whole && <div className="grid gap-2"><p className="flex flex-wrap items-baseline justify-between gap-x-4"><span className="font-semibold">{pct(used, 0)} used</span>{v.cap && <span className="tabular-nums text-ink-2">{m(v.used)} of {m(v.cap)}</span>}</p><Meter value={used} label="Used of the maximum" />
         <p className={cn('text-ink-2', used > 100 && 'text-danger')}>{v.left !== undefined && v.left !== null && (Number(v.left) < 0 ? `${m(-Number(v.left))} over. ` : `${m(v.left)} left. `)}{used >= 100 ? 'It is used up.' : v.runs_out_on ? `At the present pace it runs out on ${date(v.runs_out_on)}.` : 'Nothing was worked lately, so there is no date it runs out.'}</p>
         {v.used !== undefined && <p className="text-xs text-ink-3 tabular-nums">{m(v.invoiced)} invoiced + {m(v.drafts)} on drafts + {m(v.open)} worked and not invoiced{v.pace && Number(v.pace.per_week) > 0 && ` · ${m(v.pace.per_week)} a week in the last ${v.pace.days} days`}</p>}</div>}
-      {v.phases.map((p) => <div key={p.id} data-item={p.id} className="grid gap-1.5"><p className="flex flex-wrap justify-between gap-x-4"><span>{p.name}</span><span className="tabular-nums text-ink-2">{p.cap ? `${m(p.used)} of ${m(p.cap)}` : pct(p.used_pct, 0)}</span></p><Bar value={Number(p.used_pct)} label={`Used in ${p.name}`} /></div>)}
+      {v.phases.map((p) => <div key={p.id} data-item={p.id} className="grid gap-1.5"><p className="flex flex-wrap justify-between gap-x-4"><span>{p.name}</span><span className="tabular-nums text-ink-2">{p.cap ? `${m(p.used)} of ${m(p.cap)}` : pct(p.used_pct, 0)}</span></p><Meter value={Number(p.used_pct)} label={`Used in ${p.name}`} /></div>)}
       <p className="text-xs text-ink-3">Past it: {THEN.find((t) => t.value === v.then)?.label.replace(/^./, (c) => c.toLowerCase())}.{v.levels.length > 0 && ` Whoever runs the project is told at ${v.levels.map((l) => `${l}%`).join(', ')}.`}{v.expenses && ' Expenses count too.'}</p></div>}
     <CapDialog project={project} v={v} open={edit} close={() => setEdit(false)} /></Section>
 }

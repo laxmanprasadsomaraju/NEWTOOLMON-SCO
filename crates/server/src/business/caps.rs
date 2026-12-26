@@ -60,7 +60,8 @@ fn fitting(c: &Capped, entries: &[Entry], r: &Rates, t: &There) -> Vec<Uuid> {
     let rough = |e: &Entry| t.go(money::round2(Decimal::from(e.minutes) * r.price(e) / Decimal::from(60)));
     let mut left = c.room(); let mut of: HashMap<Uuid, Decimal> = c.phases.iter().map(|p| (p.id, (p.cap - p.billed).max(Decimal::ZERO))).collect();
     for e in entries {
-        if full { break; } if e.phase_id.is_some_and(|p| closed.contains(&p)) { continue; }
+        if full { break; }
+        if e.phase_id.is_some_and(|p| closed.contains(&p)) { continue; }
         let v = rough(e);
         if left.is_some_and(|l| v > l) { full = true; continue; }
         if let Some(p) = e.phase_id && let Some(l) = of.get_mut(&p) { if v > *l { closed.push(p); continue; } *l -= v; }
@@ -146,7 +147,8 @@ impl Use {
         self.capped.cap.cap_amount.map(|c| (Use::pct(self.used(), c), None)).into_iter().chain(self.capped.phases.iter().map(|p| (Use::pct(p.billed + self.by_phase.get(&p.id).copied().unwrap_or_default(), p.cap), Some(p.name.as_str())))).max_by_key(|x| x.0)
     }
     fn runs_out(&self, today: NaiveDate) -> Option<NaiveDate> {
-        let left = self.capped.cap.cap_amount? - self.used(); if left <= Decimal::ZERO { return Some(today); } if self.per_day <= Decimal::ZERO { return None; }
+        let left = self.capped.cap.cap_amount? - self.used(); if left <= Decimal::ZERO { return Some(today); }
+        if self.per_day <= Decimal::ZERO { return None; }
         (left / self.per_day).ceil().to_u64().filter(|d| *d <= 3650).and_then(|d| today.checked_add_days(Days::new(d)))
     }
 }
@@ -185,8 +187,11 @@ async fn show(tx: &mut Tx, id: Uuid) -> Result<Value> {
 async fn set_h(ctx: Ctx, Path(id): Path<Uuid>, Json(raw): Json<Value>) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?; let r = crud::resource("projects")?; let old = crud::fetch(&mut tx, r, id).await?;
     let null_amount = raw.get("amount").is_some_and(Value::is_null); let b: Put = serde_json::from_value(raw).map_err(|e| Error::Bad(format!("This can't be read: {e}")))?;
-    let mut to = Body::new(); if null_amount { to.insert("cap_amount".into(), Value::Null); } if let Some(a) = b.amount { to.insert("cap_amount".into(), a); }
-    if let Some(t) = b.then { to.insert("cap_then".into(), json!(t)); } if let Some(e) = b.expenses { to.insert("cap_expenses".into(), json!(e)); } if let Some(l) = b.levels { to.insert("cap_levels".into(), json!(l)); }
+    let mut to = Body::new(); if null_amount { to.insert("cap_amount".into(), Value::Null); }
+    if let Some(a) = b.amount { to.insert("cap_amount".into(), a); }
+    if let Some(t) = b.then { to.insert("cap_then".into(), json!(t)); }
+    if let Some(e) = b.expenses { to.insert("cap_expenses".into(), json!(e)); }
+    if let Some(l) = b.levels { to.insert("cap_levels".into(), json!(l)); }
     if !to.is_empty() || b.phases.is_some() {
         if to.keys().any(|k| k != "cap_levels") || b.phases.is_some() { may_change(&tx)?; } else if may_change(&tx).is_err() && !runs(&mut tx, id).await? { return Err(Error::Forbidden("Only whoever runs this project chooses when to be warned".into())); }
         if old["billing"] != "time_materials" && to.get("cap_amount").is_some_and(|a| !a.is_null()) { return field("amount", "A maximum is for work billed by time"); }

@@ -45,7 +45,8 @@ async fn check(tx: &mut Tx, d: &Doc, g: &mut Grid) -> Result<()> {
         let mut seen = HashSet::new();
         for (i, c) in g.columns.iter_mut().enumerate() {
             c.name = c.name.trim().chars().take(200).collect(); if c.name.is_empty() { return field(&format!("columns.{i}.name"), "Give the phase a name"); }
-            if c.key.is_empty() || c.key.len() > 40 || c.key.contains('|') { c.key = Uuid::new_v4().simple().to_string()[..8].into(); } if !seen.insert(c.key.clone()) { return field(&format!("columns.{i}.key"), "Two phases have the same key"); }
+            if c.key.is_empty() || c.key.len() > 40 || c.key.contains('|') { c.key = Uuid::new_v4().simple().to_string()[..8].into(); }
+            if !seen.insert(c.key.clone()) { return field(&format!("columns.{i}.key"), "Two phases have the same key"); }
             if c.start_date.zip(c.end_date).is_some_and(|(a, z)| z < a) { return field(&format!("columns.{i}.end_date"), "The end can't be before the start"); }
             if let Some(p) = c.phase_id && !sqlx::query_scalar::<_, bool>("select exists (select 1 from project_phases where id = $1 and project_id = $2 and deleted_at is null)").bind(p).bind(d.project_id).fetch_one(&mut *tx.c).await? { return field(&format!("columns.{i}.phase_id"), "The phase belongs to another project"); }
         }
@@ -53,7 +54,8 @@ async fn check(tx: &mut Tx, d: &Doc, g: &mut Grid) -> Result<()> {
     let keys: HashSet<&str> = g.columns.iter().map(|c| c.key.as_str()).collect(); let mut seen = HashSet::new();
     for (i, r) in g.rows.iter_mut().enumerate() {
         let at = |k: &str| format!("rows.{i}.{k}");
-        if r.key.is_empty() || r.key.len() > 40 || r.key.contains('|') { r.key = Uuid::new_v4().simple().to_string()[..8].into(); } if !seen.insert(r.key.clone()) { return field(&at("key"), "Two rows have the same key"); }
+        if r.key.is_empty() || r.key.len() > 40 || r.key.contains('|') { r.key = Uuid::new_v4().simple().to_string()[..8].into(); }
+        if !seen.insert(r.key.clone()) { return field(&at("key"), "Two rows have the same key"); }
         if r.user_id.is_some() == r.job_role_id.is_some() { return field(&at("job_role_id"), "Choose a role or a person"); }
         for (id, sql, k) in [(r.user_id, "select exists (select 1 from memberships where user_id = $1 and org_id = cur_org())", "user_id"), (r.job_role_id, "select exists (select 1 from job_roles where id = $1 and deleted_at is null)", "job_role_id"), (r.work_type_id, "select exists (select 1 from work_types where id = $1 and deleted_at is null)", "work_type_id")] {
             if let Some(id) = id && !sqlx::query_scalar::<_, bool>(sql).bind(id).fetch_one(&mut *tx.c).await? { return field(&at(k), "This isn't there any more"); }

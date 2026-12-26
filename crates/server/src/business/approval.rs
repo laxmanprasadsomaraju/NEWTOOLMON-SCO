@@ -34,7 +34,8 @@ pub async fn rule_rules(tx: &mut Tx, b: &mut Body, old: Option<&Value>) -> Resul
     if let Some(s) = b.get("steps") {
         let Ok(all) = serde_json::from_value::<Vec<Step>>(s.clone()) else { return field("steps", "Give steps like [{\"approver_ids\": [], \"need\": \"any\"}]") };
         if all.is_empty() || all.len() > 5 { return field("steps", "A rule has one to five steps"); }
-        for s in &all { if s.approver_ids.len() > 20 { return field("steps", "Name at most 20 people in a step"); } if !able(tx, &s.approver_ids).await? { return field("steps", "Approvers need access to finance"); } }
+        for s in &all { if s.approver_ids.len() > 20 { return field("steps", "Name at most 20 people in a step"); }
+        if !able(tx, &s.approver_ids).await? { return field("steps", "Approvers need access to finance"); } }
         b.insert("steps".into(), all.iter().map(|s| json!({"approver_ids": s.approver_ids, "need": if s.need == Need::All { "all" } else { "any" }})).collect());
     }
     Ok(())
@@ -184,8 +185,11 @@ async fn stand_ins_h(ctx: Ctx) -> Result<Json<Value>> {
 /// Somebody's own stand-in; managers can set one for others. Nobody named takes it away.
 async fn stand_in_h(ctx: Ctx, Json(b): Json<Put>) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?; tx.who.need(Module::Finance, Access::Read)?; let user = b.user_id.unwrap_or(ctx.user); if user != ctx.user && !tx.who.manages() { return Err(Error::Forbidden("Only managers choose who stands in for somebody else".into())); }
-    if b.end_date.is_some() && b.start_date.is_none() { return field("start_date", "Choose the first day too"); } if b.start_date.zip(b.end_date).is_some_and(|(a, z)| z < a) { return field("end_date", "The end can't be before the start"); }
-    if let Some(s) = b.stand_in_id { if s == user { return field("stand_in_id", "Choose somebody else"); } if !able(&mut tx, &[user]).await? { return field("user_id", "Choose somebody who approves documents"); } if !able(&mut tx, &[s]).await? { return field("stand_in_id", "They need access to finance"); } }
+    if b.end_date.is_some() && b.start_date.is_none() { return field("start_date", "Choose the first day too"); }
+    if b.start_date.zip(b.end_date).is_some_and(|(a, z)| z < a) { return field("end_date", "The end can't be before the start"); }
+    if let Some(s) = b.stand_in_id { if s == user { return field("stand_in_id", "Choose somebody else"); }
+    if !able(&mut tx, &[user]).await? { return field("user_id", "Choose somebody who approves documents"); }
+    if !able(&mut tx, &[s]).await? { return field("stand_in_id", "They need access to finance"); } }
     let had: Option<Uuid> = sqlx::query_scalar("update stand_ins set deleted_at = now() where user_id = $1 and deleted_at is null returning stand_in_id").bind(user).fetch_optional(&mut *tx.c).await?;
     if let Some(s) = b.stand_in_id { sqlx::query("insert into stand_ins (user_id, stand_in_id, start_date, end_date) values ($1, $2, $3, $4)").bind(user).bind(s).bind(b.start_date).bind(b.end_date).execute(&mut *tx.c).await?; }
     let name: String = sqlx::query_scalar("select name from users where id = $1").bind(user).fetch_one(&mut *tx.c).await?;

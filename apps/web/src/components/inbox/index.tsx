@@ -67,7 +67,7 @@ function Waiting({ a, asks, at, request }: { a: ReturnType<typeof useApprovals>;
   return <>{request && <OneAsk key={request} id={request} />}{asks.error && <ErrorState error={asks.error} retry={() => asks.refetch()} />}{rows.length > 0 && <section className="mb-4"><h2 className="mb-2 text-sm">Your agents ask</h2><ul className="card divide-y divide-line overflow-hidden">{rows.map((r) => <AskCard key={r.id} r={r} />)}</ul></section>}{!(a.rows.length === 0 && !a.loading && !a.error && (rows.length || request)) && <ApprovalList a={a} at={at} />}</>
 }
 function ApprovalList({ a, at }: { a: ReturnType<typeof useApprovals>; at?: string | null }) {
-  const [no, setNo] = useState<Approval | null>(null), [note, setNote] = useState(''); const noted = no?.kind === 'timesheet' || no?.kind === 'time_off' || no?.kind === 'workflow' || no?.kind === 'agreement', gone = at && !a.loading && !a.rows.some((r) => r.id === at) ? <Answered id={at} /> : null
+  const [no, setNo] = useState<Approval | null>(null), [note, setNote] = useState(''); const noted = no?.kind === 'timesheet' || no?.kind === 'time_off' || no?.kind === 'workflow' || no?.kind === 'agreement' || no?.kind === 'document', gone = at && !a.loading && !a.rows.some((r) => r.id === at) ? <Answered id={at} /> : null
   if (a.error) return <ErrorState error={a.error} retry={a.retry} />
   if (a.loading) return <div className="grid gap-2">{Array.from({ length: 4 }, (_, k) => <Skeleton key={k} className="h-13" />)}</div>
   if (!a.rows.length) return <>{gone}<Empty title={EMPTY.approvals[0]} body={EMPTY.approvals[1]} /></>

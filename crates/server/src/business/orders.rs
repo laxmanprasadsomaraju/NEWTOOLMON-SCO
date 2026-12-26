@@ -56,7 +56,8 @@ pub async fn on_document(tx: &mut Tx, b: &mut Body, old: Option<&Value>) -> Resu
     if given && !matches!(text_of(after(b, old, "kind")), "invoice" | "prepayment_invoice" | "credit_note") { return field("client_order_id", "Only invoices draw from a client's order"); }
     let row: Option<(Uuid, Vec<Uuid>, String)> = sqlx::query_as("select company_id, project_ids, status from client_orders where id = $1 and deleted_at is null").bind(order).fetch_optional(&mut *tx.c).await?; let Some((company, projects, status)) = row else { return field("client_order_id", "Choose an order of this client") };
     let fits = id(after(b, old, "company_id")) == Some(company) && id(after(b, old, "project_id")).is_none_or(|p| projects.is_empty() || projects.contains(&p));
-    if fits && !(given && status == "closed" && after(b, old, "kind") != "credit_note") { return Ok(()); } if !given { b.insert("client_order_id".into(), Value::Null); return Ok(()); }
+    if fits && !(given && status == "closed" && after(b, old, "kind") != "credit_note") { return Ok(()); }
+    if !given { b.insert("client_order_id".into(), Value::Null); return Ok(()); }
     field("client_order_id", if status == "closed" { "This order is closed" } else if id(after(b, old, "company_id")) != Some(company) { "This order is from another client" } else { "This order is for other projects" })
 }
 fn text_of(v: &Value) -> &str { v.as_str().unwrap_or_default() }
@@ -121,7 +122,8 @@ async fn warn(tx: &mut Tx, order: Uuid) -> Result<usize> {
     let Some(o): Option<Order> = sqlx::query_as(&format!("{ORDER} and o.id = $1")).bind(order).fetch_optional(&mut *tx.c).await? else { return Ok(0) }; let today = org(tx).await?.today; let level = o.level();
     let ends = o.end_date.filter(|e| today + Days::new(o.warn_days.max(0) as u64) >= *e && *e >= today && o.told_end != Some(*e));
     sqlx::query("update client_orders set told = $2, told_end = coalesce($3, told_end), checked_at = now() where id = $1").bind(order).bind(level).bind(ends).execute(&mut *tx.c).await?;
-    let mut say = vec![]; if level > o.told { say.push(format!("Order {} of {}: {}% is used", o.number, o.client, o.pct().floor().normalize())); } if let Some(e) = ends { say.push(format!("Order {} of {} ends on {e}", o.number, o.client)); }
+    let mut say = vec![]; if level > o.told { say.push(format!("Order {} of {}: {}% is used", o.number, o.client, o.pct().floor().normalize())); }
+    if let Some(e) = ends { say.push(format!("Order {} of {} ends on {e}", o.number, o.client)); }
     if say.is_empty() { return Ok(0); }
     let owner: Option<Uuid> = sqlx::query_scalar("select user_id from memberships where org_id = cur_org() and user_id = $1 and active").bind(o.owner_id).fetch_optional(&mut *tx.c).await?;
     let to: Vec<Uuid> = match owner { Some(u) => vec![u], None => sqlx::query_scalar("select user_id from memberships where org_id = cur_org() and active and role in ('owner','admin')").fetch_all(&mut *tx.c).await? };

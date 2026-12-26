@@ -292,3 +292,11 @@ Recurring rules, saved reports, alerts, automations, metrics and widgets belong 
 Mail set up by an agent stands still when the agent is off, and also when it or its person lost the right it was set up with, or has to ask for it now. `agents::later::still` puts the first call before the present limits again, so a schedule can't outlive a right that was taken away. A public link an agent made is closed while the agent is off.
 ## [2026-12-25] agents | Old versions show both sides of a change
 An agent held to some clients sees a version only when neither it nor the one before names anything outside its limits, because the words of a change quote both.
+## [2026-12-26] query | A link is read with the reader's rights, and never doubles a row
+A field behind a link (`project_id.company_id.owner_id`) is joined by the id of the record there, from a subselect with the same row rules as if that table were asked by itself. What someone may not see is empty in every way: shown, grouped, filtered, sorted, added up. A table without right to it isn't offered and answers like a field that doesn't exist. Three links at most.
+## [2026-12-26] query | One figure stays `measure`
+`measures` came later. A question with one figure and no name of its own is kept as `measure`, so everything saved before reads and answers as it did, and only new questions carry the new part.
+## [2026-12-26] reports | The arrangement behind a figure belongs to the report
+Columns, order, sort and column filters of the records behind a figure are part of the settings of the report or widget (`records`), so versions, copies and undo have them without more work. They hold as long as the table stays the same. A new report starts with the person's last one for that table (`record_views`), else the organisation's. A field the reader may not see is left out of the answer, not of what is kept.
+## [2026-12-26] dashboards | Filters follow links only when told to
+A filter made before links existed goes by the field of the table itself, and a widget without one was never filtered. Following links by itself would have changed those figures, so a filter does it only with `links: true`, which new ones get.

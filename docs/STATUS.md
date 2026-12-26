@@ -3,6 +3,7 @@
 Last updated: 26 December 2026. This is the page to start from when picking the work up again.
 
 - What was checked for security, and what is still to check: [SECURITY-CHECKS.md](SECURITY-CHECKS.md)
+- What gets built for reporting, and how: [PLAN-REPORTING.md](PLAN-REPORTING.md)
 - Branches, and tests that failed once and why: [WORK-IN-PROGRESS.md](WORK-IN-PROGRESS.md)
 
 `main` only gets work that passed every check. Work that isn't finished is on a `wip/` branch.
@@ -12,28 +13,13 @@ Last updated: 26 December 2026. This is the page to start from when picking the 
 | What | Where | State |
 |---|---|---|
 | **Report builder**: build by drag, click or keyboard, several figures in one report, fields of linked tables, filters on records and on totals, grouping of rows, own names for columns, charts that fit the question, duplicate, saved layouts of the records behind a figure, dashboard filters that reach through links | `wip/report-builder` (migration 0035) | Built. Engine tests passed on the version merged with `main`. Browser walks, security review and merge still to do |
-| **Formula fields** | After that | Not started. See below |
-| **Dashboard builder** | After that | Not started. See below |
-| **Security pass** | `wip/security` | Begun. See [SECURITY-CHECKS.md](SECURITY-CHECKS.md) |
+| **Formula fields** | `wip/formulas` (migration 0036) | Started |
+| **Dashboard builder** | `wip/dashboards` (migration 0037) | Started |
+| **Security pass** | `wip/security` | Begun, paused while reporting goes first. See [SECURITY-CHECKS.md](SECURITY-CHECKS.md) |
 
-## Next: reporting, in this order
+## Next: reporting
 
-1. **Finish and merge the report builder.** It also closes a known privacy gap, see the security page.
-2. **Formula fields**
-   - Pick from a list, type, or describe in words; help that knows which functions and fields fit
-   - Slots and nesting, and a live check on real rows
-   - Per record, or on the totals
-   - More functions for dates, numbers and text
-   - Kept for one report or for the whole table
-   - Hidden fields never show through a formula
-3. **Dashboard builder**
-   - One "Add" panel: saved reports by folder, text, picture, web page
-   - Filters set up in one view: help text, the field each widget uses, order, a lock the server enforces
-   - Preview, and "See as…" another person
-   - Lists with folders, search, trash, and several at once
-   - The same access choices for reports as for dashboards
-   - A switch for live figures, and changing values in the table behind a figure
-4. **All of it for agents too**: every option through REST, MCP and the command line, with a table "option, screen, API, MCP, command line" in [CHARTS.md](CHARTS.md) and a test that fails when an option has no agent tool.
+The report builder, formula fields and the dashboard builder run side by side. What is in them, how they are built, their steps and what counts as done: [PLAN-REPORTING.md](PLAN-REPORTING.md).
 
 ## After reporting
 
@@ -91,7 +77,7 @@ These work against stand-ins or samples only. Try each one before relying on it.
 ## Picking it up again
 
 1. Read this page, then [WORK-IN-PROGRESS.md](WORK-IN-PROGRESS.md) and `CLAUDE.md`.
-2. Take the first open item from "Next: reporting".
-3. Never change a migration that is on `main`. 0035 belongs to the report builder; the next free number is 0036.
+2. Take the first open step from [PLAN-REPORTING.md](PLAN-REPORTING.md).
+3. Never change a migration that is on `main`. 0035 to 0037 belong to the three reporting pieces; the next free number is 0038.
 4. Run one full test run at a time: several at once overload a small machine and make browser walks fail.
 5. Merge to `main` only when everything passes, then update this page.

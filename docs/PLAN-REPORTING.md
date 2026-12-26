@@ -4,9 +4,9 @@ Last updated: 26 December 2026. Three pieces of work that run side by side: what
 
 | Piece | Branch | Database change | State |
 |---|---|---|---|
-| 1. Report builder | `wip/report-builder` | 0035 | Built, in final testing |
-| 2. Formula fields | `wip/formulas` | 0036 | Started |
-| 3. Dashboard builder | `wip/dashboards` | 0037 | Started |
+| 1. Report builder | `wip/guide` | 0035 | Finished and reviewed, last checks before `main` |
+| 2. Formula fields | `wip/formulas` | 0036 | Engine written, not tested |
+| 3. Dashboard builder | `wip/dashboards` | 0037 | Written in part, not tested |
 
 ## The way we do it
 

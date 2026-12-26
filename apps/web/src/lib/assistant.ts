@@ -3,7 +3,7 @@ import { create } from 'zustand'
 
 export type Check = { kind: 'figure' | 'source' | 'link'; text: string }
 export type Source = { n: number; tool: string; title: string; args: Record<string, unknown>; cited?: boolean }
-export type Card = { kind: 'dashboard' | 'report' | 'request' | 'done'; name: string; id?: string | null; definition?: Record<string, unknown>; kept?: boolean }
+export type Card = { kind: 'dashboard' | 'report' | 'request' | 'done'; name: string; id?: string | null; /** The name of the page this changes, as it is now. */ changes?: string | null; definition?: Record<string, unknown>; kept?: boolean }
 export type Turn = { id: string; chat_id: string; question: string; answer: string; sources: Source[]; cards: Card[]; checks: Check[]; status: 'running' | 'done' | 'stopped' | 'failed' | 'limit'; doing: string | null; error: string | null; model: string; created_at: string }
 export type Chat = { id: string; title: string; last_at: string; questions?: number; running?: boolean; turns?: Turn[] }
 export type Limits = { enabled: boolean; own_keys: boolean; month_tokens: number | null; month_cost: number | null; person_tokens: number | null; person_cost: number | null; question_steps: number; question_seconds: number; question_tokens: number; question_cost: number | null; keep_questions: boolean; log_days: number; chat_days: number | null }

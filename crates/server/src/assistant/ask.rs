@@ -218,8 +218,10 @@ impl Job {
     async fn preview(&self, name: &str, mut args: Value, w: &mut Work) -> Result<std::result::Result<(String, bool), Gone>> {
         let no = |m: String| Ok(Ok((m, true))); let dash = name == "show_dashboard"; w.doing = Some(if dash { "Drawing a dashboard" } else { "Drawing a report" }.into()); if w.cards.len() >= 6 { return no("Enough has been shown for one question.".into()); }
         let id = args.as_object_mut().and_then(|m| m.remove("id")).and_then(|v| v.as_str().map(str::to_string)); let title = args["name"].as_str().unwrap_or("").chars().take(200).collect::<String>();
+        let mut changes = Value::Null;
         let def = if dash {
-            if let Some(id) = &id { match self.call("get_dashboard", &json!({"id": id}), w).await? { Ok(Ok((st, _))) if st.is_success() => {} Ok(_) => return no("There is no dashboard with this id.".into()), Err(g) => return Ok(Err(g)) } }
+            // Which page it changes is told by the engine: what the model calls it may be another name.
+            if let Some(id) = &id { match self.call("get_dashboard", &json!({"id": id}), w).await? { Ok(Ok((st, v))) if st.is_success() => changes = v["name"].clone(), Ok(_) => return no("There is no dashboard with this id.".into()), Err(g) => return Ok(Err(g)) } }
             let mut ask = args.clone(); if let Some(m) = ask.as_object_mut() { m.retain(|k, _| matches!(k.as_str(), "name" | "widgets" | "filters" | "start_with")); }
             let v = match self.call("check_dashboard", &ask, w).await? { Ok(Ok((st, v))) if st.is_success() => v, Ok(Ok((_, v))) => return no(v["error"]["message"].as_str().unwrap_or("That isn't a dashboard").into()), Ok(Err(e)) => return no(e.parts().2), Err(g) => return Ok(Err(g)) };
             if v["ok"] != true { return no(format!("Not shown. Put this right first: {}", plain(&v["problems"]))); }
@@ -232,7 +234,7 @@ impl Job {
             if let Some(x) = d["settings"].as_object_mut() { crate::insight::dashboards::spell_out(x); } d
         };
         // The last version of a page takes the place of the one before, so there is one to look at and one to keep.
-        w.cards.retain(|c| !(c["kind"] == if dash { "dashboard" } else { "report" } && c["name"] == title.as_str())); w.cards.push(json!({"kind": if dash { "dashboard" } else { "report" }, "name": title, "id": id, "definition": def, "kept": false}));
+        w.cards.retain(|c| !(c["kind"] == if dash { "dashboard" } else { "report" } && c["name"] == title.as_str())); w.cards.push(json!({"kind": if dash { "dashboard" } else { "report" }, "name": title, "id": id, "changes": changes, "definition": def, "kept": false}));
         Ok(Ok(("The person sees it now, with live figures, and can keep it with one click. Nothing is kept yet.".into(), false)))
     }
 }

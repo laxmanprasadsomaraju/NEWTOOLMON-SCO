@@ -1,5 +1,5 @@
 //! What can be asked about a resource or a board: each field's SQL, type and how its values are labelled.
-use super::late;
+use super::{formulas::{self, Def, Worked}, late};
 use crate::{boards, business::util::text, ctx::Tx, crud, error::{Error, Result, not_found}, sqlfilter::{Target, Ty}};
 use keystead_core::{caps::Access, filter::{Filter, Op}, registry::{self, Kind, Resource}};
 use serde_json::{Map, Value, json};
@@ -13,7 +13,7 @@ use uuid::Uuid;
 /// Where the rows of a question come from.
 pub enum Base { Resource(&'static Resource, HashMap<String, Field>), Board(Uuid, HashMap<String, Field>, /** Columns that hold one linked record, not several. */ HashSet<String>), /** Items of every open board, with what each board calls its status, people and date. */ Tasks(String) }
 /// Those rows, and what was asked of the records they link to.
-pub struct Source { pub of: Base, links: Vec<Link> }
+pub struct Source { pub of: Base, links: Vec<Link>, /** Formulas of the question and of the table, see `formulas`. */ pub worked: Worked }
 /// One link followed: `company_id` of a project leads to one company. The other side is asked with the reader's own rights,
 /// so a record out of reach is as if there were none, and a field out of reach can't be named.
 struct Link { via: String, on: String, src: Source, cols: Vec<Via> }
@@ -29,25 +29,32 @@ impl Source {
     /// The fields of a table, or of the one `via` leads to, and which of them lead on. Also the key of the table they stand in.
     pub async fn known(tx: &mut Tx, source: &str, via: Option<&str>) -> Result<(String, Vec<Known>)> {
         let src = Source::whole(tx, source, &via.map(|v| format!("{v}.id")).into_iter().collect::<Vec<_>>()).await?;
-        let Some(via) = via else { let names = src.of.names(tx).await?; return Ok((source.into(), names.into_iter().filter_map(|n| { let f = src.of.field(tx, &n)?; Some(Known { link: src.of.link(tx, &n).map(|l| l.0), name: f.name.clone(), key: n, field: f }) }).collect())) };
+        let Some(via) = via else { let mut names = src.of.names(tx).await?; names.extend(src.worked.fields.iter().map(|f| f.0.clone())); return Ok((source.into(), names.into_iter().filter_map(|n| { let f = src.field(tx, &n)?; Some(Known { link: src.of.link(tx, &n).map(|l| l.0), name: f.name.clone(), key: n, field: f }) }).collect())) };
         let no = || Error::Bad(format!("`{via}` leads to no table you can open")); let mut at = &src; let mut rest = via; let mut deep = 0;
         loop { let l = at.links.iter().find(|l| rest == l.via || rest.strip_prefix(l.via.as_str()).is_some_and(|r| r.starts_with('.'))).ok_or_else(no)?; deep += 1; at = &l.src; if rest == l.via { break; } rest = &rest[l.via.len() + 1..]; }
         let names = at.of.names(tx).await?; let full = Source::open(tx, source, &names.iter().map(|n| format!("{via}.{n}")).collect::<Vec<_>>(), &[]).await?; let table = match &at.of { Base::Resource(r, _) => r.key.to_string(), Base::Board(b, ..) => format!("board:{b}"), Base::Tasks(_) => "tasks".into() };
-        Ok((table, names.into_iter().filter_map(|n| { let key = format!("{via}.{n}"); let own = at.of.field(tx, &n)?; Some(Known { field: full.field(tx, &key)?, link: at.of.link(tx, &n).map(|l| l.0).filter(|_| deep < DEEPEST), name: own.name, key }) }).collect()))
+        let kept = formulas::of_table(tx, &table).await?; let through = if kept.is_empty() { None } else { Some(Source::open(tx, source, &kept.iter().map(|d| format!("{via}.{}{}", formulas::WITHIN, d.key)).collect::<Vec<_>>(), &[]).await?) };
+        let kept: Vec<Known> = kept.iter().filter_map(|d| { let key = format!("{via}.{}{}", formulas::WITHIN, d.key); Some(Known { field: through.as_ref()?.field(tx, &key)?, link: None, name: d.called(), key }) }).collect();
+        Ok((table, names.into_iter().filter_map(|n| { let key = format!("{via}.{n}"); let own = at.of.field(tx, &n)?; Some(Known { field: full.field(tx, &key)?, link: at.of.link(tx, &n).map(|l| l.0).filter(|_| deep < DEEPEST), name: own.name, key }) }).chain(kept).collect()))
     }
     /// With every computed column worked out: for choosing among the fields, not for asking one question.
     /// `also` are names through links, which are only there when somebody asks.
-    pub async fn whole(tx: &mut Tx, source: &str, also: &[String]) -> Result<Source> {
+    pub async fn whole(tx: &mut Tx, source: &str, also: &[String]) -> Result<Source> { Source::whole_with(tx, source, also, &[]).await }
+    /// `own` are the formulas the question brings along.
+    pub async fn whole_with(tx: &mut Tx, source: &str, also: &[String], own: &[Def]) -> Result<Source> {
         let all: Vec<String> = match source.strip_prefix("board:").and_then(|b| b.parse::<Uuid>().ok()) {
             Some(b) => sqlx::query_scalar("select key from columns where board_id = $1 and deleted_at is null and type in ('formula','mirror','rollup')").bind(b).fetch_all(&mut *tx.c).await?,
             None => sqlx::query_scalar("select 'custom.' || key from custom_fields where resource = $1 and deleted_at is null and type = 'lookup'").bind(source).fetch_all(&mut *tx.c).await?,
         };
-        Source::open(tx, source, &all.into_iter().chain(also.iter().cloned()).collect::<Vec<_>>(), &[]).await
+        Source::at(tx, source, &all.into_iter().chain(also.iter().cloned()).collect::<Vec<_>>(), &[], 0, own, true).await
     }
     /// `asked` are the names the question uses: computed columns among them are worked out first, others cost nothing.
     /// `numeric` are the ones it adds up. A name can go through links: `company_id.owner_id`.
-    pub async fn open(tx: &mut Tx, source: &str, asked: &[String], numeric: &[String]) -> Result<Source> { Source::at(tx, source, asked, numeric, 0).await }
-    async fn at(tx: &mut Tx, source: &str, asked: &[String], numeric: &[String], deep: usize) -> Result<Source> {
+    pub async fn open(tx: &mut Tx, source: &str, asked: &[String], numeric: &[String]) -> Result<Source> { Source::open_with(tx, source, asked, numeric, &[]).await }
+    pub async fn open_with(tx: &mut Tx, source: &str, asked: &[String], numeric: &[String], own: &[Def]) -> Result<Source> { Source::at(tx, source, asked, numeric, 0, own, false).await }
+    async fn at(tx: &mut Tx, source: &str, asked: &[String], numeric: &[String], deep: usize, own: &[Def], all: bool) -> Result<Source> {
+        // What formulas read is asked for as well. Columns without any value so far count as numbers there.
+        let set = formulas::gather(tx, source, asked, own, all).await?; let more = |l: &[String]| l.iter().chain(&set.refs).filter(|n| !n.starts_with(formulas::WITHIN)).cloned().collect::<Vec<_>>(); let (asked, numeric) = (&more(asked)[..], &more(numeric)[..]);
         let of = Base::open(tx, source, asked, numeric).await?; let mut ways: Vec<(String, Vec<String>)> = vec![];
         for n in asked.iter().chain(numeric) {
             let Some((via, rest)) = of.split(tx, n) else { continue }; if deep == DEEPEST { return Err(Error::Bad(format!("`{n}` follows too many links. {DEEPEST} is the most"))); }
@@ -58,7 +65,7 @@ impl Source {
             let Some((table, on)) = of.link(tx, &via) else { continue };
             // A status of one's own is looked for in both columns, see `meant`.
             if table == "projects" && rests.iter().any(|r| r == "status") && !rests.iter().any(|r| r == "status_id") { rests.push("status_id".into()); }
-            let sums: Vec<String> = numeric.iter().filter_map(|n| n.strip_prefix(&format!("{via}.")).map(String::from)).collect(); let src = Box::pin(Source::at(tx, table, &rests, &sums, deep + 1)).await?;
+            let sums: Vec<String> = numeric.iter().filter_map(|n| n.strip_prefix(&format!("{via}.")).map(String::from)).collect(); let src = Box::pin(Source::at(tx, table, &rests, &sums, deep + 1, &[], false)).await?;
             let k = links.len(); let from = of.field(tx, &via).map_or_else(|| humanise(&via), |f| f.name); let mut cols: Vec<Via> = vec![];
             for rest in rests {
                 let (Some(f), Some(own)) = (src.field(tx, &rest), src.compared(tx, &rest)) else { continue }; let i = cols.len();
@@ -68,14 +75,16 @@ impl Source {
             }
             links.push(Link { via, on, src, cols });
         }
-        Ok(Source { of, links })
+        let mut src = Source { of, links, worked: Worked::default() }; src.worked = Worked::out(tx, &src, set).await?; Ok(src)
     }
     /// The records a field leads to, one at most: `company_id` of a project leads to `companies`.
     pub fn link(&self, tx: &Tx, name: &str) -> Option<&'static str> { self.of.link(tx, name).map(|l| l.0) }
     fn through(&self, name: &str) -> Option<(&Link, &Via)> { self.links.iter().find_map(|l| { let rest = name.strip_prefix(l.via.as_str())?.strip_prefix('.')?; l.cols.iter().find(|c| c.rest == rest).map(|c| (l, c)) }) }
     /// What a filter compares: the field itself, or the built-in status where projects have statuses of their own.
-    pub fn compared(&self, tx: &Tx, name: &str) -> Option<Target> { self.of.compared(tx, name).or_else(|| self.through(name).map(|x| x.1.compared.clone())) }
-    pub fn field(&self, tx: &Tx, name: &str) -> Option<Field> { self.of.field(tx, name).or_else(|| self.through(name).map(|x| x.1.field.clone())) }
+    pub fn compared(&self, tx: &Tx, name: &str) -> Option<Target> { self.worked.field(name).map(|f| f.target.clone()).or_else(|| self.of.compared(tx, name)).or_else(|| self.through(name).map(|x| x.1.compared.clone())) }
+    pub fn field(&self, tx: &Tx, name: &str) -> Option<Field> { self.worked.field(name).cloned().or_else(|| self.plain_field(tx, name)) }
+    /// Without formulas.
+    pub fn plain_field(&self, tx: &Tx, name: &str) -> Option<Field> { self.of.field(tx, name).or_else(|| self.through(name).map(|x| x.1.field.clone())) }
     /// A filter as people mean it, on this side of the links and on the other.
     pub fn meant(&self, f: Filter) -> Filter {
         let all = |l: Vec<Filter>| l.into_iter().map(|f| self.meant(f)).collect();
@@ -85,7 +94,7 @@ impl Source {
             f => f,
         }
     }
-    pub async fn names(&self, tx: &mut Tx) -> Result<Vec<String>> { let mut l = self.of.names(tx).await?; l.extend(self.links.iter().flat_map(|k| k.cols.iter().map(move |c| format!("{}.{}", k.via, c.rest)))); Ok(l) }
+    pub async fn names(&self, tx: &mut Tx) -> Result<Vec<String>> { let mut l = self.of.names(tx).await?; l.extend(self.links.iter().flat_map(|k| k.cols.iter().map(move |c| format!("{}.{}", k.via, c.rest)))); l.extend(self.worked.fields.iter().map(|f| f.0.clone())); Ok(l) }
     /// The field a record is known by.
     pub fn title(&self) -> &'static str { match &self.of { Base::Resource(r, _) if r.field(r.title).is_some() => r.title, Base::Resource(r, _) => r.fields[0].name, _ => "name" } }
     /// What kind of record a row is.
@@ -98,6 +107,7 @@ impl Source {
             q.push(" left join (select t.id"); for (i, c) in l.cols.iter().enumerate() { let (f, own) = (l.src.field(tx, &c.rest), l.src.compared(tx, &c.rest)); if let (Some(f), Some(own)) = (f, own) { q.push(format!(", {} as c{i}, {} as e{i}", f.target.expr, own.expr)); } }
             l.src.push_from(q, tx, "", true); q.push(format!(") k{k} on k{k}.id = {}", l.on));
         }
+        if !self.worked.lits.is_empty() { q.push(" cross join (select ").push_bind(self.worked.lits.clone()).push("::text[] as v) fx"); }
         q.push(format!(" {joins}")); self.of.push_where(q, tx, subitems);
     }
 }

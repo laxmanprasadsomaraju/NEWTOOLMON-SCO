@@ -47,7 +47,7 @@ pub fn kind_of(f: &Field) -> &'static str { match (f.target.ty, &f.label) { (Ty:
 pub fn describe(key: &str, f: &Field) -> Value {
     let kind = kind_of(f); let mut v = json!({"key": key, "label": f.name, "kind": kind});
     if let Some(x) = f.format { v["format"] = x.into(); }
-    v["group"] = json!(!matches!(kind, "number") && !(kind == "record" && matches!(f.label, Label::None))); v["sum"] = json!(kind == "number");
+    v["group"] = json!(!matches!(kind, "number") && !(kind == "record" && matches!(f.label, Label::None))); v["sum"] = json!(kind == "number"); if key.starts_with(super::formulas::WITHIN) { v["formula"] = json!(true); }
     match &f.label { Label::Row(t) => v["of"] = json!(t), Label::People => v["of"] = json!("users"), Label::Options(o) => v["options"] = Value::Array(o.as_array().into_iter().flatten().map(|o| json!({"value": o["id"], "label": o["label"], "color": o["color"]})).collect()), _ => {} }
     v
 }
@@ -146,7 +146,7 @@ pub async fn query_drill(tx: &mut Tx, q: &Query, ask: &Ask) -> Result<Value> {
     if ask.path.len() + q.path.len() > 12 { return bad("That is as deep as it goes"); }
     let q = &one(&q.settled(tx).await?, ask.measure.as_deref())?; let mut also = q.asked(&Filter::parse(&q.filter).map_err(Error::Bad)?).0; also.extend(matching::fields(&Filter::parse(&ask.filter).map_err(Error::Bad)?).into_iter().map(String::from)); also.extend(ask.path.iter().map(|s| s.field.clone())); also.extend(ask.group_by.iter().map(|g| g.parts().0.to_string())); also.extend(ask.columns.iter().cloned()); also.extend(ask.sort.iter().flat_map(|s| s.split(',')).map(|s| query::Sort::Name(s.trim().into()).parts().0.to_string()));
     if let Some(r) = &ask.records { also.extend(super::records::Records::read("records", r)?.names()); }
-    let src = Source::whole(tx, &q.source, &also).await?; let fields = fields_of(tx, &src).await?; let ask = &super::records::laid(ask, &|n| src.field(tx, n).is_some())?; let week_start = org(tx).await?.week_start;
+    let src = Source::whole_with(tx, &q.source, &also, &q.formulas).await?; let fields = fields_of(tx, &src).await?; let ask = &super::records::laid(ask, &|n| src.field(tx, n).is_some())?; let week_start = org(tx).await?.week_start;
     let mut within = q.clone(); within.having = Value::Null; within.subtotals = false;
     // Records without the field aren't among those that have it.
     if let (Agg::Count, Some(m)) = (q.measure.agg, q.measures.first()) && let Some(n) = &m.field && let Some(f) = src.field(tx, n) { within.filter = both(&within.filter, &if f.target.ty == Ty::Bool { json!({"field": n, "op": "eq", "value": true}) } else { json!({"field": n, "op": "not_empty"}) }); } within.path.extend(ask.path.iter().cloned()); within.filter = both(&within.filter, &narrowed(&fields, ask)?); within.group_by = vec![]; within.sort = None; within.limit = None;
@@ -157,16 +157,18 @@ pub async fn query_drill(tx: &mut Tx, q: &Query, ask: &Ask) -> Result<Value> {
         within.group_by = vec![g.clone()]; within.limit = ask.limit.or(Some(500)); within.sort = ask.sort.as_deref().filter(|s| !s.is_empty()).map(|s| s.split(',').map(|s| query::Sort::Name(s.trim().replace("amount", "value"))).collect());
         let g = query::run(tx, &within).await?; out["count"] = json!(g["rows"].as_array().map_or(0, Vec::len)); out["rows"] = g["rows"].clone(); out["columns"] = g["columns"].clone(); return Ok(out);
     }
-    let amount = match &q.measure.field { Some(f) if q.measure.agg != Agg::Count => { let f = src.field(tx, f).ok_or_else(|| Error::Bad(format!("Unknown field `{f}`")))?; Some((f.name.clone(), f.format.unwrap_or("number"), f.target.expr, f.target.ty)) } _ => None };
+    let amount = match &q.measure.field { Some(f) if !matches!(q.measure.agg, Agg::Count | Agg::Formula) => { let f = src.field(tx, f).ok_or_else(|| Error::Bad(format!("Unknown field `{f}`")))?; Some((f.name.clone(), f.format.unwrap_or("number"), f.target.expr, f.target.ty)) } _ => None };
     let title = src.title();
     let mut preset = vec![title.to_string()];
     for s in within.path.iter().map(|s| &s.field) { if !preset.contains(s) { preset.push(s.clone()); } }
     let useful = |k: &str, f: &Field| !matches!(k, "id" | "created_by" | "updated_at" | "created_at" | "position" | "parent_id" | "custom") && !k.ends_with(".start") && !matches!(kind_of(f), "yes_no");
+    // What a formula on totals adds up stands beside the records, so the answer can be followed.
+    if q.measure.agg == Agg::Formula && let Some(n) = &q.measure.field { let set = super::formulas::gather(tx, &q.source, std::slice::from_ref(n), &q.formulas, false).await?; for r in set.refs { if preset.len() < 6 && !preset.contains(&r) && fields.iter().any(|f| f.0 == r) { preset.push(r); } } }
     for k in [super::dashboards::date_of(&fields), super::dashboards::person_of(&fields)].into_iter().flatten().filter(|k| *k != "created_at" && *k != "created_by") { if !preset.iter().any(|p| p == k) { preset.push(k.into()); } }
     for (k, f) in &fields { if preset.len() >= 7 { break; }
         if useful(k, f) && !preset.contains(k) && q.measure.field.as_ref() != Some(k) { preset.push(k.clone()); } }
     let kind = src.record();
-    let t = Table { fields, preset, amounts: amount.into_iter().filter(|a| a.3 == Ty::Num).map(|a| ("amount", a.0, a.1, a.2)).collect(), record: (format!("'{kind}'"), "t.id".into()), sort: if matches!(q.measure.agg, Agg::Count | Agg::CountDistinct) || q.measure.field.is_none() { "-updated_at" } else { "-amount" } };
+    let t = Table { fields, preset, amounts: amount.into_iter().filter(|a| a.3 == Ty::Num).map(|a| ("amount", a.0, a.1, a.2)).collect(), record: (format!("'{kind}'"), "t.id".into()), sort: if matches!(q.measure.agg, Agg::Count | Agg::CountDistinct | Agg::Formula) || q.measure.field.is_none() { "-updated_at" } else { "-amount" } };
     let sort = if t.amounts.is_empty() && t.sort == "-amount" { "-updated_at" } else { t.sort }; let t = Table { sort, ..t };
     let filter = src.meant(Filter::parse(&within.filter).map_err(Error::Bad)?);
     let (rows, count, columns) = page(tx, &t, ask, &|b, tx| { src.push_from(b, tx, "", q.include_subitems); b.push(" and "); sqlfilter::push(b, &filter, &|n| src.compared(tx, n))?; query::push_path(b, &src, tx, &within.path, week_start) }).await?;

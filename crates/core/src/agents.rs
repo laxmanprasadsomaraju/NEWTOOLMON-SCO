@@ -490,6 +490,15 @@ GET /query/sources reports:view
 GET /query/fields reports:view
 POST /query/check reports:view
 GET /query/records reports:view
+GET /formulas reports:view
+POST /formulas reports:create
+GET /formulas/* reports:view
+PATCH /formulas/* reports:change
+DELETE /formulas/* reports:delete
+GET /formulas/*/uses reports:view
+GET /formulas/functions reports:view
+GET /formulas/suggestions reports:view
+POST /formulas/check reports:view
 PUT /query/records reports:create
 PUT /query/records/default settings:change !settings
 POST /dashboards/*/records reports:change

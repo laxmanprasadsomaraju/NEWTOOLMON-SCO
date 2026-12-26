@@ -1,6 +1,6 @@
 //! `POST /query`: figures grouped up to three ways, or plain rows, over any resource or board and what its records link to.
 //! Field names are looked up in a whitelist of SQL expressions and values are always bound.
-use super::{drill::{Table, page}, fields::{Field, Label, Source, decorate, label_sql}};
+use super::{formulas::{self, Def}, drill::{Table, page}, fields::{Field, Label, Source, decorate, label_sql}};
 use crate::{business::util::org, context::evidence, ctx::{App, Ctx, Tx}, error::{Error, Result, bad}, sqlfilter::{self, Target, Ty}};
 use axum::{Json, Router, routing::post};
 use keystead_core::{filter::Filter, matching};
@@ -10,9 +10,9 @@ use sqlx::QueryBuilder;
 
 pub fn routes() -> Router<App> { Router::new().route("/query", post(query_h)) }
 
-#[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq)] #[serde(rename_all = "snake_case")] pub enum Agg { #[default] Count, Sum, Avg, Min, Max, Median, CountDistinct }
+#[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq)] #[serde(rename_all = "snake_case")] pub enum Agg { #[default] Count, Sum, Avg, Min, Max, Median, CountDistinct, /** A formula that adds up by itself. */ Formula }
 impl Agg {
-    pub fn key(self) -> &'static str { match self { Agg::Count => "count", Agg::Sum => "sum", Agg::Avg => "avg", Agg::Min => "min", Agg::Max => "max", Agg::Median => "median", Agg::CountDistinct => "count_distinct" } }
+    pub fn key(self) -> &'static str { match self { Agg::Count => "count", Agg::Sum => "sum", Agg::Avg => "avg", Agg::Min => "min", Agg::Max => "max", Agg::Median => "median", Agg::CountDistinct => "count_distinct", Agg::Formula => "formula" } }
     fn of(k: &str) -> Option<Agg> { serde_json::from_value(json!(k)).ok() }
 }
 #[derive(Debug, Clone, Default, Deserialize)] pub struct Measure { pub agg: Agg, #[serde(default)] pub field: Option<String> }
@@ -59,16 +59,16 @@ pub fn order(desc: bool, first: bool) -> &'static str { match (desc, first) { (t
 #[derive(Debug, Clone, Default, Deserialize)] #[serde(try_from = "Raw")]
 pub struct Query {
     pub source: String, /** The first figure, for everything that knows one. */ pub measure: Measure, /** What is shown, in order. Empty: just `measure`, answered as before there were several. */ pub measures: Vec<Shown>,
-    pub group_by: Vec<Group>, pub filter: Value, /** A filter on what comes out: `sum:minutes` over 100. */ pub having: Value, pub limit: Option<i64>, pub sort: Option<Vec<Sort>>, pub include_subitems: bool, /** Also a line per outer group, and one for everything. */ pub subtotals: bool, /** Groups already opened, see `drill.rs`. */ pub path: Vec<Step>,
+    pub group_by: Vec<Group>, pub filter: Value, /** A filter on what comes out: `sum:minutes` over 100. */ pub having: Value, pub limit: Option<i64>, pub sort: Option<Vec<Sort>>, pub include_subitems: bool, /** Also a line per outer group, and one for everything. */ pub subtotals: bool, /** Groups already opened, see `drill.rs`. */ pub path: Vec<Step>, /** Formulas of this question, asked for as `formula.<key>`. */ pub formulas: Vec<Def>,
 }
 #[derive(Deserialize)]
-struct Raw { source: String, #[serde(default)] measure: Option<Measure>, #[serde(default)] measures: Option<Vec<Shown>>, #[serde(default)] group_by: Vec<Group>, #[serde(default)] filter: Value, #[serde(default)] having: Value, #[serde(default)] limit: Option<i64>, #[serde(default, deserialize_with = "sorts")] sort: Option<Vec<Sort>>, #[serde(default)] include_subitems: bool, #[serde(default)] subtotals: bool, #[serde(default)] path: Vec<Step> }
+struct Raw { source: String, #[serde(default)] measure: Option<Measure>, #[serde(default)] measures: Option<Vec<Shown>>, #[serde(default)] group_by: Vec<Group>, #[serde(default)] filter: Value, #[serde(default)] having: Value, #[serde(default)] limit: Option<i64>, #[serde(default, deserialize_with = "sorts")] sort: Option<Vec<Sort>>, #[serde(default)] include_subitems: bool, #[serde(default)] subtotals: bool, #[serde(default)] path: Vec<Step>, #[serde(default)] formulas: Option<Vec<Def>> }
 impl TryFrom<Raw> for Query {
     type Error = String;
     fn try_from(r: Raw) -> std::result::Result<Query, String> {
-        let measures = r.measures.unwrap_or_default(); if measures.len() > MOST { return Err(format!("Show at most {MOST} fields")); }
+        let formulas = r.formulas.unwrap_or_default(); formulas::sound(&formulas)?; let measures = r.measures.unwrap_or_default(); if measures.len() > MOST { return Err(format!("Show at most {MOST} fields")); }
         let measure = match measures.first() { Some(m) => Measure { agg: m.agg.unwrap_or_default(), field: m.field.clone() }, None => r.measure.ok_or("missing field `measure`")? };
-        Ok(Query { source: r.source, measure, measures, group_by: r.group_by, filter: r.filter, having: r.having, limit: r.limit, sort: r.sort, include_subitems: r.include_subitems, subtotals: r.subtotals, path: r.path })
+        Ok(Query { source: r.source, measure, measures, group_by: r.group_by, filter: r.filter, having: r.having, limit: r.limit, sort: r.sort, include_subitems: r.include_subitems, subtotals: r.subtotals, path: r.path, formulas })
     }
 }
 const MOST: usize = 40;
@@ -78,14 +78,21 @@ impl Query {
     /// Every field it names, and the ones whose numbers it needs.
     pub fn asked(&self, filter: &Filter) -> (Vec<String>, Vec<String>) {
         let own = [self.measure.field.clone()]; let shown: Vec<(Option<Agg>, &String)> = if self.measures.is_empty() { own.iter().flatten().map(|f| (Some(self.measure.agg), f)).collect() } else { self.measures.iter().filter_map(|m| Some((m.agg, m.field.as_ref()?))).collect() };
-        let sums = shown.iter().filter(|s| s.0.is_some_and(|a| a != Agg::CountDistinct)).map(|s| s.1.clone()).collect();
+        let sums = shown.iter().filter(|s| s.0.is_some_and(|a| !matches!(a, Agg::CountDistinct | Agg::Formula))).map(|s| s.1.clone()).collect();
         let sorted: Vec<String> = if self.plain() { self.sort.iter().flatten().map(|s| s.parts().0.to_string()).collect() } else { vec![] };
         (self.group_by.iter().map(|g| g.parts().0).chain(shown.iter().map(|s| s.1.as_str())).chain(matching::fields(filter)).chain(self.path.iter().map(|s| s.field.as_str())).map(String::from).chain(sorted).collect(), sums)
     }
+    /// With every formula that adds up by itself marked as one, because it is never shown per record.
+    pub async fn ready(&self, tx: &mut Tx) -> Result<Query> {
+        let mut q = self.clone(); let names: Vec<String> = q.measures.iter().filter_map(|m| m.field.clone()).chain(q.measure.field.clone()).filter(|n| n.starts_with(formulas::WITHIN)).collect(); if names.is_empty() { return Ok(q); }
+        let set = formulas::gather(tx, &q.source, &names, &q.formulas, false).await?; let fits = |n: &str, a: Option<Agg>| match a { None | Some(Agg::Formula) => Ok(()), Some(a) => bad(format!("`{n}` is worked out on totals already, so it can't be measured with {}", a.key())) };
+        for m in &mut q.measures { if let Some(n) = m.field.clone().filter(|n| set.total(n)) { fits(&n, m.agg)?; m.agg = Some(Agg::Formula); } }
+        if let Some(m) = q.measures.first() { q.measure.agg = m.agg.unwrap_or_default(); } else if let Some(n) = q.measure.field.clone().filter(|n| set.total(n)) { fits(&n, Some(q.measure.agg).filter(|a| *a != Agg::Count))?; q.measure.agg = Agg::Formula; } Ok(q)
+    }
     /// The same question with every `agg` said.
     pub async fn settled(&self, tx: &mut Tx) -> Result<Query> {
-        let mut q = self.clone(); if self.plain() || self.measures.iter().all(|m| m.agg.is_some()) { return Ok(q); }
-        let names: Vec<String> = q.measures.iter().filter_map(|m| m.field.clone()).collect(); let src = Source::open(tx, &q.source, &names, &[]).await?;
+        let mut q = self.ready(tx).await?; if q.plain() || q.measures.iter().all(|m| m.agg.is_some()) { return Ok(q); }
+        let names: Vec<String> = q.measures.iter().filter_map(|m| m.field.clone()).collect(); let src = Source::open_with(tx, &q.source, &names, &[], &q.formulas).await?;
         for m in q.measures.iter_mut().filter(|m| m.agg.is_none()) { let Some(n) = &m.field else { m.agg = Some(Agg::Count); continue }; let f = src.field(tx, n).ok_or_else(|| Error::Bad(format!("Unknown field `{n}`")))?; m.agg = Some(match f.target.ty { Ty::Num if f.format == Some("percent") => Agg::Avg, Ty::Num => Agg::Sum, _ => Agg::Count }); }
         if let Some(m) = q.measures.first() { q.measure = Measure { agg: m.agg.unwrap_or_default(), field: m.field.clone() }; } Ok(q)
     }
@@ -111,11 +118,13 @@ fn bucketed(e: &str, ty: Ty, bucket: Option<&str>, week_start: i32) -> Result<St
 }
 
 /// One figure, ready to be asked for.
-struct Figure { shown: Shown, field: Option<Field>, sql: String, ty: Ty, label: String, format: String }
+struct Figure { shown: Shown, /** What it needs of each record, as `m0`, or `m0_0`, `m0_1`. */ picks: Vec<(String, String)>, sql: String, ty: Ty, label: String, format: String }
 impl Figure {
     /// `old`: asked for as `measure`, where a count is of records whatever field stands beside it.
-    fn new(src: &Source, tx: &Tx, m: Shown, i: usize, old: bool) -> Result<Figure> {
+    fn new(src: &Source, tx: &Tx, m: Shown, i: usize, old: bool, lits: &mut Vec<String>) -> Result<Figure> {
+        if m.agg == Some(Agg::Formula) { let n = m.field.as_deref().unwrap_or_default(); let (name, f, picks) = src.worked.over(tx, src, n, &format!("m{i}"), lits)?; return Ok(Figure { label: m.label.clone().unwrap_or(name), format: m.format.clone().unwrap_or_else(|| f.format.unwrap_or("text").into()), picks: picks.into_iter().enumerate().map(|(k, p)| (format!("m{i}_{k}"), p)).collect(), sql: f.target.expr, ty: f.target.ty, shown: m }); }
         let agg = m.agg.unwrap_or_default(); let field = match (&m.field, agg) { (_, Agg::Count) if old => None, (Some(f), _) => Some(src.field(tx, f).ok_or_else(|| Error::Bad(format!("Unknown field `{f}`")))?), (None, Agg::Count) => None, (None, _) => return bad("This measure needs a field") };
+        if agg == Agg::Sum && let (Some(n), Some(f)) = (&m.field, &field) && n.starts_with(formulas::WITHIN) && f.format == Some("percent") { return bad(format!("Percentages can't be added up. Use the average of `{n}`, or a formula that divides totals")); }
         let (ty, v) = (field.as_ref().map(|f| f.target.ty), format!("m{i}"));
         let (sql, out) = match (agg, ty) {
             (Agg::Count, None) => ("count(*)".to_string(), Ty::Num), (Agg::Count, Some(Ty::List)) => (format!("count(*) filter (where coalesce({v}, '[]'::jsonb) <> '[]'::jsonb)"), Ty::Num), (Agg::Count, Some(Ty::Text)) => (format!("count(nullif({v}, ''))"), Ty::Num), (Agg::Count, Some(Ty::Bool)) => (format!("count(*) filter (where {v})"), Ty::Num), (Agg::Count, _) => (format!("count({v})"), Ty::Num),
@@ -124,8 +133,8 @@ impl Figure {
             (Agg::Min, Some(t @ (Ty::Num | Ty::Date | Ty::Datetime))) => (format!("min({v})"), t), (Agg::Max, Some(t @ (Ty::Num | Ty::Date | Ty::Datetime))) => (format!("max({v})"), t),
             _ if old => return bad("That measure doesn't work on this field"), _ => return bad(format!("`{}` can't be measured with {}", m.field.as_deref().unwrap_or_default(), agg.key())),
         };
-        let (label, format) = match (&field, agg) { (None, _) => ("Count".to_string(), "number"), (Some(f), Agg::Count) => (format!("{} filled in", f.name), "number"), (Some(f), Agg::CountDistinct) => (format!("Distinct {}", f.name.to_lowercase()), "number"), (Some(f), Agg::Sum) if !old && f.name.to_lowercase().starts_with("total") => (f.name.clone(), f.format.unwrap_or("number")), (Some(f), a) => (format!("{} {}", match a { Agg::Sum => "Total", Agg::Avg => "Average", Agg::Min => "Lowest", Agg::Max => "Highest", _ => "Median" }, if f.format == Some("minutes") { "time".to_string() } else { f.name.to_lowercase() }), f.format.unwrap_or("number")) };
-        Ok(Figure { label: m.label.clone().unwrap_or(label), format: m.format.clone().unwrap_or_else(|| format.into()), shown: m, field, sql, ty: out })
+        let (label, format) = match (&field, agg) { (None, _) => ("Count".to_string(), "number"), (Some(f), Agg::Count) => (format!("{} filled in", f.name), "number"), (Some(f), Agg::CountDistinct) => (format!("Distinct {}", f.name.to_lowercase()), "number"), (Some(f), Agg::Sum) if !old && f.name.to_lowercase().starts_with("total") => (f.name.clone(), f.format.unwrap_or("number")), (Some(f), a) => (format!("{} {}", match a { Agg::Sum => "Total", Agg::Avg => "Average", Agg::Min => "Lowest", Agg::Max => "Highest", Agg::Formula => "", _ => "Median" }, if f.format == Some("minutes") { "time".to_string() } else { f.name.to_lowercase() }), f.format.unwrap_or("number")) };
+        Ok(Figure { label: m.label.clone().unwrap_or(label), format: m.format.clone().unwrap_or_else(|| format.into()), shown: m, picks: vec![(v, field.map_or("1".into(), |f| f.target.expr))], sql, ty: out })
     }
     fn is(&self, name: &str) -> bool { let agg = self.shown.agg.unwrap_or_default().key(); match &self.shown.field { Some(f) => name.split_once(':') == Some((agg, f)), None => name == agg } }
 }
@@ -133,25 +142,27 @@ impl Figure {
 fn rename(m: &mut Map<String, Value>, key: &str, names: &Names) { let k = match &m[key] { Value::Null => String::new(), Value::String(s) => s.clone(), v => v.to_string() }; if let Some(n) = names.get(&k).and_then(Value::as_str).filter(|n| !n.trim().is_empty()) { m.insert(format!("{key}_label"), n.into()); } }
 
 pub async fn run(tx: &mut Tx, q: &Query) -> Result<Value> {
-    if q.plain() { return rows(tx, q).await; }
+    let q = &q.ready(tx).await?; if q.plain() { return rows(tx, q).await; }
     let q = &q.settled(tx).await?;
     let filter = Filter::parse(&q.filter).map_err(Error::Bad)?; let (asked, sums) = q.asked(&filter); let having = Filter::parse(&q.having).map_err(Error::Bad)?;
-    let src = Source::open(tx, &q.source, &asked, &sums).await?; let filter = src.meant(filter);
+    let src = Source::open_with(tx, &q.source, &asked, &sums, &q.formulas).await?; let filter = src.meant(filter);
     let week_start = org(tx).await?.week_start;
     if q.group_by.len() > 3 { return bad("Group by at most three fields"); }
 
     let (mut groups, mut joins): (Vec<(String, Field, String)>, String) = Default::default();
     for (i, g) in q.group_by.iter().enumerate() { let (name, bucket) = g.parts(); groups.push(group(&src, tx, name, bucket, i, &mut joins, week_start)?); }
     let old = q.measures.is_empty(); let shown = if old { vec![Shown { agg: Some(q.measure.agg), field: q.measure.field.clone(), ..Default::default() }] } else { q.measures.clone() };
-    let figures: Vec<Figure> = shown.into_iter().enumerate().map(|(i, m)| Figure::new(&src, tx, m, i, old)).collect::<Result<_>>()?;
+    let mut lits: Vec<String> = vec![]; let figures: Vec<Figure> = shown.into_iter().enumerate().map(|(i, m)| Figure::new(&src, tx, m, i, old, &mut lits)).collect::<Result<_>>()?;
     if groups.iter().enumerate().any(|(i, g)| g.0 == "value" || groups[..i].iter().any(|h| h.0 == g.0)) { return bad("Group by each field once"); }
     // A figure by its place, by what it is, or by its field when only one is of that field.
     let figure = |n: &str| (0..figures.len()).find(|i| key(*i) == n).or_else(|| figures.iter().position(|f| f.is(n))).or_else(|| { let mut l = figures.iter().enumerate().filter(|f| f.1.shown.field.as_deref() == Some(n)); match (l.next(), l.next()) { (Some(f), None) => Some(f.0), _ => None } });
 
-    let picks: Vec<String> = groups.iter().enumerate().map(|(i, g)| format!("{} as g{i}", g.2)).chain(figures.iter().enumerate().map(|(i, f)| format!("{} as m{i}", f.field.as_ref().map_or("1", |f| &f.target.expr)))).collect();
+    let picks: Vec<String> = groups.iter().enumerate().map(|(i, g)| format!("{} as g{i}", g.2)).chain(figures.iter().flat_map(|f| f.picks.iter().map(|(c, e)| format!("{e} as {c}")))).collect();
     let keys: Vec<String> = (0..groups.len()).map(|i| format!("g{i}")).collect(); let vals: Vec<String> = figures.iter().enumerate().map(|(i, f)| format!("{} as v{i}", f.sql)).collect(); let n = groups.len();
     let base = |tx: &Tx, only: &str| -> Result<QueryBuilder<'static, sqlx::Postgres>> {
-        let mut b = QueryBuilder::new(format!("with s as {only}(select {}", picks.join(", "))); src.push_from(&mut b, tx, &joins, q.include_subitems);
+        let mut b = QueryBuilder::new("with "); if !lits.is_empty() { b.push("fq as materialized (select ").push_bind(lits.clone()).push("::text[] as v), "); }
+        // Without groups, and with a formula that needs nothing of the records, nothing is picked.
+        b.push(format!("s as {only}(select {}", if picks.is_empty() { "1 as one".into() } else { picks.join(", ") })); src.push_from(&mut b, tx, &joins, q.include_subitems);
         b.push(" and "); sqlfilter::push(&mut b, &filter, &|n| src.compared(tx, n))?; push_path(&mut b, &src, tx, &q.path, week_start)?;
         b.push(format!("), a as (select {} from s{})", keys.iter().chain(&vals).cloned().collect::<Vec<_>>().join(", "), if keys.is_empty() { String::new() } else { format!(" group by {}", keys.join(", ")) })); Ok(b)
     };
@@ -206,7 +217,7 @@ pub async fn run(tx: &mut Tx, q: &Query) -> Result<Value> {
 /// Rows as they are, with the columns that were chosen: `{columns, rows, count}`, each row with the record it opens.
 async fn rows(tx: &mut Tx, q: &Query) -> Result<Value> {
     let filter = Filter::parse(&q.filter).map_err(Error::Bad)?; if Filter::parse(&q.having).map_err(Error::Bad)? != Filter::ALL { return bad("`having` filters figures. Without any, use `filter`"); }
-    let src = Source::open(tx, &q.source, &q.asked(&filter).0, &[]).await?; let filter = src.meant(filter); let week = org(tx).await?.week_start; let mut fields: Vec<(String, Field)> = vec![];
+    let src = Source::open_with(tx, &q.source, &q.asked(&filter).0, &[], &q.formulas).await?; let filter = src.meant(filter); let week = org(tx).await?.week_start; let mut fields: Vec<(String, Field)> = vec![];
     for m in &q.measures { let n = m.field.as_deref().ok_or_else(|| Error::Bad("Name the field to show".into()))?; if fields.iter().any(|f| f.0 == n) { return bad(format!("`{n}` is shown twice")); } let mut f = src.field(tx, n).ok_or_else(|| Error::Bad(format!("Unknown field `{n}`")))?; if let Some(l) = &m.label { f.name = l.clone(); } fields.push((n.into(), f)); }
     let shown: Vec<String> = fields.iter().map(|f| f.0.clone()).collect(); let sort: Vec<String> = q.sort.iter().flatten().map(Sort::short).collect();
     for n in q.sort.iter().flatten().map(|s| s.parts().0) { if !shown.iter().any(|s| s == n) { let f = src.field(tx, n).ok_or_else(|| Error::Bad(format!("Unknown field `{n}`")))?; fields.push((n.into(), f)); } }
@@ -229,7 +240,7 @@ fn steps(lo: f64, hi: f64, want: i64, whole: bool, minutes: bool) -> (f64, f64, 
 pub async fn spread(tx: &mut Tx, q: &Query, histogram: bool, bins: Option<i64>) -> Result<Value> {
     let filter = Filter::parse(&q.filter).map_err(Error::Bad)?; let name = q.measure.field.as_deref().ok_or_else(|| Error::Bad("Choose the number whose values to spread out".into()))?; let by = if histogram { None } else { q.group_by.first().map(|g| { let (f, b) = g.parts(); (f.to_string(), b.map(String::from)) }) };
     let asked: Vec<String> = [Some(name.to_string()), by.as_ref().map(|b| b.0.clone())].into_iter().flatten().chain(matching::fields(&filter).into_iter().map(String::from)).chain(q.path.iter().map(|s| s.field.clone())).collect();
-    let src = Source::open(tx, &q.source, &asked, &[name.to_string()]).await?; let filter = src.meant(filter); let week = org(tx).await?.week_start; let f = src.field(tx, name).ok_or_else(|| Error::Bad(format!("Unknown field `{name}`")))?; if f.target.ty != Ty::Num { return bad(format!("`{name}` isn't a number, so its values can't be spread out")); }
+    let src = Source::open_with(tx, &q.source, &asked, &[name.to_string()], &q.formulas).await?; let filter = src.meant(filter); let week = org(tx).await?.week_start; let f = src.field(tx, name).ok_or_else(|| Error::Bad(format!("Unknown field `{name}`")))?; if f.target.ty != Ty::Num { return bad(format!("`{name}` isn't a number, so its values can't be spread out")); }
     let mut joins = String::new(); let g = match &by { Some((n, b)) => Some(group(&src, tx, n, b.as_deref(), 0, &mut joins, week)?), None => None };
     let base = |tx: &Tx| -> Result<QueryBuilder<'static, sqlx::Postgres>> { let mut s = QueryBuilder::new(format!("with s as (select ({})::text as g0, ({})::float8 as m", g.as_ref().map_or("null", |g| g.2.as_str()), f.target.expr)); src.push_from(&mut s, tx, &joins, q.include_subitems); s.push(" and "); sqlfilter::push(&mut s, &filter, &|n| src.compared(tx, n))?; push_path(&mut s, &src, tx, &q.path, week)?; s.push("), v as (select * from s where m is not null)"); Ok(s) };
     let mut s = base(tx)?; s.push(", q as (select g0, percentile_cont(array[0.25, 0.5, 0.75]) within group (order by m) as p, count(*) as n, avg(m) as a, min(m) as lo, max(m) as hi, bool_and(m = trunc(m)) as whole from v group by g0) ");

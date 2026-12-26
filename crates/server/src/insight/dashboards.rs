@@ -1,6 +1,6 @@
 //! Dashboards described as JSON: what one may contain, a check that explains itself, one call to make a whole one,
 //! what each widget shows, who may do what with it and who opened it. The web app, the API, MCP and the CLI all use this.
-use super::{query::Step, drill::{describe, fields_of, kind_of}, fields::{Field, Label, Source}, gallery, saved};
+use super::{formulas::{self, Def}, query::Step, drill::{describe, fields_of, kind_of}, fields::{Field, Label, Source}, gallery, saved};
 use crate::{business::{reports, util::{Body, org, week_of}}, crud, ctx::{App, Ctx, Tx}, error::{Error, Result, bad, field, not_found}, platform, sqlfilter::Ty};
 use axum::{Json, Router, extract::{Path, Query}, http::StatusCode, routing::{delete, get, post}};
 use chrono::{Datelike, Duration, NaiveDate};
@@ -57,6 +57,8 @@ const SETTINGS: &[(&str, &str, &str, &[Shape])] = &[
     ("records", "object", "How the records behind a figure are laid out: {columns: [fields, also linked ones], sort: \"-due,name\", filter}. Left out, a new widget starts with the way you kept last for this table", &[Measure, Report, Records]),
     ("look", "object", "How it is drawn: colours, labels, axes, order, names of columns. Its settings are under `look` in this answer", &[Measure, Report, Records]), ("unit", "text", "A word after the figure", &[Measure]),
 ];
+/// Marks a formula worked out on totals among the fields.
+const TOTAL: &str = "totals";
 const AGGS: &[(&str, &str)] = &[("count", "How many there are"), ("sum", "Total of a number"), ("avg", "Average of a number"), ("median", "Middle value of a number"), ("min", "Lowest number or first date"), ("max", "Highest number or last date"), ("count_distinct", "How many different values")];
 pub const BUCKETS: &[&str] = &["day", "week", "month", "quarter", "year"];
 pub const PERIODS: &[&str] = &["this_week", "last_week", "this_month", "last_month", "this_quarter", "last_quarter", "this_year", "last_30", "last_90", "next_30", "custom"];
@@ -212,10 +214,15 @@ async fn check_widget(tx: &mut Tx, r: &mut Notes, at: &str, k: &Kind, s: &Map<St
         Measure if s.contains_key("metric") => { let key = text("metric"); let all: Vec<String> = sqlx::query_scalar("select key from metrics where deleted_at is null order by key").fetch_all(&mut *tx.c).await?; if !all.iter().any(|x| x == key) { r.pick(format!("{at}.settings.metric"), key, "metric", &all.iter().map(String::as_str).collect::<Vec<_>>()); } else if k.groups.0 > 0 && text("metric_group").is_empty() { r.say(format!("{at}.settings.metric_group"), "This widget needs something to group by"); } }
         Measure => {
             let q = &s.get("query").cloned().unwrap_or_default(); let src = q["source"].as_str().unwrap_or_default(); let at = format!("{at}.settings.query");
-            let Some(fields) = source(tx, r, &format!("{at}.source"), src, &names_in(&json!(s))).await? else { return Ok(()) }; let names: Vec<&str> = fields.iter().map(|f| f.0.as_str()).collect(); let find = |n: &str| fields.iter().find(|f| f.0 == n).map(|f| &f.1);
+            let Some(fields) = source(tx, r, &format!("{at}.source"), src, &names_in(&json!(s)), &formulas::within(&json!(s))).await? else { return Ok(()) };
+            // Those that add up by themselves can be shown and nothing else.
+            let (totals, fields): (Vec<_>, Vec<_>) = fields.into_iter().partition(|f| f.1.format == Some(TOTAL)); let total = |n: &str| totals.iter().any(|f| f.0 == n);
+            if q["formulas"].is_array() { match serde_json::from_value::<Vec<Def>>(q["formulas"].clone()).map_err(|e| e.to_string()).and_then(|l| formulas::sound(&l).map(|_| l)) { Err(m) => r.say(format!("{at}.formulas"), m), Ok(l) => for (i, m) in formulas::check::wrong(tx, src, &l).await? { r.say(format!("{at}.formulas[{i}].formula"), format!("{}: {m}", l[i].called())); } } }
+            let names: Vec<&str> = fields.iter().map(|f| f.0.as_str()).collect(); let find = |n: &str| fields.iter().find(|f| f.0 == n).map(|f| &f.1);
             let several = q["measures"].as_array().filter(|l| !l.is_empty()); let many = several.map_or(1, Vec::len); let first: Vec<(String, &Value)> = several.map_or_else(|| vec![(format!("{at}.measure"), &q["measure"])], |l| l.iter().enumerate().map(|(i, m)| (format!("{at}.measures[{i}]"), m)).collect());
             if many > most(k.key) { r.say(format!("{at}.measures"), if most(k.key) == 1 { format!("A {} widget shows one figure, not {many}", k.key) } else { format!("A {} widget shows up to {} figures, not {many}", k.key, most(k.key)) }); }
             for (at, m) in first.into_iter().chain(["second", "third"].into_iter().filter_map(|k| s.get(k).map(|x| (format!("{}.{k}.measure", at.trim_end_matches(".query")), &x["measure"])))) {
+                if let Some(f) = m["field"].as_str().filter(|f| total(f)) { if !(m["agg"].is_null() || m["agg"] == "formula") { r.say(format!("{at}.agg"), format!("`{f}` is worked out on totals already. Leave `agg` out")); } continue; }
                 if several.is_some() && m["agg"].is_null() { let f = m["field"].as_str().unwrap_or_default(); if find(f).is_none() { r.pick(format!("{at}.field"), f, &format!("field of `{src}`"), &names); } continue; } let agg = m["agg"].as_str().unwrap_or_default(); let aggs: Vec<&str> = AGGS.iter().map(|a| a.0).collect(); if !aggs.contains(&agg) { r.pick(format!("{at}.agg"), agg, "way to measure", &aggs); continue; }
                 if agg == "count" && m["field"].is_null() { continue; } let f = m["field"].as_str().unwrap_or_default(); let numbers: Vec<&str> = fields.iter().filter(|(_, f)| match agg { "min" | "max" => matches!(f.target.ty, Ty::Num | Ty::Date | Ty::Datetime), "count_distinct" => f.target.ty != Ty::List, "count" => true, _ => f.target.ty == Ty::Num }).map(|f| f.0.as_str()).collect();
                 if find(f).is_none() { r.pick(format!("{at}.field"), f, &format!("field of `{src}`"), &numbers); } else if !numbers.contains(&f) { r.found.push(Problem { at: format!("{at}.field"), message: format!("`{f}` can't be measured with {agg}"), choices: numbers.iter().map(|s| s.to_string()).collect() }); }
@@ -227,11 +234,11 @@ async fn check_widget(tx: &mut Tx, r: &mut Notes, at: &str, k: &Kind, s: &Map<St
             if !side && groups.len() < k.groups.0 || groups.len() > k.groups.1 { r.say(format!("{at}.group_by"), match k.groups { (0, 0) => format!("A {} widget shows one figure and takes no grouping", k.key), (a, b) if a == b => format!("A {} widget needs {a} grouping{}, not {}", k.key, if a == 1 { "" } else { "s" }, groups.len()), (a, b) => format!("A {} widget needs {a} to {b} groupings, not {}", k.key, groups.len()) }); }
             for (i, g) in groups.iter().enumerate() {
                 let (at, n) = (format!("{at}.group_by[{i}]"), g["field"].as_str().unwrap_or_default());
-                match find(n) { None => r.pick(format!("{at}.field"), n, &format!("field of `{src}`"), &names), Some(f) => if let Some(b) = g["bucket"].as_str() { if !BUCKETS.contains(&b) { r.pick(format!("{at}.bucket"), b, "period", BUCKETS); } else if !matches!(f.target.ty, Ty::Date | Ty::Datetime) { r.say(format!("{at}.bucket"), format!("`{n}` isn't a date, so it can't be grouped by {b}")); } } }
+                match find(n) { None if total(n) => r.say(format!("{at}.field"), format!("`{n}` is worked out on totals, so nothing can be grouped by it")), None => r.pick(format!("{at}.field"), n, &format!("field of `{src}`"), &names), Some(f) => if let Some(b) = g["bucket"].as_str() { if !BUCKETS.contains(&b) { r.pick(format!("{at}.bucket"), b, "period", BUCKETS); } else if !matches!(f.target.ty, Ty::Date | Ty::Datetime) { r.say(format!("{at}.bucket"), format!("`{n}` isn't a date, so it can't be grouped by {b}")); } } }
             }
             if k.key == "scatter" && many < 2 && !s.contains_key("second") { r.say(format!("{}.second", at.trim_end_matches(".query")), "A scatter chart needs a second figure, in `measures` or as {\"measure\": \"sum:…\"}"); }
         }
-        Records => { if let Some(fields) = source(tx, r, &format!("{at}.settings.source"), text("source"), &names_in(&json!(s))).await? { let names: Vec<&str> = fields.iter().map(|f| f.0.as_str()).collect(); for (i, c) in s.get("columns").and_then(Value::as_array).into_iter().flatten().enumerate() { let c = c.as_str().unwrap_or_default(); if !names.contains(&c) { r.pick(format!("{at}.settings.columns[{i}]"), c, &format!("field of `{}`", text("source")), &names); } } } }
+        Records => { if let Some(fields) = source(tx, r, &format!("{at}.settings.source"), text("source"), &names_in(&json!(s)), &formulas::within(&json!(s))).await? { let names: Vec<&str> = fields.iter().map(|f| f.0.as_str()).collect(); for (i, c) in s.get("columns").and_then(Value::as_array).into_iter().flatten().enumerate() { let c = c.as_str().unwrap_or_default(); if !names.contains(&c) { r.pick(format!("{at}.settings.columns[{i}]"), c, &format!("field of `{}`", text("source")), &names); } } } }
         Report => { let d = s.get("report").cloned().unwrap_or_default(); let n = d["name"].as_str().unwrap_or_default(); let all = reports::readable(tx);
             match all.iter().find(|x| x.0 == n) { None => r.pick(format!("{at}.settings.report.name"), n, "report you can open", &all.iter().map(|x| x.0).collect::<Vec<_>>()), Some(x) => if let Some(g) = d["group_by"].as_str() && !x.2.contains(&g) { r.pick(format!("{at}.settings.report.group_by"), g, "grouping of this report", x.2); } }
             if let Some(v) = d["view"].as_str() && !["chart", "table", "number"].contains(&v) { r.pick(format!("{at}.settings.report.view"), v, "view", &["chart", "table", "number"]); }
@@ -250,16 +257,16 @@ pub fn names_in(v: &Value) -> Vec<String> {
     match v { Value::String(s) => s.trim_start_matches('-').split(':').map(String::from).collect(), Value::Array(a) => a.iter().flat_map(names_in).collect(), Value::Object(m) => m.values().flat_map(names_in).collect(), _ => vec![] }
 }
 /// The source's fields, or a problem when it doesn't exist or isn't open to the reader.
-async fn source(tx: &mut Tx, r: &mut Notes, at: &str, name: &str, also: &[String]) -> Result<Option<Vec<(String, Field)>>> {
+async fn source(tx: &mut Tx, r: &mut Notes, at: &str, name: &str, also: &[String], own: &[Def]) -> Result<Option<Vec<(String, Field)>>> {
     if name.is_empty() || !(name.starts_with("board:") || name == "tasks" || registry::get(name).is_some()) { r.pick(at, name, "source", SOURCES); return Ok(None); }
-    match Source::whole(tx, name, also).await { Ok(s) => Ok(Some(fields_of(tx, &s).await?)), Err(e) if !e.parts().0.is_server_error() => { r.say(at, e.parts().2); Ok(None) } Err(e) => Err(e) }
+    match Source::whole_with(tx, name, also, own).await { Ok(s) => { let mut l = fields_of(tx, &s).await?; l.extend(s.worked.names.iter().filter(|k| s.worked.total(&format!("{}{}", formulas::WITHIN, k.0))).map(|(k, n)| (format!("{}{k}", formulas::WITHIN), Field { name: n.clone(), target: crate::sqlfilter::Target { expr: String::new(), ty: Ty::Num }, label: Label::None, format: Some(TOTAL) }))); Ok(Some(l)) }, Err(e) if !e.parts().0.is_server_error() => { r.say(at, e.parts().2); Ok(None) } Err(e) => Err(e) }
 }
 
 // ── filters: which field of a widget each one applies to ──
 
 /// The source's own business date, or when the record was made. `defaultDate` in the web app gives the same answer.
 pub fn date_of(fields: &[(String, Field)]) -> Option<&str> {
-    let dates: Vec<&str> = fields.iter().filter(|f| kind_of(&f.1) == "date").map(|f| f.0.as_str()).collect();
+    let dates: Vec<&str> = fields.iter().filter(|f| kind_of(&f.1) == "date" && !f.0.starts_with(formulas::WITHIN)).map(|f| f.0.as_str()).collect();
     ["date", "issue_date", "starts_at", "start_date", "due_date", "expected_close", "due", "timeline"].iter().find(|k| dates.contains(k)).copied().or_else(|| dates.iter().find(|k| !matches!(**k, "created_at" | "updated_at")).copied()).or_else(|| dates.iter().find(|k| **k == "created_at").copied())
 }
 pub fn person_of(fields: &[(String, Field)]) -> Option<&str> {
@@ -294,7 +301,7 @@ pub async fn answer(tx: &mut Tx, k: &Kind, s: &Map<String, Value>, f: &Value, co
     let metric: Option<Value> = match s.get("metric").and_then(Value::as_str) { Some(m) => Some(sqlx::query_scalar("select to_jsonb(m) from metrics m where key = $1 and deleted_at is null").bind(m).fetch_optional(&mut *tx.c).await?.ok_or_else(|| not_found("Metric"))?), None => None };
     let src = metric.as_ref().and_then(|m| m["source"].as_str()).map_or(src, String::from);
     if let Some(m) = &metric { let g = s.get("metric_group").and_then(Value::as_str); settings["query"] = json!({"source": src, "measure": m["measure"], "filter": m["filter"], "group_by": g.into_iter().map(|g| { let (f, b) = g.split_once(':').unwrap_or((g, "")); if b.is_empty() { json!({"field": f}) } else { json!({"field": f, "bucket": b}) } }).collect::<Vec<_>>()}); }
-    let fields = if k.shape == Report { vec![] } else { let s = Source::open(tx, &src, &names_in(&settings), &[]).await?; fields_of(tx, &s).await? };
+    let fields = if k.shape == Report { vec![] } else { let s = Source::open_with(tx, &src, &names_in(&settings), &[], &formulas::within(&settings)).await?; fields_of(tx, &s).await? };
     for c in controls.as_array().into_iter().flatten() {
         let Some(v) = chosen(c, f) else { continue }; let key = c["key"].as_str().unwrap_or_default(); let ids: Vec<Value> = v.as_array().cloned().unwrap_or_else(|| vec![v.clone()]);
         if k.shape == Report {
@@ -359,7 +366,7 @@ pub async fn answer(tx: &mut Tx, k: &Kind, s: &Map<String, Value>, f: &Value, co
     // The question as it was asked, filters included: send it to a drill to see what is behind any part of it.
     out["ask"] = if let Some(r) = settings["report"]["name"].as_str() { json!({"report": r, "from": data["from"], "to": data["to"], "group_by": data["group_by"], "project_id": who.project, "company_id": who.company, "user_id": who.user}) } else { let mut q = settings["query"].clone(); q["filter"] = whole(&with, &q["filter"]);
         // Said outright: whoever opens a figure leaves the groups out, and a field alone would then mean its rows.
-        if q["measures"].is_array() && let Ok(w) = serde_json::from_value::<super::query::Query>(q.clone()) && !w.plain() { let w = w.settled(tx).await?; for (m, x) in q["measures"].as_array_mut().into_iter().flatten().zip(&w.measures) { if let (Some(m), Some(a)) = (m.as_object_mut(), x.agg) { m.insert("agg".into(), json!(a.key())); } } }
+        if q["measures"].is_array() && let Ok(w) = serde_json::from_value::<super::query::Query>(q.clone()) { let w = w.ready(tx).await?; if !w.plain() { let w = w.settled(tx).await?; for (m, x) in q["measures"].as_array_mut().into_iter().flatten().zip(&w.measures) { if let (Some(m), Some(a)) = (m.as_object_mut(), x.agg) { m.insert("agg".into(), json!(a.key())); } } } }
         json!({"query": q}) };
     out["data"] = data; Ok(out)
 }

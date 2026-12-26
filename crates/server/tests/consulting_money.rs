@@ -318,7 +318,7 @@ async fn a_won_grid_becomes_phases_bookings_and_budget() {
 }
 
 /// What a caller learns about a record that isn't theirs, over every general route: nothing.
-async fn hidden(by: &(impl AsyncFn(Method, String, Value) -> (u16, Value)), table: &str, kind: &str, row: &str, word: &str) {
+async fn hidden(by: &impl AsyncFn(Method, String, Value) -> (u16, Value), table: &str, kind: &str, row: &str, word: &str) {
     let mut all = String::new();
     for p in [format!("/r/{table}"), format!("/r/{table}?q={word}"), format!("/events?object_type={kind}&limit=200"), "/events?limit=200".into(), format!("/search?q={word}"), format!("/graph/search?q={word}&kinds={kind}"), format!("/r/{table}?limit=200&fields=id")] { let (s, v) = by(Method::GET, p.clone(), Value::Null).await; assert!(s < 500, "{p} {v}"); all += &v.to_string(); }
     for p in [format!("/r/{table}/{row}"), format!("/events?object_type={kind}&object_id={row}"), format!("/history/{kind}/{row}"), format!("/graph/{kind}/{row}")] { let (s, v) = by(Method::GET, p.clone(), Value::Null).await; assert!((400..500).contains(&s), "{p} {s} {v}"); all += &v.to_string(); }

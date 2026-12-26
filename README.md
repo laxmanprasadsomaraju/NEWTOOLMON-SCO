@@ -27,6 +27,7 @@ One open-source system for running work and the business around it. Tasks, clien
 | **Report** | Ready-made reports for tasks, delivery, people, sales and money, and a builder for your own. Save, schedule and email them. |
 | **Protect** | Two-factor sign-in, passkeys, single sign-on, provisioning (SCIM), allowed networks, session rules and a tamper-evident security log. |
 | **Automate** | Ready-made recipes, and workflows with waits, branches, repeats and approvals. Alerts when a figure crosses a line. Everyone chooses what reaches them and when. Webhooks, custom fields, custom record types and an ontology linking all of it. |
+| **Ask** | An assistant on every page that works with your own AI key, or a model on your own server. It answers from your records, shows where each figure comes from, draws dashboards from a sentence and asks before it changes anything. |
 | **Connect** | REST API with OpenAPI, a command line, an MCP server for AI agents, and imports from spreadsheets, files and other tools. |
 
 Your own fields and record types appear in the API, the command line, imports and agent tools the moment you add them.

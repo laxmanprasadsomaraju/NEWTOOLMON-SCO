@@ -82,3 +82,6 @@
 .page-break { height: 0; margin: 22px 0; border-top: 1px dashed var(--line-strong); &.ProseMirror-selectednode { outline: 2px solid var(--accent); outline-offset: 3px } }
 /* A typed signature. A system face, so nothing is loaded for it. */
 .signature { font-family: 'Segoe Script', 'Snell Roundhand', 'Apple Chancery', 'Brush Script MT', cursive; font-style: italic }
+
+/* What closes is gone at once. Otherwise a menu closed while it was still coming in lingers, and one opened again in that moment closes itself. */
+.animate-in[data-state='closed'] { animation: none; }

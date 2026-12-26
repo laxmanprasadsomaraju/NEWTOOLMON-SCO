@@ -827,7 +827,7 @@
   "steps": [
    {
     "text": "Choose the table the report is about.",
-    "at": "reports.question.table"
+    "at": "reports.question.table.search"
    },
    {
     "text": "Press a field to add it, or drag it to Show or Group by. The arrow opens the fields of a linked table.",

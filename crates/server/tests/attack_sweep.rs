@@ -109,7 +109,8 @@ async fn no_field_points_into_another_organisation() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_guest_without_an_invitation_to_anything_sees_nothing() {
     let t = boot().await; fill(&t, MARK).await; let known = ids(&t).await; let guest = join(&t, "guest@example.com", "guest").await; let before = state(&t).await; let mut asks = vec![];
-    for (m, p) in routes() { if m != "GET" { continue; } if !takes(&p) { asks.push((m, p, Value::Null)); continue; } for id in known.values() { asks.push((m.clone(), put(&p, id), Value::Null)); } }
+    for (m, p) in routes() { if m != "GET" { continue; }
+        if !takes(&p) { asks.push((m, p, Value::Null)); continue; } for id in known.values() { asks.push((m.clone(), put(&p, id), Value::Null)); } }
     for (table, id) in &known { if REGISTRY.iter().any(|r| r.key == table) { for m in ["GET", "PATCH", "DELETE"] { asks.push((m.into(), format!("/r/{table}/{id}"), if m == "PATCH" { json!({"name": "taken", "title": "taken"}) } else { Value::Null })); } } }
     for r in REGISTRY.iter() { asks.push(("GET".into(), format!("/r/{}", r.key), Value::Null)); }
     let n = asks.len(); let bad: Vec<String> = all(&guest, asks).await.into_iter().filter(|(_, s, b)| b.contains(MARK) || s.is_server_error()).map(|(a, s, b)| format!("{a} → {s} {}", b.chars().take(200).collect::<String>())).collect();

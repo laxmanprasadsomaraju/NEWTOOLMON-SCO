@@ -72,8 +72,8 @@ export function PopEditor({ col, item, value, initial, set, close, hoursPerDay }
     case 'week': return <WeekEditor value={value as DateRange | null} onSet={done} />
     case 'long_text': return <LongEditor value={initial ?? String(value ?? '')} onSave={(v) => done(v || null)} label={col.name} />
     case 'link': return <LinkEditor value={value} onSave={done} />
-    case 'country': return <Clearable value={value} onClear={() => done(null)}><OptionList search value={value ? [String(value)] : []} options={countries().map((c) => ({ value: c.code, label: `${flag(c.code)} ${c.name}` }))} onPick={done} /></Clearable>
-    case 'timezone': return <Clearable value={value} onClear={() => done(null)}><OptionList search value={value ? [String(value)] : []} options={zones()} onPick={done} /></Clearable>
+    case 'country': return <Clearable value={value} onClear={() => done(null)}><OptionList data-action="boards.cell.option-list" search value={value ? [String(value)] : []} options={countries().map((c) => ({ value: c.code, label: `${flag(c.code)} ${c.name}` }))} onPick={done} /></Clearable>
+    case 'timezone': return <Clearable value={value} onClear={() => done(null)}><OptionList data-action="boards.cell.pop-editor.option-list" search value={value ? [String(value)] : []} options={zones()} onPick={done} /></Clearable>
     case 'color': return <Clearable value={value} onClear={() => done(null)}><Swatches value={value ? String(value) : undefined} onPick={set} /></Clearable>
     case 'location': return <LocationEditor value={value as { address?: string } | null} onSave={done} />
     case 'relation': return <RelationPicker col={col} value={value} itemId={item.id} onPick={set} />

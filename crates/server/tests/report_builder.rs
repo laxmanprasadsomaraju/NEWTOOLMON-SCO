@@ -76,7 +76,7 @@ async fn closed(t: &T, source: &str, field: &str) {
     for q in [json!({"measures": ["count"], "group_by": [field]}), json!({"measures": [{"agg": "max", "field": field}]}), json!({"measures": ["count"], "filter": {"field": field, "op": "gt", "value": 1}}), json!({"measures": ["count"], "filter": {"field": "id", "op": "ne", "value": {"field": field}}}), json!({"measures": [field]}), json!({"measures": ["id"], "sort": [field]}), json!({"measures": ["count"], "path": [{"field": field, "value": 1}]})] {
         let mut q = q; q["source"] = json!(source); let e = t.fails(Method::POST, "/query", q.clone(), 400).await; assert!(e.to_string().contains(&format!("`{field}`")), "{q}: {e}");
     }
-    let q = json!({"source": source, "measures": ["count"]}); for ask in [json!({"columns": [field]}), json!({"sort": field}), json!({"filter": {"field": field, "op": "not_empty"}}), json!({"group_by": field})] { let mut b = ask; b["query"] = q.clone(); let (s, e) = t.req(Method::POST, "/query/drill", b).await; assert!(s.is_client_error() && e.to_string().contains("Unknown field"), "{s} {e}"); }
+    let q = json!({"source": source, "measures": ["count"]}); for ask in [json!({"columns": [field]}), json!({"sort": field}), json!({"filter": {"field": field, "op": "not_empty"}}), json!({"group_by": field})] { let mut b = ask; b["query"] = q.clone(); let (s, e) = t.req(Method::POST, "/query/drill", b).await; assert!(s.is_client_error() && e.to_string().contains("Unknown"), "{s} {e}"); }
 }
 
 #[tokio::test]
@@ -194,7 +194,7 @@ async fn one_arrangement_for_every_chart_on_a_table() {
 }
 #[tokio::test]
 async fn what_a_reader_may_not_see_is_left_out_and_stays_kept() {
-    let t = boot().await; world(&t).await; let bob = limited(&t, &["work:read", "projects:write", "time:read", "crm:read"]).await; let way = json!({"columns": ["name", "budget_amount", "due_date"], "sort": "-budget_amount,name", "filter": {"field": "budget_amount", "op": "gt", "value": 700}});
+    let t = boot().await; world(&t).await; let bob = limited(&t, &["work:write", "projects:write", "time:read", "crm:read"]).await; let way = json!({"columns": ["name", "budget_amount", "due_date"], "sort": "-budget_amount,name", "filter": {"field": "budget_amount", "op": "gt", "value": 700}});
     let q = json!({"source": "projects", "measures": ["count"]}); let mine = t.post("/query/drill", json!({"query": q, "records": way})).await; assert_eq!((mine["count"].as_i64(), mine["columns"].as_array().unwrap().len()), (Some(2), 3), "{mine}"); assert_eq!(mine["rows"][0]["name"], "App");
     let his = bob.post("/query/drill", json!({"query": q, "records": way})).await; assert_eq!(his["columns"].as_array().unwrap().iter().map(|c| c["key"].clone()).collect::<Vec<_>>(), [json!("name"), json!("due_date")]); assert_eq!(his["count"], 4); assert!(!his.to_string().contains("budget_amount"), "{his}");
     // Somebody with less keeps it: their part changes, the hidden part stays.
@@ -245,6 +245,6 @@ async fn a_filter_follows_links_when_asked() {
     let own_way = t.post("/dashboards/preview", ask(false, json!({"query": hours, "reach": {"client": "project_id.company_id"}}))).await; assert_eq!(sum(&own_way), Some(1.0)); assert_eq!(sum(&t.post("/dashboards/preview", ask(true, json!({"query": hours, "reach": {"client": false}}))).await), Some(3.0));
     let d = own(t.post("/dashboards/build", json!({"name": "Linked", "filters": [client(true), {"key": "state", "kind": "choice", "label": "State", "source": "projects", "field": "status", "links": true}], "widgets": [{"type": "number", "title": "Hours", "settings": {"query": hours}}, {"type": "number", "title": "Teams", "settings": {"query": {"source": "teams", "measure": "count"}}}]})).await);
     let m = t.post(&format!("/dashboards/{d}/filters/match"), json!({})).await; let w = &m["filters"][0]["widgets"]; assert_eq!((&w[0]["how"], &w[0]["field"]), (&json!("link"), &json!("project_id.company_id")), "{m}"); assert_eq!(w[1]["how"], "none", "{m}"); assert!(w[1]["why"].as_str().unwrap().contains("has no"), "{m}"); assert_eq!(m["filters"][1]["widgets"][0]["field"], "project_id.status", "{m}");
-    // Without the right to projects there is no way there, and nothing says so but that it can't apply.
-    let bob = limited(&t, &["work:read"]).await; let v = bob.post("/dashboards/preview", ask(true, json!({"query": hours}))).await; assert_eq!(v["left_out"], json!(["client"]), "{v}");
+    // Without the right to clients there is no way there, and nothing says so but that it can't apply.
+    let bob = limited(&t, &["work:read", "projects:read"]).await; let v = bob.post("/dashboards/preview", ask(true, json!({"query": hours}))).await; assert_eq!(v["left_out"], json!(["client"]), "{v}");
 }

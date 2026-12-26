@@ -83,7 +83,8 @@ fn beside(s: &Shape, many: usize, same: bool) -> Vec<(&'static str, f64, String)
     if s.dated && s.span >= 3 { put("line", if same { 92.0 } else { 78.0 }, if same { "One line per figure over the same time." } else { "One strip per figure over the same time, because their units differ." }); }
     if many == 2 { put("combo", if s.dated { 88.0 } else { 74.0 }, "Bars for the first figure and the second above the same groups."); } else { put("combo", -1.0, "Bars with a line take two figures."); }
     put("grouped_bar", if s.first <= 12 { 82.0 } else { 40.0 }, "The figures side by side for every group.");
-    if (2..=3).contains(&many) && !s.dated && s.first >= 5 { put("scatter", 60.0, "One dot per group shows whether the figures go together."); } if (3..=10).contains(&s.first) && same { put("radar", 30.0, "Compares the shape of the figures."); }
+    if (2..=3).contains(&many) && !s.dated && s.first >= 5 { put("scatter", 60.0, "One dot per group shows whether the figures go together."); }
+    if (3..=10).contains(&s.first) && same { put("radar", 30.0, "Compares the shape of the figures."); }
     put("pie", -1.0, "A circle shows one figure."); out
 }
 fn settings(q: &Value, look: Value) -> Value { let mut s = json!({"query": q}); if look.as_object().is_some_and(|m| !m.is_empty()) { s["look"] = look; } s }

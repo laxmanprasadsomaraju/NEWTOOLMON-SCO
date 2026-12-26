@@ -209,7 +209,8 @@ async fn rows(tx: &mut Tx, q: &Query) -> Result<Value> {
     let t = Table { fields, preset: shown.clone(), amounts: vec![], record: (format!("'{}'", src.record()), "t.id".into()), sort: "-created_at" };
     let ask = super::drill::Ask { columns: shown, sort: Some(sort.join(",")), limit: Some(q.limit.unwrap_or(1000)), most: 5000, ..Default::default() };
     let (mut rows, count, mut columns) = page(tx, &t, &ask, &|b, tx| { src.push_from(b, tx, "", q.include_subitems); b.push(" and "); sqlfilter::push(b, &filter, &|n| src.compared(tx, n))?; push_path(b, &src, tx, &q.path, week) }).await?;
-    for (m, c) in q.measures.iter().zip(&mut columns) { if let Some(f) = &m.format { c["format"] = json!(f); } if !m.names.is_empty() { let n = m.field.as_deref().unwrap_or_default(); for r in rows.iter_mut().filter_map(Value::as_object_mut) { rename(r, n, &m.names); } } }
+    for (m, c) in q.measures.iter().zip(&mut columns) { if let Some(f) = &m.format { c["format"] = json!(f); }
+    if !m.names.is_empty() { let n = m.field.as_deref().unwrap_or_default(); for r in rows.iter_mut().filter_map(Value::as_object_mut) { rename(r, n, &m.names); } } }
     Ok(json!({"columns": columns, "rows": rows, "count": count, "plain": true}))
 }
 

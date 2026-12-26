@@ -159,16 +159,16 @@ async fn kept(t: &T, id: &str) -> Value { t.get(&format!("/r/saved_reports/{id}"
 #[tokio::test]
 async fn an_arrangement_belongs_to_the_report_and_its_history() {
     let t = boot().await; world(&t).await; let way = json!({"columns": ["name", "company_id.industry", "due_date"], "sort": "-due_date"});
-    let r = t.post("/saved_reports", report(json!(null))).await; let i = id(&r); assert_eq!(kept(&t, &i).await, Value::Null);
-    t.patch(&format!("/saved_reports/{i}"), json!({"settings": {"records": way}})).await; assert_eq!(kept(&t, &i).await, way);
+    let r = t.post("/saved_reports", report(json!(null))).await; let i = id(&r); assert_eq!(kept(&t, i).await, Value::Null);
+    t.patch(&format!("/saved_reports/{i}"), json!({"settings": {"records": way}})).await; assert_eq!(kept(&t, i).await, way);
     let h = t.get(&format!("/history/saved_report/{i}")).await; assert_eq!(h["data"].as_array().unwrap().len(), 2, "{h}"); assert!(h["data"][0]["words"].to_string().contains("records"), "{h}");
-    t.post(&format!("/history/saved_report/{i}/1/restore"), json!({})).await; assert_eq!(kept(&t, &i).await, Value::Null);
+    t.post(&format!("/history/saved_report/{i}/1/restore"), json!({})).await; assert_eq!(kept(&t, i).await, Value::Null);
     let e = t.fails(Method::POST, "/saved_reports", report(json!({"colums": []})), 422).await; assert!(e.to_string().contains("colums"), "{e}");
 }
 #[tokio::test]
 async fn a_copy_takes_it_along_and_it_outlives_everything_but_another_table() {
     let t = boot().await; world(&t).await; let way = json!({"columns": ["name", "due_date"]});
-    let i = own(t.post("/saved_reports", report(way.clone())).await); let c = t.post(&format!("/saved_reports/{i}/duplicate"), json!({"name": "Mine"})).await; assert_eq!((c["name"].as_str(), c["visibility"].as_str()), (Some("Mine"), Some("private"))); assert_eq!(kept(&t, &id(&c)).await, way);
+    let i = own(t.post("/saved_reports", report(way.clone())).await); let c = t.post(&format!("/saved_reports/{i}/duplicate"), json!({"name": "Mine"})).await; assert_eq!((c["name"].as_str(), c["visibility"].as_str()), (Some("Mine"), Some("private"))); assert_eq!(kept(&t, id(&c)).await, way);
     t.patch(&format!("/saved_reports/{i}"), json!({"type": "table", "settings": {"query": {"measures": ["count"], "group_by": ["status"]}}})).await; assert_eq!(kept(&t, &i).await, way);
     t.patch(&format!("/saved_reports/{i}"), json!({"type": "number", "settings": {"query": {"group_by": []}}})).await; assert_eq!(kept(&t, &i).await, way);
     t.patch(&format!("/saved_reports/{i}"), json!({"settings": {"query": {"source": "deals", "measures": ["count"], "group_by": []}}})).await; assert_eq!(kept(&t, &i).await, Value::Null);
@@ -179,8 +179,8 @@ async fn a_new_report_starts_with_the_last_way_then_the_organisations() {
     ann.fails(Method::PUT, "/query/records/default", json!({"source": "projects", "records": ours}), 403).await; t.put("/query/records/default", json!({"source": "projects", "records": ours})).await;
     let e = t.fails(Method::PUT, "/query/records", json!({"source": "projects", "records": {"columns": ["nam"]}}), 422).await; assert!(e.to_string().contains("nam"), "{e}");
     let first = own(t.post("/saved_reports", report(json!(null))).await); assert_eq!(kept(&t, &first).await, ours);
-    t.patch(&format!("/saved_reports/{first}"), json!({"settings": {"records": mine}})).await; assert_eq!(kept(&t, &id(&t.post("/saved_reports", report(json!(null))).await)).await, mine);
-    assert_eq!(kept(&ann, &id(&ann.post("/saved_reports", json!({"name": "Hers", "type": "bar", "settings": {"query": {"source": "projects", "measures": ["sum:budget_hours"], "group_by": ["company_id"]}}})).await)).await, ours); let v = t.get("/query/records?source=projects").await; assert_eq!((&v["mine"], &v["organisation"], &v["starts_with"]), (&mine, &ours, &mine));
+    t.patch(&format!("/saved_reports/{first}"), json!({"settings": {"records": mine}})).await; assert_eq!(kept(&t, id(&t.post("/saved_reports", report(json!(null))).await)).await, mine);
+    assert_eq!(kept(&ann, id(&ann.post("/saved_reports", json!({"name": "Hers", "type": "bar", "settings": {"query": {"source": "projects", "measures": ["sum:budget_hours"], "group_by": ["company_id"]}}})).await)).await, ours); let v = t.get("/query/records?source=projects").await; assert_eq!((&v["mine"], &v["organisation"], &v["starts_with"]), (&mine, &ours, &mine));
     let mut other = t.fork(); other.signup("u@umbrella.test", "Umbrella").await; assert_eq!(other.get("/query/records?source=projects").await["starts_with"], Value::Null);
 }
 #[tokio::test]

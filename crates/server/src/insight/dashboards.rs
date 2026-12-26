@@ -105,7 +105,8 @@ pub fn spell_out(s: &mut Map<String, Value>) {
         for g in q.get_mut("group_by").and_then(Value::as_array_mut).into_iter().flatten() { if let Some(t) = g.as_str() { let (f, b) = t.split_once(':').unwrap_or((t, "")); *g = if b.is_empty() { json!({"field": f}) } else { json!({"field": f, "bucket": b}) }; } }
     }
     if let Some(f) = s.get_mut("filter") { in_full(f); }
-    for k in ["second", "third"] { if let Some(f) = s.get_mut(k).and_then(|x| x.get_mut("filter")) { in_full(f); } if let Some(m) = s.get_mut(k).and_then(|x| x.get_mut("measure")) { measure(m); } }
+    for k in ["second", "third"] { if let Some(f) = s.get_mut(k).and_then(|x| x.get_mut("filter")) { in_full(f); }
+    if let Some(m) = s.get_mut(k).and_then(|x| x.get_mut("measure")) { measure(m); } }
     if let Some(t) = s.remove("text").as_ref().and_then(Value::as_str) {
         let par = |l: &str| { let (head, l) = l.strip_prefix("# ").map_or((false, l), |l| (true, l)); let text = if l.trim().is_empty() { json!([]) } else { json!([{"type": "text", "text": l}]) }; if head { json!({"type": "heading", "attrs": {"level": 2}, "content": text}) } else { json!({"type": "paragraph", "content": text}) } };
         s.entry("content").or_insert_with(|| json!({"type": "doc", "content": t.lines().take(400).map(par).collect::<Vec<_>>()}));
@@ -130,7 +131,8 @@ pub struct Checked { pub head: Map<String, Value>, pub widgets: Vec<Value>, pub 
 /// Drops the settings a kind of widget has no use for, and groupings it can't show.
 pub fn fitting(to: &str, s: &mut Value) {
     let Some(k) = kind(to) else { return }; if let Some(m) = s.as_object_mut() { m.retain(|n, _| matches!(n.as_str(), "reach" | "color" | "unit" | "filters") || SETTINGS.iter().any(|x| x.0 == n && x.3.contains(&k.shape))); }
-    let many = s["query"]["measures"].as_array().map_or(1, |m| m.len().min(most(to))); if let Some(g) = s.pointer_mut("/query/group_by").and_then(Value::as_array_mut) { g.truncate(if many > 1 && to != "table" { 1 } else { k.groups.1 }); } if let Some(m) = s.pointer_mut("/query/measures").and_then(Value::as_array_mut) { m.truncate(most(to)); }
+    let many = s["query"]["measures"].as_array().map_or(1, |m| m.len().min(most(to))); if let Some(g) = s.pointer_mut("/query/group_by").and_then(Value::as_array_mut) { g.truncate(if many > 1 && to != "table" { 1 } else { k.groups.1 }); }
+    if let Some(m) = s.pointer_mut("/query/measures").and_then(Value::as_array_mut) { m.truncate(most(to)); }
 }
 /// Reads a definition, fills in what may be left out (sizes, places, titles) and tries every widget as the reader.
 pub async fn check(tx: &mut Tx, spec: &Value) -> Result<Checked> {

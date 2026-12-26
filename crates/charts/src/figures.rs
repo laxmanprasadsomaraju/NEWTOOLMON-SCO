@@ -197,7 +197,8 @@ pub fn only_shown(w: &mut Widget) {
     if !matches!(w.kind.as_str(), "table" | "list" | "report") { if let Some(m) = w.settings["look"].as_object_mut() { m.remove("table"); } return; }
     if arrange::narrows(&view) && let Some(t) = table(w) {
         let rows = w.data["rows"].as_array_mut().map(std::mem::take).unwrap_or_default(); let mut rows: Vec<Option<Value>> = rows.into_iter().map(Some).collect(); let kept: Vec<Value> = t.from.iter().filter_map(|i| rows.get_mut(*i)?.take()).collect(); let first = w.groups().into_iter().next(); let ids: Vec<String> = first.iter().flat_map(|g| kept.iter().map(move |r| key_of(&r[g]))).collect();
-        w.data["total"] = json!(kept.len()); w.data["rows"] = json!(kept); if let Some(m) = w.data.as_object_mut() { m.remove("totals"); } if let Some(m) = w.data.as_object_mut() { m.remove("subtotals"); } for k in ["second", "third"] { if let (Some(g), Some(l)) = (&first, w.data[k].as_array_mut()) { l.retain(|r| ids.contains(&key_of(&r[g]))); } } w.before = Value::Null; w.trend = Value::Null;
+        w.data["total"] = json!(kept.len()); w.data["rows"] = json!(kept); if let Some(m) = w.data.as_object_mut() { m.remove("totals"); }
+        if let Some(m) = w.data.as_object_mut() { m.remove("subtotals"); } for k in ["second", "third"] { if let (Some(g), Some(l)) = (&first, w.data[k].as_array_mut()) { l.retain(|r| ids.contains(&key_of(&r[g]))); } } w.before = Value::Null; w.trend = Value::Null;
     }
     let keep = view["group"].as_str().unwrap_or_default(); away.retain(|k| k != keep);
     for part in ["rows", "subtotals"] { for r in w.data.get_mut(part).and_then(Value::as_array_mut).into_iter().flatten().filter_map(Value::as_object_mut) { for k in &away { r.remove(k); r.remove(&format!("{k}_label")); r.remove(&format!("{k}_color")); } } }

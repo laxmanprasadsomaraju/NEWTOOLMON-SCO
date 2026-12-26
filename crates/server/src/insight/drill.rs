@@ -134,7 +134,8 @@ async fn trail(tx: &mut Tx, src: &Source, path: &[Step]) -> Result<Vec<Value>> {
 
 /// The question with only the figure that was clicked. Plain rows have none, so theirs are counted.
 fn one(q: &Query, pick: Option<&str>) -> Result<Query> {
-    if q.measures.is_empty() { return Ok(q.clone()); } if q.plain() { return Ok(Query { measures: vec![], measure: Default::default(), sort: None, ..q.clone() }); }
+    if q.measures.is_empty() { return Ok(q.clone()); }
+    if q.plain() { return Ok(Query { measures: vec![], measure: Default::default(), sort: None, ..q.clone() }); }
     let said = |m: &query::Shown| { let a = m.agg.unwrap_or_default().key(); m.field.as_ref().map_or(a.to_string(), |f| format!("{a}:{f}")) };
     let i = match pick { None => 0, Some(p) => (0..q.measures.len()).find(|i| query::key(*i) == p || said(&q.measures[*i]) == p).ok_or_else(|| Error::Field { field: "measure".into(), message: format!("This question has no figure `{p}`") })? }; let m = q.measures[i].clone();
     Ok(Query { measure: query::Measure { agg: m.agg.unwrap_or_default(), field: m.field.clone() }, measures: vec![m], sort: None, ..q.clone() })

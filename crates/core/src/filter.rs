@@ -73,7 +73,8 @@ pub fn spelled(v: &Value) -> Result<Value, String> {
     if logic.trim().is_empty() { return Ok(match list.len() { 0 => serde_json::json!({}), 1 => list.into_iter().next().unwrap(), _ => serde_json::json!({"and": list}) }); }
     if logic.len() > 1000 { return Err("That is too long. Use fewer conditions".into()); }
     let mut words = vec![]; let mut word = String::new();
-    for c in logic.chars().chain([' ']) { if c.is_ascii_alphabetic() { word.push(c); continue; } if !word.is_empty() { words.push(std::mem::take(&mut word).to_uppercase()); } match c { '(' | ')' => words.push(c.into()), c if c.is_whitespace() => {} c => return Err(format!("`{c}` can't be read here. Write letters, and, or, not and brackets, such as (A and B) or C")) } }
+    for c in logic.chars().chain([' ']) { if c.is_ascii_alphabetic() { word.push(c); continue; }
+    if !word.is_empty() { words.push(std::mem::take(&mut word).to_uppercase()); } match c { '(' | ')' => words.push(c.into()), c if c.is_whitespace() => {} c => return Err(format!("`{c}` can't be read here. Write letters, and, or, not and brackets, such as (A and B) or C")) } }
     let mut at = 0; let mut used = vec![false; list.len()]; let out = any(&words, &mut at, &list, &mut used, 0)?;
     if let Some(w) = words.get(at) { return Err(if w == ")" { "There is one closing bracket too many".into() } else { format!("Write `and` or `or` before `{w}`") }); }
     if let Some(i) = used.iter().position(|u| !u) { return Err(format!("Condition {} isn't used in `{logic}`", letter(i))); } Ok(out)

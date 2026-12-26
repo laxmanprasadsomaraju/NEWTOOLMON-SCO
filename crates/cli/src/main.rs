@@ -312,7 +312,10 @@ async fn run(cli: Cli) -> Res<()> {
         Cmd::Query { source, show, agg, field, by, filter, having, sort, subtotals, limit } => {
             if show.is_empty() && agg != "count" && field.is_none() { return usage(format!("--agg {agg} needs --field")); }
             let mut b = json!({"source": source, "measure": {"agg": agg}, "group_by": by.iter().map(|g| match g.split_once(':') { Some((f, k)) => json!({"field": f, "bucket": k}), None => json!({"field": g}) }).collect::<Vec<_>>()}); if let Some(f) = field { b["measure"]["field"] = f.into(); }
-            if !show.is_empty() { b["measures"] = json!(show); } if let Some(h) = having { b["having"] = json_arg(&h)?; } if !sort.is_empty() { b["sort"] = json!(sort); } if subtotals { b["subtotals"] = true.into(); }
+            if !show.is_empty() { b["measures"] = json!(show); }
+            if let Some(h) = having { b["having"] = json_arg(&h)?; }
+            if !sort.is_empty() { b["sort"] = json!(sort); }
+            if subtotals { b["subtotals"] = true.into(); }
             if let Some(f) = filter { b["filter"] = json_arg(&f)?; }
             if let Some(l) = limit { b["limit"] = l.into(); }
             print(&c.post("/query", &b).await?, &[]);

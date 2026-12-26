@@ -22,7 +22,8 @@ impl Records {
     pub fn read(at: &str, v: &Value) -> Result<Records> {
         let wrong = |m: String| Error::Field { field: at.into(), message: m }; if v.is_null() { return Ok(Records::default()); }
         let mut r: Records = serde_json::from_value(v.clone()).map_err(|e| wrong(format!("Send {{columns, sort, filter}}: {e}")))?;
-        if r.columns.len() > 40 { return Err(wrong("Choose at most 40 columns".into())); } if v.to_string().len() > 20_000 { return Err(wrong("That is too much to keep".into())); }
+        if r.columns.len() > 40 { return Err(wrong("Choose at most 40 columns".into())); }
+        if v.to_string().len() > 20_000 { return Err(wrong("That is too much to keep".into())); }
         let mut seen = std::collections::HashSet::new(); r.columns.retain(|c| !c.trim().is_empty() && seen.insert(c.clone())); r.filter = spelled(&r.filter).map_err(wrong)?; Filter::parse(&r.filter).map_err(|m| Error::Field { field: at.into(), message: m })?; Ok(r)
     }
     pub fn names(&self) -> Vec<String> { let mut l = self.columns.clone(); l.extend(sorts(self.sort.as_deref()).map(sorted_by)); if let Ok(f) = Filter::parse(&self.filter) { l.extend(matching::fields(&f).into_iter().map(String::from)); } l }
@@ -40,7 +41,8 @@ pub fn laid(ask: &Ask, know: &dyn Fn(&str) -> bool) -> Result<Ask> {
     let mut a = ask.clone(); let Some(r) = a.records.take() else { return Ok(a) }; let r = Records::read("records", &r)?.known(know);
     // Split into groups there are no columns yet, but the same records count.
     if a.group_by.is_some() { a.filter = both(&r.filter, &a.filter); return Ok(a); }
-    if a.columns.is_empty() { a.columns = r.columns; } if a.sort.as_deref().is_none_or(str::is_empty) { a.sort = r.sort; } a.filter = both(&r.filter, &a.filter); Ok(a)
+    if a.columns.is_empty() { a.columns = r.columns; }
+    if a.sort.as_deref().is_none_or(str::is_empty) { a.sort = r.sort; } a.filter = both(&r.filter, &a.filter); Ok(a)
 }
 /// What a report or widget asks, as the table its records come from: a source, or `report:<name>`.
 pub fn table_of(s: &Value) -> Option<String> { let q = &s["query"]; if let Some(n) = q["source"].as_str().or(s["source"].as_str()) { return Some(n.into()); } s["report"]["name"].as_str().map(|n| format!("report:{n}")) }
@@ -101,7 +103,8 @@ async fn default_h(ctx: Ctx, Json(b): Json<Put>) -> Result<Json<Value>> { ctx.wh
 /// One arrangement for every widget of a dashboard on the same table: one step, and one version to go back over.
 async fn all_h(ctx: Ctx, Path(id): Path<Uuid>, Json(b): Json<Put>) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?; need(&mut tx, id, "edit").await?; let r = named(&mut tx, &b.source, Records::read("records", &b.records)?).await?; let (_, widgets) = dashboards::load(&mut tx, id).await?; let res = crud::resource("widgets")?; tx.who.need_on(res, Access::Write)?; let mut changed = vec![];
-    for w in widgets.iter().filter(|w| table_of(&w["settings"]).as_deref() == Some(b.source.as_str())) { let mut s = w["settings"].clone(); if b.records.is_null() { s["records"] = json!({}); } else { s["records"] = json!(r); } if s["records"] == w["settings"]["records"] { continue; } crud::update(&mut tx, res, w["id"].as_str().and_then(|i| i.parse().ok()).unwrap_or_default(), json!({"settings": s})).await?; changed.push(w["id"].clone()); }
+    for w in widgets.iter().filter(|w| table_of(&w["settings"]).as_deref() == Some(b.source.as_str())) { let mut s = w["settings"].clone(); if b.records.is_null() { s["records"] = json!({}); } else { s["records"] = json!(r); }
+    if s["records"] == w["settings"]["records"] { continue; } crud::update(&mut tx, res, w["id"].as_str().and_then(|i| i.parse().ok()).unwrap_or_default(), json!({"settings": s})).await?; changed.push(w["id"].clone()); }
     versions::touch(&mut tx, "dashboard", id); tx.commit().await?; Ok(Json(json!({"id": id, "source": b.source, "changed": changed, "records": r})))
 }
 

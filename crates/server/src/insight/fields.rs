@@ -177,7 +177,8 @@ impl Base {
     }
     fn push_where(&self, q: &mut QueryBuilder<'_, Postgres>, tx: &Tx, subitems: bool) {
         q.push(" where t.deleted_at is null"); if let Base::Resource(r, _) = self { return crud::push_visible(q, tx, r); }
-        q.push(" and t.archived_at is null"); if !subitems { q.push(" and t.parent_id is null"); } if let Base::Board(b, ..) = self { q.push(" and t.board_id = ").push_bind(*b); }
+        q.push(" and t.archived_at is null"); if !subitems { q.push(" and t.parent_id is null"); }
+        if let Base::Board(b, ..) = self { q.push(" and t.board_id = ").push_bind(*b); }
     }
 }
 /// The status of a project under the organisation's own names and colours. Without any, the built-in field stays as it is.

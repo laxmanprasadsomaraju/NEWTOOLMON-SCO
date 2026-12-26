@@ -26,7 +26,8 @@ async fn fields_h(ctx: Ctx, Query(q): Query<Of>) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?; let via = q.via.filter(|v| !v.is_empty()); let (table, known) = Source::known(&mut tx, &q.source, via.as_deref()).await?;
     let title = registry::get(&table).map(|r| r.title); let one = |k: &Known| { let mut v = describe(&k.key, &k.field); v["name"] = json!(k.name); if let Some(l) = &k.link { v["link"] = json!({"to": l, "label": registry::get(l).map(|r| r.label)}); }
         // Where one click puts it: a number is shown, a name stands for its record, the rest divides.
-        v["place"] = json!(match kind_of(&k.field) { "number" => "show", "text" => "show", _ if v["group"] == false => "show", _ => "group" }); v["usual"] = json!(match v["kind"].as_str() { Some("number") if k.field.format == Some("percent") => "avg", Some("number") => "sum", _ => "count" }); if v["kind"] == "date" { v["bucket"] = json!("month"); } if title == Some(k.key.rsplit('.').next().unwrap_or_default()) { v["title"] = json!(true); } v };
+        v["place"] = json!(match kind_of(&k.field) { "number" => "show", "text" => "show", _ if v["group"] == false => "show", _ => "group" }); v["usual"] = json!(match v["kind"].as_str() { Some("number") if k.field.format == Some("percent") => "avg", Some("number") => "sum", _ => "count" }); if v["kind"] == "date" { v["bucket"] = json!("month"); }
+        if title == Some(k.key.rsplit('.').next().unwrap_or_default()) { v["title"] = json!(true); } v };
     Ok(Json(json!({"source": q.source, "via": via, "table": table, "label": registry::get(&table).map(|r| r.label), "fields": known.iter().map(one).collect::<Vec<_>>()})))
 }
 #[derive(Deserialize)] #[serde(deny_unknown_fields)] struct Try { #[serde(default)] query: Value, #[serde(default, rename = "type")] kind: Option<String>, #[serde(default)] settings: Value }

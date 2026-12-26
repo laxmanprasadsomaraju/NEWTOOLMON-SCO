@@ -451,6 +451,7 @@ GET /query/records reports:view
 PUT /query/records reports:create
 PUT /query/records/default settings:change !settings
 POST /dashboards/*/records reports:change
+POST /dashboards/*/filters/match reports:view
 POST /saved_reports/*/duplicate reports:create
 GET /charts/* reports:view
 POST /charts/* reports:view

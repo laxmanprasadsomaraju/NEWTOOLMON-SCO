@@ -240,6 +240,8 @@ async fn check_widget(tx: &mut Tx, r: &mut Notes, at: &str, k: &Kind, s: &Map<St
     }
     Ok(())
 }
+/// The table a widget asks.
+pub fn source_of(s: &Map<String, Value>) -> Option<&str> { s.get("query").and_then(|q| q["source"].as_str()).or(s.get("source").and_then(Value::as_str)) }
 /// Every word in some settings that could name a field, so that only the computed columns among them are worked out.
 pub fn names_in(v: &Value) -> Vec<String> {
     match v { Value::String(s) => s.trim_start_matches('-').split(':').map(String::from).collect(), Value::Array(a) => a.iter().flat_map(names_in).collect(), Value::Object(m) => m.values().flat_map(names_in).collect(), _ => vec![] }
@@ -260,19 +262,6 @@ pub fn date_of(fields: &[(String, Field)]) -> Option<&str> {
 pub fn person_of(fields: &[(String, Field)]) -> Option<&str> {
     let people: Vec<&str> = fields.iter().filter(|f| matches!(f.1.label, Label::People) || matches!(&f.1.label, Label::Row(t) if t == "users")).map(|f| f.0.as_str()).collect();
     ["assignee", "user_id", "owner_id", "manager_id"].iter().find(|k| people.contains(k)).copied().or_else(|| people.iter().find(|k| **k != "created_by").copied()).or(people.first().copied())
-}
-/// Where a filter lands on a source: the field someone chose, or the obvious one. `None`: it doesn't apply.
-fn lands<'a>(c: &Value, reach: &'a Value, s: &'a Map<String, Value>, src: &str, fields: &'a [(String, Field)]) -> Option<&'a str> {
-    let known = |n: &'a str| fields.iter().any(|f| f.0 == n).then_some(n); let own = &reach[c["key"].as_str()?];
-    if *own == json!(false) { return None; }
-    if let Some(n) = own.as_str() { return known(n); }
-    let said = |k: &str| s.get(k).and_then(Value::as_str);
-    match c["kind"].as_str()? {
-        "period" => said("date_field").or_else(|| date_of(fields)), "person" => said("person_field").or_else(|| person_of(fields)),
-        "record" => { let of = c["of"].as_str()?; if src == of { return known("id").or(Some("id")); } fields.iter().find(|f| matches!(&f.1.label, Label::Row(t) if t == of)).map(|f| f.0.as_str()) }
-        "choice" => { let f = c["field"].as_str()?; let on = c["source"].as_str(); if on.is_some_and(|o| o != src) { return None; } fields.iter().find(|x| x.0 == f).map(|x| x.0.as_str()) }
-        _ => None,
-    }
 }
 /// The field of a source that says the same as a field of another: the same client, the same person, the same date.
 fn twin(x: &Field, src: &str, fields: &[(String, Field)]) -> Option<String> {
@@ -311,7 +300,7 @@ pub async fn answer(tx: &mut Tx, k: &Kind, s: &Map<String, Value>, f: &Value, co
             let took = !left_out && match (c["kind"].as_str(), c["of"].as_str()) { (Some("period"), _) => { span = saved::span(v, o.today, o.week_start); span.is_some() } (Some("person"), _) => { who.user = one(); who.user.is_some() } (Some("record"), Some("projects")) => { who.project = one(); who.project.is_some() } (Some("record"), Some("companies")) => { who.company = one(); who.company.is_some() } _ => false };
             if took { used.push(json!({"key": key})); } else { left.push(key.to_string()); } continue;
         }
-        let Some(at) = lands(c, &reach, s, &src, &fields) else { left.push(key.to_string()); continue };
+        let at = match super::filters::lands(c, &reach, s, &src, &fields) { Some(a) => Some(a.to_string()), None if reach[key].is_null() => super::filters::through(tx, &src, c).await?, None => None }; let Some(at) = at else { left.push(key.to_string()); continue }; let at = at.as_str();
         if c["kind"] == "period" { let Some((a, z)) = saved::span(v, o.today, o.week_start) else { continue }; with.push(json!({"field": at, "op": "between", "value": [a, if fields.iter().any(|f| f.0 == at && f.1.target.ty == Ty::Datetime) { json!(format!("{z}T23:59:59Z")) } else { json!(z) }]})); }
         else { with.push(json!({"field": at, "op": "in", "value": ids})); }
         used.push(json!({"key": key, "field": at}));
@@ -389,7 +378,7 @@ async fn catalog_h(ctx: Ctx, Query(w): Query<Which>) -> Result<Json<Value>> {
         "widget_types": KINDS.iter().map(|k| json!({"type": k.key, "label": k.label, "about": k.about, "groups": {"min": k.groups.0, "max": k.groups.1}, "size": {"w": k.w, "h": k.h}, "settings": SETTINGS.iter().filter(|s| s.3.contains(&k.shape)).map(|s| s.0).collect::<Vec<_>>()})).collect::<Vec<_>>(),
         "settings": SETTINGS.iter().map(|s| json!({"key": s.0, "kind": s.1, "about": s.2})).collect::<Vec<_>>(),
         "measures": AGGS.iter().map(|a| json!({"key": a.0, "about": a.1})).collect::<Vec<_>>(), "buckets": BUCKETS, "periods": PERIODS, "formats": FORMATS, "look": super::look::describe(), "brand_palettes": brands,
-        "filters": {"kinds": FILTERS.iter().map(|f| json!({"kind": f.0, "about": f.1, "choice": f.2})).collect::<Vec<_>>(), "shape": "{key, kind, label, of, field}", "usual": usual(), "me": "In a filter for people, `me` stands for whoever opens the dashboard", "reach": "A widget's own `filters` say which field each filter applies to: {\"period\": \"due_date\", \"people\": false}. Left out, the obvious field is used; false leaves the widget out."},
+        "filters": {"kinds": FILTERS.iter().map(|f| json!({"kind": f.0, "about": f.1, "choice": f.2})).collect::<Vec<_>>(), "shape": "{key, kind, label, of, source, field, links}. With links true it also finds its field through links: a client filter reaches hours by their project", "usual": usual(), "me": "In a filter for people, `me` stands for whoever opens the dashboard", "reach": "A widget's own `filters` say which field each filter applies to: {\"period\": \"due_date\", \"people\": false}. A name can follow links: {\"client\": \"project_id.company_id\"}. Left out, the obvious field is used; false leaves the widget out."},
         "query_filter": "{\"field\", \"op\", \"value\"} or {\"and\": [...]}, {\"or\": [...]}, {\"not\": ...}. op: eq ne gt gte lt lte contains not_contains starts_with in not_in empty not_empty between within",
         "sources": sources, "reports": reports::readable(&tx).iter().map(|r| json!({"name": r.0, "label": r.1, "group_by": r.2, "how": r.3})).collect::<Vec<_>>(), "metrics": metrics, "example": example(),
     })))

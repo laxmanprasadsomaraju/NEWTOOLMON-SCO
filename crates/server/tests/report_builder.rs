@@ -232,3 +232,19 @@ async fn charts_and_mails_understand_several_figures() {
     // Whoever knows only `measure` still finds the first.
     assert_eq!(t.get(&format!("/r/saved_reports/{r}")).await["settings"]["query"]["measure"], json!({"agg": "sum", "field": "minutes"}));
 }
+
+/// A client filter reaches hours through their project, when it was set up to; an older one leaves the figure as it was.
+#[tokio::test]
+async fn a_filter_follows_links_when_asked() {
+    let t = biz().await; let (a, b) = (own(t.company("Aa").await), own(t.company("Bb").await)); let mut projects = vec![]; for (n, c) in [("P", &a), ("Q", &b)] { projects.push(own(t.post("/r/projects", json!({"name": n, "company_id": c})).await)); }
+    for (p, m) in [(&projects[0], 60), (&projects[1], 90)] { t.post("/r/time_entries", json!({"project_id": p, "date": "2026-01-05", "minutes": m, "billable": true})).await; }
+    let client = |links: bool| json!({"key": "client", "kind": "record", "of": "companies", "label": "Client", "links": links}); let hours = json!({"source": "time_entries", "measure": "sum:minutes"});
+    let ask = |links: bool, settings: Value| json!({"type": "number", "settings": settings, "controls": [client(links)], "filters": {"more": {"client": [a]}}}); let sum = |v: &Value| v["data"]["rows"][0]["value"].as_f64();
+    let old = t.post("/dashboards/preview", ask(false, json!({"query": hours}))).await; assert_eq!((sum(&old), &old["left_out"]), (Some(150.0), &json!(["client"])), "{old}");
+    let new = t.post("/dashboards/preview", ask(true, json!({"query": hours}))).await; assert_eq!((sum(&new), &new["filters"][0]["field"]), (Some(60.0), &json!("project_id.company_id")), "{new}");
+    let own_way = t.post("/dashboards/preview", ask(false, json!({"query": hours, "reach": {"client": "project_id.company_id"}}))).await; assert_eq!(sum(&own_way), Some(60.0)); assert_eq!(sum(&t.post("/dashboards/preview", ask(true, json!({"query": hours, "reach": {"client": false}}))).await), Some(150.0));
+    let d = own(t.post("/dashboards/build", json!({"name": "Linked", "filters": [client(true), {"key": "state", "kind": "choice", "label": "State", "source": "projects", "field": "status", "links": true}], "widgets": [{"type": "number", "title": "Hours", "settings": {"query": hours}}, {"type": "number", "title": "Teams", "settings": {"query": {"source": "teams", "measure": "count"}}}]})).await);
+    let m = t.post(&format!("/dashboards/{d}/filters/match"), json!({})).await; let w = &m["filters"][0]["widgets"]; assert_eq!((&w[0]["how"], &w[0]["field"]), (&json!("link"), &json!("project_id.company_id")), "{m}"); assert_eq!(w[1]["how"], "none", "{m}"); assert!(w[1]["why"].as_str().unwrap().contains("has no"), "{m}"); assert_eq!(m["filters"][1]["widgets"][0]["field"], "project_id.status", "{m}");
+    // Without the right to projects there is no way there, and nothing says so but that it can't apply.
+    let bob = limited(&t, &["work:read", "time:read", "crm:read"]).await; let v = bob.post("/dashboards/preview", ask(true, json!({"query": hours}))).await; assert_eq!(v["left_out"], json!(["client"]), "{v}");
+}

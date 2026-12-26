@@ -1,12 +1,12 @@
 //! Questions across the whole data model: ad-hoc queries, certified metrics, the ontology and its graph.
-pub mod addresses; pub mod build; pub mod dashboards; pub mod drill; pub mod edits; pub mod explore; pub mod export; pub mod fields; pub mod findings; pub mod gallery; pub mod graph; pub mod home; pub mod late; pub mod links; pub mod look; pub mod metrics; pub mod model; pub mod opens; pub mod ontology; pub mod props; pub mod query; pub mod records; pub mod saved; pub mod schedules; pub mod suggest; pub mod sync; pub mod versions;
+pub mod addresses; pub mod build; pub mod dashboards; pub mod drill; pub mod edits; pub mod explore; pub mod export; pub mod fields; pub mod filters; pub mod findings; pub mod gallery; pub mod graph; pub mod home; pub mod late; pub mod links; pub mod look; pub mod metrics; pub mod model; pub mod opens; pub mod ontology; pub mod props; pub mod query; pub mod records; pub mod saved; pub mod schedules; pub mod suggest; pub mod sync; pub mod versions;
 use crate::{business::util::Body, ctx::{App, Tx}, error::Result};
 use axum::Router;
 use keystead_core::registry::Resource;
 use serde_json::Value;
 use uuid::Uuid;
 
-pub fn routes() -> Router<App> { Router::new().merge(query::routes()).merge(drill::routes()).merge(dashboards::routes()).merge(suggest::routes()).merge(findings::routes()).merge(metrics::routes()).merge(ontology::routes()).merge(explore::routes()).merge(export::routes()).merge(schedules::routes()).merge(home::routes()).merge(model::routes()).merge(saved::routes()).merge(addresses::routes()).merge(versions::routes()).merge(opens::routes()).merge(edits::routes()).merge(build::routes()).merge(records::routes()) }
+pub fn routes() -> Router<App> { Router::new().merge(query::routes()).merge(drill::routes()).merge(dashboards::routes()).merge(suggest::routes()).merge(findings::routes()).merge(metrics::routes()).merge(ontology::routes()).merge(explore::routes()).merge(export::routes()).merge(schedules::routes()).merge(home::routes()).merge(model::routes()).merge(saved::routes()).merge(addresses::routes()).merge(versions::routes()).merge(opens::routes()).merge(edits::routes()).merge(build::routes()).merge(records::routes()).merge(filters::routes()) }
 
 pub async fn before_write(tx: &mut Tx, r: &Resource, b: &mut Body, old: Option<&Value>) -> Result<()> {
     match r.key {

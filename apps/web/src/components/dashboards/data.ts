@@ -41,5 +41,5 @@ export function useWidgetData(w: Draft, filters: DashFilters, month: Date) {
     },
   })
   const names = new Map([...controls.map((c) => [c.key, c.label] as const), ...(filters.cross ?? []).map((c) => [c.key, c.label] as const)])
-  return { ...q, need, reads, fields, titleKey: res?.title, skipped: (q.data?.left_out ?? []).map((k) => (names.get(k) ?? k).toLowerCase()), applied: (q.data?.filters ?? []).map((f) => ({ label: names.get(f.key) ?? f.key, field: f.field })) }
+  return { ...q, need, reads, fields, titleKey: res?.title, leftOut: !!q.data?.left_out?.length && q.data.left_out.every((k) => s.reach?.[k] === false), skipped: (q.data?.left_out ?? []).map((k) => (names.get(k) ?? k).toLowerCase()), applied: (q.data?.filters ?? []).map((f) => ({ label: names.get(f.key) ?? f.key, field: f.field })) }
 }

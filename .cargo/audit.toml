@@ -1,0 +1,8 @@
+# Known weaknesses that can't be reached here. Each needs its reason; look at them again when the package changes.
+[advisories]
+ignore = [
+  "RUSTSEC-2026-0459", # libsqlite3-sys: only named in Cargo.lock by sqlx, never compiled; we use Postgres
+  "RUSTSEC-2023-0071", # rsa 0.9: only named in Cargo.lock, never compiled
+  "RUSTSEC-2026-0194", # quick-xml 0.38: reads citation styles in typst; our templates have no bibliography and nobody can upload one
+  "RUSTSEC-2026-0195", # the same
+]

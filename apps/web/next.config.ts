@@ -22,6 +22,8 @@ const config: NextConfig = {
     // /e/ is for embedding: src/proxy.ts says who may, for each link.
     { source: '/f/:path*', headers: [{ key: 'Content-Security-Policy', value: csp('*') }] },
     { source: '/:path*', headers: [{ key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' }, { key: 'X-Content-Type-Options', value: 'nosniff' }, { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' }] },
+    // Behind a proxy that handles TLS: browsers don't try the open connection again for half a year.
+    { source: '/:path*', has: [{ type: 'header', key: 'x-forwarded-proto', value: 'https' }], headers: [{ key: 'Strict-Transport-Security', value: 'max-age=15552000' }] },
   ],
 }
 export default withPayload(config)

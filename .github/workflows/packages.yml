@@ -1,0 +1,18 @@
+# Known weaknesses in the packages we use: when they change, and every Monday, since new ones become known without a change here.
+name: Packages
+on:
+  push: { branches: [main], paths: [Cargo.lock, .cargo/audit.toml, apps/web/package-lock.json, .github/workflows/packages.yml] }
+  pull_request: { paths: [Cargo.lock, .cargo/audit.toml, apps/web/package-lock.json] }
+  schedule: [{ cron: "17 5 * * 1" }]
+permissions: { contents: read }
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with: { node-version: 22 }
+      - run: npm audit --audit-level=high
+        working-directory: apps/web
+      - run: rustup toolchain install 1.97 --profile minimal && rustup default 1.97 && cargo install cargo-audit --locked && cargo audit
+        if: always()

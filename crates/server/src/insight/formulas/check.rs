@@ -34,7 +34,7 @@ pub async fn look(tx: &mut Tx, a: &Ask, try_it: bool) -> Result<std::result::Res
     let parsed = Formula::parse(&def.formula).map_err(Error::Bad)?; let reads: Vec<Value> = parsed.refs().iter().map(|r| json!({"key": r, "label": k.names.get(r)})).collect();
     let mut said = json!({"ok": true, "formula": def.formula, "shown": shown(&def.formula, &k.names, &all), "level": if total { "totals" } else { "record" }, "level_said": if total { "Worked out on totals: once for each group, and once for everything together" } else { "Worked out for each record. Groups then add up, average or count the answers" }, "kind": def.kind.as_deref().unwrap_or(guess), "guessed": guess, "kinds": kinds, "format": field.format, "reads": reads});
     if !total && def.kind.as_deref().unwrap_or(guess) == "percent" && let Some(b) = summed(parsed.node(), &|r| src.field(tx, r).is_some_and(|f| f.target.ty == crate::sqlfilter::Ty::Num)) { said["better"] = json!({"formula": b, "shown": shown(&b, &k.names, &all), "why": "Percentages of single records can't be added up. Divided after adding up, this is right for every group and for everything"}); }
-    if try_it { said["examples"] = examples(tx, a, &own, &name, total, &src.title().to_string(), &parsed).await?; }
+    if try_it { said["examples"] = examples(tx, a, &own, &name, total, src.title(), &parsed).await?; }
     Ok(Ok(Found { def, said }))
 }
 /// The answer for a few records, or for all of them where it is worked out on totals.

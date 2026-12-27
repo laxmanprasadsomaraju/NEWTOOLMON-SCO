@@ -13,7 +13,8 @@ pub fn routes() -> Router<App> { Router::new().route("/formulas/describe", post(
 #[derive(Deserialize)] #[serde(deny_unknown_fields)] struct Words { source: String, words: String, #[serde(default)] formulas: Vec<Def> }
 
 async fn describe_h(ctx: Ctx, Json(b): Json<Words>) -> Result<Json<Value>> {
-    member(&ctx)?; let words = b.words.trim(); if words.is_empty() { return field("words", "Say what it should work out"); } if words.chars().count() > 1000 { return field("words", "Keep it under 1,000 characters"); }
+    member(&ctx)?; let words = b.words.trim(); if words.is_empty() { return field("words", "Say what it should work out"); }
+    if words.chars().count() > 1000 { return field("words", "Keep it under 1,000 characters"); }
     ctx.app.limits.take("assistant", &ctx.user.to_string(), 120, 3600)?;
     let mut tx = ctx.tx().await?; let s = settings(&mut tx).await?; let c = chosen(&mut tx, &s, ctx.user).await?; room(&mut tx, &s, &c, ctx.user).await?;
     let fields = known(&mut tx, &b.source).await?; let uses: Uuid = sqlx::query_scalar("insert into ai_uses (user_id, own_key, provider, model, question) values (cur_user(), $1, $2, $3, $4) returning id").bind(c.user_id.is_some()).bind(&c.provider).bind(&c.model).bind(s.keep_questions.then_some(words)).fetch_one(&mut *tx.c).await?; tx.commit().await?;

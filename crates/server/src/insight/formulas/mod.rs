@@ -28,7 +28,8 @@ pub fn sound(l: &[Def]) -> std::result::Result<(), String> {
     for (i, d) in l.iter().enumerate() {
         if !valid(&d.key) { return Err(format!("`{}` can't be the key of a formula. Use small letters, digits and _", d.key.chars().take(60).collect::<String>())); }
         if l[..i].iter().any(|o| o.key == d.key) { return Err(format!("There are two formulas `{}`", d.key)); }
-        if d.formula.len() > LONG { return Err(format!("`{}` is too long. {LONG} characters are the most", d.key)); } if d.name.len() > 200 { return Err("That name is too long".into()); }
+        if d.formula.len() > LONG { return Err(format!("`{}` is too long. {LONG} characters are the most", d.key)); }
+        if d.name.len() > 200 { return Err("That name is too long".into()); }
         if let Some(k) = &d.kind && !KINDS.contains(&k.as_str()) { return Err(format!("`{k}` isn't a kind of answer. Use {}", KINDS.join(", "))); }
     } Ok(())
 }
@@ -54,7 +55,8 @@ pub async fn gather(tx: &mut Tx, source: &str, asked: &[String], own: &[Def], al
     Ok(set)
 }
 fn visit(k: &str, defs: &[Def], set: &mut Set, path: &mut Vec<String>) -> bool {
-    if set.list.iter().any(|r| r.def.key == k) { return true; } if path.iter().any(|p| p == k) || path.len() >= DEEP { return false; }
+    if set.list.iter().any(|r| r.def.key == k) { return true; }
+    if path.iter().any(|p| p == k) || path.len() >= DEEP { return false; }
     let Some(d) = defs.iter().find(|d| d.key == k) else { return false }; let Ok(formula) = Formula::parse(&d.formula) else { return false }; let refs = formula.refs(); if refs.len() > FIELDS { return false; }
     path.push(k.into()); let whole = refs.iter().filter_map(|r| r.strip_prefix(WITHIN)).all(|r| visit(r, defs, set, path)); path.pop(); if !whole { return false; }
     let total = sql::on_totals(formula.node(), &|r| set.total(r)); set.list.push(Ready { def: d.clone(), formula, total }); true

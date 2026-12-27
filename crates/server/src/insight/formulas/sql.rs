@@ -179,7 +179,7 @@ impl<'a> Reader<'a> {
         let only = if f.ends_with("IF") { let e = self.each(&a[0])?; let c = self.pick(e.truth()); if f == "COUNTIF" { return Ok(E::new(format!("(count(*) filter (where {c}))::numeric"), T::Num).unit(U::Count, false)); } format!(" filter (where {c})") } else { String::new() };
         let arg = &a[a.len() - 1]; let mut e = self.each(arg)?;
         if f == "COUNT" { let c = self.pick(match e.ty { T::Bool => e.sql.clone(), _ => format!("(not {})", e.empty()) }); return Ok(E::new(format!("(count(*) filter (where {c}))::numeric"), T::Num).unit(U::Count, false)); }
-        if f == "COUNT_DISTINCT" { if e.ty == T::List { return no(arg.at(), "A list holds several values, so different ones can't be counted"); } let c = self.pick(e.id.map_or_else(|| if e.ty == T::Text { format!("nullif({}, '')", e.sql) } else { e.sql.clone() }, |x| x)); return Ok(E::new(format!("count(distinct {c})::numeric"), T::Num)); }
+        if f == "COUNT_DISTINCT" { if e.ty == T::List { return no(arg.at(), "A list holds several values, so different ones can't be counted"); } let c = self.pick(e.id.unwrap_or_else(|| if e.ty == T::Text { format!("nullif({}, '')", e.sql) } else { e.sql.clone() })); return Ok(E::new(format!("count(distinct {c})::numeric"), T::Num)); }
         if e.ty == T::Bool { e = E::new(format!("({})::int::numeric", e.sql), T::Num).like(&[&e]); }
         if !(e.ty == T::Num || matches!(f, "MIN" | "MAX") && matches!(e.ty, T::Date | T::Time)) { return no(arg.at(), format!("{f} needs a number, and this is {}", e.ty.said())); }
         // Percentages of single records have no sum that means anything.

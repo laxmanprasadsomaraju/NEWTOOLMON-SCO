@@ -38,7 +38,8 @@ async fn walk(tx: &mut Tx, source: &str, path: &str, seen: &mut HashMap<String, 
     for (i, s) in steps.iter().enumerate() {
         if !seen.contains_key(&via) { let l = Source::known(tx, source, Some(&via)).await?.1; seen.insert(via.clone(), l); }
         let Some(k) = seen[&via].iter().find(|k| same(&k.name, s) || k.key.rsplit('.').next() == Some(s)) else { return Ok(None) }; said.push(k.name.clone());
-        if i + 1 == steps.len() { return Ok(Some((k.key.clone(), said.join(" › ")))); } if k.link.is_none() { return Ok(None); } via = k.key.clone();
+        if i + 1 == steps.len() { return Ok(Some((k.key.clone(), said.join(" › ")))); }
+        if k.link.is_none() { return Ok(None); } via = k.key.clone();
     } Ok(None)
 }
 /// For reading: names where they are plain and only one field has them, keys elsewhere.

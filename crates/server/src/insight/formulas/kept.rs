@@ -60,14 +60,16 @@ async fn known_people(tx: &mut Tx, l: &Option<Vec<Uuid>>) -> Result<()> { let So
 /// One at a time, so two formulas saved at the same moment can't close a circle.
 async fn alone(tx: &mut Tx) -> Result<()> { sqlx::query("select pg_advisory_xact_lock(hashtext('formulas'), hashtext(cur_org()::text))").execute(&mut *tx.c).await?; Ok(()) }
 async fn sound(tx: &mut Tx, source: &str, key: &str, name: &str, formula: &str, kind: Option<String>) -> Result<Def> {
-    if name.trim().is_empty() { return field("name", "Give it a name"); } if name.trim().chars().count() > 120 { return field("name", "That name is too long"); }
+    if name.trim().is_empty() { return field("name", "Give it a name"); }
+    if name.trim().chars().count() > 120 { return field("name", "That name is too long"); }
     let a = Ask { source: source.into(), formula: formula.into(), key: Some(key.into()), name: Some(name.trim().into()), kind, formulas: vec![], filter: Value::Null, examples: false };
     match check::look(tx, &a, false).await? { Ok(f) => Ok(f.def), Err((m, _)) => field("formula", m) }
 }
 async fn add_h(ctx: Ctx, Json(b): Json<Body>) -> Result<(StatusCode, Json<Value>)> {
     let mut tx = ctx.tx().await?; builder(&tx)?; let source = b.source.unwrap_or_default(); if source.is_empty() { return field("source", "Which table is it for?"); } Source::open(&mut tx, &source, &[], &[]).await?; alone(&mut tx).await?;
     let name = b.name.unwrap_or_default(); let key = match b.key.filter(|k| !k.is_empty()) { Some(k) if valid(&k) => k, Some(_) => return field("key", "Use small letters, digits and _"), None => key_of(&name) };
-    let l = of_table(&mut tx, &source).await?; if l.len() as i64 >= super::KEPT { return bad("This table has as many formulas as it can hold"); } if l.iter().any(|d| d.key == key) { return Err(Error::Conflict(format!("This table already has a formula `{}`. Use another name", key))); }
+    let l = of_table(&mut tx, &source).await?; if l.len() as i64 >= super::KEPT { return bad("This table has as many formulas as it can hold"); }
+    if l.iter().any(|d| d.key == key) { return Err(Error::Conflict(format!("This table already has a formula `{}`. Use another name", key))); }
     let editors = b.editors.flatten(); known_people(&mut tx, &editors).await?; let d = sound(&mut tx, &source, &key, &name, b.formula.as_deref().unwrap_or_default(), b.kind).await?;
     let id: Uuid = sqlx::query_scalar("insert into formulas (source, key, name, description, formula, kind, editors) values ($1, $2, $3, nullif($4, ''), $5, $6, $7) returning id").bind(&source).bind(&d.key).bind(&d.name).bind(b.description.unwrap_or_default().trim()).bind(&d.formula).bind(&d.kind).bind(editors).fetch_one(&mut *tx.c).await?;
     events::emit(&mut tx, Ev { verb: "created", object_type: "formula", object_id: id, board_id: None, title: Some(&d.name), data: json!({"source": source, "formula": d.formula}) }).await?; let v = one(&mut tx, id).await?.1; tx.commit().await?; Ok((StatusCode::CREATED, Json(v)))

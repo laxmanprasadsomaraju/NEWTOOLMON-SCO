@@ -100,5 +100,12 @@
  "finance.share-page.download": "Downloads the file behind a link a client was sent, which needs no sign-in",
  "charts.range.move": "Moves the stretch of the chart that is shown. The figures are the same; ask for a period with filters",
  "charts.range.from": "Moves the first period that is shown. The figures are the same; ask for a period with filters",
- "charts.range.to": "Moves the last period that is shown. The figures are the same; ask for a period with filters"
+ "charts.range.to": "Moves the last period that is shown. The figures are the same; ask for a period with filters",
+ "reports.change.edit": {
+  "calls": [
+   "POST /r/{resource}/values",
+   "POST /boards/{id}/items/values"
+  ]
+ },
+ "reports.change.tick-all": "Ticks every line that is loaded. For agents: name the records in change_values"
 }

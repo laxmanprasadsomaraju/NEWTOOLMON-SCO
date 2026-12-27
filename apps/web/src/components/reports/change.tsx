@@ -133,7 +133,7 @@ export function ChangeBox({ ch, children, className }: { ch: Change; children: R
   const press = (e: MouseEvent) => { const x = cellOf(e.target); if (!x) return; e.stopPropagation(); ch.live(); if (e.shiftKey && ch.cur) { ch.setTo(x); return } ch.setTo(null); ch.setCur(x); ch.setOpen(x) }
   if (!ch.on) return <div className={className}>{children}</div>
   const s = ch.to ? range(ch) : null, n = s ? s.lines.length * s.keys.length : 0
-  return <div ref={ch.box as RefObject<HTMLDivElement>} data-region="reports.changeable" className={className} onPointerEnter={ch.live} onFocus={(e) => { ch.live(); const x = (e.target as HTMLElement).dataset?.cell ? cellOf(e.target) : null; if (x && (x.row !== ch.cur?.row || x.key !== ch.cur.key)) ch.setCur(x) }} onKeyDown={keys} onClick={press}>
+  return <div data-action="reports.change.open-name" ref={ch.box as RefObject<HTMLDivElement>} data-region="reports.changeable" className={className} onPointerEnter={ch.live} onFocus={(e) => { ch.live(); const x = (e.target as HTMLElement).dataset?.cell ? cellOf(e.target) : null; if (x && (x.row !== ch.cur?.row || x.key !== ch.cur.key)) ch.setCur(x) }} onKeyDown={keys} onClick={press}>
     {children}<Bar ch={ch} n={n} down={down} />{ch.many && <Many ch={ch} onClose={() => ch.setMany(false)} />}
     {ch.left && <Dialog data-action="reports.change.left" open onOpenChange={() => ch.setLeft(null)} title="Not changed" size="sm"><ul className="grid max-h-80 gap-1.5 overflow-y-auto text-sm">{ch.left.map((l, i) => <li key={i}><span className="font-medium">{l.name}</span> <span className="text-ink-3">{ch.label(l.key)}</span><br /><span className="text-ink-2">{l.reason}</span></li>)}</ul></Dialog>}</div>
 }

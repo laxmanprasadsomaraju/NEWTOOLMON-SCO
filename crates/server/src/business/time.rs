@@ -1,5 +1,5 @@
 //! Time entries, timers and the weekly grid.
-use super::{actions::Maybe, checks, rates, rules, suggest, util::*};
+use super::{actions::Maybe, checks, offers, rates, rules, suggest, util::*};
 use crate::{wire::memo, ctx::{App, Ctx, Tx}, crud, error::{Error, Result, field}, events::{self, Ev}};
 use axum::{Json, Router, extract::{Path, Query}, routing::{get, post}};
 use chrono::{DateTime, Days, NaiveDate, Utc};
@@ -60,15 +60,12 @@ pub async fn check(tx: &mut Tx, b: &mut Body, old: Option<&Value>) -> Result<Opt
     if old.is_none() || changes(b, old, "user_id") || changes(b, old, "date") { memo::once(|| format!("open:{user}:{on}"), open_period(tx, user, on)).await?; }
 
     if changes(b, old, "item_id") && !changes(b, old, "project_id") && let Some(i) = b.get("item_id").and_then(id) {
-        let p: Option<Uuid> = memo::once(|| format!("item-project:{i}"), async { Ok(sqlx::query_scalar("select p.id from items i join projects p on p.board_id = i.board_id and p.deleted_at is null where i.id = $1 order by p.created_at limit 1").bind(i).fetch_optional(&mut *tx.c).await?) }).await?;
-        if let Some(p) = p { b.insert("project_id".into(), json!(p)); }
+        if let Some(p) = project_of(tx, i).await? { b.insert("project_id".into(), json!(p)); }
     }
     let project = id(after(b, old, "project_id"));
     let mut priced = old.is_none() || ["user_id", "project_id", "company_id", "work_type_id", "date"].iter().any(|k| changes(b, old, k));
-    let mut non_billable = false;
     if let Some(p) = project && priced {
-        let (company, billing): (Option<Uuid>, String) = memo::once(|| format!("project-billing:{p}"), async { Ok(sqlx::query_as("select company_id, billing from projects where id = $1").bind(p).fetch_one(&mut *tx.c).await?) }).await?;
-        b.insert("company_id".into(), json!(company)); non_billable = billing == "non_billable"; priced = true;
+        b.insert("company_id".into(), json!(billing(tx, p).await?.0)); priced = true;
     }
     if let Some(ph) = id(after(b, old, "phase_id")) && (changes(b, old, "phase_id") || changes(b, old, "project_id")) {
         let ok: bool = memo::once(|| format!("phase:{ph}:{project:?}"), async { Ok(sqlx::query_scalar("select exists (select 1 from project_phases where id = $1 and project_id is not distinct from $2)").bind(ph).bind(project).fetch_one(&mut *tx.c).await?) }).await?;
@@ -86,10 +83,21 @@ pub async fn check(tx: &mut Tx, b: &mut Body, old: Option<&Value>) -> Result<Opt
     if old.is_some_and(|o| !o["review_note"].is_null()) { b.insert("review_note".into(), Value::Null); }
     let work_type = id(after(b, old, "work_type_id"));
     if old.is_none() && !b.contains_key("billable") {
-        let billable: Option<bool> = memo::once(|| format!("work-type:{work_type:?}"), async { Ok(sqlx::query_scalar("select billable from work_types where id = $1").bind(work_type).fetch_optional(&mut *tx.c).await?) }).await?;
-        b.insert("billable".into(), json!(!non_billable && billable.unwrap_or(true)));
+        b.insert("billable".into(), json!(billable(tx, project, work_type).await?.0));
     }
     Ok(priced.then(|| rates::Work { user: Some(user), role: None, project, company: id(after(b, old, "company_id")), work_type, on }))
+}
+
+/// The project a task's time goes to: the one its board belongs to.
+pub async fn project_of(tx: &mut Tx, item: Uuid) -> Result<Option<Uuid>> { memo::once(|| format!("item-project:{item}"), async { Ok(sqlx::query_scalar("select p.id from items i join projects p on p.board_id = i.board_id and p.deleted_at is null where i.id = $1 order by p.created_at limit 1").bind(item).fetch_optional(&mut *tx.c).await?) }).await }
+async fn billing(tx: &mut Tx, project: Uuid) -> Result<(Option<Uuid>, String)> { memo::once(|| format!("project-billing:{project}"), async { Ok(sqlx::query_as("select company_id, billing from projects where id = $1").bind(project).fetch_one(&mut *tx.c).await?) }).await }
+/// Whether time on this counts as billable when nobody says so, and why. The project decides first, then the type of work.
+pub async fn billable(tx: &mut Tx, project: Option<Uuid>, work_type: Option<Uuid>) -> Result<(bool, String)> {
+    let kind = match project { Some(p) => billing(tx, p).await?.1, None => String::new() };
+    if kind == "non_billable" { return Ok((false, "This project isn’t billed to anybody".into())); }
+    let ty: Option<(String, bool)> = match work_type { Some(w) => memo::once(|| format!("work-type:{w}"), async { Ok(sqlx::query_as("select name, billable from work_types where id = $1").bind(w).fetch_optional(&mut *tx.c).await?) }).await?, None => None };
+    if let Some((name, false)) = ty { return Ok((false, format!("{name} isn’t billed"))); }
+    Ok((true, match kind.as_str() { "fixed" => "This project has an agreed price, and this counts towards it", "retainer" => "This counts against the client’s retainer", "" => "No project says otherwise", _ => "This project is billed by the hour" }.into()))
 }
 
 // ───────────── timers ─────────────
@@ -147,7 +155,8 @@ pub fn whose(tx: &Tx, user: Option<Uuid>) -> Result<Uuid> {
     let me = tx.who.uid()?;
     match user { Some(u) if u != me && !tx.who.manages() && !tx.who.can(Module::Finance, Access::Read) => Err(Error::Forbidden("You can only see your own time".into())), Some(u) => Ok(u), None => Ok(me) }
 }
-#[derive(Deserialize)] struct WeekQ { user_id: Option<Uuid>, start: Option<NaiveDate> }
+#[derive(Deserialize)] struct WeekQ { user_id: Option<Uuid>, start: Option<NaiveDate>, /** `false` leaves out work without hours. */ #[serde(default = "yes")] open: bool, /** Every row, hidden ones too. */ #[serde(default)] all: bool }
+fn yes() -> bool { true }
 async fn week_h(ctx: Ctx, Query(q): Query<WeekQ>) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?; tx.who.need(Module::Time, Access::Read)?;
     let user = whose(&tx, q.user_id)?;
@@ -166,10 +175,11 @@ async fn week_h(ctx: Ctx, Query(q): Query<WeekQ>) -> Result<Json<Value>> {
         let cell = json!({"minutes": minutes, "entry_ids": ids});
         match rows.last_mut() { Some(r) if ["item", "project", "work_type"].iter().all(|k| r[*k] == head[*k]) => r["days"][&day] = cell, _ => { head["days"] = json!({day: cell}); rows.push(head); } }
     }
+    let open = if q.open { offers::add(&mut tx, user, (start, end), &set, q.all, &mut rows).await? } else { Value::Null };
     let sheet: Option<Uuid> = sqlx::query_scalar("select id from timesheets where user_id = $1 and week_start = $2 and deleted_at is null").bind(user).bind(start).fetch_optional(&mut *tx.c).await?;
     let sheet = match sheet { Some(s) => super::timesheets::sheet(&mut tx, s).await?, None => Value::Null };
     let c = checks::check(&mut tx, user, start, end).await?;
     let days: Vec<Value> = checks::days(&mut tx, user, start, end).await?.into_iter().map(|d| json!({"date": d.date, "contract": d.contract, "expected": d.expected, "holiday": d.holiday, "off": d.off, "blocked": d.blocked})).collect();
     let waiting = if user == ctx.user { let f = suggest::suggestions(&mut tx, user, start, end).await?; suggest::named(&mut tx, &f).await? } else { vec![] };
-    Ok(Json(json!({"user_id": user, "start": start, "end": end, "rows": rows, "totals": totals, "timesheet": sheet, "locked_until": o.locked_until, "days": days, "minutes": c.minutes, "expected_minutes": c.expected, "issues": c.open, "suggestions": waiting, "policy": set.own})))
+    Ok(Json(json!({"user_id": user, "start": start, "end": end, "rows": rows, "open": open, "totals": totals, "timesheet": sheet, "locked_until": o.locked_until, "days": days, "minutes": c.minutes, "expected_minutes": c.expected, "issues": c.open, "suggestions": waiting, "policy": set.own})))
 }

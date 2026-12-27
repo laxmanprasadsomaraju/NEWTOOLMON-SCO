@@ -4,7 +4,7 @@ import { editable, lifecycle, nextActions, type Ctx } from './documents'
 import { parseDuration } from './format'
 import { between, forecast, stageSummary } from './pipeline'
 import { availability, buckets, dragSpan, heat, lanes, place, workdaysIn } from './planner'
-import { mergeRows, planEdit, rowsOnly, weekDays, weekOf, type GridRow } from './timesheet'
+import { findRows, groupRows, lacking, mergeRows, planEdit, rounded, rowsOnly, weekDays, weekOf, type GridRow } from './timesheet'
 
 const line = (quantity: number, unit_price: number, discount_pct = 0, tax_rate = 0) => blankLine({ quantity, unit_price, discount_pct, tax_rate })
 describe('document totals match the server (cases from money.rs)', () => {
@@ -65,6 +65,17 @@ describe('timesheet', () => {
     expect(planEdit({ minutes: 60, entry_ids: ['a', 'b'] }, 90)).toEqual({ do: 'create', minutes: 30 }); expect(planEdit({ minutes: 60, entry_ids: ['a', 'b'] }, 30)).toBeNull(); expect(planEdit({ minutes: 60, entry_ids: ['a'] }, 60)).toEqual({ do: 'none' })
   })
   it('copies rows without hours and never duplicates a row', () => { expect(rowsOnly([g('a', 5), g('b')])).toEqual([g('a')]); expect(mergeRows([g('a', 5)], [g('a'), g('b')])).toHaveLength(2) })
+  it('groups rows by what they belong to, tasks before loose work, and leaves the rest for last', () => {
+    const r = (item: string | null, project: string | null, client: string | null): GridRow => ({ item: item ? { id: item, name: item } : null, project: project ? { id: project, name: project } : null, client: client ? { id: client, name: client } : null, work_type: null, days: {} })
+    const rows = [r('x', null, null), r(null, 'P', 'C'), r('a', 'P', 'C'), r('b', 'Q', 'C')]
+    expect(groupRows(rows, 'project').map((g) => [g.name, g.hint, g.rows.map((x) => x.item?.id ?? '-')])).toEqual([['P', 'C', ['a', '-']], ['Q', 'C', ['b']], ['No project', undefined, ['x']]])
+    expect(groupRows(rows, 'client').map((g) => g.name)).toEqual(['C', 'No client']); expect(groupRows(rows, 'none')[0]!.rows).toBe(rows)
+    expect(findRows(rows, { q: 'p a' }).map((x) => x.item?.id)).toEqual(['a']); expect(findRows(rows, { client: 'C', project: 'Q' })).toHaveLength(1)
+  })
+  it('says what the server will round to', () => {
+    const p = { round_to: 15, round_how: 'nearest' as const, min_minutes: 0 }; expect([1, 7, 8, 22, 23, 60].map((m) => rounded(p, m))).toEqual([15, 15, 15, 15, 30, 60]); expect(rounded({ ...p, round_how: 'up' }, 61)).toBe(75); expect(rounded({ ...p, round_how: 'down' }, 14)).toBe(15); expect(rounded({ round_to: 1, round_how: 'nearest', min_minutes: 30 }, 5)).toBe(30); expect(rounded(p, 0)).toBe(0)
+    expect(lacking({ require: ['note', 'item'] }, { note: '', item: 'a' })).toEqual(['note'])
+  })
   it('reads durations', () => { for (const [t, m] of [['1:30', 90], ['1.5', 90], ['1h30m', 90], ['1h 30m', 90], ['90m', 90], ['1,5', 90], ['', 0], ['.5', 30]] as const) expect(parseDuration(t)).toBe(m); expect(parseDuration('abc')).toBeNull(); expect(parseDuration('1:75')).toBeNull() })
 })
 describe('pipeline', () => {

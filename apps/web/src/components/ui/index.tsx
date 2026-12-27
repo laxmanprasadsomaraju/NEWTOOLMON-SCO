@@ -62,6 +62,11 @@ const surface = 'z-[60] rounded-lg border border-line bg-raised shadow-2 animate
 export function Popover({ trigger, children, align = 'start', className, open, onOpenChange, side }: { trigger: ReactNode; children: ReactNode; align?: 'start' | 'center' | 'end'; side?: 'top' | 'bottom' | 'left' | 'right'; className?: string; open?: boolean; onOpenChange?: (v: boolean) => void }) {
   return <RPopover.Root open={open} onOpenChange={onOpenChange}><RPopover.Trigger asChild>{trigger}</RPopover.Trigger><RPopover.Portal><RPopover.Content align={align} side={side} sideOffset={5} collisionPadding={8} className={cn(surface, 'max-h-[var(--radix-popover-content-available-height)] w-72 overflow-y-auto p-2', className)}>{children}</RPopover.Content></RPopover.Portal></RPopover.Root>
 }
+/** A popover beside something that isn't its button, a cell of a table for example. Closing gives the keyboard back to `at`. */
+export function PopoverAt({ at, onClose, label, children, className }: { at: HTMLElement | null; onClose: () => void; label: string; children: ReactNode; className?: string }) {
+  const ref = useRef<HTMLElement | null>(at); ref.current = at
+  return <RPopover.Root open={!!at} onOpenChange={(v) => { if (!v) onClose() }}><RPopover.Anchor virtualRef={ref as never} /><RPopover.Portal><RPopover.Content aria-label={label} align="center" sideOffset={5} collisionPadding={8} onCloseAutoFocus={(e) => { e.preventDefault(); if (document.activeElement === document.body) ref.current?.focus() }} className={cn(surface, 'max-h-[var(--radix-popover-content-available-height)] w-[min(23rem,calc(100vw-1rem))] overflow-y-auto p-3', className)}>{children}</RPopover.Content></RPopover.Portal></RPopover.Root>
+}
 export type MenuItem = 'separator' | { heading: string } | { label: string; /** Its permanent id. */ act?: string; icon?: LucideIcon; onSelect?: () => void; href?: string; danger?: boolean; disabled?: boolean; checked?: boolean; shortcut?: string; items?: MenuItem[] } | false | null | undefined
 const itemCls = 'flex h-8 cursor-default items-center gap-2 rounded-md px-2 text-sm outline-none select-none data-[highlighted]:bg-hover data-[disabled]:opacity-45 [&_svg]:size-4 [&_svg]:text-ink-3'
 /** Options made from data are told apart by their label. */

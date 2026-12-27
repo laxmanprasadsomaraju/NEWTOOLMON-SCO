@@ -454,6 +454,7 @@ PATCH /time/rules/* time:change
 DELETE /time/rules/* time:delete !delete
 POST /time/tasks/*/plan time:create work:view
 PUT /time/tasks/*/due work:change
+POST /time/tasks/*/done work:change
 GET /leave time:view
 GET /leave/* time:view
 GET /calendar time:view

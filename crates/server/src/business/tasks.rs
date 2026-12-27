@@ -9,7 +9,7 @@ use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 use uuid::Uuid;
 
-pub fn routes() -> Router<App> { Router::new().route("/time/tasks", get(list_h)).route("/time/tasks/{id}/plan", post(plan_h)).route("/time/tasks/{id}/due", put(due_h)) }
+pub fn routes() -> Router<App> { Router::new().route("/time/tasks", get(list_h)).route("/time/tasks/{id}/plan", post(plan_h)).route("/time/tasks/{id}/due", put(due_h)).route("/time/tasks/{id}/done", post(done_h)) }
 
 /// Open tasks the caller or a team of theirs is on. Those without planned time ahead come first, then by date.
 async fn list_h(ctx: Ctx) -> Result<Json<Value>> {
@@ -41,3 +41,5 @@ async fn plan_h(ctx: Ctx, Path(item): Path<Uuid>, Json(b): Json<Plan>) -> Result
 #[derive(Deserialize)] #[serde(deny_unknown_fields)] struct Due { date: NaiveDate }
 /// Moves the date a task is due, with the rights the caller has on its board.
 async fn due_h(ctx: Ctx, Path(item): Path<Uuid>, Json(b): Json<Due>) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; let v = search::set_due(&mut tx, item, b.date).await?; tx.commit().await?; Ok(Json(v)) }
+/// Whoever logs the last hour of a task can finish it there and then.
+async fn done_h(ctx: Ctx, Path(item): Path<Uuid>) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; let v = search::set_done(&mut tx, item).await?; tx.commit().await?; Ok(Json(v)) }

@@ -39,7 +39,7 @@ async fn two_at_once_never_overwrite_each_other() {
 #[tokio::test]
 async fn a_report_only_takes_away_and_history_names_it() {
     let Desk { t, one, .. } = desk().await; let bob = t.member("bob", "member", &["crm:write"]).await;
-    let make = async |change: Value| id(&t.post("/saved_reports", json!({"name": "Deals", "type": "table", "visibility": "main", "settings": list(change)})).await).to_string();
+    let make = async |change: Value| id(&t.post("/saved_reports", json!({"name": "Deals", "type": "table", "visibility": "main", "everyone": "view", "settings": list(change)})).await).to_string();
     let put = async |who: &T, r: &str, mut f: Value| { f["id"] = json!(one); who.req(Method::POST, "/r/deals/values", json!({"update": [f], "in": {"report": r}})).await };
     // Left out: whoever may change the report can, a reader can't.
     let plain = make(Value::Null).await; assert_eq!(put(&t, &plain, json!({"value": 5})).await.0, 200); assert_eq!(put(&bob, &plain, json!({"value": 6})).await.0, 403); let l = bob.post("/query/changeable", json!({"source": "deals", "fields": ["value"], "in": {"report": plain}})).await; assert_eq!((&l["on"], &l["fields"]["value"]["can"]), (&json!(false), &json!(false)), "{l}");
@@ -54,7 +54,7 @@ async fn a_report_only_takes_away_and_history_names_it() {
 
 #[tokio::test]
 async fn nobody_reaches_further_through_a_report() {
-    let Desk { t, a, b, one, two } = desk().await; let r = id(&t.post("/saved_reports", json!({"name": "Deals", "type": "table", "visibility": "main", "settings": list(json!({"on": true}))})).await).to_string();
+    let Desk { t, a, b, one, two } = desk().await; let r = id(&t.post("/saved_reports", json!({"name": "Deals", "type": "table", "visibility": "main", "everyone": "view", "settings": list(json!({"on": true}))})).await).to_string();
     let within = json!({"report": r}); let body = |i: &str| json!({"update": [{"id": i, "value": 1}], "in": within}); let kept = async |i: &str, v: f64| assert_eq!(biz::n(&t.get(&format!("/r/deals/{i}")).await["value"]), v);
     // Looks only; one client only; a guest; another organisation.
     let look = t.member("look", "custom", &["crm:read", "work:read"]).await; assert_eq!(look.req(Method::POST, "/r/deals/values", body(&one)).await.0, 403); let l = look.post("/query/changeable", json!({"source": "deals", "fields": ["value"], "ids": [one], "in": within})).await; assert_eq!(l["fields"]["value"]["can"], false, "{l}");
@@ -71,7 +71,7 @@ async fn nobody_reaches_further_through_a_report() {
 
 #[tokio::test]
 async fn items_tasks_and_locked_records() {
-    let t = boot().await; let b = t.board("Work", &[("status", "status", json!({})), ("who", "people", json!({})), ("due", "date", json!({})), ("cost", "number", json!({}))], &[("Draw", json!({"cost": 4}))]).await; let i = t.get(&format!("/boards/{b}")).await; let item = i["items"][0]["id"].as_str().unwrap().to_string();
+    let t = boot().await; let b = t.board("Work", &[("status", "status", json!({})), ("who", "people", json!({})), ("due", "date", json!({})), ("cost", "number", json!({}))], &[("Draw", json!({"cost": 4}))]).await; let item = t.item("Draw").await;
     // A task list doesn't know the board: the answer says where each value stands.
     let l = t.post("/query/changeable", json!({"source": "tasks", "fields": ["name", "due", "assignee", "overdue"], "ids": [item]})).await; let at = l["rows"][&item]["due"].clone(); assert_eq!((&at["table"], &at["field"], &l["fields"]["overdue"]["can"]), (&json!(format!("board:{b}")), &json!("due"), &json!(false)), "{l}");
     let r = t.post(&format!("/boards/{b}/items/values"), json!({"update": [{"id": item, "due": "2026-05-04", "cost": 9, "name": "Draw it"}], "was": [{"id": item, "due": at["value"], "cost": 4}]})).await; assert_eq!(r["changed"].as_array().unwrap().len(), 1, "{r}"); let r = t.post(&format!("/boards/{b}/items/values"), r["undo"].clone()).await; assert_eq!(r["changed"].as_array().unwrap().len(), 1, "{r}"); assert_eq!(t.get(&format!("/items/{item}")).await["name"], "Draw");

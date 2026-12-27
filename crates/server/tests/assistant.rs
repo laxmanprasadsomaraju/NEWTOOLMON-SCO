@@ -212,3 +212,14 @@ async fn conversations_and_keys_have_no_other_way_out() {
     }
     assert!(!all.contains("Zebraquestion") && !all.contains("Quagga") && !all.contains(KEY), "{all}");
 }
+
+#[tokio::test]
+async fn a_formula_from_a_sentence_is_checked_and_sends_no_records() {
+    let t = boot().await; company(&t, "Harbour Secret Ltd").await; let b = json!({"source": "projects", "words": "How many days does a project take?"}); assert_eq!(t.req(Method::POST, "/formulas/describe", b.clone()).await.0, S::CONFLICT);
+    let a = on(&t).await; let good = r#"Here: {"name": "Length", "formula": "DATE_DIFF({start_date}, {due_date}, \"days\")", "kind": "number"}"#; a.plan([say(good)]); let v = t.post("/formulas/describe", b.clone()).await; assert_eq!((v["name"].as_str(), v["level"].as_str(), v["shown"].as_str()), (Some("Length"), Some("record"), Some("DATE_DIFF({Start date}, {Due date}, \"days\")")), "{v}");
+    assert!(a.all().contains("start_date") && !a.all().contains("Harbour Secret")); assert_eq!(t.get("/formulas").await["total"], 0, "nothing is kept");
+    // A wrong one gets one more try, then it says so. What it may not see it can't use either.
+    a.clear(); a.plan([say(r#"{"name": "x", "formula": "pg_sleep(9)"}"#), say(good)]); assert_eq!(t.post("/formulas/describe", b.clone()).await["name"], "Length"); assert_eq!(a.sent().len(), 2);
+    a.plan([say(r#"{"name": "x", "formula": "{password_hash}"}"#), say("no idea")]); let (s, v) = t.req(Method::POST, "/formulas/describe", b.clone()).await; assert_eq!(s, S::BAD_REQUEST, "{v}"); a.plan([say(r#"{"cannot": "There is no field for that."}"#)]); assert_eq!(t.req(Method::POST, "/formulas/describe", b.clone()).await.1["error"]["message"], "There is no field for that.");
+    let m = join(&t, "max@example.com", "member").await; sql(&t, "update memberships set grants = '{projects:read}' where role = 'member'").await; a.clear(); a.plan([say(good)]); m.req(Method::POST, "/formulas/describe", b).await; assert!(!a.all().contains("budget_amount"), "names of fields out of sight stay here"); assert!(t.get("/assistant/uses").await["data"].as_array().unwrap().len() >= 5);
+}

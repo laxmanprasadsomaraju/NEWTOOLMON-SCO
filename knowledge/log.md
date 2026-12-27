@@ -320,3 +320,10 @@ A quote's grid lives on the document; saving turns it into lines with a key of t
 Approval rules, agreed maximums, billing plans and clients' orders are checked against everything the organisation has, also where the sender is limited to some clients or is an agent with a smaller scope. `document_rules` (0035) and `aside`/`back` in `business/util.rs` set those limits aside for the check alone. What the answer says names a project or an order only if the caller may see it. Before, a row out of sight was a check left out. Row policies can therefore stay strict: approval rules of other clients are not listed, reported or found.
 
 The organisation's full export leaves out conversations with the assistant and the connections to model providers.
+
+## [2026-12-27] reports | Formulas are one language with two ways to work them out
+Boards evaluate the tree, reports turn it into SQL. `boards_and_reports_give_the_same_answers` runs the same 160 formulas both ways; what differs on purpose (a missing date, a division by zero) stands there. Texts of a formula are bound as one array and read by number, so the SQL holds no piece of what was typed. Whole numbers are cast to numeric first: integer division gave 0 for every share.
+
+## [2026-12-27] reports | A formula out of sight doesn't exist
+When a reader may not see one of its fields, the formula is left out before the question is read, so every message is the one for an unknown field. That keeps totals, filters, order and errors from telling anything, without a check in each of them.
+

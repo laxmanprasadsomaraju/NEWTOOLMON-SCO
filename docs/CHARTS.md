@@ -36,3 +36,28 @@ A radar needs three groups and shows at most 16. With fewer it is drawn as bars,
 
 ## In a file
 Every kind is drawn except tables, lists, calendars and goals, which are tables, and timelines, workload, activity and other web pages, which are named with where to see them. A kind that has no drawing yet falls back to its table and says "Shown as a table". Files use light colours unless dark is asked for, and nothing in them loads or runs anything.
+
+## Formulas
+A formula is a field somebody writes: `(SUM({value}) - SUM({cost})) / SUM({value})`. One language serves board columns and reports (`crates/core/src/formula.rs`, the functions in `functions.rs`). A report translates the parsed tree to SQL (`crates/server/src/insight/formulas/sql.rs`); nothing typed ever becomes SQL, and every value is bound.
+
+- **Two levels, found by themselves.** Without a total it is worked out for each record and can be shown, grouped, filtered, sorted and added up. With one (`SUM`, `AVG`, `COUNT`, `COUNT_DISTINCT`, `COUNT_RECORDS`, `MIN`, `MAX`, `MEDIAN`, `SUMIF`, `COUNTIF`, `AVGIF`) it is worked out on totals, once for each group and again for each subtotal, so a share stays right. With several values the same names work on one record: `MAX({a}, {b})`. Mixing both levels, and adding up percentages, is refused with the way to write it.
+- **Empty.** Dividing by zero, a date that isn't there and what can't be worked out leave an empty answer in a report. A board keeps its message for such a cell, and counts from a missing date as from zero.
+- **Where it lives.** In the question itself (`formulas`), so in the report or widget; or kept for a table for every report on it, also through links as `project_id.formula.days_late`. A report's own formula wins over a kept one with the same key.
+- **Who sees it.** Someone without the right to one of its fields is told what they would be told about a formula that doesn't exist: in values, totals, filters, order, lists and mistakes. A kept formula in use is changed or deleted only after its uses were shown; uses out of sight are counted, not named.
+- **Limits.** 4,000 characters, 40 fields, 20 formulas in a report, 200 for a table, twelve formulas deep, 200,000 characters of SQL, 30 seconds (8 while it is written).
+
+| Option | Screen | API | MCP | CLI |
+|---|---|---|---|---|
+| Functions and examples | `reports.formula.option` | `GET /formulas/functions` | `list_formula_functions` | `formula functions` |
+| Check one, with examples: `source` `formula` `name` `kind` `key` `formulas` `filter` `examples` | `reports.formula.text` | `POST /formulas/check` | `check_formula` | `formula check` |
+| Ideas for a table | `reports.formula.suggestion` | `GET /formulas/suggestions` | `suggest_formulas` | `formula suggest` |
+| From a sentence | `reports.formula.describe` | `POST /formulas/describe` | an agent writes it itself | `formula describe` |
+| In one report: `key` `name` `formula` `kind` | `reports.formula.save` | `POST /query` | `query_data` | `query --formula` |
+| Kept ones | `reports.formula.edit` | `GET /formulas` | `list_formulas` | `formula list` |
+| One of them | `reports.formula.edit` | `GET /formulas/{id}` | `get_formula` | `formula show` |
+| Where it is used | `reports.formula.use` | `GET /formulas/{id}/uses` | `list_formula_uses` | `formula show` |
+| Keep for a table: `source` `name` `formula` `kind` `key` `description` `editors` | `reports.formula.keep` | `POST /formulas` | `keep_formula` | `formula keep` |
+| Change: `name` `formula` `kind` `description` `editors` `anyway` | `reports.formula.save` | `PATCH /formulas/{id}` | `change_formula` | `formula change` |
+| Delete: `anyway` | `reports.formula.remove` | `DELETE /formulas/{id}` | `delete_formula` | `formula delete` |
+
+`every_option_of_a_formula_has_its_way` in `crates/server/tests/formulas.rs` reads this table and compares it with the engine, so an option without an agent tool fails.

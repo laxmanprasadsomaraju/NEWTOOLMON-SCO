@@ -1,5 +1,5 @@
 //! `keystead`: the API from a terminal, a script or an agent.
-mod agents; mod agreements; mod assistant; mod automate; mod catalogue; mod charts; mod client; mod dashboards; mod duplicates; mod graph; mod import; mod mcp; mod show;
+mod agents; mod agreements; mod assistant; mod automate; mod catalogue; mod charts; mod client; mod dashboards; mod duplicates; mod formulas; mod graph; mod import; mod mcp; mod show;
 use clap::{Args, CommandFactory, Parser, Subcommand};
 use client::{Client, Fail, Res, Saved, usage};
 use keystead_core::tools::{self, Effect, TOOLS, encode};
@@ -80,13 +80,16 @@ enum Cmd {
     Fields { /// Record type, or board:<id>; all tables if left out
         source: Option<String>, /// A link to follow, such as project_id.company_id
         #[arg(long)] via: Option<String> },
+    /// Formulas for reports: try one, keep one for a table, see where it is used
+    Formula { #[command(subcommand)] cmd: formulas::Formulas },
     /// Figures or records: `keystead query time_entries --show sum:minutes --show count --by project_id.company_id`
     Query { /// Record type, or board:<id>
         source: String, /// A figure or field, such as sum:minutes, count or name. Repeat for several; without --by, plain fields list the records
         #[arg(long)] show: Vec<String>, #[arg(long, default_value = "count")] agg: String, #[arg(long)] field: Option<String>, /// field, or field:month (day, week, month, quarter, year)
         #[arg(long)] by: Vec<String>, #[arg(long)] filter: Option<String>, /// Filter on the figures, JSON or @file
         #[arg(long)] having: Option<String>, /// Field or figure, - for largest first. Repeat
-        #[arg(long, allow_hyphen_values = true)] sort: Vec<String>, #[arg(long)] subtotals: bool, #[arg(long)] limit: Option<u32> },
+        #[arg(long, allow_hyphen_values = true)] sort: Vec<String>, #[arg(long)] subtotals: bool, #[arg(long)] limit: Option<u32>, /// A formula of this question, key[:kind]=formula, used as formula.key. Repeat
+        #[arg(long)] formula: Vec<String> },
     /// Bring data in from a file or another tool
     #[command(args_conflicts_with_subcommands = true, arg_required_else_help = true, after_help = import::EXAMPLES)]
     Import { #[command(subcommand)] cmd: Option<import::Import>, #[command(flatten)] load: import::Load },
@@ -316,12 +319,14 @@ async fn run(cli: Cli) -> Res<()> {
         Cmd::Report { name, from, to, group_by, project, company, user, .. } => print(&c.get(&format!("/reports/{}{}", encode(&name), query(&[("from", from), ("to", to), ("group_by", group_by), ("project_id", project), ("company_id", company), ("user_id", user)]))).await?, &[]),
         Cmd::Fields { source: None, .. } => { let v = c.get("/query/sources").await?; if cli.json { show::json(&v); } else { print(&v["sources"], &["key".into(), "label".into(), "kind".into()]); } }
         Cmd::Fields { source, via } => { let v = c.get(&format!("/query/fields{}", query(&[("source", source), ("via", via)]))).await?; if cli.json { show::json(&v); } else { print(&v["fields"], &["key".into(), "label".into(), "kind".into()]); } }
-        Cmd::Query { source, show, agg, field, by, filter, having, sort, subtotals, limit } => {
+        Cmd::Formula { cmd } => formulas::run(&c, cmd, cli.json).await?,
+        Cmd::Query { source, show, agg, field, by, filter, having, sort, subtotals, limit, formula } => {
             if show.is_empty() && agg != "count" && field.is_none() { return usage(format!("--agg {agg} needs --field")); }
             let mut b = json!({"source": source, "measure": {"agg": agg}, "group_by": by.iter().map(|g| match g.split_once(':') { Some((f, k)) => json!({"field": f, "bucket": k}), None => json!({"field": g}) }).collect::<Vec<_>>()}); if let Some(f) = field { b["measure"]["field"] = f.into(); }
             if !show.is_empty() { b["measures"] = json!(show); }
             if let Some(h) = having { b["having"] = json_arg(&h)?; }
             if !sort.is_empty() { b["sort"] = json!(sort); }
+            if !formula.is_empty() { b["formulas"] = formula.iter().map(|f| formulas::def(f)).collect::<Res<Vec<_>>>()?.into(); }
             if subtotals { b["subtotals"] = true.into(); }
             if let Some(f) = filter { b["filter"] = json_arg(&f)?; }
             if let Some(l) = limit { b["limit"] = l.into(); }

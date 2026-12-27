@@ -12,7 +12,7 @@ fn data(v: &Value) -> &Vec<Value> { v["data"].as_array().unwrap() }
 #[tokio::test]
 async fn a_meeting_knows_what_it_is_about_and_so_does_the_time_logged_for_it() {
     let t = boot().await; let m = t.member("mia", "member", &[]).await; let c = t.post("/r/companies", json!({"name": "Harbour"})).await; let p = t.post("/r/projects", json!({"name": "Site", "company_id": c["id"]})).await; let other = t.post("/r/projects", json!({"name": "Shop"})).await;
-    let ph = t.post("/r/project_phases", json!({"project_id": other["id"], "name": "Build"})).await; let w = t.post("/r/work_types", json!({"name": "Advice"})).await; let day = t.today();
+    let ph = t.post("/r/project_phases", json!({"project_id": other["id"], "name": "Build"})).await; let w = t.post("/r/work_types", json!({"name": "Advice"})).await; let day = t.today().await;
     let a = t.post("/r/activities", json!({"kind": "meeting", "subject": "Review", "starts_at": format!("{day}T00:10:00Z"), "ends_at": format!("{day}T00:40:00Z"), "owner_id": m.user, "project_id": p["id"], "work_type_id": w["id"], "billable": false, "place": "Room 2", "video_url": "https://meet.example.com/a"})).await;
     assert_eq!(a["company_id"], c["id"]);
     let s = m.get(&format!("/time/suggestions?from={day}&to={day}")).await; let all = s.to_string(); assert!(all.contains("Review") && all.contains("Set on the meeting"), "{s}");

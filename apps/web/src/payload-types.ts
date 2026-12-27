@@ -481,7 +481,7 @@ export interface Branding {
   productName?: string | null;
   tagline?: string | null;
   /**
-   * Hex colour, e.g. #0f6b56
+   * Hex colour, e.g. #1c62c4. Leave empty for black and white.
    */
   accent?: string | null;
   logo?: (number | null) | Media;

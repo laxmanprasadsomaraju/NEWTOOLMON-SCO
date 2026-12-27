@@ -47,7 +47,7 @@ A locked filter keeps the value stored with the dashboard for everybody, editors
 | Add a saved report, linked or as a copy | `dashboards.add-panel.item` | `POST /dashboards/{id}/reports` | `add_report_to_dashboard` | `dashboards add-report` |
 | Turn a linked report into a copy | `dashboards.tile.unlink` | `POST /dashboards/{id}/widgets/{widget}/unlink` | `unlink_report` | `dashboards unlink` |
 | Ready-made widgets | `dashboards.add-panel.tabs` | `GET /dashboards/ready-widgets` | `ready_widgets` | `dashboards widgets` |
-| Add, change, move or take away widgets | `dashboards.widget-dialog.save` | `PATCH /dashboards/{id}/parts` | `edit_dashboard` | `dashboards replace` |
+| Add, change, move or take away widgets | `dashboards.config.add-to-dashboard` | `PATCH /dashboards/{id}/parts` | `edit_dashboard` | `dashboards replace` |
 | Set up filters, lock them | `dashboards.filter-setup.save` | `PUT /dashboards/{id}/definition` | `update_dashboard` | `dashboards replace` |
 | Which widgets a filter reaches | `dashboards.filter-setup.save` | `POST /dashboards/{id}/filters/match` | `match_dashboard_filters` | `call match_dashboard_filters` |
 | Keep filters under a name | `dashboards.filter-sets.save` | `POST /dashboards/{id}/filter-sets` | `keep_filter_set` | `call keep_filter_set` |

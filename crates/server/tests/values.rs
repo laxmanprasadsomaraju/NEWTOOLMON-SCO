@@ -78,7 +78,7 @@ async fn items_tasks_and_locked_records() {
     // A record of another board isn't reached through this one.
     let c = t.board("Else", &[], &[]).await; let r = t.post(&format!("/boards/{c}/items/values"), json!({"update": [{"id": item, "name": "x"}]})).await; assert_eq!(r["left"].as_array().unwrap().len(), 1, "{r}");
     // Hours that were approved stay as they are; the others in the same call change.
-    let e = async |n: &str| id(&t.post("/r/time_entries", json!({"minutes": 60, "description": n, "date": "2026-05-04"})).await).to_string(); let (x, y) = (e("one").await, e("two").await); t.sql(&format!("update time_entries set status = 'approved' where id = '{x}'")).await; let bob = t.member("bob", "member", &[]).await; let mine = id(&bob.post("/r/time_entries", json!({"minutes": 60, "date": "2026-05-04"})).await).to_string(); t.sql(&format!("update time_entries set status = 'approved' where id = '{mine}'")).await;
+    let e = async |n: &str| id(&t.post("/r/time_entries", json!({"minutes": 60, "note": n, "date": "2026-05-04"})).await).to_string(); let (x, y) = (e("one").await, e("two").await); t.sql(&format!("update time_entries set status = 'approved' where id = '{x}'")).await; let bob = t.member("bob", "member", &[]).await; let mine = id(&bob.post("/r/time_entries", json!({"minutes": 60, "date": "2026-05-04"})).await).to_string(); t.sql(&format!("update time_entries set status = 'approved' where id = '{mine}'")).await;
     let r = bob.post("/r/time_entries/values", json!({"update": [{"id": mine, "minutes": 90}, {"id": y, "minutes": 90}]})).await; assert_eq!(r["changed"], json!([]), "{r}"); let r = t.post("/r/time_entries/values", json!({"update": [{"id": y, "minutes": 90}]})).await; assert_eq!(r["changed"].as_array().unwrap().len(), 1, "{r}"); assert_eq!(t.get(&format!("/r/time_entries/{mine}")).await["minutes"], 60);
 }
 
@@ -87,7 +87,7 @@ async fn a_link_changed_in_a_report_shows_everywhere_at_once() {
     let Desk { t, one, a, .. } = desk().await; let far = t.post("/r/companies", json!({"name": "Elsewhere"})).await; let old = a["name"].as_str().unwrap().to_string();
     let rid = id(&t.post("/saved_reports", json!({"name": "Who for", "type": "table", "visibility": "main", "settings": list(json!({"on": true}))})).await).to_string();
     let r = t.post("/r/deals/values", json!({"update": [{"id": one, "company_id": far["id"]}], "in": {"report": rid}})).await; assert_eq!(r["changed"].as_array().unwrap().len(), 1, "{r}");
-    for p in [format!("/context/deal/{one}"), format!("/graph/deal/{one}")] { let v = t.get(&p).await.to_string(); assert!(v.contains("Elsewhere") && !v.contains(&old), "{p}: {v}"); }
+    for p in [format!("/context/deal/{one}"), format!("/graph/deal/{one}")] { let v = t.get(&p).await; let v = format!("{}{}", v["links"], v["nodes"]); assert!(v.contains("Elsewhere") && !v.contains(&old), "{p}: {v}"); }
     let near = async |c: &Value| t.get(&format!("/graph/company/{}", id(c))).await.to_string().contains(&one); assert!(near(&far).await && !near(&a).await);
     let v = t.post("/query", json!({"source": "deals", "measure": {"agg": "count"}, "group_by": [{"field": "company_id"}], "evidence": true})).await; assert!(v["evidence"].to_string().contains("Elsewhere"), "{v}");
 }

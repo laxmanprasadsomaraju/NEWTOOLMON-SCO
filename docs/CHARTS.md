@@ -39,5 +39,40 @@ A saved report added to a dashboard stays linked unless "Keep it linked" is off:
 A locked filter keeps the value stored with the dashboard for everybody, editors included. The server puts it back over whatever a page, address, link, email, file, drill or API call sends. It is a setting and not a right: who may open a record is decided by the record.
 "See it as a reader does" hides the means to build. The figures stay those of the person looking.
 
+## Every option, for people and agents
+`crates/server/tests/options.rs` reads this table. It fails when a control, a call or a tool in it is gone, and when a button on dashboards, reports, folders or charts makes a call that no tool can make. Commands start with `keystead`; `call <tool>` takes the tool's arguments as JSON.
+
+| Option | Screen | API | MCP tool | CLI |
+|---|---|---|---|---|
+| Add a saved report, linked or as a copy | `dashboards.add-panel.item` | `POST /dashboards/{id}/reports` | `add_report_to_dashboard` | `dashboards add-report` |
+| Turn a linked report into a copy | `dashboards.tile.unlink` | `POST /dashboards/{id}/widgets/{widget}/unlink` | `unlink_report` | `dashboards unlink` |
+| Ready-made widgets | `dashboards.add-panel.tabs` | `GET /dashboards/ready-widgets` | `ready_widgets` | `dashboards widgets` |
+| Add, change, move or take away widgets | `dashboards.widget-dialog.save` | `PATCH /dashboards/{id}/parts` | `edit_dashboard` | `dashboards replace` |
+| Set up filters, lock them | `dashboards.filter-setup.save` | `PUT /dashboards/{id}/definition` | `update_dashboard` | `dashboards replace` |
+| Which widgets a filter reaches | `dashboards.filter-setup.save` | `POST /dashboards/{id}/filters/match` | `match_dashboard_filters` | `call match_dashboard_filters` |
+| Keep filters under a name | `dashboards.filter-sets.save` | `POST /dashboards/{id}/filter-sets` | `keep_filter_set` | `call keep_filter_set` |
+| Who may open a dashboard | `dashboards.access.add` | `PUT /dashboards/{id}/access` | `share_dashboard` | `dashboards access` |
+| Who may open a report | `dashboards.access.add` | `PUT /saved_reports/{id}/access` | `share_report` | `pages report-access` |
+| Who may look into a folder | `dashboards.access.add` | `PUT /report-folders/{id}/access` | `share_report_folder` | `pages folder-access` |
+| Make a folder | `pages.folders.new` | `POST /report-folders` | `create_report_folder` | `pages new-folder` |
+| Move, delete or restore several at once | `pages.list.move` | `POST /pages/batch` | `arrange_pages` | `pages move` |
+| Lists with search and folders | `pages.list.search` | `GET /pages` | `find_pages` | `pages list` |
+| What waits before people outside see it | `dashboards.waiting.show` | `GET /share-links/{id}/waiting` | `waiting_on_public_link` | `dashboards waiting` |
+| Show it to them as it is now | `dashboards.waiting.show` | `POST /share-links/{id}/confirm` | `confirm_public_link` | `dashboards confirm` |
+| Who can change values in a report | `reports.change-setting.who` | `PATCH /saved_reports/{id}` | `edit_report` | `call edit_report` |
+| Which fields can be changed, and why not | `reports.change-setting.field` | `POST /query/changeable` | `changeable_fields` | `values fields` |
+| Change one value or many, paste, fill down | `reports.change.edit` | `POST /r/{resource}/values` | `change_values` | `values set` |
+| The same on a board | `reports.change.edit` | `POST /boards/{id}/items/values` | `change_item_values` | `values set` |
+| Undo and redo | `reports.change.undo` | `POST /r/{resource}/values` | `change_values` | `values undo` |
+| Figures of a dashboard | `dashboards.refresh-figures` | `POST /dashboards/{id}/figures` | `read_dashboard` | `dashboards read` |
+| As a file | `export.make` | `POST /exports` | `export_file` | `dashboards save` |
+| By email, regularly | `dashboards.schedules.save` | `POST /dashboards/{id}/schedules` | `schedule_dashboard` | `call schedule_dashboard` |
+| Earlier versions | `dashboards.history.go-back` | `POST /history/{kind}/{id}/{version}/restore` | `restore_version` | `call restore_version` |
+
+"Live figures" and "See it as a reader does" change only what one person's screen shows, so there is nothing to ask the server for.
+
+## Changing values in a report
+Anywhere a line is one record: the builder, a saved report, a widget, the records behind a figure. The person's own rights decide, record by record, in the ordinary way; the report's setting can only take away. Without a setting, only those who may change the report can change values in it. Links for people outside, their emails and files never offer it. A line that adds up several records isn't changed; the records behind it are.
+
 ## In a file
 Every kind is drawn except tables, lists, calendars and goals, which are tables, and timelines, workload, activity and other web pages, which are named with where to see them. A kind that has no drawing yet falls back to its table and says "Shown as a table". Files use light colours unless dark is asked for, and nothing in them loads or runs anything.

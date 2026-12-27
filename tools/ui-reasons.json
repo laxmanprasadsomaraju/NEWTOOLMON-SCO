@@ -107,5 +107,15 @@
    "POST /boards/{id}/items/values"
   ]
  },
- "reports.change.tick-all": "Ticks every line that is loaded. For agents: name the records in change_values"
+ "reports.change.tick-all": "Ticks every line that is loaded. For agents: name the records in change_values",
+ "reports.change.rating": {
+  "calls": [
+   "POST /boards/{id}/items/values"
+  ]
+ },
+ "reports.change.vote": {
+  "calls": [
+   "POST /boards/{id}/items/values"
+  ]
+ }
 }

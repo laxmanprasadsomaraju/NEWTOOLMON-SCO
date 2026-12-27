@@ -81,3 +81,23 @@ async fn items_tasks_and_locked_records() {
     let e = async |n: &str| id(&t.post("/r/time_entries", json!({"minutes": 60, "description": n, "date": "2026-05-04"})).await).to_string(); let (x, y) = (e("one").await, e("two").await); t.sql(&format!("update time_entries set status = 'approved' where id = '{x}'")).await; let bob = t.member("bob", "member", &[]).await; let mine = id(&bob.post("/r/time_entries", json!({"minutes": 60, "date": "2026-05-04"})).await).to_string(); t.sql(&format!("update time_entries set status = 'approved' where id = '{mine}'")).await;
     let r = bob.post("/r/time_entries/values", json!({"update": [{"id": mine, "minutes": 90}, {"id": y, "minutes": 90}]})).await; assert_eq!(r["changed"], json!([]), "{r}"); let r = t.post("/r/time_entries/values", json!({"update": [{"id": y, "minutes": 90}]})).await; assert_eq!(r["changed"].as_array().unwrap().len(), 1, "{r}"); assert_eq!(t.get(&format!("/r/time_entries/{mine}")).await["minutes"], 60);
 }
+
+#[tokio::test]
+async fn a_link_changed_in_a_report_shows_everywhere_at_once() {
+    let Desk { t, one, a, .. } = desk().await; let far = t.post("/r/companies", json!({"name": "Elsewhere"})).await; let old = a["name"].as_str().unwrap().to_string();
+    let rid = id(&t.post("/saved_reports", json!({"name": "Who for", "type": "table", "visibility": "main", "settings": list(json!({"on": true}))})).await).to_string();
+    let r = t.post("/r/deals/values", json!({"update": [{"id": one, "company_id": far["id"]}], "in": {"report": rid}})).await; assert_eq!(r["changed"].as_array().unwrap().len(), 1, "{r}");
+    for p in [format!("/context/deal/{one}"), format!("/graph/deal/{one}")] { let v = t.get(&p).await.to_string(); assert!(v.contains("Elsewhere") && !v.contains(&old), "{p}: {v}"); }
+    let near = async |c: &Value| t.get(&format!("/graph/company/{}", id(c))).await.to_string().contains(&one); assert!(near(&far).await && !near(&a).await);
+    let v = t.post("/query", json!({"source": "deals", "measure": {"agg": "count"}, "group_by": [{"field": "company_id"}], "evidence": true})).await; assert!(v["evidence"].to_string().contains("Elsewhere"), "{v}");
+}
+
+#[tokio::test]
+async fn where_a_reports_figures_come_from_leads_on_to_the_dashboard() {
+    let Desk { t, .. } = desk().await; let rid = id(&t.post("/saved_reports", json!({"name": "Followed", "type": "table", "visibility": "private", "settings": list(Value::Null)})).await).to_string();
+    let d = id(&t.post("/dashboards/build", json!({"name": "Wall", "visibility": "main", "everyone": "view", "widgets": [{"settings": {"report_id": rid}}]})).await).to_string();
+    let v = t.get("/context/lineage?ref=deals.value").await; let e = v["edges"].as_array().unwrap(); let has = |f: &str, to: &str, how: &str| e.iter().any(|x| x["from"].as_str().unwrap().contains(f) && x["to"].as_str().unwrap().contains(to) && x["how"] == how);
+    assert!(has("deals", &rid, "used by") && has(&rid, &d, "shown on") && !has("deals", &d, "used by"), "{v}"); let l = t.get("/context/lineage?ref=deals").await; assert!(l["edges"].to_string().contains("shown on"), "{l}");
+    // Somebody who can't open the report isn't told that it is there.
+    let bob = t.member("bob", "member", &[]).await; let v = bob.get("/context/lineage?ref=deals.value").await.to_string(); assert!(!v.contains("Followed") && !v.contains(&rid), "{v}");
+}

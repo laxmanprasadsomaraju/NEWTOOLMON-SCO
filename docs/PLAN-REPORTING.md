@@ -81,7 +81,7 @@ Done, reviewed for security and on `main`.
 - A lock is kept by the server, for links, emails, exports, opened figures and the API too, not only by the screen.
 - A folder can pass access on, but never opens more than the item itself allows.
 - A linked report a reader may not see says so in its place, without its name or figures.
-- "See as…" only for people who may share the dashboard and manage members; it only reads, is written to the log, and never shows more than the viewer may see. If that can't be guaranteed, it is left out.
+- "See as…" only for people who may share the dashboard and manage members; it only reads, is written to the log, and never shows more than the viewer may see. If that can't be guaranteed, it is left out. It is left out: what two people may both see depends on reach, hidden fields, private pages and each board together, and there is no simple rule that is certain to give exactly the overlap. "See it as a reader does" shows the page without the means to build, with one's own figures.
 - Web pages open in a closed frame and only over https.
 
 **Steps**

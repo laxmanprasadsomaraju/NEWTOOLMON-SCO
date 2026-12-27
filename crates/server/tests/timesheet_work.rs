@@ -117,7 +117,7 @@ async fn a_week_without_hours_has_rows_at_once() {
     // Given work is there on a Monday morning, before anything is logged; what was done lately adds nothing to it.
     let w = j.mia.get(&of(next)).await; must(&w, "Interview users"); assert!(blank(&w)); assert!(!list(&w["rows"]).iter().any(|r| why(r).contains(&"recent")));
     // Kai's only task is finished, he is no member and isn't booked: his last projects and open tasks are offered.
-    let kai = &j.kai; for i in list(&j.lead.get(&format!("/r/items?q={}", "Kai")).await["data"]) { j.lead.patch(&format!("/items/{}", id(i)), json!({"cells": {"status": "done"}})).await; }
+    let kai = &j.kai; let w = kai.get(&of(next)).await; kai.post(&format!("/time/tasks/{}/done", id(&must(&w, "Kai's part")["item"])), Value::Null).await;
     let w = kai.get(&of(next)).await; assert!(list(&w["rows"]).is_empty(), "{}", w["rows"]);
     let (own, shut) = (j.lead.post("/r/projects", json!({"name": "Care", "manager_id": j.lead.user, "status": "active"})).await, j.lead.post("/r/projects", json!({"name": "Shut", "manager_id": j.lead.user, "status": "active"})).await);
     for (p, back) in [(&own, 0), (&own, 1), (&shut, 0), (&j.project, 60)] { j.t.sql(&format!("insert into time_entries (user_id, project_id, date, minutes, status) values ('{}', '{}', '{}', 60, 'open')", kai.user, id(p), j.mon - Days::new(back))).await; }

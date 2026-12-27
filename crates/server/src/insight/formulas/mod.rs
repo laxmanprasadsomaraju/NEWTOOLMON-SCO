@@ -36,6 +36,12 @@ pub fn sound(l: &[Def]) -> std::result::Result<(), String> {
 pub fn valid(k: &str) -> bool { k.len() <= 60 && k.starts_with(|c: char| c.is_ascii_lowercase()) && k.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_') }
 /// The formulas a report, a widget or a question brings along.
 pub fn within(settings: &Value) -> Vec<Def> { [&settings["query"]["formulas"], &settings["formulas"]].iter().find(|v| v.is_array()).and_then(|v| serde_json::from_value::<Vec<Def>>((*v).clone()).ok()).filter(|l| sound(l).is_ok()).unwrap_or_default() }
+/// Drops the formulas a question brings but never asks for: this reader may not be allowed to see what they read.
+pub fn only_used(q: &mut Value) {
+    let all = within(q); if all.is_empty() { return; } let mut rest = q.clone(); if let Some(m) = rest.as_object_mut() { m.remove("formulas"); } let mut names = vec![]; kept::named(&rest, &mut names); let mut i = 0;
+    while i < names.len() { if let Some(d) = names[i].strip_prefix(WITHIN).and_then(|k| all.iter().find(|d| d.key == k)) { for r in keystead_core::formula::Formula::parse(&d.formula).map(|f| f.refs()).unwrap_or_default() { if !names.contains(&r) { names.push(r); } } } i += 1; }
+    if let Some(l) = q["formulas"].as_array_mut() { l.retain(|d| d["key"].as_str().is_some_and(|k| names.iter().any(|n| n.strip_prefix(WITHIN) == Some(k)))); }
+}
 pub async fn of_table(tx: &mut Tx, source: &str) -> Result<Vec<Def>> { Ok(sqlx::query_as::<_, (String, String, String, Option<String>)>("select key, name, formula, kind from formulas where source = $1 and deleted_at is null order by lower(name), key limit $2").bind(source).bind(KEPT).fetch_all(&mut *tx.c).await?.into_iter().map(|(key, name, formula, kind)| Def { key, name, formula, kind }).collect()) }
 
 pub struct Ready { pub def: Def, pub formula: Formula, pub total: bool }

@@ -100,7 +100,7 @@ pub async fn behind(tx: &mut Tx, source: &str, said: &Value) -> Result<Vec<(Uuid
     Ok(found)
 }
 /// Names of formulas anywhere in a setting: `sum:formula.a`, `-formula.a`, `{company_id.formula.a}`.
-fn named(v: &Value, out: &mut Vec<String>) {
+pub(super) fn named(v: &Value, out: &mut Vec<String>) {
     match v {
         Value::String(s) => for n in s.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '.')).filter(|n| n.contains(WITHIN)) { if !out.iter().any(|o| o == n) { out.push(n.into()); } },
         Value::Array(l) => for x in l { named(x, out); }, Value::Object(m) => for (k, x) in m { named(&Value::String(k.clone()), out); named(x, out); }, _ => {}

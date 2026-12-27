@@ -71,7 +71,8 @@ async fn copy_h(ctx: Ctx, Path(id): Path<Uuid>, b: Option<Json<Copy>>) -> Result
     let mut left = 0; for mut w in widgets {
         // A linked report the copier may not open stays behind, and a picture comes along, so the copy doesn't lean on the original.
         let mut shown = w.clone(); super::linked::real(&mut tx, &mut shown).await?; if super::linked::gone(&shown) { left += 1; continue; }
-        if let Some(f) = w["settings"]["file_id"].as_str().and_then(|f| f.parse::<Uuid>().ok()) && let Some(n) = sqlx::query_scalar::<_, Uuid>("insert into files (object_type, object_id, name, mime, size, storage_key, sha256) select object_type, $3, name, mime, size, storage_key, sha256 from files where id = $1 and object_type = 'dashboard' and object_id = $2 and deleted_at is null returning id").bind(f).bind(id).bind(to).fetch_optional(&mut *tx.c).await? { w["settings"]["file_id"] = json!(n); }
+        if let Some(f) = w["settings"]["file_id"].as_str().and_then(|f| f.parse::<Uuid>().ok()) { let own = sqlx::query_scalar::<_, Uuid>("insert into files (object_type, object_id, name, mime, size, storage_key, sha256) select object_type, $3, name, mime, size, storage_key, sha256 from files where id = $1 and object_type = 'dashboard' and object_id = $2 and deleted_at is null returning id").bind(f).bind(id).bind(to).fetch_optional(&mut *tx.c).await?;
+            match own { Some(n) => w["settings"]["file_id"] = json!(n), None if !crate::boards::files::may_open(&mut tx, f).await? => { left += 1; continue; } None => {} } }
         w.as_object_mut().unwrap().remove("id"); w["dashboard_id"] = json!(to); crud::insert(&mut tx, crud::resource("widgets")?, w).await?; }
     tx.commit().await?; Ok((StatusCode::CREATED, Json(json!({"id": to, "name": name, "visibility": "private", "left_out": left, "url": platform::mail::absolute(&platform::path_of("dashboard", to, None))}))))
 }

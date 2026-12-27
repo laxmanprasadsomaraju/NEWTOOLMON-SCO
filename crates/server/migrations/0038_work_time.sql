@@ -107,3 +107,40 @@ create or replace function project_ahead(p uuid, c uuid) returns table (kind tex
   union all select 'documents', o.id, o.project_id, null, coalesce(o.due_date, o.issue_date), false, 0, 0, o.subtotal_base - o.billed, false
     from (select d.*, coalesce((select sum(l.net) from ledger_lines l join documents s on s.id = l.document_id where s.source_id = d.id and l.kind = 'bill'), 0) billed from documents d join pr on pr.id = d.project_id
       where d.kind = 'purchase_order' and d.status in ('sent','viewed','accepted','received') and d.deleted_at is null) o where o.subtotal_base > o.billed $$;
+
+-- ───────────── meetings ─────────────
+-- What a meeting is about, so that the time spent in it goes to the right place afterwards; how it repeats; who else is asked; what it uses.
+alter table activities add column project_id uuid references projects on delete set null, add column phase_id uuid references project_phases on delete set null, add column item_id uuid references items on delete set null, add column work_type_id uuid references work_types on delete set null,
+  add column billable boolean, add column place text, add column video_url text check (video_url ~* '^https?://'), add column all_day boolean not null default false, add column private boolean not null default false, add column shows_as text not null default 'busy' check (shows_as in ('busy','free')),
+  add column repeats jsonb, add column series_id uuid references activities on delete set null, add column reminders jsonb not null default '[]', add column reminded text[] not null default '{}', add column guests jsonb not null default '[]', add column resource_ids uuid[] not null default '{}';
+create index on activities (project_id); create index on activities (item_id) where item_id is not null; create index on activities (series_id, starts_at) where series_id is not null; create index on activities (starts_at) where deleted_at is null and reminders <> '[]';
+-- Only those who are in a private meeting know what it is about, whatever their role.
+create policy private on activities as restrictive using (not private or created_by = cur_user() or owner_id = cur_user() or cur_user() = any(attendee_ids) or current_setting('app.trusted', true) = 'on');
+-- To everybody else it is a time that is taken, nothing more.
+create function private_meetings(users uuid[], a timestamptz, z timestamptz) returns table (id uuid, user_id uuid, starts_at timestamptz, ends_at timestamptz) language plpgsql as $$
+declare was text := current_setting('app.trusted', true);
+begin
+  perform set_config('app.trusted', 'on', true);
+  return query select x.id, u.id, x.starts_at, case when x.ends_at > x.starts_at then x.ends_at else x.starts_at + interval '30 minutes' end from activities x join unnest(users) u(id) on x.owner_id = u.id or u.id = any(x.attendee_ids)
+    where x.org_id = cur_org() and x.deleted_at is null and x.private and x.shows_as = 'busy' and x.kind in ('call','meeting') and x.starts_at < z and greatest(x.ends_at, x.starts_at + interval '1 minute') > a
+      and x.owner_id is distinct from cur_user() and x.created_by is distinct from cur_user() and not coalesce(cur_user() = any(x.attendee_ids), false);
+  perform set_config('app.trusted', coalesce(was, ''), true);
+end $$;
+
+-- Rooms, cars and equipment that people share.
+create extension if not exists btree_gist;
+create table bookable_resources (name text not null, kind text not null default 'room' check (kind in ('room','equipment','vehicle','other')), place text, seats int check (seats between 1 and 100000), note text, active boolean not null default true);
+select std('bookable_resources');
+-- When each is in use. Kept by the trigger below on every way a meeting can change; the constraint is what makes using one twice impossible, also when two people press the button at once.
+create table resource_uses (resource_id uuid not null references bookable_resources on delete cascade, activity_id uuid not null references activities on delete cascade, during tstzrange not null, org_id uuid not null default cur_org() references orgs on delete cascade, primary key (resource_id, activity_id),
+  constraint resource_uses_once exclude using gist (resource_id with =, during with &&) deferrable initially immediate);
+select secure('resource_uses'); create index on resource_uses (activity_id);
+create function resources_kept() returns trigger language plpgsql as $$
+begin
+  delete from resource_uses where activity_id = new.id;
+  if new.deleted_at is null and new.starts_at is not null and cardinality(new.resource_ids) > 0 then
+    insert into resource_uses (org_id, resource_id, activity_id, during) select distinct new.org_id, r, new.id, tstzrange(new.starts_at, greatest(new.ends_at, new.starts_at + interval '15 minutes')) from unnest(new.resource_ids) r;
+  end if;
+  return null;
+end $$;
+create trigger resources after insert or update of resource_ids, starts_at, ends_at, deleted_at on activities for each row execute function resources_kept();

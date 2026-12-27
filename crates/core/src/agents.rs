@@ -445,6 +445,9 @@ GET /projects/*/financials projects:view
 GET /projects/*/expected projects:view
 POST /time/start time:create
 POST /time/stop time:create
+PATCH /calendar/meetings/* crm:change
+DELETE /calendar/meetings/* crm:delete !delete
+GET /calendar/resources resourcing:view
 GET /bookings/preview resourcing:view
 POST /bookings/*/split resourcing:change
 GET /time/* time:view

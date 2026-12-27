@@ -131,7 +131,7 @@ pub static MAP: LazyLock<Vec<Table>> = LazyLock::new(|| { use Rows::*; vec![
     // ── clients ──
     t("companies", "Companies", Scrub, "name:text kind email:addr phone:text website:text vat_number reg_number industry size address:json currency owner_id:user tags:texts notes:text"),
     t("deals", "Deals", Scrub, "name:text contact_id:contact currency lost_reason:text source:text owner_id:user tags:texts notes:text"),
-    t("activities", "Calls, meetings and notes", Clear("subject = 'Removed', body = null, custom = '{}'"), "kind subject:own body:own contact_id:about owner_id:user attendee_ids:users"),
+    t("activities", "Calls, meetings and notes", Clear("subject = 'Removed', body = null, custom = '{}', guests = '[]', place = null, video_url = null"), "kind subject:own body:own contact_id:about owner_id:user attendee_ids:users guests:json place:text"),
     // ── projects and time ──
     t("projects", "Projects", Scrub, "name:text number contact_id:contact manager_id:user status health billing currency tags:texts color description:text portal cap_then cap_levels:json"),
     t("project_statuses", "Project statuses", Scrub, "name:text color counts_as"),

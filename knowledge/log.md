@@ -341,3 +341,9 @@ A trigger copies the times of a meeting into `resource_uses` whichever way it ch
 A restrictive policy hides private meetings from everybody not in them. `private_meetings` gives their times, and nothing else, to the calendar and the search for a free time.
 ## [2026-12-27] reports | Rows from the same facts as the records behind them
 Hours free ahead, planned against actual and time off sum the facts that a figure opens to (`reports/ahead.rs`), so there is no second query that could disagree.
+## [2026-12-27] time | A sheet is never empty when there is something to offer
+Without assigned tasks, bookings or a project of one's own, the timesheet offers what somebody worked on in the last four weeks (`why: recent`), as long as it is open and they may see it. Whether somebody was given work is asked of all of it, also of rows with hours, so logging on the first row doesn't take the others away. With nothing at all, the one thing to do is a button in the middle.
+## [2026-12-27] time | The week goes by the day of whoever looks
+Every screen asks for its week by date. When it is another day at the organisation, around midnight or in another part of the world, the sheet says so.
+## [2026-12-27] reports | Billable work on a day off is above target
+A row without available hours showed nothing while the total and the records counted those hours. Now all three say the same.

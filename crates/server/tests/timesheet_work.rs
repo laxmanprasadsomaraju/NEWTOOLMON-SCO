@@ -110,3 +110,22 @@ async fn a_task_is_finished_only_by_those_who_may_change_it() {
 }
 trait Item { async fn reload_item(&self, i: &str) -> Value; }
 impl Item for T { async fn reload_item(&self, i: &str) -> Value { self.get(&format!("/items/{i}")).await } }
+
+#[tokio::test]
+async fn a_week_without_hours_has_rows_at_once() {
+    let j = job().await; let next = j.mon + Days::new(7); let of = |d: NaiveDate| format!("/time/week?start={d}"); let blank = |w: &Value| list(&w["rows"]).iter().all(|r| r["days"] == json!({}));
+    // Given work is there on a Monday morning, before anything is logged; what was done lately adds nothing to it.
+    let w = j.mia.get(&of(next)).await; must(&w, "Interview users"); assert!(blank(&w)); assert!(!list(&w["rows"]).iter().any(|r| why(r).contains(&"recent")));
+    // Kai's only task is finished, he is no member and isn't booked: his last projects and open tasks are offered.
+    let kai = &j.kai; for i in list(&j.lead.get(&format!("/r/items?q={}", "Kai")).await["data"]) { j.lead.patch(&format!("/items/{}", id(i)), json!({"cells": {"status": "done"}})).await; }
+    let w = kai.get(&of(next)).await; assert!(list(&w["rows"]).is_empty(), "{}", w["rows"]);
+    let (own, shut) = (j.lead.post("/r/projects", json!({"name": "Care", "manager_id": j.lead.user, "status": "active"})).await, j.lead.post("/r/projects", json!({"name": "Shut", "manager_id": j.lead.user, "status": "active"})).await);
+    for (p, back) in [(&own, 0), (&own, 1), (&shut, 0), (&j.project, 60)] { j.t.sql(&format!("insert into time_entries (user_id, project_id, date, minutes, status) values ('{}', '{}', '{}', 60, 'open')", kai.user, id(p), j.mon - Days::new(back))).await; }
+    j.lead.patch(&format!("/r/projects/{}", id(&shut)), json!({"status": "completed"})).await;
+    let w = kai.get(&of(next)).await; let r = must(&w, "Care"); assert_eq!(why(r), ["recent"]); assert!(blank(&w)); assert!(row(&w, "Shut").is_none() && row(&w, "Rollout").is_none(), "{}", w["rows"]);
+    // Logging on one of them doesn't take the others away.
+    let two = j.lead.post("/r/projects", json!({"name": "Advice", "manager_id": j.lead.user, "status": "active"})).await; j.t.sql(&format!("insert into time_entries (user_id, project_id, date, minutes, status) values ('{}', '{}', '{}', 60, 'open')", kai.user, id(&two), j.mon)).await;
+    kai.post("/r/time_entries", json!({"project_id": own["id"], "date": next, "minutes": 30})).await; let w = kai.get(&of(next)).await; must(&w, "Care"); must(&w, "Advice");
+    // Whoever may not see a project isn't told of it here either, and somebody else's weeks count for nobody.
+    assert!(row(&j.mia.get(&of(next)).await, "Care").is_none()); let (code, _) = j.mia.req(Method::GET, &format!("/time/week?start={next}&user_id={}", kai.user), Value::Null).await; assert!(code.as_u16() >= 400);
+}

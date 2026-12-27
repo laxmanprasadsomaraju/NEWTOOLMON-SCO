@@ -1,9 +1,9 @@
 //! Rows a timesheet offers before there are hours on them: tasks somebody is on, what they are booked on that week, and projects they
-//! are a member of. Both the person and whoever looks have to be allowed to see a row; a person's rights are asked for as that person.
+//! are a member of; without any of that, what they worked on lately. Both the person and whoever looks have to be allowed to see a row; a person's rights are asked for as that person.
 use super::{rules, time, util::*};
 use crate::{boards::search::{self, Task}, crud, ctx::{App, Ctx, Tx}, error::{Result, field, not_found}, platform};
 use axum::{Json, Router, extract::Query, routing::get};
-use chrono::{NaiveDate, Utc};
+use chrono::{Days, NaiveDate, Utc};
 use keystead_core::{caps::{Access, Module}, timesheet::Need};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -14,6 +14,8 @@ pub fn routes() -> Router<App> { Router::new().route("/time/defaults", get(defau
 
 /// Rows without hours shown at first. "Show all" asks for the rest.
 const MOST: usize = 40;
+/// How far back a sheet looks for work when nobody was given any.
+const LATELY: u64 = 28;
 
 #[derive(sqlx::FromRow)] struct Project { id: Uuid, name: String, board_id: Option<Uuid>, status: String, budget_hours: Option<f64>, company_id: Option<Uuid>, company: Option<String>, member: bool }
 #[derive(Clone, Copy)] struct Booked { minutes: i64, tentative: bool }
@@ -47,6 +49,9 @@ pub async fn add(tx: &mut Tx, user: Uuid, (start, end): (NaiveDate, NaiveDate), 
     // Bookings count on days the person works, and never for more than the day has.
     let booked: Vec<(Option<Uuid>, Option<Uuid>, i64, bool)> = if tx.who.can(Module::Resourcing, Access::Read) { sqlx::query_as("select b.item_id, b.project_id, round(sum(least(b.hours, d.capacity)) * 60)::bigint, bool_and(b.tentative) from booking_days($2, $3) b join people_days($2, $3) d on d.user_id = b.user_id and d.day = b.day and d.capacity > 0
         where b.user_id = $1 and (b.item_id is not null or b.project_id is not null) group by 1, 2").bind(user).bind(start).bind(end).fetch_all(&mut *tx.c).await? } else { vec![] };
+    let lately: Vec<(Option<Uuid>, Option<Uuid>)> = sqlx::query_as("select item_id, project_id from time_entries where user_id = $1 and date >= $2 and date < $3 and deleted_at is null and status <> 'planned' and (item_id is not null or project_id is not null) group by 1, 2 order by max(date) desc, 1, 2 limit 20")
+        .bind(user).bind(start - Days::new(LATELY)).bind(start).fetch_all(&mut *tx.c).await?;
+    items.extend(lately.iter().filter_map(|l| l.0)); projects.extend(lately.iter().filter_map(|l| l.1));
     let (mut on_item, mut on_project): (HashMap<Uuid, Booked>, HashMap<Uuid, Booked>) = Default::default();
     for (item, project, minutes, tentative) in booked {
         if let Some(p) = project { projects.push(p); } let (map, key) = match (item, project) { (Some(i), _) => { items.push(i); (&mut on_item, i) } (None, Some(p)) => (&mut on_project, p), _ => continue };
@@ -63,9 +68,13 @@ pub async fn add(tx: &mut Tx, user: Uuid, (start, end): (NaiveDate, NaiveDate), 
     let found: HashMap<Uuid, Project> = found.into_iter().filter(|p| theirs.as_ref().is_none_or(|(_, x)| x.contains(&p.id))).map(|p| (p.id, p)).collect();
 
     let have: HashSet<Uuid> = rows.iter().filter_map(|r| of(r, "item")).collect(); let bare: HashSet<Uuid> = rows.iter().filter(|r| r["item"].is_null()).filter_map(|r| of(r, "project")).collect();
-    let mut new: Vec<(Uuid, Option<Uuid>)> = tasks.values().filter(|t| !have.contains(&t.id) && !t.done && (t.assigned || on_item.contains_key(&t.id))).map(|t| (t.id, of_board.get(&t.board_id).copied().filter(|p| found.contains_key(p)))).collect();
+    let going = |p: &Project| matches!(p.status.as_str(), "planned" | "active");
+    // Asked of everything, also of what has hours by now, so that the other rows stay once the first is filled in.
+    let given = tasks.values().any(|t| !t.done && (t.assigned || on_item.contains_key(&t.id))) || found.values().any(|p| on_project.contains_key(&p.id) || p.member && going(p));
+    let recent: HashSet<Uuid> = if given { HashSet::new() } else { lately.iter().filter_map(|l| l.0.or(l.1)).collect() };
+    let mut new: Vec<(Uuid, Option<Uuid>)> = tasks.values().filter(|t| !have.contains(&t.id) && !t.done && (t.assigned || on_item.contains_key(&t.id) || recent.contains(&t.id))).map(|t| (t.id, of_board.get(&t.board_id).copied().filter(|p| found.contains_key(p)))).collect();
     let no_task = |p: &Uuid| !set.of(Some(*p)).require.contains(&Need::Item);
-    let loose: Vec<Uuid> = found.values().filter(|p| !bare.contains(&p.id) && no_task(&p.id) && (on_project.contains_key(&p.id) || p.member && matches!(p.status.as_str(), "planned" | "active"))).map(|p| p.id).collect();
+    let loose: Vec<Uuid> = found.values().filter(|p| !bare.contains(&p.id) && no_task(&p.id) && (on_project.contains_key(&p.id) || (p.member || recent.contains(&p.id)) && going(p))).map(|p| p.id).collect();
     // What somebody is booked on comes first, then what is due first.
     new.sort_by_key(|(i, _)| { let t = &tasks[i]; (!on_item.contains_key(i), t.due.is_none(), t.due, t.name.to_lowercase(), t.id) });
     let (ids, pids): (Vec<Uuid>, Vec<Uuid>) = (tasks.keys().copied().collect(), found.keys().copied().collect());
@@ -75,7 +84,7 @@ pub async fn add(tx: &mut Tx, user: Uuid, (start, end): (NaiveDate, NaiveDate), 
         let (t, p) = (item.and_then(|i| tasks.get(&i)), project.and_then(|p| found.get(&p))); let plan = match (item, project) { (Some(i), _) => on_item.get(&i), (None, Some(p)) => on_project.get(&p), _ => None };
         let sum = match (t, p) { (Some(t), _) => Some(by_item.get(&t.id).copied().unwrap_or_default()), (None, Some(p)) if item.is_none() => Some(by_project.get(&p.id).copied().unwrap_or_default()), _ => None };
         let planned = match (t, p) { (Some(t), _) => t.hours, (None, Some(p)) if item.is_none() => p.budget_hours.filter(|h| *h > 0.0), _ => None }.map(|h| (h * 60.0).round() as i64);
-        let why: Vec<&str> = [(t.is_some_and(|t| t.assigned), "assigned"), (plan.is_some(), "booked"), (item.is_none() && p.is_some_and(|p| p.member), "member")].into_iter().filter(|w| w.0).map(|w| w.1).collect();
+        let why: Vec<&str> = [(t.is_some_and(|t| t.assigned), "assigned"), (plan.is_some(), "booked"), (item.is_none() && p.is_some_and(|p| p.member), "member"), (item.or(project).is_some_and(|i| recent.contains(&i)), "recent")].into_iter().filter(|w| w.0).map(|w| w.1).collect();
         let done = t.is_some_and(|t| t.done); let due = t.and_then(|t| t.due);
         for (k, v) in [("client", p.and_then(|p| Some(name(p.company_id?, p.company.as_deref()?))).unwrap_or_default()), ("why", json!(why)), ("due", json!(due)), ("overdue", json!(!done && due.is_some_and(|d| d < today))), ("done", json!(done)), ("can_finish", json!(t.is_some_and(|t| t.can_finish))),
             ("planned_minutes", json!(planned)), ("logged_minutes", json!(sum.map(|s| s.all))), ("my_minutes", json!(sum.map(|s| s.own))), ("left_minutes", json!(planned.zip(sum).map(|(p, s)| p - s.all))), ("booked_minutes", json!(plan.map(|b| b.minutes))), ("tentative", json!(plan.is_some_and(|b| b.tentative))),

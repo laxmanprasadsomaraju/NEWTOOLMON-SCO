@@ -3,7 +3,7 @@ import { iso } from './format'
 export type Named = { id: string; name: string } | null
 export type Cell = { minutes: number; entry_ids: string[] }
 /** What is known of the task or project of a row. Rows without hours are there because of `why`. */
-export type RowInfo = { client?: Named; why?: ('assigned' | 'booked' | 'member')[]; due?: string | null; overdue?: boolean; done?: boolean; can_finish?: boolean; planned_minutes?: number | null; logged_minutes?: number | null; my_minutes?: number | null; left_minutes?: number | null; booked_minutes?: number | null; tentative?: boolean; hidden?: boolean; url?: string | null }
+export type RowInfo = { client?: Named; why?: ('assigned' | 'booked' | 'member' | 'recent')[]; due?: string | null; overdue?: boolean; done?: boolean; can_finish?: boolean; planned_minutes?: number | null; logged_minutes?: number | null; my_minutes?: number | null; left_minutes?: number | null; booked_minutes?: number | null; tentative?: boolean; hidden?: boolean; url?: string | null }
 export type GridRow = { item: Named; project: Named; work_type: Named; days: Record<string, Cell> } & RowInfo
 /** First day of the week holding `d`. weekStart follows the org setting: 1 = Monday … 7 or 0 = Sunday. */
 export function weekOf(d: Date | string, weekStart = 1): string { const x = typeof d === 'string' ? parseISO(d) : d; return iso(addDays(x, -((x.getDay() - (weekStart % 7) + 7) % 7))) }
@@ -50,3 +50,6 @@ export function rounded(p: Pick<Policy, 'round_to' | 'round_how' | 'min_minutes'
 export type Need = 'project' | 'item' | 'work_type' | 'note' | 'times'
 /** What an entry still lacks by the rules. */
 export const lacking = (p: Pick<Policy, 'require'>, has: Partial<Record<Need, unknown>>): Need[] => (p.require as Need[]).filter((k) => !has[k])
+
+/** The day it is somewhere, as yyyy-mm-dd. */
+export const dayIn = (tz: string, at = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(at)

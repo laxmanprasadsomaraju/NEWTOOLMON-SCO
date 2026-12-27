@@ -11,13 +11,14 @@ const is = (ok, why) => { if (!ok) throw new Error(why) }
 const act = (p, id, item) => p.locator(`[data-action="${id}"]${item ? `[data-item="${item}"]` : ''}`)
 const fits = async (p) => is(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'the page scrolls sideways')
 let at = 0; const shot = async (p, name) => { if (shots) { await p.waitForTimeout(350); await p.screenshot({ path: `${shots}/${String(++at).padStart(2, '0')}-${name}.png` }) } }
-const day = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10), monday = day(-((new Date().getUTCDay() + 6) % 7)), run = Date.now().toString(36), name = `Harbour app ${run}`, PLAN = 'Draft the rollout plan', TALK = 'Interview shop owners'
+const ZONE = 'Europe/Berlin', dayIn = (z, at = Date.now()) => new Intl.DateTimeFormat('en-CA', { timeZone: z }).format(at)
+const day = (n) => new Date(Date.parse(dayIn(ZONE)) + n * 864e5).toISOString().slice(0, 10), since = (new Date(day(0)).getUTCDay() + 6) % 7, monday = day(-since), run = Date.now().toString(36), name = `Harbour app ${run}`, PLAN = 'Draft the rollout plan', TALK = 'Interview shop owners'
 const made = {}; const cell = (p, row, on) => p.locator('tbody tr').filter({ hasText: row }).first().locator(`input[data-col="${on}"]`)
 const run_ = async () => {
   const b = await chromium.launch(); const people = {}
   const page = async (who) => {
     if (people[who]) return people[who]
-    const c = await b.newContext({ viewport: { width: 1360, height: 860 }, deviceScaleFactor: 2 }); c.setDefaultTimeout(12000); const p = await c.newPage(); p.bad = []
+    const c = await b.newContext({ viewport: { width: 1360, height: 860 }, deviceScaleFactor: 2, timezoneId: ZONE }); c.setDefaultTimeout(12000); const p = await c.newPage(); p.bad = []
     p.on('pageerror', (e) => p.bad.push(e.message)); p.on('response', (r) => r.status() >= 500 && r.url().startsWith(d.url) && p.bad.push(`${r.status()} ${r.url()}`)); p.on('console', (m) => /Content Security Policy/.test(m.text()) && p.bad.push(m.text().slice(0, 200)))
     await p.goto(`${d.url}/login`); await p.locator('[data-action="auth.parts.submit"]:enabled').waitFor(); await p.getByLabel(/email/i).fill(d[who]); await p.getByLabel(/password/i).first().fill(d.password); await p.keyboard.press('Enter'); await p.waitForURL(/home|portal/)
     return (people[who] = p)
@@ -42,7 +43,7 @@ step('a target for everybody, seen by the person it is for', 'manager', async (p
   const m = await page('member'); is((await call(m, 'POST', '/r/utilisation_targets', { user_id: made.mia, pct: 1 })).status === 403, 'a member can set a target')
 })
 step('the manager books the consultant for half their time', 'manager', async (p) => {
-  const from = day(7 - ((new Date().getUTCDay() + 6) % 7)), to = day(11 - ((new Date().getUTCDay() + 6) % 7)); await p.goto(`${d.url}/planner`); await act(p, 'planner.planner-page.new-booking').click()
+  const from = day(7 - since), to = day(11 - since); await p.goto(`${d.url}/planner`); await act(p, 'planner.planner-page.new-booking').click()
   const pick = async (id, text) => { await act(p, `planner.booking-dialog.${id}`).first().click(); await p.keyboard.type(text); await p.getByRole('option', { name: text }).first().click() }
   await pick('project', name); await pick('person', 'Kai'); await act(p, 'planner.booking-dialog.from').fill(from); await act(p, 'planner.booking-dialog.to').fill(to); await act(p, 'planner.booking-dialog.measure').first().click(); await p.getByRole('option', { name: '% of a day' }).click(); await act(p, 'planner.booking-dialog.hours-a-day').fill('50')
   await p.getByText('5 working days').waitFor(); await shot(p, 'booking'); await act(p, 'planner.booking-dialog.save-changes').click(); await p.getByRole('dialog').waitFor({ state: 'detached' })
@@ -66,6 +67,19 @@ step('a meeting keeps its project when it is logged, and a room is never taken t
   is((await call(boss, 'POST', '/r/activities', { kind: 'meeting', subject: 'Too late', starts_at: m.starts_at, ends_at: m.ends_at, resource_ids: [room.id] })).status === 409, 'the room was given out twice')
   const s = (await api(p, 'GET', `/time/suggestions?from=${monday}&to=${monday}`)).data.find((x) => x.title === `Kick-off ${run}`); if (s) is(s.project_id === made.project.id && s.billable === false, `the meeting lost what it was about: ${JSON.stringify(s)}`); else is(day(0) === monday, 'the meeting isn’t offered')
   await p.goto(`${d.url}/calendar?view=day&date=${monday}`); await p.getByText(`Kick-off ${run}`).first().click(); await act(p, 'calendar.block-panel.edit').click(); await act(p, 'calendar.meeting.subject').waitFor(); await shot(p, 'meeting-edit'); await p.keyboard.press('Escape')
+})
+step('a new week has rows at once, before anything is logged', 'member', async (p) => {
+  const next = day(21 - since); is(!(await api(p, 'GET', `/time/week?start=${next}`)).rows.some((r) => Object.keys(r.days).length), 'that week has hours'); await p.goto(`${d.url}/time?start=${next}`); const c = cell(p, TALK, next); await c.waitFor(); is(await c.isEnabled(), 'the row can’t be typed in'); await shot(p, 'new-week')
+})
+step('somebody without work sees where to start, and which day it is at the office', 'member', async (p, page) => {
+  const boss = await page('manager'), away = ['Pacific/Kiritimati', 'Pacific/Pago_Pago'].find((z) => dayIn(z) !== dayIn(ZONE)); const c = await boss.context().browser().newContext({ viewport: { width: 1360, height: 860 }, deviceScaleFactor: 2, timezoneId: away, storageState: await boss.context().storageState() }); c.setDefaultTimeout(12000); const q = await c.newPage()
+  try {
+    // One hour just before midnight and one just after must ask for the week of the person's own day.
+    const asked = q.waitForRequest((r) => /\/time\/week\?/.test(r.url())); await q.goto(`${d.url}/time`); const own = dayIn(away), start = new URL((await asked).url()).searchParams.get('start'); is(start && start <= own && Date.parse(own) - Date.parse(start) < 7 * 864e5, `asked for ${start} on ${own}`)
+    await q.getByRole('note').filter({ hasText: ZONE }).waitFor(); await shot(q, 'other-day')
+    await q.route(/\/time\/week\?/, async (r) => { const x = await r.fetch(), b = await x.json(); await r.fulfill({ response: x, json: { ...b, rows: [], open: { total: 0, more: 0, hidden: 0, projects: [], clients: [] } } }) }); await q.reload(); await q.getByRole('button', { name: 'Choose a task or project' }).click(); await act(q, 'time.week-grid.project').waitFor(); await shot(q, 'nothing-yet')
+  } finally { await c.close() }
+  await p.goto(`${d.url}/time`); await p.getByText(PLAN).first().waitFor(); is(!(await p.getByRole('note').filter({ hasText: ZONE }).count()), 'the note shows although the day is the same')
 })
 step('time off is asked for from the timesheet', 'member', async (p) => {
   await p.goto(`${d.url}/time`); await act(p, 'time.week-grid.time-off').click(); const f = p.getByRole('dialog'); await f.getByLabel(/Start date/).fill(day(21)); await f.getByLabel(/End date/).fill(day(21)); await act(p, 'records.save-changes').click(); await f.waitFor({ state: 'detached' }); is((await api(p, 'GET', '/r/time_off?limit=200')).data.some((x) => x.start_date === day(21) && x.status === 'requested'), 'nothing was asked for')

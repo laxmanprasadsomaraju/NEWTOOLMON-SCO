@@ -4,7 +4,7 @@ import { editable, lifecycle, nextActions, type Ctx } from './documents'
 import { parseDuration } from './format'
 import { between, forecast, stageSummary } from './pipeline'
 import { amountOf, asked, availability, buckets, dragSpan, heat, lanes, loadOfAll, place, said, workdaysIn } from './planner'
-import { findRows, groupRows, lacking, mergeRows, planEdit, rounded, rowsOnly, weekDays, weekOf, type GridRow } from './timesheet'
+import { dayIn, findRows, groupRows, lacking, mergeRows, planEdit, rounded, rowsOnly, weekDays, weekOf, type GridRow } from './timesheet'
 
 const line = (quantity: number, unit_price: number, discount_pct = 0, tax_rate = 0) => blankLine({ quantity, unit_price, discount_pct, tax_rate })
 describe('document totals match the server (cases from money.rs)', () => {
@@ -90,3 +90,5 @@ describe('pipeline', () => {
   it('positions between neighbours', () => { expect(between(1, 2)).toBe(1.5); expect(between(null, 2)).toBe(1); expect(between(2)).toBe(3); expect(between()).toBe(1) })
   it('forecasts by month, undated last, lost left out', () => expect(forecast([{ id: '1', stage_id: 'o', value: 100, expected_close: '2026-02-03' }, { id: '2', stage_id: 'w', value: 50, closed_at: '2026-01-09T00:00:00Z' }, { id: '3', stage_id: 'l', value: 9 }, { id: '4', stage_id: 'o', value: 10 }], st)).toMatchObject([{ month: '2026-01', won: 50 }, { month: '2026-02', open: 100, weighted: 50 }, { month: '' }]))
 })
+
+describe('the day somewhere else', () => { it('is another one around midnight', () => { const at = new Date('2026-12-27T23:30:00Z'); expect(dayIn('Europe/Berlin', at)).toBe('2026-12-28'); expect(dayIn('UTC', at)).toBe('2026-12-27'); expect(dayIn('Pacific/Pago_Pago', at)).toBe('2026-12-27') }) })

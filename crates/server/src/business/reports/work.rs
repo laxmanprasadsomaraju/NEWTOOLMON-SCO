@@ -36,7 +36,7 @@ async fn run(tx: &mut Tx, p: &Params, fields: &str, sort: &str) -> Result<Vec<Va
     Ok(sqlx::query_scalar(&sql).bind(p.from).bind(p.to).bind(p.project).bind(p.company).bind(p.user).bind(capacity && fields.contains("capacity")).fetch_all(&mut *tx.c).await?)
 }
 /// The target of the people in a row, weighted by what each has available. Hours on days without a target count neither way.
-const TARGET: &str = ", 'target_pct', round(100 * sum(goal) / nullif(sum(aimed), 0), 2), 'target_hours', case when sum(aimed) > 0 then round(sum(goal), 2) end, 'target_diff', case when sum(aimed) > 0 then round(sum(met) / 60.0 - sum(goal), 2) end";
+const TARGET: &str = ", 'target_pct', round(100 * sum(goal) / nullif(sum(aimed), 0), 2), 'target_hours', case when sum(aimed) > 0 then round(sum(goal), 2) end, 'target_diff', case when sum(aimed) > 0 or sum(met) > 0 then round(sum(met) / 60.0 - sum(goal), 2) end";
 const AIM: [Col; 3] = [("target_pct", "Target", "percent"), ("target_hours", "Target hours", "hours"), ("target_diff", "Above or below target", "hours")];
 const PCT: &str = "round(100.0 * sum(billable_minutes) / nullif(sum(minutes), 0), 2)";
 

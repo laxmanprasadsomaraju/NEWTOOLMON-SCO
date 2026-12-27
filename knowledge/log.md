@@ -1,5 +1,11 @@
 # Log
 
+## [2026-12-27] time | The timesheet asks twice who may see a row
+Work without hours is looked up as the person whose timesheet it is, and again as whoever reads it; a row needs both. So a manager doesn't learn of a private board through somebody's timesheet, and nobody is offered a task they couldn't open. Hiding a row is a setting of the person and never applies to others looking at the same week.
+
+## [2026-12-27] time | One answer to whether time is billable
+`time::billable` decides from the project first, then the type of work, and says why. Creating an entry and `GET /time/defaults` both use it, so the screen can't promise something else than what is saved. The dialogs send `billable` only once somebody ticked it.
+
 ## [2026-12-25] history | An old version is read with today's rights
 Whoever may change a page may not have been there when it showed something else. So a version that names a record or board they may not open comes without its content, and restoring it is refused: the restored page would tell them. Names typed as text (colour keys, titles) can't be checked, so people limited to certain clients find only their own changes and the state right before them.
 

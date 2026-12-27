@@ -39,6 +39,7 @@ async fn world(t: &T) -> (Value, Value, T) {
     for (metric, scope, user) in [("invoiced", "company", Value::Null), ("paid", "company", Value::Null), ("sales", "user", json!(t.user)), ("won_deals", "company", Value::Null), ("hours", "user", json!(ann.user)), ("billable_hours", "company", Value::Null), ("work_value", "company", Value::Null)] {
         t.post("/r/budget_targets", json!({"scope": scope, "user_id": user, "metric": metric, "period_start": before(5), "period_end": today + Days::new(30), "amount": 1200})).await;
     }
+    t.sql(&format!("insert into time_off (user_id, start_date, end_date, status) values ('{}', current_date - 7, current_date - 1, 'approved')", ann.user)).await;
     (site, app, ann)
 }
 fn close(a: &Value, b: &Value) -> bool { match (a.is_null(), b.is_null()) { (true, true) => true, (false, false) => (n(a) - n(b)).abs() < 0.005, (x, _) => { let v = if x { b } else { a }; n(v).abs() < 0.005 } } }

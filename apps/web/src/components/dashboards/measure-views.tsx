@@ -7,12 +7,13 @@ import type { FieldDef } from '@/lib/fields'
 import { cn, human, pct } from '@/lib/format'
 import { places, ruleFor, type Look } from '@/lib/look'
 import { asked, bucketLabel, fillTime, measureKey, toChart, total, type Bucket, type LabelOf, type Result, type Settings, type WidgetType } from '@/lib/widgets'
-import { Chart, Framed, useLook, type ChartType, type Series } from '@/components/charts'
+import { Chart, Framed, useLook, type ChartType, type Datum, type Series } from '@/components/charts'
 import { Boxes, Bullets, CalendarHeat, Change, Dots, Flow, HeatGrid, Histogram, Pivot, Radar, Spark, Treemap, Waterfall, type Bin, type Grid } from '@/components/charts-more'
 import { DataTable, type Col } from '@/components/data-table'
 import { Pill, UserAvatar } from '@/components/ui'
 import { said } from '@/lib/drill'
 import Link from 'next/link'
+import { useLines } from '@/components/reports/change'
 import type { Open } from './work-views'
 
 /** Groups that were clicked, outermost first. None at all is the whole figure. */
@@ -96,7 +97,8 @@ function Picture({ type, title, settings: s, data, prev, trend, fields, weekStar
 /** The records themselves, with the columns that were asked for. */
 function Records({ res, title, look, open }: { res: Result; title: string; look?: Look; open?: Open }) {
   const cols: Col[] = res.columns.map((c) => ({ key: c.key, label: c.label, format: c.format, numeric: c.kind === 'number' || (!c.kind && !!c.format && c.format !== 'date'), adds: c.format === 'money' || c.format === 'minutes', time: c.kind === 'date' })), word = (c: Col, r: Record<string, unknown>) => { const v = r[c.key], l = r[`${c.key}_label`]; return l !== undefined && l !== null ? String(l) : v === null || v === undefined || v === '' ? '–' : typeof v === 'boolean' ? (v ? 'Yes' : 'No') : Array.isArray(v) ? v.join(', ') : said(String(v)) }
-  return <DataTable title={title} cols={cols} rows={res.rows} look={look} totals={(res.count ?? 0) > res.rows.length ? {} : undefined} word={word} text={(c, r) => { const to = c.key === cols[0]?.key ? open?.(r as Row) : null, col = r[`${c.key}_color`] as string | undefined, w = word(c, r); return to ? <Link data-action="dashboards.measure-views.open-record" href={to} className="underline-offset-2 hover:underline">{w}</Link> : col ? <Pill color={col}>{w}</Pill> : res.columns.find((x) => x.key === c.key)?.kind === 'person' && typeof r[c.key] === 'string' && !r[`${c.key}_label`] ? <UserAvatar id={r[c.key] as string} size={20} withName /> : w }} note={(res.count ?? 0) > res.rows.length ? `The first ${res.rows.length.toLocaleString()} of ${res.count!.toLocaleString()} records.` : undefined} />
+  const idOf = (r: Datum) => (r._record as { id?: string } | undefined)?.id, { rows, lines } = useLines({ cols, rows: res.rows as Datum[], id: idOf, word, look, linked: (c, r) => c.key === cols[0]?.key && !!open?.(r as Row) })
+  return <DataTable title={title} cols={cols} rows={rows} look={look} lines={lines} totals={(res.count ?? 0) > res.rows.length ? {} : undefined} word={word} text={(c, r) => { const to = c.key === cols[0]?.key ? open?.(r as Row) : null, col = r[`${c.key}_color`] as string | undefined, w = word(c, r); return to ? <Link data-action="dashboards.measure-views.open-record" href={to} className="underline-offset-2 hover:underline">{w}</Link> : col ? <Pill color={col}>{w}</Pill> : res.columns.find((x) => x.key === c.key)?.kind === 'person' && typeof r[c.key] === 'string' && !r[`${c.key}_label`] ? <UserAvatar id={r[c.key] as string} size={20} withName /> : w }} note={(res.count ?? 0) > res.rows.length ? `The first ${res.rows.length.toLocaleString()} of ${res.count!.toLocaleString()} records.` : undefined} />
 }
 /** Which two periods a change compares, in words. */
 function spanOf(now: unknown, before: unknown) { const d = (x: unknown) => { const { from, to } = x as { from?: string; to?: string }; return from && to ? `${bucketLabel(from, 'day')} to ${bucketLabel(to, 'day')}` : null }, a = d(now), b = d(before); return a && b ? `${a}, against ${b}.` : undefined }

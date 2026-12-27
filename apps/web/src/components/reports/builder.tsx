@@ -8,6 +8,7 @@ import { api, qs, type Row } from '@/lib/api'
 import { useAction, useCan, useList, useMe, useMember, useMembers, useRemove, useRow, useSave } from '@/lib/data'
 import { useFields } from '@/lib/fields'
 import type { TableView } from '@/lib/arrange'
+import type { Rule } from '@/lib/change'
 import { cn } from '@/lib/format'
 import { clean } from '@/lib/look'
 import { begin, fit, settle, type Find } from '@/lib/ask'
@@ -78,7 +79,7 @@ function Builder({ start, row, fresh, how }: { start: Draft; row?: Row; fresh?: 
   const table = useRef<(v: TableView | undefined) => void>(() => {}); useEffect(() => { table.current = (v) => { const { tables: _, ...f } = filters; setFilters(v ? { ...f, tables: { report: v } } : f) } })
   // A report that is open for reading keeps it at once; one being edited keeps it with everything else.
   const keep = useRef<(r: Records) => Promise<unknown>>(async () => {}); useEffect(() => { keep.current = async (records) => { if (row && !edit) { await api.patch(`/r/saved_reports/${row.id}`, { settings: { ...start.settings, records } }) } setD((x) => ({ ...x, settings: { ...x.settings, records } })) } })
-  const page = useMemo(() => ({ controls: USUAL, table: (_: string, v: TableView | undefined) => table.current(v), ...(can && { records: { keep: (_: string | undefined, r: Records) => keep.current(r) } }) }), [can])
+  const still = row && !(edit && changed) ? row.id : undefined, page = useMemo(() => ({ controls: USUAL, report: still, ...(edit && { setChange: (change: Rule | undefined) => setD((x) => ({ ...x, settings: { ...x.settings, change } })) }), table: (_: string, v: TableView | undefined) => table.current(v), ...(can && { records: { keep: (_: string | undefined, r: Records) => keep.current(r) } }) }), [can, still, edit, setD])
   return <OnDashboard.Provider value={page}><PageFrame title={d.name || 'New report'} icon={ChartNoAxesCombined} crumbs={CRUMBS} actions={<>{edit && <UndoButtons undo={undo} redo={redo} />}
     {can && !fresh && <Button data-action="reports.builder.done-editing" icon={Pencil} aria-pressed={edit} onClick={() => setEdit(!edit)}>{edit ? 'Done editing' : 'Edit'}</Button>}
     {row && can && <Button data-action="reports.builder.email-it" icon={CalendarClock} onClick={() => setAsk('mail')}>{row.every === 'never' ? 'Email it' : EVERY[row.every]}</Button>}

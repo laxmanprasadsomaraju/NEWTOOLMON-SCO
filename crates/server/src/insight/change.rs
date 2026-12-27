@@ -101,7 +101,7 @@ async fn look_h(ctx: Ctx, Json(b): Json<Look>) -> Result<Json<Value>> {
     let mut tables: HashMap<String, Holds> = HashMap::new(); let mut fields = Map::new(); let mut rows: BTreeMap<Uuid, Map<String, Value>> = b.ids.iter().map(|i| (*i, Map::new())).collect(); let mut known: HashMap<(String, Uuid), Value> = HashMap::new();
     let roles: Vec<Value> = if b.source == "tasks" { serde_json::from_value(boards::roles(tx).await?).unwrap_or_default() } else { vec![] };
     for key in &b.fields {
-        let p = match place(tx, &b.source, key).await { Err(Error::Field { .. }) if matches!(key.as_str(), "amount" | "value") => { fields.insert(key.clone(), json!({"can": false, "why": "It is a figure worked out from the records"})); continue; } p => p? }; if !tables.contains_key(&p.table) { let h = holds(tx, &p.table).await?; tables.insert(p.table.clone(), h); }
+        let p = match place(tx, &b.source, key).await { Err(Error::Field { .. }) => { fields.insert(key.clone(), json!({"can": false, "why": "It is worked out from the records in this report"})); continue; } p => p? }; if !tables.contains_key(&p.table) { let h = holds(tx, &p.table).await?; tables.insert(p.table.clone(), h); }
         let not = shut.clone().or_else(|| page.as_ref().filter(|p| p.only.as_ref().is_some_and(|l| !l.contains(key))).map(|_| "Whoever made this report keeps this field as it is".into())).or_else(|| why(&tx.who, &tables[&p.table], &p.name));
         fields.insert(key.clone(), json!({"can": not.is_none(), "why": not, "table": p.table, "field": p.name, "through": !p.via.is_empty()})); if not.is_some() || b.ids.is_empty() { continue; }
         // From the rows along the links to the records that hold the field.

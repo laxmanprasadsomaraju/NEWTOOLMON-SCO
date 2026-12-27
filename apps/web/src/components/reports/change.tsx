@@ -1,17 +1,24 @@
 'use client'
 /** Values changed right in the lines of a report: the pencil, the keyboard, many lines at once, paste, fill down, and taking it back. */
+import dynamic from 'next/dynamic'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check, ListChecks, Loader2, Pencil, Redo2, TriangleAlert, Undo2 } from 'lucide-react'
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ComponentProps, type MouseEvent, type ReactNode, type RefObject } from 'react'
 import { toast } from 'sonner'
 import { api, ApiError } from '@/lib/api'
 import { parseTsv, pasteTargets, toTsv } from '@/lib/boards/clipboard'
 import { calls, linesOf, loadSpec, MOST, readText, same, send, stay, type Changeable, type Held, type Outcome, type Rule, type Said, type Spec, type Undo, type Want, type Within } from '@/lib/change'
 import { useSchema } from '@/lib/data'
 import { cn } from '@/lib/format'
+import type { Look } from '@/lib/look'
 import { useNames } from '@/components/boards/context'
+import type { Datum } from '@/components/charts'
+import type { Col, DataTable } from '@/components/data-table'
 import { Button, Checkbox, Dialog, Popover, Select, Skeleton } from '@/components/ui'
-import { Picked, Typed, TYPED, type Move } from './change-editor'
+import { Typed, TYPED, type Move } from './change-typed'
+
+/** The pickers come once somebody opens one, so pages that only show figures stay light. */
+const Picked = dynamic(() => import('./change-editor').then((m) => m.Picked), { ssr: false, loading: () => <Skeleton className="h-8" /> })
 
 /** Where a table of records stands. Without it, as on a public page, nothing can be changed. */
 export const Changing = createContext<{ source: string; within?: Within; rule?: Rule | null; /** Set while a report is being made: what may be changed is chosen in the columns too. */ setRule?: (r: Rule | undefined) => void; /** What is asked for. Another question starts afresh. */ sign?: string } | null>(null)
@@ -26,7 +33,7 @@ export type Change = ReturnType<typeof useChange>
 export function useChange({ keys, rows, name, text, label }: { keys: string[]; rows: string[]; /** What a line is called. */ name: (row: string) => string; /** A cell as it reads. */ text: (row: string, key: string) => string; label: (key: string) => string }) {
   const on = useContext(Changing), qc = useQueryClient(), resources = useSchema().data?.resources, { names } = useNames(), [live, setLive] = useState(false), [states, setStates] = useState<Record<string, State>>({}), [open, setOpen] = useState<Open | null>(null), [cur, setCur] = useState<{ row: string; key: string } | null>(null), [to, setTo] = useState<{ row: string; key: string } | null>(null), [ticked, setTicked] = useState<Set<string>>(new Set()), [past, setPast] = useState<{ table: string; undo: Undo }[][]>([]), [next, setNext] = useState<{ table: string; undo: Undo }[][]>([]), [touched, setTouched] = useState<Set<string>>(new Set()), [said, setSaid] = useState<Record<string, string>>({}), [many, setMany] = useState(false), [left, setLeft] = useState<Left[] | null>(null), box = useRef<HTMLDivElement>(null)
   const may = !!on && on.rule?.on !== false && rows.length > 0, ask = { source: on?.source ?? '', fields: keys, in: on?.within }
-  const head = useQuery({ queryKey: ['changeable', 'fields', ask], enabled: may, staleTime: 60_000, retry: false, queryFn: () => api.post<Changeable>('/query/changeable', ask) })
+  const head = useQuery({ queryKey: ['changeable', 'fields', ask], enabled: may || (!!on?.setRule && !!on.source), staleTime: 60_000, retry: false, queryFn: () => api.post<Changeable>('/query/changeable', ask) })
   const ids = useMemo(() => rows.slice(0, MOST), [rows]), fields = head.data?.fields ?? {}, can = useCallback((k: string) => !!head.data?.on && !!head.data.fields[k]?.can && (!on?.rule?.fields?.length || on.rule.fields.includes(k)), [head.data, on?.rule]), any = may && keys.some(can)
   // Which record holds each value is asked for once somebody comes near the table.
   const body = useQuery({ queryKey: ['changeable', 'rows', ask, ids], enabled: any && live, staleTime: 15_000, placeholderData: (o: Changeable | undefined) => o, queryFn: () => api.post<Changeable>('/query/changeable', { ...ask, ids }) }), look = body.data?.rows
@@ -108,7 +115,7 @@ export function ChangeBox({ ch, children, className }: { ch: Change; children: R
     for (const x of list) { const p = c.place(x.row, x.key, l), h = l?.[x.row]?.[x.key]; if (!p || !h) { skip++; continue } if (x.from) { wants.push({ row: x.row, key: x.key, at: p, value: x.from.value, was: h.value, text: x.text }); continue } try { const s = await c.spec(p), v = await readText(s, x.text ?? '', c.names); if (v.ok) wants.push({ row: x.row, key: x.key, at: p, value: v.value, was: h.value, text: v.text }); else skip++ } catch { skip++ } }
     if (skip) toast(`${skip} ${skip === 1 ? 'value was' : 'values were'} left as is`, { description: 'What was pasted doesn’t fit there.' }); await c.save(wants)
   }
-  const down = () => { const c = now.current, s = range(c); if (!s) return; const top = s.r[0] === s.r[1] ? s.g[s.r[0] - 1]?.row : s.lines[0], to = s.r[0] === s.r[1] ? s.lines : s.lines.slice(1); if (!top) return; void c.seen().then((l) => write(to.flatMap((row) => s.keys.map((key) => { const from = l?.[top]?.[key]; return from ? { row, key, from, text: c.said[at(top, key)] ?? c.text(top, key) } : { row, key, text: '\u0000' } })))) }
+  const down = () => { const c = now.current, s = range(c); if (!s) return; const top = s.r[0] === s.r[1] ? s.g[s.r[0] - 1]?.row : s.lines[0], to = s.r[0] === s.r[1] ? s.lines : s.lines.slice(1); if (!top) return; void c.seen().then((l) => write(to.flatMap((row) => s.keys.flatMap((key) => { const from = l?.[top]?.[key]; return from ? [{ row, key, from, text: c.said[at(top, key)] ?? c.text(top, key) }] : [] })))) }
   useEffect(() => {
     const mine = () => { const e = document.activeElement as HTMLElement | null; return !!e?.dataset.cell && !!now.current.box.current?.contains(e) }
     const copy = (e: ClipboardEvent) => { const c = now.current, s = mine() ? range(c) : null; if (!s) return; e.preventDefault(); e.clipboardData?.setData('text/plain', toTsv(s.lines.map((r) => s.keys.map((k) => c.said[at(r, k)] ?? c.text(r, k))))) }
@@ -117,7 +124,7 @@ export function ChangeBox({ ch, children, className }: { ch: Change; children: R
   }, []) // eslint-disable-line react-hooks/exhaustive-deps -- reads the latest through the ref
   const cellOf = (t: EventTarget) => { const e = (t as HTMLElement).closest<HTMLElement>('[data-cell]'), row = e?.closest<HTMLElement>('tr[data-line]')?.dataset.line; return e && row ? { row, key: e.dataset.cell! } : null }
   const keys = (e: KeyboardEvent) => {
-    const x = cellOf(e.target); if (!x || !(e.target as HTMLElement).dataset.cell) return; const mod = e.ctrlKey || e.metaKey, go = ({ ArrowDown: 'down', ArrowUp: 'up', ArrowLeft: 'left', ArrowRight: 'right' } as const)[e.key as 'ArrowDown']
+    const x = cellOf(e.target); if (!x || !(e.target as HTMLElement).dataset.cell) return; const mod = e.ctrlKey || e.metaKey, go = ({ ArrowDown: 'down', ArrowUp: 'up', ArrowLeft: 'left', ArrowRight: 'right' } as Record<string, 'down' | 'up' | 'left' | 'right' | undefined>)[e.key]
     if (go) { e.preventDefault(); e.stopPropagation(); if (!e.shiftKey) { ch.setTo(null); step(ch, x.row, x.key, go); return } const g = cells(ch.box.current), p = spot(g, ch.to ?? x); if (!p) return; const l = g[Math.max(0, Math.min(g.length - 1, p.r + (go === 'down' ? 1 : go === 'up' ? -1 : 0)))]!, k = l.cells[Math.max(0, Math.min(l.cells.length - 1, p.c + (go === 'right' ? 1 : go === 'left' ? -1 : 0)))]?.dataset.cell; if (k) ch.setTo({ row: l.row, key: k }) }
     else if (mod && e.key.toLowerCase() === 'd') { e.preventDefault(); down() } else if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); e.stopPropagation(); (e.shiftKey ? ch.redo : ch.undo)?.() }
     else if (e.key === 'Escape' && ch.to) { e.preventDefault(); e.stopPropagation(); ch.setTo(null) } else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); const s = range(ch); if (s) void write(s.lines.flatMap((row) => s.keys.map((key) => ({ row, key, text: '' })))) }
@@ -163,3 +170,20 @@ export function useStay<T>(rows: T[], id: (r: T) => string | undefined, touched:
   if (last !== now.rows && (last.length !== now.rows.length || now.rows.some((r, i) => r !== last[i]))) setLast(now.rows); return now
 }
 export const Gone = () => <span title="It no longer fits the filter. It goes with the next refresh" className="ml-1.5 inline-block size-1.5 rounded-full bg-warn align-middle"><span className="sr-only">No longer fits the filter</span></span>
+
+/** In a column's menu while the report is being made: whether people may change it here, or why nobody can. */
+function ColumnRule({ ch, k }: { ch: Change; k: string }) {
+  const f = ch.fields[k], set = ch.setRule, r = ch.rule; if (!set || !f) return null; const able = ch.keys.filter((x) => ch.fields[x]?.can), on = !!r?.on && (!r.fields?.length || r.fields.includes(k))
+  if (!f.can) return <p data-item="not-changeable" className="border-b border-line pb-2 text-xs text-ink-2">Can’t be changed here: {f.why}</p>
+  return <label className="flex items-center gap-2 border-b border-line pb-2"><Checkbox data-action="reports.change.column" data-item={k} label={`Let people change ${ch.label(k)} here`} checked={on} onChange={(v) => { const now = r?.on ? (r.fields?.length ? r.fields : able) : [], next = v ? [...now, k] : now.filter((x) => x !== k); set(next.length ? { on: true, fields: next } : undefined) }} />Let people change it here</label>
+}
+
+export type Lines = NonNullable<ComponentProps<typeof DataTable>['lines']>
+/** The same for every table made of `DataTable`. */
+export function useLines({ cols, rows, id, word, linked, look }: { cols: Col[]; rows: Datum[]; id: (r: Datum) => string | undefined; word: (c: Col, r: Datum) => string; /** Cells that open the record. */ linked: (c: Col, r: Datum) => boolean; look?: Look }): { rows: Datum[]; lines?: Lines } {
+  const [touched, setTouched] = useState<ReadonlySet<string>>(new Set()), kept = useStay(rows, id, touched), by = new Map(kept.rows.map((r) => [id(r) ?? '', r])), col = new Map(cols.map((c) => [c.key, c])), names = new Map(look?.columns?.map((c) => [c.key, c.label])), list = kept.rows.flatMap((r) => id(r) ?? [])
+  const ch = useChange({ keys: cols.map((c) => c.key), rows: list, name: (r) => { const x = by.get(r); return x && cols[0] ? word(cols[0], x) : 'this line' }, text: (r, k) => { const x = by.get(r), c = col.get(k); return x && c ? word(c, x).replace(/^–$/, '') : '' }, label: (k) => names.get(k) || col.get(k)?.label || k })
+  if (ch.touched !== touched) setTouched(ch.touched)
+  if (!ch.on) return { rows: kept.rows, lines: ch.fields && Object.keys(ch.fields).length ? { id, lead: () => null, cell: (_c, _r, face) => face, why: ch.why, head: (c) => <ColumnRule ch={ch} k={c.key} />, box: (t) => t } : undefined }
+  return { rows: kept.rows, lines: { id, lead: (r) => <Tick ch={ch} row={id(r)} />, why: ch.why, head: (c) => <ColumnRule ch={ch} k={c.key} />, aside: (r) => kept.gone.has(id(r) ?? ''), box: (t) => <ChangeBox ch={ch} className="relative flex h-full min-h-0 flex-col [&>div:first-child]:flex-1">{t}</ChangeBox>, cell: (c, r, face) => <><ChangeCell ch={ch} row={id(r)} k={c.key} num={c.numeric} link={linked(c, r)}>{face}</ChangeCell>{c.key === cols[0]?.key && kept.gone.has(id(r) ?? '') && <Gone />}</> } }
+}

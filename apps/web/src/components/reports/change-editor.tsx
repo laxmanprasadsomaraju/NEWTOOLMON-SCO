@@ -1,35 +1,19 @@
 'use client'
 /** The editor a value gets where a report shows it. It holds what is picked until it closes, so one change is one step. */
 import { useQuery } from '@tanstack/react-query'
-import { useDeferredValue, useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useDeferredValue, useEffect, useRef, useState } from 'react'
 import type { Item } from '@/lib/boards/types'
 import { cellText, isEditable } from '@/lib/boards/cells'
-import { find, type Spec } from '@/lib/change'
+import { find } from '@/lib/change'
 import { useMembers } from '@/lib/data'
-import { fmtDay } from '@/lib/boards/dates'
 import { BoardProvider, useBoard } from '@/components/boards/context'
 import { PopEditor } from '@/components/boards/cell'
 import { TagInput } from '@/components/records'
 import { People } from '@/components/records/own-fields'
-import { Button, Input, OptionList, Skeleton, Textarea } from '@/components/ui'
-import { hm, parseDuration } from '@/lib/format'
+import { Button, OptionList, Skeleton, Textarea } from '@/components/ui'
+import { date } from '@/lib/format'
+import { Typed, type EditorProps } from './change-typed'
 
-export type Move = 'down' | 'right' | 'left' | undefined
-export type EditorProps = { spec: Spec; value: unknown; label?: string; initial?: string; name: string; /** Undefined: nothing was changed. */ onDone: (value: unknown, text?: string, move?: Move) => void; onCancel: () => void }
-/** Typed straight into the cell; everything else opens beside it. */
-export const TYPED: Spec['kind'][] = ['text', 'number', 'minutes', 'date', 'datetime']
-const local = (s: string) => { const d = new Date(s); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16) }
-export function Typed({ spec, value, initial, name, onDone, onCancel, className }: EditorProps & { className?: string }) {
-  const k = spec.kind, was = value === null || value === undefined ? '' : k === 'minutes' ? hm(value) : k === 'datetime' ? local(String(value)) : String(value), [v, setV] = useState(k === 'date' || k === 'datetime' ? was : initial ?? was), [bad, setBad] = useState(false), over = useRef(false), el = useRef<HTMLInputElement>(null)
-  useEffect(() => { const e = el.current; if (!e) return; e.focus({ preventScroll: true }); if (initial === undefined && e.type !== 'date' && e.type !== 'datetime-local') e.select() }, [initial])
-  const done = (move?: Move) => {
-    if (over.current) return; const t = v.trim(); if (t === was.trim()) { over.current = true; onDone(undefined, undefined, move); return }
-    let x: unknown = t || null; if (t) { if (k === 'number') x = Number(t); else if (k === 'minutes') x = parseDuration(t); else if (k === 'datetime') x = new Date(t).toISOString() }
-    if ((t && x === null) || Number.isNaN(x)) { setBad(true); return } over.current = true; onDone(x, t, move)
-  }
-  const keys = (e: KeyboardEvent) => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); over.current = true; onCancel() } else if (e.key === 'Enter') { e.preventDefault(); done('down') } else if (e.key === 'Tab') { e.preventDefault(); done(e.shiftKey ? 'left' : 'right') } }
-  return <Input ref={el} data-action="reports.change.value" data-item={name} aria-label={name} aria-invalid={bad} title={bad ? (k === 'minutes' ? 'Write a time such as 1:30' : 'This can’t be read') : undefined} type={k === 'number' ? 'number' : k === 'date' ? 'date' : k === 'datetime' ? 'datetime-local' : 'text'} step={spec.whole ? 1 : 'any'} value={v} onChange={(e) => { setV(e.target.value); setBad(false) }} onKeyDown={keys} onBlur={() => done()} className={className} />
-}
 function Links({ of, value, label, onPick }: { of: string; value: unknown; label?: string; onPick: (v: string | null, text?: string) => void }) {
   const [q, setQ] = useState(''), dq = useDeferredValue(q), l = useQuery({ queryKey: [of, 'to-link', dq], queryFn: () => find(of, dq) }), rows = l.data ?? [], id = value ? String(value) : null, options = id && label && !q && !rows.some((r) => r.value === id) ? [{ value: id, label }, ...rows] : rows
   return <OptionList data-action="reports.change.record" search value={id ? [id] : []} options={options} onSearch={setQ} onPick={(v) => onPick(v, options.find((o) => o.value === v)?.label)} empty={l.isLoading ? 'Looking' : 'Nothing found'} />
@@ -59,6 +43,6 @@ export function Picked(p: EditorProps) {
     case 'long': return <><Textarea data-action="reports.change.long" aria-label={name} autoFocus rows={6} value={String(draft)} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) onDone(String(draft) || null, String(draft)) }} />{ok}</>
     case 'bool': return <OptionList data-action="reports.change.yes-no" value={[value ? 'yes' : 'no']} options={[{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }]} onPick={(v) => onDone(v === 'yes', v === 'yes' ? 'Yes' : 'No')} />
     case 'column': return <BoardProvider id={spec.board!.board.id} openItem={() => {}} fallback={<Skeleton className="h-24" />}><OnBoard {...p} /></BoardProvider>
-    default: return <><Typed {...p} />{p.initial === undefined && spec.kind === 'date' && !none && <p className="mt-1 text-xs text-ink-3">Now {fmtDay(String(value))}</p>}</>
+    default: return <><Typed {...p} />{p.initial === undefined && spec.kind === 'date' && !none && <p className="mt-1 text-xs text-ink-3">Now {date(String(value))}</p>}</>
   }
 }

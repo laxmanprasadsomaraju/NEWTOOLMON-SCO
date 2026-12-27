@@ -112,6 +112,7 @@ async fn matching(tx: &mut Tx, user: Uuid, found: &mut [Found]) -> Result<bool> 
             if f.why.is_none() { (f.project_id, f.item_id, f.work_type_id, f.billable) = (*project, *item, f.work_type_id.or(*kind), f.billable.or(*billable)); } if note.as_ref().is_some_and(|n| !n.is_empty()) { f.note.clone_from(note); }
             if f.why.is_some() { continue; } f.why = Some(if name.is_empty() { "Your own rule".into() } else { format!("Your rule “{name}”") }); if project.is_some() || item.is_some() { continue; }
         }
+        if f.project_id.is_some() || f.item_id.is_some() { continue; }
         if let Some((_, project, item, kind, billable)) = last.get(&f.title.to_lowercase()) && project.is_some_and(|p| names.contains_key(&p)) { (f.project_id, f.item_id, f.work_type_id, f.billable) = (*project, *item, f.work_type_id.or(*kind), f.billable.or(Some(*billable))); f.why = Some("As you logged it last time".into()); continue; }
         if let Some(p) = projects.iter().filter(|p| p.1.chars().count() > 3 && f.text.contains(&p.1.to_lowercase())).max_by_key(|p| (p.3, p.1.len())) { f.project_id = Some(p.0); f.why = Some("The title names the project".into()); continue; }
         let who = f.company_id.map(|c| (c, None)).or_else(|| f.people.iter().find_map(|e| client.get(e).or_else(|| client.get(e.split_once('@')?.1)).map(|c| (c.0, Some(c.1.clone())))));

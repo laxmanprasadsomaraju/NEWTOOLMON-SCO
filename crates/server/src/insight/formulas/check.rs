@@ -52,7 +52,11 @@ async fn loops(tx: &mut Tx, source: &str, own: &[Def], key: &str) -> Result<Opti
     let deps: HashMap<String, Vec<String>> = defs.iter().filter_map(|d| Some((d.key.clone(), Formula::parse(&d.formula).ok()?.refs().iter().filter_map(|r| r.strip_prefix(WITHIN).map(String::from)).collect()))).collect();
     // Only a circle this one is part of, or that it reads, is this one's problem.
     let mut reach = vec![key.to_string()]; let mut i = 0; while i < reach.len() { for d in deps.get(&reach[i]).cloned().unwrap_or_default() { if !reach.contains(&d) { reach.push(d); } } i += 1; }
-    let deps = deps.into_iter().filter(|d| reach.contains(&d.0)).collect(); Ok(keystead_core::formula::cycle(&deps).map(|p| if p.contains(&key.to_string()) { format!("These formulas read each other in a circle: {}", p.iter().map(|k| defs.iter().find(|d| d.key == *k).map_or(k.clone(), Def::called)).collect::<Vec<_>>().join(" → ")) } else { "This reads formulas that read each other in a circle".into() }))
+    let deps = deps.into_iter().filter(|d| reach.contains(&d.0)).collect(); let Some(p) = keystead_core::formula::cycle(&deps) else { return Ok(None) }; if !p.contains(&key.to_string()) { return Ok(Some("This reads formulas that read each other in a circle".into())); }
+    // A kept one is named as it stands in the table, and only to somebody who may read all of it.
+    let others: Vec<String> = p.iter().filter(|k| !own.iter().any(|d| d.key == **k)).map(|k| format!("{WITHIN}{k}")).collect(); let src = Source::open_with(tx, source, &others, &[], &[]).await?;
+    let called = |k: &String| match own.iter().find(|d| d.key == *k) { Some(d) => d.called(), None => { let n = format!("{WITHIN}{k}"); if src.worked.total(&n) || src.field(tx, &n).is_some() { defs.iter().find(|d| d.key == *k).map_or(k.clone(), Def::called) } else { "a formula you can't open".into() } } };
+    Ok(Some(format!("These formulas read each other in a circle: {}", p.iter().map(called).collect::<Vec<_>>().join(" → "))))
 }
 /// `{a} / {b}` as `SUM({a}) / SUM({b})`, where both sides are amounts of a record.
 fn summed(n: &Node, num: &dyn Fn(&str) -> bool) -> Option<String> {

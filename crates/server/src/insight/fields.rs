@@ -66,11 +66,12 @@ impl Source {
             // A status of one's own is looked for in both columns, see `meant`.
             if table == "projects" && rests.iter().any(|r| r == "status") && !rests.iter().any(|r| r == "status_id") { rests.push("status_id".into()); }
             let sums: Vec<String> = numeric.iter().filter_map(|n| n.strip_prefix(&format!("{via}.")).map(String::from)).collect(); let src = Box::pin(Source::at(tx, table, &rests, &sums, deep + 1, &[], false)).await?;
-            let k = links.len(); let from = of.field(tx, &via).map_or_else(|| humanise(&via), |f| f.name); let mut cols: Vec<Via> = vec![];
+            let k = links.len(); let mut size = 0; let from = of.field(tx, &via).map_or_else(|| humanise(&via), |f| f.name); let mut cols: Vec<Via> = vec![];
             for rest in rests {
                 let (Some(f), Some(own)) = (src.field(tx, &rest), src.compared(tx, &rest)) else { continue }; let i = cols.len();
                 // Without a record there, a tick isn't set.
                 let reach = |ty: Ty, c: String| Target { expr: if ty == Ty::Bool { format!("coalesce({c}, false)") } else { c }, ty };
+                size += f.target.expr.len() + own.expr.len(); crate::sqlfilter::room(size)?;
                 cols.push(Via { rest, compared: reach(own.ty, format!("k{k}.e{i}")), field: Field { name: format!("{from} › {}", f.name), target: reach(f.target.ty, format!("k{k}.c{i}")), ..f } });
             }
             links.push(Link { via, on, src, cols });

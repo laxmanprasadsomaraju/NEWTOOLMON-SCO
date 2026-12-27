@@ -136,10 +136,12 @@ impl<'a> Reader<'a> {
         let ((x, p), (y, q)) = (self.n(a)?, self.n(b)?); let out = |sql: String| E::new(sql, T::Num).like(&[&p, &q]);
         Ok(match op {
             Op::Add => out(format!("({x} + {y})")).unit(units(&[&p, &q]), (p.share || q.share) && p.unit != U::Percent && q.unit != U::Percent), Op::Sub => out(format!("({x} - {y})")).unit(units(&[&p, &q]), (p.share || q.share) && p.unit != U::Percent && q.unit != U::Percent),
-            Op::Mul => out(format!("({x} * {y})")).unit(product(p.unit, q.unit), p.share && q.share), Op::Div => { let whole = matches!(literal(b), Some(Val::Num(_))); divide(&x, &p, &y, &q, whole) }
+            Op::Mul => { let (x, y) = (self.held(a, x), self.held(b, y)); let mut e = out(format!("({} * {})", x.0, y.0)).unit(product(p.unit, q.unit), p.share && q.share); e.fails |= x.1 || y.1; e } Op::Div => { let (x, y) = (self.held(a, x), self.held(b, y)); let held = x.1 || y.1; let (x, y) = (x.0, y.0); let whole = matches!(literal(b), Some(Val::Num(_))); let mut e = divide(&x, &p, &y, &q, whole); e.fails |= held; e }
             Op::Mod => out(format!("f_mod({x}, {y})")).may_fail(), _ => out(format!("f_power({x}, {y})")).may_fail(),
         })
     }
+    /// One side of * or /. Whatever was worked out already stays within the numbers a board can hold, or is empty, so a long chain never grows past what a number may be.
+    fn held(&self, n: &Node, x: String) -> (String, bool) { match n { Node::Lit(..) | Node::Ref(..) => (x, false), Node::Call(f, a, _) if self.total && adds_up(f, a.len()) => (x, false), _ => (format!("f_held({x})"), true) } }
     /// Equal as people mean it: capitals don't count, and nothing filled in is the same as "", 0 and no.
     fn same(&mut self, a: &Node, b: &Node, at: At) -> R<E> {
         if literal(a).is_some() && literal(b).is_none() { return self.same(b, a, at); }
@@ -184,7 +186,7 @@ impl<'a> Reader<'a> {
         if !(e.ty == T::Num || matches!(f, "MIN" | "MAX") && matches!(e.ty, T::Date | T::Time)) { return no(arg.at(), format!("{f} needs a number, and this is {}", e.ty.said())); }
         // Percentages of single records have no sum that means anything.
         if matches!(f, "SUM" | "SUMIF") && (e.unit == U::Percent || e.unit == U::Ratio) { return no(at, "Percentages can't be added up. Add up the two amounts and divide the totals"); }
-        let c = self.pick(e.sql.clone()); let (sql, ty) = match f { "SUM" | "SUMIF" => (format!("coalesce(sum({c}){only}, 0)"), T::Num), "AVG" | "AVERAGE" | "AVGIF" => (format!("avg({c}){only}"), T::Num), "MIN" => (format!("min({c})"), e.ty), "MAX" => (format!("max({c})"), e.ty), _ => (format!("(percentile_cont(0.5) within group (order by {c}))::numeric"), T::Num) };
+        let c = self.pick(e.sql.clone()); let (sql, ty) = match f { "SUM" | "SUMIF" => (format!("coalesce(sum({c}){only}, 0)"), T::Num), "AVG" | "AVERAGE" | "AVGIF" => (format!("avg({c}){only}"), T::Num), "MIN" => (format!("min({c})"), e.ty), "MAX" => (format!("max({c})"), e.ty), _ => (format!("(percentile_cont(0.5) within group (order by f_float({c})))::numeric"), T::Num) };
         let mut out = E::new(sql, ty).unit(e.unit, e.share); out.fails = !matches!(f, "SUM" | "SUMIF"); Ok(out)
     }
 
@@ -209,9 +211,9 @@ impl<'a> Reader<'a> {
             "SUM" | "PRODUCT" | "AVG" | "AVERAGE" | "MIN" | "MAX" | "MEDIAN" => {
                 let first = self.node(&a[0])?; let l = if matches!(f, "MIN" | "MAX") && matches!(first.ty, T::Date | T::Time) { a.iter().map(|n| self.date(n, first.ty == T::Time)).collect::<R<Vec<_>>>()? } else { a.iter().map(|n| self.num(n)).collect::<R<Vec<_>>>()? }; let r: Vec<&E> = l.iter().collect(); let t = l[0].ty;
                 let j = |none: Option<&str>, with: &str| l.iter().map(|e| none.map_or(e.sql.clone(), |n| e.or(n))).collect::<Vec<_>>().join(with);
-                let mut e = E::new(match f { "SUM" => format!("({})", j(Some("0"), " + ")), "PRODUCT" => format!("({})", j(Some("1"), " * ")), "MIN" => format!("least({})", j(None, ", ")), "MAX" => format!("greatest({})", j(None, ", ")), "MEDIAN" => format!("f_median(array[{}])", j(None, ", ")), _ => format!("f_avg(array[{}])", j(None, ", ")) }, t).unit(units(&r), l.iter().any(|e| e.share));
+                let mut e = E::new(match f { "SUM" => format!("({})", j(Some("0"), " + ")), "PRODUCT" => l.iter().map(|e| e.or("1")).reduce(|x, y| format!("f_held({x} * f_held({y}))")).unwrap_or_default(), "MIN" => format!("least({})", j(None, ", ")), "MAX" => format!("greatest({})", j(None, ", ")), "MEDIAN" => format!("f_median(array[{}])", j(None, ", ")), _ => format!("f_avg(array[{}])", j(None, ", ")) }, t).unit(units(&r), l.iter().any(|e| e.share));
                 // An empty date among several is left out here, as an empty number is.
-                e.fails = t == T::Num && l.iter().any(|e| e.fails); e.blank = !matches!(f, "SUM" | "PRODUCT"); e
+                e.fails = t == T::Num && (l.iter().any(|e| e.fails) || f == "PRODUCT" && l.len() > 1); e.blank = !matches!(f, "SUM" | "PRODUCT"); e
             }
             "COUNT" => { let l = a.iter().map(|n| self.node(n)).collect::<R<Vec<_>>>()?; ok(format!("({})::numeric", l.iter().map(|e| format!("(not {})::int", e.empty())).collect::<Vec<_>>().join(" + ")), T::Num, &l.iter().collect::<Vec<_>>()) }
             "COUNT_DISTINCT" => { let l = a.iter().map(|n| self.node(n)).collect::<R<Vec<_>>>()?; ok(format!("f_distinct(array[{}])", l.iter().map(E::as_text).collect::<Vec<_>>().join(", ")), T::Num, &l.iter().collect::<Vec<_>>()) }

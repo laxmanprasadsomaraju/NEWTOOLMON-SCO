@@ -75,12 +75,12 @@ pub async fn page(tx: &mut Tx, t: &Table<'_>, ask: &Ask, base: &(dyn Fn(&mut Que
     let select = parts.chunks(80).map(|c| format!("jsonb_build_array({})", c.join(", "))).collect::<Vec<_>>().join(" || ");
 
     let mut c = QueryBuilder::new("select count(*)"); base(&mut c, tx)?;
-    let count: i64 = c.build_query_scalar().fetch_one(&mut *tx.c).await?;
+    crate::sqlfilter::room(c.sql().len())?; let count: i64 = c.build_query_scalar().fetch_one(&mut *tx.c).await?;
     let mut b = QueryBuilder::new(format!("select {select}")); base(&mut b, tx)?; b.push(" order by ");
     for s in ask.sort.as_deref().filter(|s| !s.is_empty()).unwrap_or(t.sort).split(',') {
         let s = query::Sort::Name(s.trim().into()); let (n, desc, first) = s.parts();
         let e = match (t.amounts.iter().find(|a| a.0 == n), t.field(n)) { (Some(a), _) => a.3.clone(), (_, Some(f)) => shown(tx, f).unwrap_or_else(|| f.target.expr.clone()), _ => return field("sort", format!("Unknown field `{n}`")) };
-        b.push(format!("{e} {}, ", query::order(desc, first)));
+        b.push(format!("{e} {}, ", query::order(desc, first))); crate::sqlfilter::room(b.sql().len())?;
     }
     b.push(format!("{} limit ", t.record.1)); b.push_bind(ask.limit.unwrap_or(if csv { 20_000 } else { 50 }).clamp(1, if csv { 20_000 } else { ask.most.max(500) })); b.push(" offset "); b.push_bind(ask.offset.unwrap_or(0).max(0));
     let found: Vec<Value> = b.build_query_scalar().fetch_all(&mut *tx.c).await?;

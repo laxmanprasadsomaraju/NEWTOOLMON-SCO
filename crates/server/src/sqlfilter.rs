@@ -10,6 +10,10 @@ pub struct Target { pub expr: String, pub ty: Ty }
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Ty { Text, Num, Date, Datetime, Bool, Uuid, /** jsonb array or text[] rendered as jsonb */ List }
 
+/// The most SQL one question may become. Formulas stand in it wherever they are used, so many of them add up.
+pub const MOST_SQL: usize = 500_000;
+pub fn room(n: usize) -> Result<()> { if n > MOST_SQL { return bad("This asks for too much at once. Use fewer or shorter formulas, or fewer fields and conditions"); } Ok(()) }
+
 pub fn push(q: &mut QueryBuilder<'_, Postgres>, f: &Filter, resolve: &dyn Fn(&str) -> Option<Target>) -> Result<()> {
     match f {
         Filter::All(_) => { q.push("true"); }
@@ -22,6 +26,7 @@ pub fn push(q: &mut QueryBuilder<'_, Postgres>, f: &Filter, resolve: &dyn Fn(&st
             q.push(")");
         }
         Filter::Cond { field, op, value } => {
+            room(q.sql().len())?;
             let t = resolve(field).ok_or_else(|| Error::Bad(format!("Unknown filter field `{field}`")))?;
             match other(value) { Some(o) => { let o = resolve(o).ok_or_else(|| Error::Bad(format!("Unknown filter field `{o}`")))?; between_fields(q, &t, *op, &o)?; } None => cond(q, &t, *op, value)? }
         }

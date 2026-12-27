@@ -8,6 +8,9 @@ select std('formulas'); create unique index on formulas (org_id, source, key) wh
 -- What formulas need in SQL. Each gives null where the same function on a board gives an error, so one odd record never fails a report.
 create function f_int(n numeric) returns int language sql immutable parallel safe as $$ select least(greatest(trunc(n), -2000000000), 2000000000)::int $$;
 create function f_num(n numeric) returns numeric language sql immutable parallel safe as $$ select case when abs(n) < 1e28 then trim_scale(round(n, 10)) end $$;
+-- One side of a product or a division: beyond what a board can hold it is empty. In plpgsql, so a long formula in it is worked out once.
+create function f_held(n numeric) returns numeric language plpgsql immutable parallel safe as $$ begin return case when abs(n) < 1e28 then round(n, 60) end; end $$;
+create function f_float(n numeric) returns float8 language sql immutable parallel safe as $$ select case when abs(n) < 1e-60 then 0 when abs(n) < 1e300 then n::float8 end $$;
 create function f_days(d date, n numeric) returns date language sql immutable parallel safe as $$ select case when trunc(n) between '0001-01-01'::date - d and '9999-12-31'::date - d then d + f_int(n) end $$;
 create function f_months(d date, n numeric) returns date language sql immutable parallel safe as $$ select case when extract(year from d) * 12 + extract(month from d) - 1 + trunc(n) between 12 and 119999 then (d + make_interval(months => f_int(n)))::date end $$;
 create function f_months_between(a date, z date) returns numeric language sql immutable parallel safe as $$
@@ -37,7 +40,7 @@ create function f_places(n numeric) returns int language sql immutable parallel 
 create function f_round_up(n numeric, p numeric) returns numeric language sql immutable parallel safe as $$ select trunc(n, f_places(p)) + case when trunc(n, f_places(p)) <> n then sign(n) * power(10::numeric, -f_places(p)) else 0 end $$;
 create function f_step(n numeric, m numeric, up boolean) returns numeric language sql immutable parallel safe as $$ select case when m = 0 then 0 when up then ceil(n / m) * m else floor(n / m) * m end $$;
 create function f_avg(v numeric[]) returns numeric language sql immutable parallel safe as $$ select round(avg(x), 6) from unnest(v) x $$;
-create function f_median(v numeric[]) returns numeric language sql immutable parallel safe as $$ select percentile_cont(0.5) within group (order by x)::numeric from unnest(v) x $$;
+create function f_median(v numeric[]) returns numeric language sql immutable parallel safe as $$ select percentile_cont(0.5) within group (order by f_float(x))::numeric from unnest(v) x $$;
 create function f_distinct(v text[]) returns numeric language sql immutable parallel safe as $$ select count(distinct x)::numeric from unnest(v) x where x <> '' $$;
 create function f_short(t text) returns text language sql immutable parallel safe as $$ select case when octet_length(t) <= 50000 then t end $$;
 create function f_repeat(t text, n numeric) returns text language sql immutable parallel safe as $$ select case when octet_length(t) * greatest(n, 0) <= 50000 then repeat(t, f_int(n)) end $$;

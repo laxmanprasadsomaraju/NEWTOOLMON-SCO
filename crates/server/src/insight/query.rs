@@ -152,7 +152,7 @@ pub async fn run(tx: &mut Tx, q: &Query) -> Result<Value> {
     let (mut groups, mut joins): (Vec<(String, Field, String)>, String) = Default::default();
     for (i, g) in q.group_by.iter().enumerate() { let (name, bucket) = g.parts(); groups.push(group(&src, tx, name, bucket, i, &mut joins, week_start)?); }
     let old = q.measures.is_empty(); let shown = if old { vec![Shown { agg: Some(q.measure.agg), field: q.measure.field.clone(), ..Default::default() }] } else { q.measures.clone() };
-    let mut lits: Vec<String> = vec![]; let figures: Vec<Figure> = shown.into_iter().enumerate().map(|(i, m)| Figure::new(&src, tx, m, i, old, &mut lits)).collect::<Result<_>>()?;
+    let mut lits: Vec<String> = vec![]; let mut size = 0; let figures: Vec<Figure> = shown.into_iter().enumerate().map(|(i, m)| { let f = Figure::new(&src, tx, m, i, old, &mut lits)?; size += f.sql.len() + f.picks.iter().map(|p| p.1.len()).sum::<usize>(); sqlfilter::room(size)?; Ok(f) }).collect::<Result<_>>()?;
     if groups.iter().enumerate().any(|(i, g)| g.0 == "value" || groups[..i].iter().any(|h| h.0 == g.0)) { return bad("Group by each field once"); }
     // A figure by its place, by what it is, or by its field when only one is of that field.
     let figure = |n: &str| (0..figures.len()).find(|i| key(*i) == n).or_else(|| figures.iter().position(|f| f.is(n))).or_else(|| { let mut l = figures.iter().enumerate().filter(|f| f.1.shown.field.as_deref() == Some(n)); match (l.next(), l.next()) { (Some(f), None) => Some(f.0), _ => None } });
@@ -164,7 +164,7 @@ pub async fn run(tx: &mut Tx, q: &Query) -> Result<Value> {
         // Without groups, and with a formula that needs nothing of the records, nothing is picked.
         b.push(format!("s as {only}(select {}", if picks.is_empty() { "1 as one".into() } else { picks.join(", ") })); src.push_from(&mut b, tx, &joins, q.include_subitems);
         b.push(" and "); sqlfilter::push(&mut b, &filter, &|n| src.compared(tx, n))?; push_path(&mut b, &src, tx, &q.path, week_start)?;
-        b.push(format!("), a as (select {} from s{})", keys.iter().chain(&vals).cloned().collect::<Vec<_>>().join(", "), if keys.is_empty() { String::new() } else { format!(" group by {}", keys.join(", ")) })); Ok(b)
+        b.push(format!("), a as (select {} from s{})", keys.iter().chain(&vals).cloned().collect::<Vec<_>>().join(", "), if keys.is_empty() { String::new() } else { format!(" group by {}", keys.join(", ")) })); sqlfilter::room(b.sql().len())?; Ok(b)
     };
     let cut = having != Filter::ALL;
     let kept = |b: &mut QueryBuilder<'static, sqlx::Postgres>, tx: &Tx| -> Result<()> {
@@ -217,10 +217,10 @@ pub async fn run(tx: &mut Tx, q: &Query) -> Result<Value> {
 /// Rows as they are, with the columns that were chosen: `{columns, rows, count}`, each row with the record it opens.
 async fn rows(tx: &mut Tx, q: &Query) -> Result<Value> {
     let filter = Filter::parse(&q.filter).map_err(Error::Bad)?; if Filter::parse(&q.having).map_err(Error::Bad)? != Filter::ALL { return bad("`having` filters figures. Without any, use `filter`"); }
-    let src = Source::open_with(tx, &q.source, &q.asked(&filter).0, &[], &q.formulas).await?; let filter = src.meant(filter); let week = org(tx).await?.week_start; let mut fields: Vec<(String, Field)> = vec![];
-    for m in &q.measures { let n = m.field.as_deref().ok_or_else(|| Error::Bad("Name the field to show".into()))?; if fields.iter().any(|f| f.0 == n) { return bad(format!("`{n}` is shown twice")); } let mut f = src.field(tx, n).ok_or_else(|| Error::Bad(format!("Unknown field `{n}`")))?; if let Some(l) = &m.label { f.name = l.clone(); } fields.push((n.into(), f)); }
+    let src = Source::open_with(tx, &q.source, &q.asked(&filter).0, &[], &q.formulas).await?; let filter = src.meant(filter); let week = org(tx).await?.week_start; let mut fields: Vec<(String, Field)> = vec![]; let mut size = 0;
+    for m in &q.measures { let n = m.field.as_deref().ok_or_else(|| Error::Bad("Name the field to show".into()))?; if fields.iter().any(|f| f.0 == n) { return bad(format!("`{n}` is shown twice")); } let mut f = src.field(tx, n).ok_or_else(|| Error::Bad(format!("Unknown field `{n}`")))?; if let Some(l) = &m.label { f.name = l.clone(); } size += f.target.expr.len(); sqlfilter::room(size)?; fields.push((n.into(), f)); }
     let shown: Vec<String> = fields.iter().map(|f| f.0.clone()).collect(); let sort: Vec<String> = q.sort.iter().flatten().map(Sort::short).collect();
-    for n in q.sort.iter().flatten().map(|s| s.parts().0) { if !shown.iter().any(|s| s == n) { let f = src.field(tx, n).ok_or_else(|| Error::Bad(format!("Unknown field `{n}`")))?; fields.push((n.into(), f)); } }
+    for n in q.sort.iter().flatten().map(|s| s.parts().0) { if !fields.iter().any(|f| f.0 == n) { let f = src.field(tx, n).ok_or_else(|| Error::Bad(format!("Unknown field `{n}`")))?; fields.push((n.into(), f)); } }
     fields.push(("created_at".into(), src.field(tx, "created_at").ok_or_else(|| Error::Bad("Unknown field `created_at`".into()))?));
     let t = Table { fields, preset: shown.clone(), amounts: vec![], record: (format!("'{}'", src.record()), "t.id".into()), sort: "-created_at" };
     let ask = super::drill::Ask { columns: shown, sort: Some(sort.join(",")), limit: Some(q.limit.unwrap_or(1000)), most: 5000, ..Default::default() };
@@ -242,7 +242,7 @@ pub async fn spread(tx: &mut Tx, q: &Query, histogram: bool, bins: Option<i64>) 
     let asked: Vec<String> = [Some(name.to_string()), by.as_ref().map(|b| b.0.clone())].into_iter().flatten().chain(matching::fields(&filter).into_iter().map(String::from)).chain(q.path.iter().map(|s| s.field.clone())).collect();
     let src = Source::open_with(tx, &q.source, &asked, &[name.to_string()], &q.formulas).await?; let filter = src.meant(filter); let week = org(tx).await?.week_start; let f = src.field(tx, name).ok_or_else(|| Error::Bad(format!("Unknown field `{name}`")))?; if f.target.ty != Ty::Num { return bad(format!("`{name}` isn't a number, so its values can't be spread out")); }
     let mut joins = String::new(); let g = match &by { Some((n, b)) => Some(group(&src, tx, n, b.as_deref(), 0, &mut joins, week)?), None => None };
-    let base = |tx: &Tx| -> Result<QueryBuilder<'static, sqlx::Postgres>> { let mut s = QueryBuilder::new(format!("with s as (select ({})::text as g0, ({})::float8 as m", g.as_ref().map_or("null", |g| g.2.as_str()), f.target.expr)); src.push_from(&mut s, tx, &joins, q.include_subitems); s.push(" and "); sqlfilter::push(&mut s, &filter, &|n| src.compared(tx, n))?; push_path(&mut s, &src, tx, &q.path, week)?; s.push("), v as (select * from s where m is not null)"); Ok(s) };
+    let base = |tx: &Tx| -> Result<QueryBuilder<'static, sqlx::Postgres>> { let mut s = QueryBuilder::new(format!("with s as (select ({})::text as g0, ({})::float8 as m", g.as_ref().map_or("null", |g| g.2.as_str()), f.target.expr)); src.push_from(&mut s, tx, &joins, q.include_subitems); s.push(" and "); sqlfilter::push(&mut s, &filter, &|n| src.compared(tx, n))?; push_path(&mut s, &src, tx, &q.path, week)?; s.push("), v as (select * from s where m is not null)"); sqlfilter::room(s.sql().len())?; Ok(s) };
     let mut s = base(tx)?; s.push(", q as (select g0, percentile_cont(array[0.25, 0.5, 0.75]) within group (order by m) as p, count(*) as n, avg(m) as a, min(m) as lo, max(m) as hi, bool_and(m = trunc(m)) as whole from v group by g0) ");
     let format = f.format.unwrap_or("number"); let t = super::look::tidy; let n = super::look::num;
     if !histogram {
@@ -265,7 +265,7 @@ pub async fn spread(tx: &mut Tx, q: &Query, histogram: bool, bins: Option<i64>) 
 /// Narrows to the groups that were opened, compared the same way they were formed.
 pub fn push_path(b: &mut QueryBuilder<'_, sqlx::Postgres>, src: &Source, tx: &Tx, path: &[Step], week_start: i32) -> Result<()> {
     for s in path {
-        let f = src.field(tx, &s.field).ok_or_else(|| Error::Bad(format!("Unknown field `{}`", s.field)))?.target;
+        sqlfilter::room(b.sql().len())?; let f = src.field(tx, &s.field).ok_or_else(|| Error::Bad(format!("Unknown field `{}`", s.field)))?.target;
         let v = match &s.value { Value::Null => None, Value::String(v) => Some(v.clone()), Value::Object(_) | Value::Array(_) => return bad("Open one group at a time"), v => Some(v.to_string()) };
         match (f.ty, v) {
             (Ty::List, None) => { b.push(format!(" and coalesce({}, '[]') = '[]'", f.expr)); }

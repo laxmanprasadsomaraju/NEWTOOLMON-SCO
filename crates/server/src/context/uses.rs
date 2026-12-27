@@ -39,7 +39,7 @@ impl Reader {
         for q in [&s["query"], s] {
             let Some(src) = q["source"].as_str().or_else(|| q["resource"].as_str()).or_else(|| q["board_id"].as_str()) else { continue };
             let mut f = filter_fields(&q["filter"]); f.extend(filter_fields(&q["conditions"])); f.extend(names(&q["group_by"]).into_iter().chain(names(&q["measures"])).chain(names(&q["columns"])).chain(names(&q["sort"])));
-            f.extend([&q["measure"]["field"], &q["measure"]["date_field"], &s["date_field"], &s["person_field"], &q["field"], &q["column"], &q["column_key"]].into_iter().filter_map(|x| x.as_str().map(Into::into))); f.retain(|k| k != "value" && !k.starts_with("value_") && k != "count");
+            f.extend([&q["measure"]["field"], &q["measure"]["date_field"], &s["date_field"], &s["person_field"], &q["field"], &q["column"], &q["column_key"]].into_iter().filter_map(|x| x.as_str().map(Into::into))); f.retain(|k| k != "count" && !figure(k));
             asks(src, f);
         }
         if let Some(n) = s["report"]["name"].as_str().or_else(|| s["measure"]["name"].as_str().filter(|_| s["measure"]["type"] == "report")) { for t in report_tables(n) { asks(t, vec![]); } }
@@ -145,6 +145,8 @@ pub async fn changed_by(tx: &mut Tx, t: &super::catalogue::Table) -> Result<Vec<
     }).collect())
 }
 
+/// `value`, `value_2`: a figure of the question, not a field like `value_base`.
+fn figure(k: &str) -> bool { k.strip_prefix("value").is_some_and(|r| r.is_empty() || r.strip_prefix('_').is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))) }
 /// Everything before and after one table, field or metric: where it comes from, and what relies on it.
 pub fn lineage(c: &Catalogue, at: &str, changed: &[Flow]) -> Value {
     let mut nodes: Vec<Value> = vec![]; let mut edges: Vec<Value> = vec![];
@@ -176,4 +178,9 @@ pub fn lineage(c: &Catalogue, at: &str, changed: &[Flow]) -> Value {
         users.push(u);
     }
     json!({"ref": at, "name": mine, "filled_by": fills, "used_by": users, "nodes": nodes, "edges": edges})
+}
+
+#[cfg(test)]
+mod tests {
+    #[test] fn figures_are_told_from_fields() { for (k, want) in [("value", true), ("value_2", true), ("value_12", true), ("value_base", false), ("value_", false), ("values", false), ("amount", false)] { assert_eq!(super::figure(k), want, "{k}"); } }
 }

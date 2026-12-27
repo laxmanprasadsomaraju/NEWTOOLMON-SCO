@@ -13,7 +13,9 @@ The whole picture is in [STATUS.md](STATUS.md). Here: what is being built, on wh
 | `wip/export` | Dashboards and reports as PDF, Excel, CSV and pictures, emails on a schedule, own addresses, history, log of openings (migration 0032) | Done, tested | On `main` |
 | `wip/assistant` | Assistant with your own key: answers with evidence, dashboards from a sentence (migration 0034) | Done, tested | On `main` |
 | `wip/money` | Capped contracts, milestone billing, client orders, approval rules, role grid on quotes (migration 0033) | Done, tested | On `main` |
-| `wip/report-builder` | Report builder by drag, click or keyboard: several figures, linked fields, filters on totals, saved records behind a figure, dashboard filters through links, formula fields, dashboard building (migration 0035) | Being built, merged in parts | Review each part |
+| `wip/report-builder` | Report builder (migration 0035) | Built, final tests | Review, then `main`. [Plan](PLAN-REPORTING.md) |
+| `wip/formulas` | Formula fields in reports (migration 0036) | Started | [Plan](PLAN-REPORTING.md) |
+| `wip/dashboards` | Dashboard builder (migration 0037) | Started | [Plan](PLAN-REPORTING.md) |
 | `wip/security` | Security pass: attack tests over every route, updated packages, stricter browser and container rules | Begun, not fully tested | [SECURITY-CHECKS.md](SECURITY-CHECKS.md) |
 | `wip/agents` | Agents with their own access, templates per role | Done, tested | On `main` |
 

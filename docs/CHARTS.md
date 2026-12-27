@@ -44,7 +44,7 @@ A formula is a field somebody writes: `(SUM({value}) - SUM({cost})) / SUM({value
 - **Empty.** Dividing by zero, a date that isn't there and what can't be worked out leave an empty answer in a report. A board keeps its message for such a cell, and counts from a missing date as from zero.
 - **Where it lives.** In the question itself (`formulas`), so in the report or widget; or kept for a table for every report on it, also through links as `project_id.formula.days_late`. A report's own formula wins over a kept one with the same key.
 - **Who sees it.** Someone without the right to one of its fields is told what they would be told about a formula that doesn't exist: in values, totals, filters, order, lists and mistakes. A kept formula in use is changed or deleted only after its uses were shown; uses out of sight are counted, not named.
-- **Limits.** 4,000 characters, 40 fields, 20 formulas in a report, 200 for a table, twelve formulas deep, 200,000 characters of SQL, 30 seconds (8 while it is written).
+- **Limits.** 4,000 characters, 40 fields, 20 formulas in a report, 200 for a table, twelve formulas deep, 60,000 characters of SQL, 30 seconds (8 while it is written).
 
 | Option | Screen | API | MCP | CLI |
 |---|---|---|---|---|

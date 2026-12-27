@@ -64,3 +64,16 @@ Being built, in this order:
 ## Fewer clicks for everybody
 
 After reporting and time logging are on `main`: go through the ten most frequent jobs of each role in the running app (consultant, project manager, owner, finance, sales, client, contractor), count clicks and page changes, and shorten every job that takes more than it needs. Changing values in place, good defaults, changing many at once, keyboard use, and undo in place of questions.
+
+## The company's context
+
+Already there: a catalogue that builds itself from the data, boards and what people write; words, rules, cautions and examples; where data comes from and what uses it; a graph of records; evidence behind figures; history and certification; export and import as Markdown, JSON, CSV and in the formats of open catalogues.
+
+Next, right after the first part of formula fields:
+
+1. Formulas kept for a table are part of the context, from the field to the report that uses them.
+2. Systems outside Keystead can be described too: their tables, fields, links to ours, rules and figures. So the context of a company stays the same whichever products it uses. They are described only; there is no live data behind them, and the assistant says so.
+3. Everything can be changed where it is read, one entry or many, and links can be drawn in the graph.
+4. A company that starts with nothing answers a few questions and gets a first draft. Nothing counts as confirmed until a person agrees.
+
+Every new feature has to bring its meaning, links and figures into the context, with a test.

@@ -31,6 +31,7 @@ const H: &str = " / 60.0";
 fn made(report: &str, group: &str, col: &str) -> Option<Sum> {
     let time = match col {
         "hours" | "actual_hours" => Some(Add("fact.minutes", H)), "billable_hours" => Some(Add("fact.billable", H)), "non_billable_hours" => Some(Add("(fact.minutes - fact.billable)", H)), "capacity_hours" => Some(Add("fact.capacity", "")), "entries" => Some(Add("fact.n", "")),
+        "target_hours" => Some(Add("fact.goal", "")), "target_diff" => Some(Add("(fact.met / 60.0 - fact.goal)", "")), "target_pct" => Some(Ratio("fact.goal", "fact.aimed", " * 100.0", 2, ["Target hours", "Available hours with a target"], "")),
         "utilization_pct" => Some(Ratio("fact.minutes", "fact.capacity", " / 0.6", 2, ["Hours", "Capacity"], H)), "people" => Some(Distinct("fact.user_id")),
         _ => None,
     };
@@ -73,7 +74,7 @@ pub fn opens(report: &str, group: &str, col: &str) -> bool { made(report, group,
 const TEXTS: &[&str] = &["name", "number", "status", "account", "type", "source", "part"];
 const IDS: &[&str] = &["user_id", "project_id", "company_id", "phase_id", "work_type_id", "item_id", "supplier_id", "owner_id", "stage_id", "target_id", "document_id", "ref"];
 const DATES: &[&str] = &["date", "due"];
-const FIGURES: &[&str] = &["n", "minutes", "billable", "capacity", "value", "labor", "revenue", "invoiced", "expenses", "bills", "quoted", "quoted_hours", "days", "hours_ahead", "value_ahead", "cost_ahead"];
+const FIGURES: &[&str] = &["n", "minutes", "billable", "capacity", "value", "labor", "revenue", "invoiced", "expenses", "bills", "quoted", "quoted_hours", "days", "goal", "aimed", "met", "hours_ahead", "value_ahead", "cost_ahead"];
 /// One SELECT of facts: the kind of record, its id, what is known about it, and where it comes from.
 fn sel(kind: &str, id: &str, set: &[(&str, &str)], from: &str) -> String {
     debug_assert!(set.iter().all(|s| s.0 == "progress" || s.0 == "early" || TEXTS.contains(&s.0) || IDS.contains(&s.0) || DATES.contains(&s.0) || FIGURES.contains(&s.0)), "{set:?}");
@@ -99,11 +100,11 @@ const DOC: &str = "coalesce(nullif(d.title, ''), d.number, 'Draft')";
 
 /// Time worked, one row per entry, and hours available, one row per person and day.
 fn worked(p: &Params, capacity: bool) -> Vec<String> {
-    let mut out = vec![sel("time_entries", "w.id", &[("name", ENTRY), ("date", "w.date"), ("user_id", "w.user_id"), ("project_id", "w.project_id"), ("company_id", "w.company_id"), ("phase_id", "w.phase_id"), ("work_type_id", "w.work_type_id"), ("item_id", "w.item_id"), ("n", "1"), ("minutes", "w.minutes"), ("billable", "w.billable_minutes"), ("value", "w.value"), ("labor", "w.cost"), ("invoiced", "case when exists (select 1 from ledger_lines l where l.id = w.document_line_id) then w.value else 0 end")],
+    let mut out = vec![sel("time_entries", "w.id", &[("name", ENTRY), ("date", "w.date"), ("user_id", "w.user_id"), ("project_id", "w.project_id"), ("company_id", "w.company_id"), ("phase_id", "w.phase_id"), ("work_type_id", "w.work_type_id"), ("item_id", "w.item_id"), ("n", "1"), ("minutes", "w.minutes"), ("billable", "w.billable_minutes"), ("met", if capacity { "case when (select t.pct from target_on(w.user_id, w.date) t) is not null then w.billable_minutes else 0 end" } else { "0" }), ("value", "w.value"), ("labor", "w.cost"), ("invoiced", "case when exists (select 1 from ledger_lines l where l.id = w.document_line_id) then w.value else 0 end")],
         &format!("work_ledger w where w.source = 'time'{}{}{}{}", between("w.date", p.from, p.to), only("w.project_id", p.project), only("w.company_id", p.company), only("w.user_id", p.user)))];
     if capacity && matches!(p.group, "user" | "team" | "role" | "week" | "month") && p.project.is_none() && p.company.is_none() {
         let h = if p.contracted { "c.contract" } else { "c.capacity" };
-        out.push(sel("capacity", "null", &[("name", if p.contracted { "'Agreed for that day'" } else { "'Available that day'" }), ("date", "c.day"), ("user_id", "c.user_id"), ("capacity", h)], &format!("people_days(coalesce({}, org_today()), coalesce({}, org_today())) c where {h} > 0{}", date_lit(p.from), date_lit(p.to), only("c.user_id", p.user))));
+        out.push(sel("capacity", "null", &[("name", if p.contracted { "'Agreed for that day'" } else { "'Available that day'" }), ("date", "c.day"), ("user_id", "c.user_id"), ("capacity", h), ("aimed", "case when a.pct is not null then c.capacity else 0 end"), ("goal", "coalesce(c.capacity * a.pct / 100, 0)")], &format!("people_days(coalesce({}, org_today()), coalesce({}, org_today())) c left join target_spans(coalesce({}, org_today()), coalesce({}, org_today())) a on a.user_id = c.user_id and c.day between a.first_day and a.last_day where {h} > 0{}", date_lit(p.from), date_lit(p.to), date_lit(p.from), date_lit(p.to), only("c.user_id", p.user))));
     }
     out
 }

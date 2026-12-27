@@ -122,9 +122,9 @@ pub(crate) fn push_visible(q: &mut QueryBuilder<'_, Postgres>, tx: &Tx, r: &Reso
 fn push_allowed(q: &mut QueryBuilder<'_, Postgres>, tx: &Tx, r: &Resource) {
     if tx.who.system { return; }
     let finance = tx.who.can(Module::Finance, Access::Read);
-    if let (Some(o), true) = (r.owner, r.private_rows) && (r.key == "favorites" || !(tx.who.manages() || matches!(r.key, "time_entries" | "expenses") && finance)) {
+    if let (Some(o), true) = (r.owner, r.private_rows) && (r.key == "favorites" || !(tx.who.manages() || matches!(r.key, "time_entries" | "expenses" | "utilisation_targets") && finance)) {
         // Whoever is asked to approve a sheet can read it.
-        q.push(if r.key == "timesheets" { " and (t.user_id = cur_user() or exists (select 1 from timesheet_steps s where s.timesheet_id = t.id and s.reviewer_id = cur_user()))".to_string() } else { format!(" and t.{o} = cur_user()") });
+        q.push(if r.key == "utilisation_targets" { " and (t.user_id = cur_user() or t.user_id is null and (t.job_role_id is null or t.job_role_id = (select p.job_role_id from people_profiles p where p.user_id = cur_user() and p.deleted_at is null)))".to_string() } else if r.key == "timesheets" { " and (t.user_id = cur_user() or exists (select 1 from timesheet_steps s where s.timesheet_id = t.id and s.reviewer_id = cur_user()))".to_string() } else { format!(" and t.{o} = cur_user()") });
     }
     // Who sees a private agreement is wider (managers, collaborators, people asked to sign): its `readers` policy decides.
     if r.key == "dashboards" { q.push(" and dashboard_access(t.id) <> 'none'"); }

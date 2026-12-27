@@ -145,6 +145,8 @@ pub static MAP: LazyLock<Vec<Table>> = LazyLock::new(|| { use Rows::*; vec![
     t("timesheet_steps", "Who approves a timesheet", Scrub, "reviewer_id:user status decided_by:user"),
     t("timesheet_reminders", "Reminders for time", Scrub, "name:text about recipients:json settings:json ran"),
     t("leave_allowances", "Leave somebody has", Delete, "user_id:who kind year days carried note:own"),
+    t("utilisation_targets", "Utilisation targets", Delete, "user_id:who kind pct starts_on note:own"),
+    t("job_role_history", "Job roles over time", Delete, "user_id:who since"),
     t("timesheet_nudges", "Reminders sent", Delete, "user_id:who"),
     t("work_schedules", "Working hours", Delete, "user_id:who hours:own day_start:own note:own"),
     t("holiday_calendar_people", "Who has which holidays", Delete, "user_id:who"),

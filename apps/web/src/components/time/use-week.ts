@@ -1,9 +1,10 @@
 'use client'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, qs, type Row } from '@/lib/api'
+import type { Target } from './target-line'
 import { planEdit, rowKey, type GridRow, type Named, type Policy } from '@/lib/timesheet'
 
-export type Week = { user_id: string; start: string; end: string; rows: GridRow[]; totals: Record<string, number>; timesheet: Row | null; locked_until: string | null; days: { date: string; contract: number; expected: number; holiday: string | null; off: boolean; blocked: string | null }[]; minutes: number; expected_minutes: number; issues: Row[]; suggestions: { minutes: number }[]; policy: Policy & { period: 'week' | 'month' }; open: { total: number; more: number; hidden: number; projects: NonNullable<Named>[]; clients: NonNullable<Named>[] } | null }
+export type Week = { target?: Target; user_id: string; start: string; end: string; rows: GridRow[]; totals: Record<string, number>; timesheet: Row | null; locked_until: string | null; days: { date: string; contract: number; expected: number; holiday: string | null; off: boolean; blocked: string | null }[]; minutes: number; expected_minutes: number; issues: Row[]; suggestions: { minutes: number }[]; policy: Policy & { period: 'week' | 'month' }; open: { total: number; more: number; hidden: number; projects: NonNullable<Named>[]; clients: NonNullable<Named>[] } | null }
 const key = (user: string, start: string, all: boolean) => ['time_entries', 'week', user, start, all]
 /** `all`: every row there is work on, not only the first ones and those that aren't hidden. */
 export const useWeek = (user: string, start: string, all = false) => useQuery({ queryKey: key(user, start, all), enabled: !!user, placeholderData: (old, q) => (q?.queryKey[2] === user && q.queryKey[3] === start ? old : undefined), queryFn: () => api.get<Week>(`/time/week${qs({ user_id: user, start, ...(all && { all }) })}`) })

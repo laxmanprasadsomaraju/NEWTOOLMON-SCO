@@ -77,7 +77,7 @@ locked = Whether it is protected from changes
 [people_profiles] What is planned for one member: role, hours, rates and skills | Feeds capacity planning and the cost of tracked time | employees, staff, team members
 end_date = Last day here; empty while they work here
 weekly_hours = Hours a week the person normally works
-billable_target = Share of their time that should be billable, in percent
+billable_target < utilisation_targets.pct = The person's own utilisation target today, in percent; empty when their role's or everybody's counts
 skills = What the person is good at
 department = Department the person works in
 location = Where the person works
@@ -206,6 +206,12 @@ tentative = Whether it is not certain yet
 [time_off] A request to be away | Holidays and sick days; planning counts the person as away once approved | leave, absence, vacation
 half_day = Whether it is only half a day
 status = Requested, approved or rejected
+[utilisation_targets] The share of available time to spend on billable work, from a day on | Utilisation is measured against it; a person's own counts before their role's, that before everybody's | utilisation goal, billable target, chargeability target
+user_id = The one person it is for
+job_role_id = The job role it is for; without a person or a role it is for everybody
+kind = A share, no target at all, or back to the wider one
+pct = Billable hours as a share of available hours, in percent
+starts_on = The first day it counts; always if empty
 [work_types] A kind of work, such as design or meetings | Splits tracked time and says whether it is normally billable | activity types
 billable = Whether clients normally pay for it
 [time_entries] Time one person spent on one thing on one day | The record behind timesheets, invoices for hours, cost and utilisation | hours, timesheets, tracked time, logged time, worklogs

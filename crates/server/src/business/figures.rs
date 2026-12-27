@@ -25,6 +25,9 @@ pub const MEANING: &[(&str, &str, &str, &str, &str)] = &[
     ("plan_done", "Logged against booked", "percent", "Logged hours as a share of booked hours.", ""),
     ("utilization", "Utilisation", "percent", "Logged hours as a share of available hours, for all work.", "The usual definition counts only billable hours: that is billable utilisation here. Some divide by agreed hours: choose that as the basis."),
     ("billable_utilization", "Billable utilisation", "percent", "Billable hours as a share of available hours. This is what most people call the utilisation rate.", "Some divide by agreed hours, holidays and time off included: choose that as the basis."),
+    ("target_pct", "Utilisation target", "percent", "Target hours as a share of available hours, so a target that changes in between counts for the days it was in force. The person's own target comes before their role's, that before everybody's.", ""),
+    ("target_hours", "Target hours", "hours", "Available hours times the target of each day. Days without a target are left out.", ""),
+    ("target_diff", "Above or below target", "hours", "Billable hours on days with a target, less the target hours.", ""),
     ("billable_share", "Billable share", "percent", "Billable hours as a share of logged hours.", ""),
     ("overtime", "Overtime", "hours", "Hours logged above the available hours of the same week, or of the same day, as your rules say. Hours missing in one week don't cancel overtime in another.", ""),
     ("work_value", "Value of the work", "money", "Billable hours times the rate that was agreed when they were logged.", ""),
@@ -37,8 +40,8 @@ pub const MEANING: &[(&str, &str, &str, &str, &str)] = &[
 ];
 
 #[derive(Deserialize)] struct Q { from: Option<NaiveDate>, to: Option<NaiveDate>, user_id: Option<Uuid>, team_id: Option<Uuid>, project_id: Option<Uuid>, basis: Option<Basis>, #[serde(default)] everyone: bool }
-#[derive(sqlx::FromRow)] struct Row { user_id: Uuid, day: NaiveDate, contract: Decimal, closed: Decimal, off: Decimal, capacity: Decimal, planned: Decimal, tentative: Decimal, minutes: i64, billable: i64, value: Decimal, cost: Decimal, linked: Decimal, invoiced: Decimal }
-#[derive(Default, Clone)] struct Sum { contract: Decimal, closed: Decimal, off: Decimal, capacity: Decimal, planned: Decimal, tentative: Decimal, minutes: i64, billable: i64, value: Decimal, cost: Decimal, linked: Decimal, invoiced: Decimal, over: Decimal }
+#[derive(sqlx::FromRow)] struct Row { user_id: Uuid, day: NaiveDate, contract: Decimal, closed: Decimal, off: Decimal, capacity: Decimal, planned: Decimal, tentative: Decimal, minutes: i64, billable: i64, value: Decimal, cost: Decimal, linked: Decimal, invoiced: Decimal, aimed: Decimal, goal: Decimal, met: i64, sure: bool }
+#[derive(Default, Clone)] struct Sum { contract: Decimal, closed: Decimal, off: Decimal, capacity: Decimal, planned: Decimal, tentative: Decimal, minutes: i64, billable: i64, value: Decimal, cost: Decimal, linked: Decimal, invoiced: Decimal, over: Decimal, aimed: Decimal, goal: Decimal, met: i64 }
 
 const DAYS: &str = "with u as (select distinct user_id from people_days($1, $2) where $5 or user_id = any($3) union select unnest($3::uuid[])),
     d as (select * from people_days($1, $2) where $4::uuid is null and user_id in (select user_id from u)),
@@ -47,8 +50,8 @@ const DAYS: &str = "with u as (select distinct user_id from people_days($1, $2) 
     w as (select w.user_id, w.date as day, sum(w.minutes)::bigint minutes, sum(w.billable_minutes)::bigint billable, sum(w.value) value, sum(w.cost) cost, coalesce(sum(w.value) filter (where l.id is not null), 0) linked, coalesce(sum(l.net * w.value / nullif(s.value, 0)), 0) invoiced
         from work_ledger w left join ledger_lines l on l.id = w.document_line_id and l.kind = 'invoice' left join lateral (select sum(x.value) value from work_ledger x where x.document_line_id = l.id) s on l.id is not null
         where w.source = 'time' and w.date between $1 and $2 and (w.user_id in (select user_id from u) or $4 is not null) and ($4::uuid is null or w.project_id = $4) group by 1, 2)
-    select user_id, day, coalesce(d.contract, 0) contract, coalesce(d.holiday + d.blocked, 0) closed, coalesce(d.off, 0) off, coalesce(d.capacity, 0) capacity, coalesce(b.planned, 0) planned, coalesce(b.tentative, 0) tentative, coalesce(w.minutes, 0) minutes, coalesce(w.billable, 0) billable, coalesce(w.value, 0) value, coalesce(w.cost, 0) cost, coalesce(w.linked, 0) linked, coalesce(w.invoiced, 0) invoiced
-    from d full join b using (user_id, day) full join w using (user_id, day)";
+    select user_id, day, coalesce(case when a.pct is not null then d.capacity end, 0) aimed, coalesce(d.capacity * a.pct / 100, 0) goal, coalesce(case when a.pct is not null then w.billable end, 0) met, coalesce(a.sure or a.via <> 'role', true) sure, coalesce(d.contract, 0) contract, coalesce(d.holiday + d.blocked, 0) closed, coalesce(d.off, 0) off, coalesce(d.capacity, 0) capacity, coalesce(b.planned, 0) planned, coalesce(b.tentative, 0) tentative, coalesce(w.minutes, 0) minutes, coalesce(w.billable, 0) billable, coalesce(w.value, 0) value, coalesce(w.cost, 0) cost, coalesce(w.linked, 0) linked, coalesce(w.invoiced, 0) invoiced
+    from d full join b using (user_id, day) full join w using (user_id, day) left join target_spans($1, $2) a on $4::uuid is null and a.user_id = coalesce(d.user_id, b.user_id, w.user_id) and coalesce(d.day, b.day, w.day) between a.first_day and a.last_day";
 
 async fn figures_h(ctx: Ctx, Query(q): Query<Q>) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?; tx.who.need(Module::Time, Access::Read)?; let o = org(&mut tx).await?; let p = rules::org_policy(&mut tx).await?;
@@ -62,7 +65,7 @@ async fn figures_h(ctx: Ctx, Query(q): Query<Q>) -> Result<Json<Value>> {
     let basis = q.basis.unwrap_or(p.basis);
     let (mut all, mut each): (Sum, BTreeMap<Uuid, Sum>) = Default::default(); let mut spans: BTreeMap<(Uuid, NaiveDate), (Decimal, i64)> = BTreeMap::new();
     for r in &rows {
-        for s in [&mut all, each.entry(r.user_id).or_default()] { s.contract += r.contract; s.closed += r.closed; s.off += r.off; s.capacity += r.capacity; s.planned += r.planned; s.tentative += r.tentative; s.minutes += r.minutes; s.billable += r.billable; s.value += r.value; s.cost += r.cost; s.linked += r.linked; s.invoiced += r.invoiced; }
+        for s in [&mut all, each.entry(r.user_id).or_default()] { s.contract += r.contract; s.closed += r.closed; s.off += r.off; s.capacity += r.capacity; s.planned += r.planned; s.tentative += r.tentative; s.minutes += r.minutes; s.billable += r.billable; s.value += r.value; s.cost += r.cost; s.linked += r.linked; s.invoiced += r.invoiced; s.aimed += r.aimed; s.goal += r.goal; s.met += r.met; }
         let k = if p.overtime == Overtime::Day { r.day } else { period_of(r.day, Period::Week, o.week_start).0 }; let e = spans.entry((r.user_id, k)).or_default(); e.0 += r.capacity; e.1 += r.minutes;
     }
     for ((u, _), (cap, m)) in spans { let over = (hours(m) - cap).max(Decimal::ZERO); all.over += over; if let Some(s) = each.get_mut(&u) { s.over += over; } }
@@ -71,7 +74,7 @@ async fn figures_h(ctx: Ctx, Query(q): Query<Q>) -> Result<Json<Value>> {
     let figures = list(&all, basis, p.realization, money, project, &o.base);
     let names: Vec<(Uuid, String)> = sqlx::query_as("select id, name from users where id = any($1) order by name, id").bind(each.keys().copied().collect::<Vec<_>>()).fetch_all(&mut *tx.c).await?;
     let people: Vec<Value> = if wide { names.into_iter().map(|(u, n)| { let f = list(&each[&u], basis, p.realization, money, None, &o.base); let mut v = json!({"user_id": u, "name": n}); for x in f { v[x["key"].as_str().unwrap_or_default()] = x["value"].clone(); } v }).collect() } else { vec![] };
-    Ok(Json(json!({"from": from, "to": to, "basis": basis, "overtime": p.overtime, "realization": p.realization, "currency": o.base, "figures": figures, "people": people})))
+    Ok(Json(json!({"from": from, "to": to, "basis": basis, "overtime": p.overtime, "realization": p.realization, "currency": o.base, "figures": figures, "people": people, "roles_known": rows.iter().all(|r| r.sure)})))
 }
 fn hours(m: i64) -> Decimal { Decimal::from(m) / Decimal::from(60) }
 fn two(d: Decimal) -> Decimal { d.round_dp_with_strategy(2, MidpointAwayFromZero) }
@@ -83,7 +86,7 @@ fn list(s: &Sum, basis: Basis, real: Realization, money: bool, project: Option<(
     let mut out: Vec<(&str, Option<Decimal>, String)> = vec![];
     if project.is_none() { out.extend([
         ("contracted", Some(s.contract), h(s.contract)), ("holidays", Some(s.closed), h(s.closed)), ("time_off", Some(s.off), h(s.off)), ("capacity", Some(s.capacity), format!("{} agreed − {} holidays and blocked − {} time off", h(s.contract), h(s.closed), h(s.off))),
-        ("utilization", share(logged, base), format!("{} logged ÷ {} {name}", h(logged), h(base))), ("billable_utilization", share(billable, base), format!("{} billable ÷ {} {name}", h(billable), h(base))), ("overtime", Some(s.over), format!("{} above what was available", h(s.over)))]); }
+        ("utilization", share(logged, base), format!("{} logged ÷ {} {name}", h(logged), h(base))), ("billable_utilization", share(billable, base), format!("{} billable ÷ {} {name}", h(billable), h(base))), ("target_pct", share(s.goal, s.aimed), format!("{} target ÷ {} available on days with a target", h(s.goal), h(s.aimed))), ("target_hours", (s.aimed > Decimal::ZERO).then_some(s.goal), h(s.goal)), ("target_diff", (s.aimed > Decimal::ZERO).then(|| hours(s.met) - s.goal), format!("{} billable − {} target", h(hours(s.met)), h(s.goal))), ("overtime", Some(s.over), format!("{} above what was available", h(s.over)))]); }
     out.extend([("logged", Some(logged), format!("{} min ÷ 60", s.minutes)), ("billable", Some(billable), format!("{} min ÷ 60", s.billable)), ("billable_share", share(billable, logged), format!("{} billable ÷ {} logged", h(billable), h(logged))),
         ("planned", Some(s.planned), h(s.planned)), ("tentative", Some(s.tentative), h(s.tentative)), ("plan_done", share(logged, s.planned), format!("{} logged ÷ {} booked", h(logged), h(s.planned)))]);
     if money { out.extend([("work_value", Some(s.value), format!("{} at the rates agreed for them", h(billable))), ("cost", Some(cost), if let Some(p) = project { format!("{} work + {} expenses and bills", m(p.1 - p.2), m(p.2)) } else { format!("{} at what they cost", h(logged)) }), ("invoiced", Some(s.invoiced), m(s.invoiced)),

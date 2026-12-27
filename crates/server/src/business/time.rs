@@ -181,5 +181,6 @@ async fn week_h(ctx: Ctx, Query(q): Query<WeekQ>) -> Result<Json<Value>> {
     let c = checks::check(&mut tx, user, start, end).await?;
     let days: Vec<Value> = checks::days(&mut tx, user, start, end).await?.into_iter().map(|d| json!({"date": d.date, "contract": d.contract, "expected": d.expected, "holiday": d.holiday, "off": d.off, "blocked": d.blocked})).collect();
     let waiting = if user == ctx.user { let f = suggest::suggestions(&mut tx, user, start, end).await?; suggest::named(&mut tx, &f).await? } else { vec![] };
-    Ok(Json(json!({"user_id": user, "start": start, "end": end, "rows": rows, "open": open, "totals": totals, "timesheet": sheet, "locked_until": o.locked_until, "days": days, "minutes": c.minutes, "expected_minutes": c.expected, "issues": c.open, "suggestions": waiting, "policy": set.own})))
+    let target = super::utilisation::of(&mut tx, user, start, end).await?;
+    Ok(Json(json!({"target": target, "user_id": user, "start": start, "end": end, "rows": rows, "open": open, "totals": totals, "timesheet": sheet, "locked_until": o.locked_until, "days": days, "minutes": c.minutes, "expected_minutes": c.expected, "issues": c.open, "suggestions": waiting, "policy": set.own})))
 }

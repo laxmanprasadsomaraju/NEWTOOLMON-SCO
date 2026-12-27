@@ -30,7 +30,7 @@ export const spanOf = (a: string, b: string): Span => (a <= b ? { start_date: a,
 export const isWorkday = (d: string, workdays: number[]) => workdays.includes(parseISO(d).getDay() || 7)
 export const workdaysIn = (s: Span, workdays: number[]) => dayList(s.start_date, dayIndex(s.start_date, s.end_date) + 1).filter((d) => isWorkday(d, workdays)).length
 
-export type DayLoad = { capacity: number; booked: number; tentative: number; tasks: number; time_off?: number | boolean | string | null }
+export type DayLoad = { capacity: number; booked: number; tentative: number; tasks: number; /** Firm bookings on work clients pay for, and how much of that is meant to be there. */ billable?: number; target?: number | null; time_off?: number | boolean | string | null }
 export type Load = 'off' | 'free' | 'some' | 'full' | 'over'
 /** Tasks and bookings describe the same hours from two sides, so the larger one counts, not their sum. */
 export const loadOf = (d?: DayLoad): number => (d ? Math.max(d.booked, d.tasks ?? 0) : 0)
@@ -41,7 +41,7 @@ export function buckets(from: string, days: number, by: 'day' | 'week'): Bucket[
   const all = dayList(from, days); if (by === 'day') return all.map((d) => ({ from: d, to: d, label: format(parseISO(d), 'EEEEE'), sub: format(parseISO(d), 'd'), days: [d] }))
   const out: Bucket[] = []; for (let i = 0; i < all.length; i += 7) { const w = all.slice(i, i + 7); out.push({ from: w[0]!, to: w.at(-1)!, label: format(parseISO(w[0]!), 'd MMM'), sub: `W${format(parseISO(w[0]!), 'I')}`, days: w }) } return out
 }
-export function sumLoad(days: Record<string, DayLoad>, list: string[]): DayLoad { return list.reduce<DayLoad>((a, d) => { const x = days[d]; return x ? { capacity: a.capacity + x.capacity, booked: a.booked + x.booked, tentative: a.tentative + x.tentative, tasks: a.tasks + (x.tasks ?? 0) } : a }, { capacity: 0, booked: 0, tentative: 0, tasks: 0 }) }
+export function sumLoad(days: Record<string, DayLoad>, list: string[]): DayLoad { return list.reduce<DayLoad>((a, d) => { const x = days[d]; return x ? { capacity: a.capacity + x.capacity, booked: a.booked + x.booked, tentative: a.tentative + x.tentative, tasks: a.tasks + (x.tasks ?? 0), billable: (a.billable ?? 0) + (x.billable ?? 0), target: x.target == null ? a.target : (a.target ?? 0) + x.target } : a }, { capacity: 0, booked: 0, tentative: 0, tasks: 0 }) }
 /** People with at least `hours` a day free (tentative work counts as taken) on enough days between two dates, best match first. */
 export function availability<P extends { days: Record<string, DayLoad> }>(people: P[], span: Span, perDay: number): { person: P; free: number; daysFree: number; workdays: number }[] {
   const list = dayList(span.start_date, dayIndex(span.start_date, span.end_date) + 1)

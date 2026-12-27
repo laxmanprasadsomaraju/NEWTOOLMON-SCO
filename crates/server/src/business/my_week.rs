@@ -48,7 +48,8 @@ async fn week_h(ctx: Ctx, Query(q): Query<Q>) -> Result<Json<Value>> {
     let sheet = match sheet { Some(s) => super::timesheets::sheet(tx, s).await?, None => Value::Null };
     let done = matches!(sheet["status"].as_str(), Some("submitted" | "approved")); let blocking = checked.blocking();
     let why = if done { None } else if blocking > 0 { Some(if blocking == 1 { "One thing has to be settled first".to_string() } else { format!("{blocking} things have to be settled first") }) } else if checked.minutes == 0 { Some("Nothing is logged yet".into()) } else { None };
-    Ok(Json(json!({"start": start, "end": end, "today": today, "timezone": tz.name(), "period": {"start": from, "end": to, "minutes": checked.minutes, "expected_minutes": checked.expected}, "days": days, "minutes": minutes, "expected_minutes": expected, "missing_days": missing,
+    let target = super::utilisation::of(tx, me, start, end).await?;
+    Ok(Json(json!({"target": target, "start": start, "end": end, "today": today, "timezone": tz.name(), "period": {"start": from, "end": to, "minutes": checked.minutes, "expected_minutes": checked.expected}, "days": days, "minutes": minutes, "expected_minutes": expected, "missing_days": missing,
         "suggested": {"count": found.len(), "minutes": found.iter().filter_map(|f| f["minutes"].as_i64()).sum::<i64>(), "ready": found.iter().filter(|f| !f["project_id"].is_null()).count()},
         "timesheet": sheet, "issues": checked.open, "blocking": blocking, "can_submit": !done && why.is_none() && tx.who.can(Module::Time, Access::Write), "why_not": why, "timer_running": running})))
 }

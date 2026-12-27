@@ -49,7 +49,7 @@ async fn planner_h(ctx: Ctx, Query(q): Query<Q>) -> Result<Json<Value>> {
     let from = q.from.unwrap_or_else(|| week_of(o.today, o.week_start));
     let to = q.to.or_else(|| from.checked_add_days(Days::new(27))).unwrap_or(from);
     if to < from || (to - from).num_days() > 366 { return field("to", "Choose a period of up to a year"); }
-    let mut people: Vec<Value> = sqlx::query_scalar(PEOPLE).bind(from).bind(to).fetch_all(&mut *tx.c).await?;
+    let mut people: Vec<Value> = sqlx::query_scalar(PEOPLE).bind(from).bind(to).bind(super::utilisation::sees_all(&tx)).fetch_all(&mut *tx.c).await?;
     let rows = |filter: Value| crud::ListQ { filter: Some(filter.to_string()), sort: Some("start_date".into()), limit: Some(1000), ..Default::default() };
     let overlap = json!([{"field": "start_date", "op": "lte", "value": to}, {"field": "end_date", "op": "gte", "value": from}]);
     let bookings = crud::list(&mut tx, crud::resource("bookings")?, &rows(json!({"and": overlap}))).await?["data"].take();
@@ -66,8 +66,9 @@ async fn planner_h(ctx: Ctx, Query(q): Query<Q>) -> Result<Json<Value>> {
 /// dates and split between its people. Finished items and boards the caller can't open are left out.
 const PEOPLE: &str = "
 with cap as (select * from people_capacity($1, $2)),
-book as (select c.user_id, c.day, sum(b.hours_per_day) filter (where not b.tentative) booked, sum(b.hours_per_day) filter (where b.tentative) tentative
-    from cap c join bookings b on b.user_id = c.user_id and c.day between b.start_date and b.end_date and b.deleted_at is null where c.base > 0 group by 1, 2),
+aim as materialized (select * from target_spans($1, $2) where pct is not null and ($3 or user_id = cur_user())),
+book as (select c.user_id, c.day, sum(b.hours_per_day) filter (where not b.tentative) booked, sum(b.hours_per_day) filter (where b.tentative) tentative, sum(b.hours_per_day) filter (where not b.tentative and b.project_id is not null and coalesce(pr.billing, '') <> 'non_billable') billable
+    from cap c join bookings b on b.user_id = c.user_id and c.day between b.start_date and b.end_date and b.deleted_at is null left join projects pr on pr.id = b.project_id where c.base > 0 group by 1, 2),
 cols as (select b.id board_id,
       (select key from columns where board_id = b.id and type = 'people' and scope = 'item' and deleted_at is null order by position limit 1) people,
       (select key from columns where board_id = b.id and type in ('timeline','date') and scope = 'item' and deleted_at is null order by type desc, position limit 1) dates,
@@ -86,7 +87,7 @@ load as (select s.user_id, c.day, sum(s.hours / n.days) hours from share s join 
     cross join lateral (select count(*) days from full_cap f where f.user_id = c.user_id and f.day between s.s and s.e and f.base > 0) n where c.day between $1 and $2 group by 1, 2)
 select jsonb_build_object('user', jsonb_build_object('id', u.id, 'name', u.name, 'color', u.color, 'avatar_url', u.avatar_url, 'title', u.title), 'role', case when r.id is not null then jsonb_build_object('id', r.id, 'name', r.name) end,
     'skills', coalesce(p.skills, '{}'), 'department', p.department, 'location', p.location, 'weekly_hours', coalesce(p.weekly_hours, 40),
-    'days', (select jsonb_object_agg(c.day, jsonb_build_object('capacity', round(c.capacity, 2), 'booked', round(coalesce(b.booked, 0), 2), 'tentative', round(coalesce(b.tentative, 0), 2), 'tasks', round(coalesce(l.hours, 0), 2), 'time_off', round(c.off, 2)) order by c.day)
-        from cap c left join book b using (user_id, day) left join load l on l.user_id = c.user_id::text and l.day = c.day where c.user_id = u.id))
+    'days', (select jsonb_object_agg(c.day, jsonb_build_object('capacity', round(c.capacity, 2), 'booked', round(coalesce(b.booked, 0), 2), 'tentative', round(coalesce(b.tentative, 0), 2), 'tasks', round(coalesce(l.hours, 0), 2), 'time_off', round(c.off, 2), 'billable', round(coalesce(b.billable, 0), 2), 'target', round(c.capacity * a.pct / 100, 2)) order by c.day)
+        from cap c left join book b using (user_id, day) left join load l on l.user_id = c.user_id::text and l.day = c.day left join aim a on a.user_id = c.user_id and c.day between a.first_day and a.last_day where c.user_id = u.id))
 from memberships m join users u on u.id = m.user_id left join people_profiles p on p.user_id = u.id and p.deleted_at is null left join job_roles r on r.id = p.job_role_id and r.deleted_at is null
 where m.org_id = cur_org() and m.active and m.role <> 'guest' order by u.name, u.id";

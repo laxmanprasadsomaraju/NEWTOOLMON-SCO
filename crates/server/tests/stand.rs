@@ -11,6 +11,7 @@ use tower::ServiceExt;
 const NOTE: &str = "This part isn’t available here";
 struct Desk { t: T, bob: T, a: Value, b: Value, d: String, r: String, own: String, linked: String }
 fn sum(client: Option<&Value>) -> Value { let mut q = json!({"source": "deals", "measure": "sum:value"}); if let Some(c) = client { q["filter"] = json!({"field": "company_id", "op": "eq", "value": c["id"]}); } json!({"query": q}) }
+fn narrowed(f: Value) -> Value { json!({"controls": [{"key": "client", "kind": "record", "of": "companies", "label": "Client"}], "filters": f}) }
 /// 1200 with one client, 300 with the other. Bob works with the first one only, and may change the dashboard and the report on it.
 async fn desk() -> Desk {
     let t = boot().await; let (a, b) = (t.company("Harbour").await, t.company("Quiet client").await); for (n, c, v) in [("One", &a, 1200), ("Two", &b, 300)] { t.post("/r/deals", json!({"name": n, "value": v, "company_id": c["id"]})).await; }
@@ -61,8 +62,8 @@ async fn filters_reports_and_old_versions_count_as_changes() {
     let other = id(&t.post("/saved_reports", json!({"name": "Quiet total", "type": "number", "visibility": "main", "settings": sum(Some(&k.b))})).await).to_string();
     bob.patch(&format!("/r/widgets/{}", k.linked), json!({"settings": {"report_id": other}})).await; let s = k.seen(&l).await; assert!(!s.iter().any(|x| n(&x.0) == 300.0) && s.iter().any(|x| x.1), "{s:?}"); k.yes(&l).await; assert!(k.seen(&l).await.iter().any(|x| n(&x.0) == 300.0));
     // The dashboard's filter.
-    t.patch(&format!("/r/widgets/{}", k.own), json!({"settings": sum(None)})).await; bob.patch(&format!("/r/dashboards/{}", k.d), json!({"settings": {"filters": {"client": [k.a["id"]]}}})).await; let before = k.seen(&l).await; assert!(!before.iter().any(|x| n(&x.0) == 300.0), "{before:?}");
-    bob.patch(&format!("/r/dashboards/{}", k.d), json!({"settings": {}})).await; let s = k.seen(&l).await; assert!(!s.iter().any(|x| n(&x.0) == 1500.0) && s.iter().any(|x| x.1), "{s:?}"); k.yes(&l).await;
+    t.patch(&format!("/r/widgets/{}", k.own), json!({"settings": sum(None)})).await; bob.patch(&format!("/r/dashboards/{}", k.d), json!({"settings": narrowed(json!({"client": [k.a["id"]]}))})).await; let before = k.seen(&l).await; assert!(!before.iter().any(|x| n(&x.0) == 300.0), "{before:?}");
+    bob.patch(&format!("/r/dashboards/{}", k.d), json!({"settings": narrowed(json!({}))})).await; let s = k.seen(&l).await; assert!(!s.iter().any(|x| n(&x.0) == 1500.0) && s.iter().any(|x| x.1), "{s:?}"); k.yes(&l).await;
     // Going back to a version is a change by whoever goes back.
     bob.patch(&format!("/r/widgets/{}", k.own), json!({"settings": sum(Some(&k.a))})).await; k.yes(&l).await; let h = bob.get(&format!("/history/dashboard/{}", k.d)).await; let back = h["data"].as_array().unwrap().iter().map(|v| v["n"].as_i64().unwrap()).filter(|x| *x < h["now"].as_i64().unwrap()).max().unwrap();
     bob.post(&format!("/history/dashboard/{}/{back}/restore", k.d), json!({})).await; let s = k.seen(&l).await; assert!(!s.iter().any(|x| n(&x.0) == 1500.0) && s.iter().any(|x| x.1), "{s:?}");
@@ -105,7 +106,7 @@ async fn mail_to_people_outside_waits_as_well() {
     let at = format!("/dashboard-schedules/{}", id(&s)); let w = t.get(&format!("{at}/waiting")).await; assert_eq!(w["parts"][0]["title"], "Own", "{w}"); assert!(matches!(bob.req(Method::POST, &format!("{at}/confirm"), json!({})).await.0.as_u16(), 403 | 404));
     t.post(&format!("{at}/confirm"), json!({"as_of": w["as_of"]})).await; let (_, f) = mailed(t).await; assert!(f.contains(">1500<") && !f.contains(NOTE));
     // The words over the file name clients too.
-    bob.patch(&format!("/r/dashboards/{}", k.d), json!({"settings": {"filters": {"client": [k.b["id"]]}}})).await; let (m, f) = mailed(t).await; assert!(!m.contains("Quiet client") && !f.contains("Quiet client"), "{m}");
+    bob.patch(&format!("/r/dashboards/{}", k.d), json!({"settings": narrowed(json!({"client": [k.b["id"]]}))})).await; let (m, f) = mailed(t).await; assert!(!m.contains("Quiet client") && !f.contains("Quiet client"), "{m}");
     // Saving the schedule is standing by the page.
     t.put(&at, json!({"every": "week", "format": "xlsx", "outside": ["client@else.example"]})).await; let (m, _) = mailed(t).await; assert!(m.contains("Quiet client"), "{m}");
 }

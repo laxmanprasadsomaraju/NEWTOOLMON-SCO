@@ -1,7 +1,7 @@
 //! Links that open one object to people without an account. What leaves here is built field by field: a column added to a
 //! table later stays private until someone lists it.
 use super::limits::Client;
-use crate::{business, auth, ctx::{App, Ctx, Tx, Who, new_token}, error::{Error, Result, field, not_found}, events::{self, Ev}};
+use crate::{business, auth, insight::stand::{self, NOT_HERE, Way, What}, ctx::{App, Ctx, Tx, Who, new_token}, error::{Error, Result, field, not_found}, events::{self, Ev}};
 use axum::{Json, Router, extract::{Path, Query, State}, http::StatusCode, routing::{delete, get, post}};
 use chrono::{DateTime, Utc};
 use keystead_core::{filter::Filter, filter_eval};
@@ -21,8 +21,9 @@ async fn list(ctx: Ctx, Query(q): Query<ListQ>) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?;
     // The list contains working links, so seeing it takes the same right as making one.
     super::can_edit(&mut tx, &q.object_type, q.object_id).await?; decides(&mut tx, &q.object_type, q.object_id).await?;
-    let rows: Vec<Value> = sqlx::query_scalar("select to_jsonb(s) - 'org_id' - 'custom' - 'password_hash' - 'deleted_at' || jsonb_build_object('has_password', password_hash is not null, 'url', $3 || token) from share_links s where object_type = $1 and object_id = $2 and deleted_at is null order by created_at desc")
+    let mut rows: Vec<Value> = sqlx::query_scalar("select to_jsonb(s) - 'org_id' - 'custom' - 'password_hash' - 'deleted_at' - 'stood' - 'held' || jsonb_build_object('waiting', held is not null) || jsonb_build_object('has_password', password_hash is not null, 'url', $3 || token) from share_links s where object_type = $1 and object_id = $2 and deleted_at is null order by created_at desc")
         .bind(&q.object_type).bind(q.object_id).bind(url(&ctx.app, "")).fetch_all(&mut *tx.c).await?;
+    if matches!(q.object_type.as_str(), "dashboard" | "saved_report") { for r in &mut rows { let Some(id) = r["id"].as_str().and_then(|i| i.parse().ok()) else { continue }; r["changed_by"] = stand::changed_by(&mut tx, Way::Link, id).await?.into(); } }
     Ok(Json(json!({"total": rows.len(), "data": rows})))
 }
 #[derive(Deserialize)] struct NewLink { object_type: String, object_id: Uuid, #[serde(default)] access: Option<String>, #[serde(default)] password: Option<String>, #[serde(default)] expires_at: Option<DateTime<Utc>>, #[serde(default)] view_id: Option<Uuid>, /** The part people can read, before the random one. */ #[serde(default)] name: Option<String>, /** Websites whose pages may show it. */ #[serde(default)] embed: Vec<String> }
@@ -56,8 +57,9 @@ async fn create(ctx: Ctx, Json(b): Json<NewLink>) -> Result<(StatusCode, Json<Va
     }
     let hash = match password { Some(p) => Some(auth::hash_secret(p).await?), None => None };
     let token = new_token(&if name.is_empty() { String::new() } else { format!("{name}-") });
-    let id: Uuid = sqlx::query_scalar("insert into share_links (object_type, object_id, token, password_hash, access, expires_at, view_id, embed) values ($1,$2,$3,$4,$5,$6,$7,$8) returning id")
-        .bind(&b.object_type).bind(b.object_id).bind(&token).bind(hash).bind(&access).bind(b.expires_at).bind(b.view_id).bind(&embed).fetch_one(&mut *tx.c).await?;
+    let stood = stand::now(&mut tx, &b.object_type, b.object_id).await?;
+    let id: Uuid = sqlx::query_scalar("insert into share_links (object_type, object_id, token, password_hash, access, expires_at, view_id, embed, stood) values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning id")
+        .bind(&b.object_type).bind(b.object_id).bind(&token).bind(hash).bind(&access).bind(b.expires_at).bind(b.view_id).bind(&embed).bind(stood).fetch_one(&mut *tx.c).await?;
     crate::agents::later::mark(&mut tx, "share_link", id).await?;
     log(&mut tx, "shared", &b.object_type, b.object_id, json!({"link_id": id, "access": access, "embed": embed})).await?;
     tx.commit().await?;
@@ -142,11 +144,11 @@ async fn shared_dashboard(tx: &mut Tx, app: &App, link: Uuid, id: Uuid) -> Resul
     let who = crate::agents::later::behind_if_on(tx, by, "share_link", link).await?; let Some(who) = who else { pictures(tx, app, id, &mut out).await?; only_shown(&mut out); return Ok(out) };
     let me = super::become_who(tx, who).await?; sqlx::query("savepoint shared_figures").execute(&mut *tx.c).await?; let got = crate::insight::dashboards::figures(tx, id, Default::default()).await; if got.is_err() { sqlx::query("rollback to savepoint shared_figures").execute(&mut *tx.c).await?; } super::become_who(tx, me).await?;
     let figures = match got { Ok(f) => f, Err(e) if e.parts().0.is_server_error() => return Err(e), Err(_) => { only_shown(&mut out); return Ok(out) } };
-    for w in out["widgets"].as_array_mut().into_iter().flatten() { let Some(f) = figures["widgets"].as_array().into_iter().flatten().find(|f| f["id"] == w["id"]) else { continue }; if f["linked"]["name"].is_string() { w.as_object_mut().unwrap().remove("note"); for k in ["type", "title", "settings"] { w[k] = f[k].clone(); } } for k in ["data", "before", "trend", "slots"] { w[k] = f[k].clone(); } for r in w["data"]["rows"].as_array_mut().into_iter().flatten().filter_map(Value::as_object_mut) { r.remove("_record"); } }
+    let s = stand::of(tx, Way::Link, link).await?; let since = stand::since(tx, &s).await?; let waits = if since.nobody() { Default::default() } else { stand::waits(tx, &s, &since, What::Dashboard(id), &stand::of_figures(&figures)).await? }; stand::tell(tx, &s, &since, waits.len()).await?;
+    for w in out["widgets"].as_array_mut().into_iter().flatten() { if stand::is_out(w, &waits) { w["settings"] = json!({}); w["note"] = NOT_HERE.into(); continue; } let Some(f) = figures["widgets"].as_array().into_iter().flatten().find(|f| f["id"] == w["id"]) else { continue }; if f["linked"]["name"].is_string() { w.as_object_mut().unwrap().remove("note"); for k in ["type", "title", "settings"] { w[k] = f[k].clone(); } } for k in ["data", "before", "trend", "slots"] { w[k] = f[k].clone(); } for r in w["data"]["rows"].as_array_mut().into_iter().flatten().filter_map(Value::as_object_mut) { r.remove("_record"); } }
     pictures(tx, app, id, &mut out).await?; colours_and_views(tx, &mut out).await?; only_shown(&mut out);
     Ok(out)
 }
-const NOT_HERE: &str = "This part isn’t available here";
 /// A visitor can't open files, so pictures that belong to this very dashboard come along. Any other file stays inside.
 async fn pictures(tx: &mut Tx, app: &App, id: Uuid, out: &mut Value) -> Result<()> {
     const MOST: i64 = 3 * 1024 * 1024; let mut left = 4 * MOST;
@@ -162,10 +164,15 @@ async fn shared_report(tx: &mut Tx, link: Uuid, id: Uuid) -> Result<Value> {
     let r: Value = sqlx::query_scalar("select jsonb_build_object('name', name, 'description', description, 'type', type, 'settings', settings, 'currency', (select base_currency from orgs where id = org_id)) from saved_reports where id = $1").bind(id).fetch_one(&mut *tx.c).await?;
     let mut w = json!({"id": id, "type": r["type"], "title": r["name"], "settings": r["settings"], "x": 0, "y": 0, "w": 12, "h": 7}); let by: Option<Uuid> = sqlx::query_scalar("select created_by from share_links where id = $1").bind(link).fetch_one(&mut *tx.c).await?;
     if let Some(who) = crate::agents::later::behind_if_on(tx, by, "share_link", link).await? {
-        let me = super::become_who(tx, who).await?; sqlx::query("savepoint shared_figures").execute(&mut *tx.c).await?; let seen = super::visible(tx, "saved_report", id).await?;
-        let got = if seen { crate::insight::dashboards::preview(tx, crate::insight::dashboards::Preview { kind: r["type"].as_str().unwrap_or_default().into(), settings: r["settings"].clone(), filters: r["settings"]["filters"].clone(), ..Default::default() }).await } else { Ok(json!({})) };
+        let me = super::become_who(tx, who).await?; sqlx::query("savepoint shared_figures").execute(&mut *tx.c).await?; let got = stand::report(tx, id).await;
         if got.is_err() { sqlx::query("rollback to savepoint shared_figures").execute(&mut *tx.c).await?; } super::become_who(tx, me).await?;
-        match got { Ok(a) => { for k in ["data", "before", "trend", "slots"] { w[k] = a[k].clone(); } for r in w["data"]["rows"].as_array_mut().into_iter().flatten().filter_map(Value::as_object_mut) { r.remove("_record"); } } Err(e) if e.parts().0.is_server_error() => return Err(e), Err(_) => {} }
+        match got {
+            Ok(Some(a)) => {
+                let s = stand::of(tx, Way::Link, link).await?; let since = stand::since(tx, &s).await?; let waits = if since.nobody() { Default::default() } else { stand::waits(tx, &s, &since, What::Report(id), &stand::of_answer(id, &a)).await? }; stand::tell(tx, &s, &since, waits.len()).await?;
+                if waits.is_empty() { for k in ["data", "before", "trend", "slots"] { w[k] = a[k].clone(); } for r in w["data"]["rows"].as_array_mut().into_iter().flatten().filter_map(Value::as_object_mut) { r.remove("_record"); } } else { w["settings"] = json!({}); w["note"] = NOT_HERE.into(); }
+            }
+            Err(e) if e.parts().0.is_server_error() => return Err(e), _ => {}
+        }
     }
     let mut out = json!({"dashboard": {"id": id, "name": r["name"], "description": r["description"], "currency": r["currency"], "look": null}, "widgets": [w]}); colours_and_views(tx, &mut out).await?; only_shown(&mut out); Ok(out)
 }

@@ -329,3 +329,6 @@ The engine puts the stored value of a locked filter in place of whatever is sent
 
 ## [2026-12-26] dashboards | Folders never open anything
 Access to a folder comes from its topmost folder and decides who finds and arranges it. What lies in it keeps its own access and is neither listed nor counted for those who may not open it. Deleting a folder never deletes content.
+
+## [2026-12-27] dashboards | Shared pages show changes once their maker confirms
+A public link and a mail to people outside work with the rights of whoever set them up, so that person answers for what they show. `insight/stand.rs` keeps which version of the page, and of each report on it, they stand by; making the link, changing the page oneself and confirming all count. `report_authors` holds who changed a page apart from its versions, because those are thinned out. Any new way to show a page to people outside goes through `stand` too.

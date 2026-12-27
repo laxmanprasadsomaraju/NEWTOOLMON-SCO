@@ -32,6 +32,10 @@ use serde_json::{Map, Value, json};
     AddReport { id: String, report: String, #[arg(long)] copy: bool, #[arg(long)] title: Option<String> },
     /// Turn a linked report into a widget of its own
     Unlink { id: String, widget: String },
+    /// What others changed since a public link was made, which people outside don't see yet. `--mail` for a schedule's id
+    Waiting { link: String, #[arg(long)] mail: bool },
+    /// Show a public link's page as it is now, with the figures you may see. `--mail` for a schedule's id
+    Confirm { link: String, #[arg(long)] mail: bool },
     /// Ready-made single widgets
     Widgets { /// Words to look for
         q: Option<String> },
@@ -86,6 +90,8 @@ pub async fn run(c: &Client, cmd: Dashboards, raw: bool) -> Res<()> {
         Dashboards::Access { id, to } => share::run(c, &at(&id, "/access"), to).await?,
         Dashboards::AddReport { id, report, copy, title } => { let v = c.post(&at(&id, "/reports"), &json!({"report_id": report, "linked": !copy, "title": title})).await?; if raw { show::json(&v); } else { show::out(&format!("Added “{}”.", show::cell(&v["report"]))); if let Some(n) = v["note"].as_str() { show::out(n); } } }
         Dashboards::Unlink { id, widget } => { let v = c.post(&at(&id, &format!("/widgets/{}/unlink", encode(&widget))), &json!({})).await?; if raw { show::json(&v); } else { show::out("It no longer follows the report."); } }
+        Dashboards::Waiting { link, mail } => { let v = c.get(&format!("/{}/{}/waiting", if mail { "dashboard-schedules" } else { "share-links" }, encode(&link))).await?; if raw { show::json(&v); } else { let l = crate::list(&v["parts"]); if l.is_empty() { show::out("Nothing waits."); } else { show::out(&format!("Changed by {}. Not shown outside yet:", crate::list(&v["changed_by"]).iter().map(|p| show::cell(&p["name"])).collect::<Vec<_>>().join(", "))); for p in l { show::out(&format!("- {}", show::cell(&p["title"]))); } } } }
+        Dashboards::Confirm { link, mail } => { let v = c.post(&format!("/{}/{}/confirm", if mail { "dashboard-schedules" } else { "share-links" }, encode(&link)), &json!({})).await?; if raw { show::json(&v); } else { show::out("People outside see it as it is now, with the figures you may see."); } }
         Dashboards::Widgets { q } => { let v = c.get(&format!("/dashboards/ready-widgets?q={}", encode(&q.unwrap_or_default()))).await?; if raw { show::json(&v); } else { print(&v["widgets"], &["title", "kind", "area"].map(String::from)); } }
         Dashboards::Duplicate { id, name } => { let v = c.post(&at(&id, "/duplicate"), &json!({"name": name})).await?; if raw { show::json(&v); } else { show::out(&format!("Made. {}", show::cell(&v["url"]))); } }
         Dashboards::Opens { id } => { let v = c.get(&at(&id, "/opens")).await?; if raw { show::json(&v); } else { print(&v["people"], &["name", "times", "last_at"].map(String::from)); } }

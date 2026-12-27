@@ -376,6 +376,8 @@ POST /updates/*/* any:change
 GET /share-links any:view
 POST /share-links any:view !share
 DELETE /share-links/* any:change
+GET /share-links/*/waiting reports:view
+POST /share-links/*/confirm reports:change !access !share
 GET /automations automation:view
 GET /automations/catalog free
 GET /automations/* automation:view
@@ -523,6 +525,8 @@ GET /saved_reports/*/access reports:view
 PUT /saved_reports/*/access reports:change !access
 DELETE /dashboard-schedules/* reports:change
 POST /dashboard-schedules/*/send reports:view !export
+GET /dashboard-schedules/*/waiting reports:view
+POST /dashboard-schedules/*/confirm reports:change !access !send
 POST /saved_reports/*/opens reports:view
 GET /report-opens access:view
 GET /history/*/* reports:view

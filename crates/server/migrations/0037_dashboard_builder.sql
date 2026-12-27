@@ -31,3 +31,22 @@ create function folder_access(f uuid) returns text language sql stable as $$
 create or replace function dashboard_access(d uuid) returns text language sql stable as $$
   select coalesce((select page_level(x.created_by, case when sees_workspace(x.workspace_id) then x.visibility else 'private' end, x.everyone, (select max(array_position(array['none','view','edit','share'], s.level)) from dashboard_shares s where s.dashboard_id = x.id and (s.user_id = cur_user() or s.team_id in (select m.team_id from team_members m where m.user_id = cur_user()))))
     from dashboards x where x.id = d), 'none') $$;
+
+-- Links and outside mails show what others changed once whoever made them says so.
+-- Who changed a page, and the last of its versions that is theirs. Kept apart from the versions, which are thinned out. A person or agent that is gone
+-- stays in the list without a name; nobody can stand in for them.
+create table report_authors (object_type text not null check (object_type in ('dashboard','saved_report')), object_id uuid not null, user_id uuid references users on delete set null, agent_id uuid, n int not null,
+  org_id uuid not null default cur_org() references orgs on delete cascade, id uuid primary key default gen_random_uuid());
+select secure('report_authors'); create index on report_authors (object_type, object_id);
+-- `stood`: the version of each page (its id) that whoever made it stands by. `held`: the versions at which a part was held back first; null while nothing is.
+alter table share_links add column stood jsonb not null default '{}', add column held jsonb;
+alter table dashboard_schedules add column stood jsonb not null default '{}', add column held jsonb;
+select set_config('app.system', 'on', true);
+-- The first version of a page older than its history doesn't say who last changed it.
+insert into report_authors (org_id, object_type, object_id, user_id, agent_id, n)
+  select org_id, object_type, object_id, case when action = 'first' then null else created_by end,
+    case when source = 'agent' then coalesce((select a.id from agents a where a.org_id = v.org_id and a.user_id = v.created_by and a.name = v.through order by a.created_at desc limit 1), '00000000-0000-0000-0000-000000000000'::uuid) end, max(n)
+  from report_versions v where action <> 'moved' group by 1, 2, 3, 4, 5;
+update share_links s set stood = jsonb_build_object(s.object_id, coalesce((select max(v.n) from report_versions v where v.object_type = s.object_type and v.object_id = s.object_id and v.created_at <= s.created_at), 0)) where s.object_type in ('dashboard','saved_report');
+update dashboard_schedules s set stood = jsonb_build_object(s.dashboard_id, coalesce((select max(v.n) from report_versions v where v.object_type = 'dashboard' and v.object_id = s.dashboard_id and v.created_at <= s.created_at), 0));
+select set_config('app.system', '', true);

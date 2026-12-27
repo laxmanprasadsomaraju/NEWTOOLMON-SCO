@@ -100,7 +100,7 @@ pub async fn gather(tx: &mut Tx, b: &Ask) -> Result<Sheet> {
 fn text(v: &Value) -> String { v.as_str().unwrap_or_default().trim().into() }
 
 async fn part(tx: &mut Tx, w: &Value, filters: &Value, controls: &Value, sheet: &Sheet) -> Result<Part> {
-    let place = |k: &str, d: f64| w[k].as_f64().unwrap_or(d); let mut p = Part { x: place("x", 0.0), y: place("y", 0.0), w: place("w", 6.0).clamp(1.0, 12.0), h: place("h", 4.0).max(1.0), title: text(&w["title"]), ..Default::default() }; let kind = text(&w["type"]);
+    let place = |k: &str, d: f64| w[k].as_f64().unwrap_or(d); let mut p = Part { id: w["id"].as_str().and_then(|i| i.parse().ok()).unwrap_or_default(), linked: !w["linked"].is_null(), x: place("x", 0.0), y: place("y", 0.0), w: place("w", 6.0).clamp(1.0, 12.0), h: place("h", 4.0).max(1.0), title: text(&w["title"]), ..Default::default() }; let kind = text(&w["type"]);
     if super::linked::gone(w) { if p.title.is_empty() { p.title = "Report".into(); } p.content = Content::Said(format!("{}.", super::linked::GONE)); return Ok(p); }
     let Some(k) = dashboards::kind(&kind) else { p.content = Content::Said("This kind of widget isn’t known here.".into()); return Ok(p) };
     let mut set = w["settings"].as_object().cloned().unwrap_or_default(); dashboards::spell_out(&mut set); if p.title.is_empty() && kind != "text" { p.title = k.label.into(); }

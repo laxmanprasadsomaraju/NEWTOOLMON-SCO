@@ -99,7 +99,7 @@ async fn hours_ahead_planned_and_away() {
     let v = t.get(&format!("/reports/planned-vs-actual?{at}&group_by=user")).await; let mia = r(&v, "mia"); num!(mia["planned_hours"], 18); num!(mia["hours"], 5); num!(mia["over_hours"], -13);
     let v = t.get("/reports/time-away?from=2026-03-01&to=2026-03-31&group_by=type").await; num!(r(&v, "holiday")["days_off"], 2); num!(r(&v, "holiday")["hours_off"], 16); num!(v["totals"]["days_asked"], 1);
     // Each opens down to what it is made of.
-    for (name, col, sum) in [("availability", "free_hours", -4 + 40), ("planned-vs-actual", "planned_hours", 68), ("time-away", "days_off", 2)] { let d = t.post(&format!("/reports/{name}/drill?{at}"), json!({"column": col})).await; num!(d["value"], sum); }
+    for (name, col, sum) in [("availability", "free_hours", -4 + 40), ("planned-vs-actual", "planned_hours", 68), ("time-away", "days_off", 2)] { let d = t.post(&format!("/reports/{name}/drill"), json!({"report": {"from": "2026-03-02", "to": "2026-03-08"}, "column": col})).await; num!(d["value"], sum); }
     // Somebody without the right to see others sees themselves.
     let v = k.get(&format!("/reports/availability?{at}&group_by=user")).await; assert_eq!(v["rows"].as_array().unwrap().len(), 1); let v = k.get("/reports/time-away?from=2026-03-01&to=2026-03-31").await; assert_eq!(v["rows"].as_array().unwrap().len(), 0, "{v}");
     assert!(t.get("/context/find?q=free%20hours%20ahead").await.to_string().contains("availability"));

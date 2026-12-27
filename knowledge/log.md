@@ -326,3 +326,18 @@ A quote's grid lives on the document; saving turns it into lines with a key of t
 Approval rules, agreed maximums, billing plans and clients' orders are checked against everything the organisation has, also where the sender is limited to some clients or is an agent with a smaller scope. `document_rules` (0035) and `aside`/`back` in `business/util.rs` set those limits aside for the check alone. What the answer says names a project or an order only if the caller may see it. Before, a row out of sight was a check left out. Row policies can therefore stay strict: approval rules of other clients are not listed, reported or found.
 
 The organisation's full export leaves out conversations with the assistant and the connections to model providers.
+
+## [2026-12-27] time | 75 % was never anybody's target
+`people_profiles.billable_target` had 75 as its default, so nobody can tell an entered 75 from an untouched one. 0038 takes a 75 that was never changed as no personal target and any other number as one for all time. The column stays and shows the target that counts today. No target is not 0 %: hours on days without one count neither for nor against it.
+## [2026-12-27] time | Targets look at the role somebody had then
+`job_role_history` starts from what the event log still knows. Where it doesn't, the answer says so (`role_known`) instead of using today's role silently.
+## [2026-12-27] planner | A booking keeps what was meant
+Half of each day, or 40 hours in all, is stored as that, and `booking_days` works out each day when asked. Anything that adds up booked hours has to go through that function; `hours_per_day` is an average and only right for the simplest kind.
+## [2026-12-27] calendar | A series is ordinary meetings
+Repeated meetings are rows of their own with a shared `series_id`, not a rule that is unfolded when read. So each can be moved, logged, cancelled and found like any other, and rooms are taken for each date. The price is an end: two years or 200 meetings.
+## [2026-12-27] calendar | Rooms are kept by the database
+A trigger copies the times of a meeting into `resource_uses` whichever way it changes, and an exclusion constraint makes an overlap impossible. The friendly message before it is only that. Cascades, restores and merges are covered by the same trigger.
+## [2026-12-27] calendar | Private means private from owners too
+A restrictive policy hides private meetings from everybody not in them. `private_meetings` gives their times, and nothing else, to the calendar and the search for a free time.
+## [2026-12-27] reports | Rows from the same facts as the records behind them
+Hours free ahead, planned against actual and time off sum the facts that a figure opens to (`reports/ahead.rs`), so there is no second query that could disagree.

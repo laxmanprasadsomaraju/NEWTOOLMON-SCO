@@ -14,7 +14,7 @@ use uuid::Uuid;
 pub async fn drill_h(ctx: Ctx, Path(name): Path<String>, Json(b): Json<Body>) -> Result<Response> { let mut tx = ctx.tx().await?; let v = open(&mut tx, &name, b.report, b.column.as_deref(), &b.ask).await?; drill::answer(v, &b.ask, &name) }
 
 /// How a column is made from facts.
-enum Sum {
+pub(super) enum Sum {
     /// Adds up: (one row's part, what is done to the total).
     Add(&'static str, &'static str),
     /// One total over another: (part, whole, factor, decimals, names of both).

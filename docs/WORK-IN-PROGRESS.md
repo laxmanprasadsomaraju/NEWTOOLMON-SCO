@@ -91,11 +91,10 @@ Still to build, after reporting and time logging:
 5. **Updates seen in the app**: which version runs, whether a newer one exists, what changes, and a script that takes a backup, updates, checks and goes back by itself if the check fails.
 6. **Node 22 ends in April 2027**: move to the next long-term version before that, tested like any other change.
 
-## Where it stopped (27 December, 19:20 UTC)
+## Where it stands (27 December, 22:45 UTC)
 
-- `wip/guide`: the fix for public links and outside mails is merged with `main`. The full check runs in batches (it needs about 20 GB of disk otherwise). `ids`, `core`, `dashboards` and `builder` walks passed. Once the rest passes: push to `main`.
-- `wip/dashboards`: changing values in reports, being built.
-- `wip/formulas`: formula fields nearly finished; formulas in the context and outside systems, being built.
-- `wip/logging`: the timesheet, being built.
-- Branches ending in `-snapshot` hold files that were open at that moment, untested.
-- One builder compiles at a time (`build.lock`), or memory runs out.
+- On `main`: the first part of the dashboard builder (one "Add" panel, linked reports, filters set up in one view and locked, folders, lists, trash, access for reports) and the fix for public links and outside mails: what somebody else changed waits until the maker of the link agrees.
+- `wip/dashboards`: changing values in reports, being tested.
+- `wip/formulas`: formula fields, last checks; then formulas and outside systems in the company's context.
+- `wip/logging`: timesheet, targets, bookings, meetings, being tested.
+- A full engine run needs about 20 GB of disk, so it runs in batches that clear up after themselves. One builder compiles at a time, or memory runs out.

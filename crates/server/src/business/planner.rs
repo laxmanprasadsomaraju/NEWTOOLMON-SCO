@@ -102,7 +102,7 @@ async fn split_h(ctx: Ctx, Path(id): Path<Uuid>, Json(s): Json<Split>) -> Result
     for k in ["user_id", "job_role_id", "project_id", "item_id", "tentative", "note", "measure", "hours_per_day", "share", "total_hours"] { if !b[k].is_null() { second.insert(k.into(), b[k].clone()); } }
     if b["measure"] == "total" {
         let (x, all): (rust_decimal::Decimal, rust_decimal::Decimal) = sqlx::query_as("select coalesce(sum(net) filter (where day < $4), 0), coalesce(sum(net), 0) from booking_days($2, $3) where id = $1").bind(id).bind(a).bind(z).bind(s.on).fetch_one(&mut *tx.c).await?;
-        let x = calc::round2(x); if x.is_zero() || x >= all { return field("on", "One of the parts would have no working day"); }
+        let x = x.round_dp(2); if x.is_zero() || x >= all { return field("on", "One of the parts would have no working day"); }
         first["total_hours"] = json!(x.to_string()); second.insert("total_hours".into(), json!((dec(&b["total_hours"]).unwrap_or(all) - x).to_string()));
     }
     second.insert("start_date".into(), json!(s.on)); second.insert("end_date".into(), json!(z)); if let Some(u) = s.user_id { second.insert("user_id".into(), json!(u)); }

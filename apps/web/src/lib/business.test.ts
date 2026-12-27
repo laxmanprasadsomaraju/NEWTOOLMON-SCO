@@ -3,7 +3,7 @@ import { blankLine, dropLine, edit, moveLine, nextSection, parseNum, roleRate, r
 import { editable, lifecycle, nextActions, type Ctx } from './documents'
 import { parseDuration } from './format'
 import { between, forecast, stageSummary } from './pipeline'
-import { availability, buckets, dragSpan, heat, lanes, place, workdaysIn } from './planner'
+import { amountOf, asked, availability, buckets, dragSpan, heat, lanes, loadOfAll, place, said, workdaysIn } from './planner'
 import { findRows, groupRows, lacking, mergeRows, planEdit, rounded, rowsOnly, weekDays, weekOf, type GridRow } from './timesheet'
 
 const line = (quantity: number, unit_price: number, discount_pct = 0, tax_rate = 0) => blankLine({ quantity, unit_price, discount_pct, tax_rate })
@@ -49,6 +49,12 @@ describe('document lifecycle', () => {
   it('tracks progress', () => { expect(lifecycle('invoice', 'overdue')).toEqual({ steps: ['draft', 'sent', 'paid'], at: 1 }); expect(lifecycle('quote', 'declined').steps).toEqual(['draft', 'sent', 'declined']); expect(editable('sent')).toBe(false) })
 })
 describe('planner', () => {
+  it('says how a booking was put and how full a cell is', () => {
+    expect([amountOf({ measure: 'share', share: '50.00' }), amountOf({ measure: 'total', total_hours: 22.5 }), amountOf({ hours_per_day: '6' })]).toEqual(['50 %', '22.5 h in all', '6 h'])
+    const l = { capacity: 8, booked: 6, tentative: 2, tasks: 0 }; expect([said(l, 'share'), said(l, 'hours'), said(l, 'free')]).toEqual(['75%', '6', '2'])
+    expect(asked({ a: l }, 'all').a!.booked).toBe(8); expect(asked({ a: l }, 'tentative').a!.booked).toBe(2)
+    const both: { days: Record<string, number>; tentative?: boolean }[] = [{ days: { a: 4, z: 1 } }, { days: { a: 2 }, tentative: true }]; expect([loadOfAll(both, 'all', ['a']).a!.booked, loadOfAll(both, 'firm', ['a']).a!.booked, loadOfAll(both, 'tentative', ['a']).a!.booked]).toEqual([6, 4, 2])
+  })
   const s = (start_date: string, end_date: string) => ({ start_date, end_date })
   it('clips spans to the visible range', () => { expect(place(s('2026-01-01', '2026-01-10'), '2026-01-05', 3)).toEqual({ at: 0, len: 3, startsBefore: true, endsAfter: true }); expect(place(s('2026-01-01', '2026-01-04'), '2026-01-05', 3)).toBeNull() })
   it('stacks overlaps into lanes and reuses free ones', () => expect(lanes([s('2026-01-01', '2026-01-03'), s('2026-01-03', '2026-01-05'), s('2026-01-04', '2026-01-06')]).map((x) => x.lane)).toEqual([0, 1, 0]))

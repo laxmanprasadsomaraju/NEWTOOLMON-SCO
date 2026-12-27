@@ -35,6 +35,21 @@ export type Load = 'off' | 'free' | 'some' | 'full' | 'over'
 /** Tasks and bookings describe the same hours from two sides, so the larger one counts, not their sum. */
 export const loadOf = (d?: DayLoad): number => (d ? Math.max(d.booked, d.tasks ?? 0) : 0)
 export function heat(d?: DayLoad): Load { if (!d) return 'off'; const used = loadOf(d); if (d.capacity <= 0) return used > 0 ? 'over' : 'off'; const r = used / d.capacity; return r > 1.001 ? 'over' : r >= 0.8 ? 'full' : r > 0 ? 'some' : 'free' }
+/** How a booking was put: hours a day, a share of the day, or hours in all. */
+export type Measure = 'hours' | 'share' | 'total'
+export const amountOf = (b: Record<string, unknown>): string => { const n = (v: unknown) => String(Math.round(Number(v ?? 0) * 10) / 10); return b.measure === 'share' ? `${n(b.share)} %` : b.measure === 'total' ? `${n(b.total_hours)} h in all` : `${n(b.hours_per_day)} h` }
+export type Show = 'share' | 'hours' | 'free'
+/** What a cell says: how full it is, how many hours that is, or how many are left. */
+export function said(l: DayLoad, show: Show): string { const used = loadOf(l), n = (v: number) => String(Math.round(v * 10) / 10); if (show === 'hours') return n(used); if (show === 'free') return n(l.capacity - used); return l.capacity > 0 ? `${Math.round((used / l.capacity) * 100)}%` : '' }
+export type Sure = 'all' | 'firm' | 'tentative'
+/** Load with only the bookings asked for: tentative ones as if they were certain, or not at all. */
+export const asked = (days: Record<string, DayLoad>, sure: Sure): Record<string, DayLoad> => (sure === 'firm' ? days : Object.fromEntries(Object.entries(days).map(([d, l]) => [d, sure === 'tentative' ? { ...l, booked: l.tentative, tasks: 0 } : { ...l, booked: l.booked + l.tentative }])))
+type Booked = Record<string, unknown> & { days?: Record<string, number>; tentative?: boolean }
+/** The load of a few bookings by themselves, as for one project or a role. */
+export function loadOfAll(list: Booked[], sure: Sure, days: string[]): Record<string, DayLoad> {
+  const out: Record<string, DayLoad> = Object.fromEntries(days.map((d) => [d, { capacity: 0, booked: 0, tentative: 0, tasks: 0 }]))
+  for (const b of list) for (const [d, h] of Object.entries(b.days ?? {})) { const x = out[d]; if (x && (sure === 'all' || !!b.tentative === (sure === 'tentative'))) x.booked += h } return out
+}
 export type Bucket = { from: string; to: string; label: string; sub: string; days: string[] }
 /** Day or week columns over the visible range. */
 export function buckets(from: string, days: number, by: 'day' | 'week'): Bucket[] {

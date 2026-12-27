@@ -67,6 +67,9 @@ async fn nobody_reaches_further_through_a_report() {
     let v = t.post("/agents", json!({"name": "Helper", "rules": {"areas": {"reports": "view", "crm": "change"}, "companies": [a["id"]]}})).await; let key = t.post(&format!("/agents/{}/key", id(&v)), json!({})).await; let key = key["token"].as_str().or(key["key"].as_str()).unwrap().to_string();
     let call = async |path: String, b: Value| { let r = Request::post(format!("/api/v1{path}")).header("authorization", format!("Bearer {key}")).header("content-type", "application/json").body(Body::from(b.to_string())).unwrap(); t.router.clone().oneshot(r).await.unwrap().status().as_u16() };
     call("/r/deals/values".into(), json!({"update": [{"id": two, "value": 1}]})).await; kept(&two, 300.0).await; assert_eq!(call("/r/deals/values".into(), json!({"update": [{"id": one, "value": 44}]})).await, 200); kept(&one, 44.0).await; assert_eq!(call("/r/time_entries/values".into(), json!({"update": [{"id": one, "minutes": 1}]})).await, 403);
+    // One that asks before it changes many waits for a yes, and nothing happened yet.
+    let mut more = vec![one.clone()]; for i in 0..10 { more.push(id(&t.post("/r/deals", json!({"name": format!("More {i}"), "value": 3, "company_id": a["id"]})).await).to_string()); } let v = t.post("/agents", json!({"name": "Careful", "rules": {"areas": {"crm": "change"}, "acts": {"bulk": "ask"}}})).await; let key = t.post(&format!("/agents/{}/key", id(&v)), json!({})).await; let key = key["token"].as_str().or(key["key"].as_str()).unwrap().to_string();
+    let r = Request::post("/api/v1/r/deals/values").header("authorization", format!("Bearer {key}")).header("content-type", "application/json").body(Body::from(json!({"update": more.iter().map(|i| json!({"id": i, "value": 5})).collect::<Vec<_>>()}).to_string())).unwrap(); assert_eq!(t.router.clone().oneshot(r).await.unwrap().status().as_u16(), 202); kept(&one, 44.0).await; kept(&more[1], 3.0).await;
 }
 
 #[tokio::test]
@@ -100,4 +103,24 @@ async fn where_a_reports_figures_come_from_leads_on_to_the_dashboard() {
     assert!(has("deals", &rid, "used by") && has(&rid, &d, "shown on") && !has("deals", &d, "used by"), "{v}"); let l = t.get("/context/lineage?ref=deals").await; assert!(l["edges"].to_string().contains("shown on"), "{l}");
     // Somebody who can't open the report isn't told that it is there.
     let bob = t.member("bob", "member", &[]).await; let v = bob.get("/context/lineage?ref=deals.value").await.to_string(); assert!(!v.contains("Followed") && !v.contains(&rid), "{v}");
+}
+
+#[tokio::test]
+async fn the_rules_of_a_record_hold_in_a_report_too() {
+    let t = boot().await; let cols = [("code", "text", json!({})), ("rate", "number", json!({}))]; let b = t.board("Work", &cols, &[("A", json!({"code": "x", "rate": 1})), ("B", json!({"code": "y", "rate": 1}))]).await; let (x, y) = (t.item("A").await, t.item("B").await);
+    t.sql(&format!("update columns set uniq = true, required = true where board_id = '{b}' and key = 'code'; update columns set locked = true where board_id = '{b}' and key = 'rate'")).await; let put = async |who: &T, u: Value| who.post(&format!("/boards/{b}/items/values"), json!({"update": u})).await;
+    // Empty where something must stand, and taken by another; the rest of the call goes through.
+    let r = put(&t, json!([{"id": x, "code": null}, {"id": y, "name": "Bee"}])).await; assert_eq!((&r["left"][0]["id"], r["changed"].as_array().unwrap().len()), (&json!(x), 1), "{r}"); let r = put(&t, json!([{"id": x, "code": "y"}])).await; assert_eq!((r["left"].as_array().unwrap().len(), &r["changed"]), (1, &json!([])), "{r}");
+    let bob = t.member("bob", "member", &[]).await; let r = put(&bob, json!([{"id": x, "rate": 9}])).await; assert_eq!((r["left"].as_array().unwrap().len(), &r["changed"]), (1, &json!([])), "{r}"); assert_eq!(t.get(&format!("/items/{x}")).await["cells"], json!({"code": "x", "rate": 1}));
+    // An invoice that went out says the same thing for good.
+    let c = t.company("Harbour").await; let d = t.doc("invoice", &c, &[("Work", 1.0, 100.0, 0.0)]).await; t.act(&d, "send", json!({"silent": true})).await; let was = t.reload("documents", &d).await; let i = id(&d);
+    for (f, v) in [("issue_date", json!("2020-01-01")), ("currency", json!("USD")), ("total", json!(1)), ("status", json!("paid"))] { let mut u = json!({"id": i}); u[f] = v; let (_, r) = t.req(Method::POST, "/r/documents/values", json!({"update": [u]})).await; assert!(r["changed"].as_array().is_none_or(Vec::is_empty), "{f}: {r}"); assert_eq!(t.reload("documents", &d).await[f], was[f], "{f}"); }
+}
+
+#[tokio::test]
+async fn nothing_can_be_changed_through_a_public_link() {
+    let Desk { t, one, .. } = desk().await; let d = t.post("/dashboards/build", json!({"name": "Out", "visibility": "main", "widgets": [{"type": "table", "settings": list(json!({"on": true}))}]})).await; let l = t.post("/share-links", json!({"object_type": "dashboard", "object_id": d["id"]})).await; let token = l["token"].as_str().unwrap();
+    let v = t.post(&format!("/public/share/{token}"), json!({})).await["object"].to_string(); assert!(v.contains("One") && !v.contains(&one) && !v.contains("\"change\"") && !v.contains("_record"), "{v}");
+    let call = async |path: &str, auth: Option<&str>, b: Value| { let mut r = Request::post(format!("/api/v1{path}")).header("content-type", "application/json").header("x-keystead", "1"); if let Some(a) = auth { r = r.header("authorization", format!("Bearer {a}")); } t.router.clone().oneshot(r.body(Body::from(b.to_string())).unwrap()).await.unwrap().status().as_u16() };
+    for a in [None, Some(token)] { assert_eq!(call("/r/deals/values", a, json!({"update": [{"id": one, "value": 1}]})).await, 401); assert_eq!(call("/query/changeable", a, json!({"source": "deals", "fields": ["value"]})).await, 401); }
 }

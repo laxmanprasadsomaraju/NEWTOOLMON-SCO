@@ -1,6 +1,6 @@
 # Where Keystead stands
 
-Last updated: 26 December 2026. This is the page to start from when picking the work up again.
+Last updated: 27 December 2026. This is the page to start from when picking the work up again.
 
 - What was checked for security, and what is still to check: [SECURITY-CHECKS.md](SECURITY-CHECKS.md)
 - What gets built for reporting, and how: [PLAN-REPORTING.md](PLAN-REPORTING.md)
@@ -10,24 +10,15 @@ Last updated: 26 December 2026. This is the page to start from when picking the 
 
 ## Being built now
 
-State of 26 December 2026, afternoon (UTC). Everything below is saved on GitHub.
-
 | What | Where | State | Next step |
 |---|---|---|---|
-| **Report builder** (migration 0035) with the first part of the **security pass** | `wip/guide`, merged with `main` | Finished and reviewed for security. All attack tests pass, and 17 of 19 browser walks | The last points listed below, then `main` |
-| **Dashboard builder** (migration 0037) | `wip/dashboards` | Written, **not tested**: Add panel, linked reports, pictures, locked filters, live figures; in the engine also folders and access for reports | Test these; then lists with trash, preview, changing values behind a figure, option table for agents |
-| **Formula fields** (migration 0036) | `wip/formulas` | Engine written, **not tested**: new functions, translation to the database, live check, kept for a table, suggestions. Tests begun | Finish and run the tests; then the formula box on the screen, describe in words, option table for agents |
-
-### Before the report builder goes to `main`
-
-1. `crates/server/tests/attack_sweep.rs`: the code style check stops at one place in it
-2. Walk `context.cjs`: "where a field comes from and goes" and the step after it fail. Find out whether the app or the test is wrong
-3. Walk `guides.cjs`: hints of `/reports/new` point at controls that only show after a table is chosen
-4. All engine tests on the merged state
+| **Dashboard builder** (migration 0037) | `wip/dashboards` | Written in good part, being tested: Add panel, linked reports, pictures, locked filters, live figures, folders, lists with trash, access for reports | Pass the tests; then preview, changing values behind a figure, option table for agents |
+| **Formula fields** (migration 0036) | `wip/formulas` | Written in good part, being tested: new functions, translation to the database, live check, formula box with list, kept for a table, suggestions | Pass the tests; then describe in words, option table for agents |
+| **Security pass** | `main` | First part done | See [SECURITY-CHECKS.md](SECURITY-CHECKS.md) |
 
 ## Next: reporting
 
-The report builder, formula fields and the dashboard builder run side by side. What is in them, how they are built, their steps and what counts as done: [PLAN-REPORTING.md](PLAN-REPORTING.md).
+The report builder is on `main`. Formula fields and the dashboard builder run side by side. What is in them, how they are built, their steps and what counts as done: [PLAN-REPORTING.md](PLAN-REPORTING.md).
 
 ## After reporting
 
@@ -49,6 +40,7 @@ The report builder, formula fields and the dashboard builder run side by side. W
 - **Money**: quotes, invoices with own designs, PDF and Word, capped contracts, milestone billing, client orders, approval rules, costs and margin
 - **Agreements**: templates, fields, signing, audit trail, forms, client rooms
 - **Reports and dashboards**: ready-made reports, charts with own colours and labels, opening a figure to its records, filters, PDF, Excel, CSV and pictures, emails on a schedule, own addresses, history
+- **Report builder**: drag, click or type; several figures in one report, fields of linked tables, filters on records and totals, subtotals, own names, saved layouts of the records behind a figure, dashboard filters that reach through links
 - **Automation**: workflows, alerts, notifications, webhooks
 - **People**: roles, bundles, limits to clients and projects, client portal, outside people
 - **Sign-in**: passwords, two-factor, passkeys, single sign-on, user sync, allowed networks, security log
@@ -59,12 +51,11 @@ The report builder, formula fields and the dashboard builder run side by side. W
 
 | Test | State |
 |---|---|
-| Engine tests (638), on `main` | All pass |
+| Engine tests (671), on `main` | All pass |
 | Web tests, types, code style, build, on `main` | All pass |
-| Fresh install with Docker and browser walks through the main journeys, on `main` | All pass, automatic run for commit 880d888 |
+| Fresh install with Docker and browser walks through the main journeys, on `main` | All pass, on GitHub for every change |
 | Moving a filled database up to the newest version | Passes with test data |
-| Engine tests, report builder branch | Reported passing; to be run again before the merge |
-| Browser walks, report builder branch | To do |
+| Attack tests over every route: stranger, other company, guest | All pass |
 
 ### Never tried for real
 
@@ -86,6 +77,6 @@ These work against stand-ins or samples only. Try each one before relying on it.
 
 1. Read this page, then [WORK-IN-PROGRESS.md](WORK-IN-PROGRESS.md) and `CLAUDE.md`.
 2. Take the first open step from [PLAN-REPORTING.md](PLAN-REPORTING.md).
-3. Never change a migration that is on `main`. 0035 to 0037 belong to the three reporting pieces; the next free number is 0038.
+3. Never change a migration that is on `main`. 0036 and 0037 belong to formula fields and the dashboard builder; the next free number is 0038.
 4. Run one full test run at a time: several at once overload a small machine and make browser walks fail.
 5. Merge to `main` only when everything passes, then update this page.

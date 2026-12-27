@@ -1,12 +1,12 @@
 # Plan: report builder, formula fields, dashboard builder
 
-Last updated: 26 December 2026. Three pieces of work that run side by side: what gets built, how, and when it counts as done. The plan can change while building; this page is then changed with it. The state of everything else is in [STATUS.md](STATUS.md).
+Last updated: 27 December 2026. Three pieces of work that run side by side: what gets built, how, and when it counts as done. The plan can change while building; this page is then changed with it. The state of everything else is in [STATUS.md](STATUS.md).
 
 | Piece | Branch | Database change | State |
 |---|---|---|---|
-| 1. Report builder | `wip/guide` | 0035 | Finished and reviewed, last checks before `main` |
-| 2. Formula fields | `wip/formulas` | 0036 | Engine written, not tested |
-| 3. Dashboard builder | `wip/dashboards` | 0037 | Written in part, not tested |
+| 1. Report builder | `main` | 0035 | Done |
+| 2. Formula fields | `wip/formulas` | 0036 | Being tested |
+| 3. Dashboard builder | `wip/dashboards` | 0037 | Being tested |
 
 ## The way we do it
 
@@ -35,10 +35,7 @@ Last updated: 26 December 2026. Three pieces of work that run side by side: what
 - Figures of different units get their own axis, one below the other, so none lies flat.
 - Database change 0035 also narrows who sees approval rules, and keeps the checks themselves complete.
 
-**Left**
-1. Web build and browser walks: builder, charts, exports, dashboards, core
-2. Security review of linked fields and of 0035
-3. All tests once more, then merge to `main`
+Done, reviewed for security and on `main`.
 
 ## 2. Formula fields
 

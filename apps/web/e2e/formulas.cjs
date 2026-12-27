@@ -48,7 +48,7 @@ step('a function from the list, its slots with Tab, dates first', 'owner', async
 })
 step('typed with completion, from the keyboard alone', 'owner', async (p) => {
   await open(p, 'time_entries'); await text(p).focus(); await p.keyboard.type('sumi'); await p.keyboard.press('Enter'); is((await text(p).inputValue()).startsWith('SUMIF('), await text(p).inputValue()); await p.keyboard.type('{bill'); await p.keyboard.press('Enter'); await p.keyboard.press('Tab'); await p.keyboard.type('{minu'); await p.keyboard.press('Enter')
-  is(/^SUMIF\(\{Billable\}, \{Minutes\}\)$/.test(await text(p).inputValue()), await text(p).inputValue()); await p.keyboard.type(' / SUM({Minutes})'); await said(p, /Worked out on totals/); await act(p, 'reports.formula.name').fill('Billable part'); await shot(p, 'totals')
+  is(/^SUMIF\(\{Billable\}, \{Minutes\}\)$/.test(await text(p).inputValue()), await text(p).inputValue()); await p.keyboard.type(') / SUM({Minutes})'); await said(p, /Worked out on totals/); await act(p, 'reports.formula.name').fill('Billable part'); await shot(p, 'totals')
   is(/%/.test(await p.locator('[data-region="reports.formula.examples"]').innerText()), 'a share is not shown in percent'); await act(p, 'reports.formula.save').click(); await box(p).waitFor({ state: 'detached' }); await act(p, 'reports.fields.add', 'project_id').click(); await p.locator('.recharts-surface').first().waitFor(); await shot(p, 'chart')
   const id = await save(p, `Billable ${T}`); await p.reload(); await p.locator('.recharts-surface').first().waitFor(); const r = await api(p, 'GET', `/saved_reports/${id}/run`); is(JSON.stringify(r).includes('formula.billable_part'), 'the formula is not kept with the report')
 })

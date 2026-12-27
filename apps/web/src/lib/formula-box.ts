@@ -59,3 +59,5 @@ export function suits(gives: string, slot?: string): 0 | 1 | 2 { const g = GIVES
 /** What was typed against a name: 3 begins with it, 2 a word of it does, 1 it holds it, 0 it doesn't. */
 export function match(name: string, q: string): number { const n = name.toLowerCase(), x = q.toLowerCase(); return !x ? 1 : n.startsWith(x) ? 3 : n.split(/[\s_›.]+/).some((w) => w.startsWith(x)) ? 2 : n.includes(x) ? 1 : 0 }
 export const keyFor = (name: string, taken: string[]) => { let k = name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40) || 'formula'; if (/^\d/.test(k)) k = `f_${k}`; if (!taken.includes(k)) return k; let i = 2; while (taken.includes(`${k}_${i}`)) i++; return `${k}_${i}` }
+/** Typing `)` before one that closes what is open. */
+export const stepsOver = (text: string, from: number, to: number) => { const n = (t: string) => tokens(text).filter((k) => k.t === t).length; return from === to && tokens(text).some((k) => k.t === 'close' && k.from === from) && n('close') >= n('open') }

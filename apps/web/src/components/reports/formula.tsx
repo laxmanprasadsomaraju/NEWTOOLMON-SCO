@@ -9,7 +9,7 @@ import { api, ApiError, qs, type Filter } from '@/lib/api'
 import type { AskField } from '@/lib/ask'
 import { useAction, useMe, useMembers } from '@/lib/data'
 import { cn } from '@/lib/format'
-import { around, firstHole, KIND_WORDS, keyFor, match, named, nextHole, put, suits, tokens, typing, unit, written, type Fn, type FormulaDef, type Span } from '@/lib/formula-box'
+import { around, firstHole, KIND_WORDS, keyFor, match, named, nextHole, put, stepsOver, suits, tokens, typing, unit, written, type Fn, type FormulaDef, type Span } from '@/lib/formula-box'
 import type { Column, Query } from '@/lib/widgets'
 import { useAssistant } from '@/components/assistant/talk'
 import { MultiSelect } from '@/components/filter-builder'
@@ -87,6 +87,9 @@ export function FormulaDialog({ query: q, at, kept, onDone, onRemove, onClose }:
     const typed = !!piece && (piece.q.length > 0 || piece.field) && !!active
     if (e.key === 'ArrowDown' && flat.length && (typed || gap)) { e.preventDefault(); setOn((x) => Math.min(x + 1, flat.length - 1)) } else if (e.key === 'ArrowUp' && flat.length && (typed || gap)) { e.preventDefault(); setOn((x) => Math.max(0, x - 1)) }
     else if ((e.key === 'Enter' && !e.shiftKey && (typed || (on > 0 && active))) || (e.key === 'Tab' && !e.shiftKey && typed && !/^(true|false)$/i.test(piece!.q))) { e.preventDefault(); take(active!) }
+    // A bracket that stands there already is stepped over, not doubled.
+    else if (e.key === ')' && stepsOver(text, e.currentTarget.selectionStart, e.currentTarget.selectionEnd)) { e.preventDefault(); const to = e.currentTarget.selectionStart + 1; mark({ from: to, to }) }
+    else if (e.key === 'Tab' && !e.shiftKey && !gap && text[e.currentTarget.selectionEnd] === ')') { e.preventDefault(); const to = e.currentTarget.selectionEnd + 1; mark({ from: to, to }) }
     else if (e.key === 'Tab') { const el = e.currentTarget, h = nextHole(text, e.shiftKey ? el.selectionStart : el.selectionEnd, e.shiftKey); if (h && (h.from !== el.selectionStart || h.to !== el.selectionEnd)) { e.preventDefault(); mark(h) } }
     else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); save() }
   }

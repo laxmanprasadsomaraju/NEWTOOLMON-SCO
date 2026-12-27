@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { around, firstHole, keyFor, match, nextHole, put, suits, typing, unit, written, type Fn } from './formula-box'
+import { stepsOver, around, firstHole, keyFor, match, nextHole, put, suits, typing, unit, written, type Fn } from './formula-box'
 const slot = (name: string, kind: string, p = {}) => ({ name, kind, optional: false, repeats: false, ...p })
 const fn = (name: string, slots: Fn['slots']): Fn => ({ name, group: '', gives: 'any', slots, does: '', example: '', totals: false, also: [] })
 const DIFF = fn('DATE_DIFF', [slot('from', 'date'), slot('to', 'date'), slot('unit', 'unit')]), IF = fn('IF', [slot('condition', 'yes_no'), slot('then', 'any'), slot('else', 'any', { optional: true })]), SWITCH = fn('SWITCH', [slot('value', 'any'), slot('case', 'any'), slot('then', 'number', { repeats: true })]), all = [DIFF, IF, SWITCH]
@@ -16,6 +16,7 @@ describe('the formula box', () => {
     const e = put('1 + da', { from: 4, to: 6 }, written(DIFF)); expect(e.text.slice(e.select.from, e.select.to)).toBe('‹from›')
     const f = put(e.text, e.select, '{Start}'), n = nextHole(f.text, f.select.to)!; expect(f.text.slice(n.from, n.to)).toBe('‹to›'); expect(firstHole(f.text)?.name).toBe('to'); expect(nextHole('1 + 2', 0)).toBeNull()
   })
+  it('steps over a closing bracket only when nothing is left open', () => { expect(stepsOver('SUM({a})', 7, 7)).toBe(true); expect(stepsOver('((1)', 3, 3)).toBe(false); expect(stepsOver('1 + 2', 3, 3)).toBe(false); expect(stepsOver('LEN(")")', 5, 5)).toBe(false) })
   it('offers what fits first', () => { expect(suits('date', 'date')).toBe(2); expect(suits('number', 'date')).toBe(0); expect(suits('person', 'text')).toBe(2); expect(match('Client › Owner', 'ow')).toBe(2); expect(match('Owner', 'x')).toBe(0) })
   it('counts letters the way the engine does, and makes keys', () => { expect(unit('😀 a', 2)).toBe(3); expect(keyFor('Days late!', [])).toBe('days_late'); expect(keyFor('Margin', ['margin'])).toBe('margin_2'); expect(keyFor('2nd', [])).toBe('f_2nd'); expect(keyFor('利益', [])).toBe('formula') })
 })

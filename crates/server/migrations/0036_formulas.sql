@@ -18,12 +18,15 @@ create function f_week_day(d date, week_start int) returns int language sql immu
 create function f_date(y numeric, m numeric, d numeric) returns date language sql immutable parallel safe as $$
   select case when trunc(y) between 1 and 9999 and trunc(m) between 1 and 12 and trunc(d) between 1 and 31 then case when d < 29 or trunc(d) <= extract(day from make_date(f_int(y), f_int(m), 1) + interval '1 month' - interval '1 day') then make_date(f_int(y), f_int(m), f_int(d)) end end $$;
 -- Working days before `d`, counted from the first Monday there is.
-create function f_ordinal(d date, days int[]) returns int language sql immutable parallel safe as $$ select n / 7 * cardinality(days) + (select count(*)::int from unnest(days) x where x - 1 < n % 7) from (select d - '0001-01-01'::date as n) y $$;
+-- `days` is sorted. Without a query inside, so it is quick for every record.
+create function f_ordinal(d date, days int[]) returns int language sql immutable parallel safe as $$ select (d - '0001-01-01'::date) / 7 * cardinality(days) + width_bucket((d - '0001-01-01'::date) % 7, days) $$;
 create function f_workdays(z date, a date, days int[]) returns numeric language sql immutable parallel safe as $$
   select (case when z >= a then f_ordinal(z, days) + (extract(isodow from z)::int = any(days))::int - f_ordinal(a, days) else f_ordinal(z, days) - f_ordinal(a, days) - (extract(isodow from a)::int = any(days))::int end)::numeric $$;
-create function f_add_workdays(d date, n numeric, days int[]) returns date language sql immutable parallel safe as $$
-  select case when trunc(n) = 0 then d when abs(n) > 4000000 then null else (select f_days('0001-01-01'::date, (floor(o / cardinality(days)::numeric) * 7)::numeric + (select x - 1 from unnest(days) x order by x offset mod(mod(o, cardinality(days)) + cardinality(days), cardinality(days)) limit 1))
-    from (select f_ordinal(d, days) + f_int(n) - (n > 0 and not extract(isodow from d)::int = any(days))::int as o) y) end $$;
+create function f_add_workdays(d date, n numeric, days int[]) returns date language plpgsql immutable parallel safe as $$
+declare c int := cardinality(days); o int; r int; begin
+  if trunc(n) = 0 then return d; elsif abs(n) > 4000000 or c = 0 then return null; end if;
+  o := f_ordinal(d, days) + f_int(n) - (n > 0 and not extract(isodow from d)::int = any(days))::int; r := mod(mod(o, c) + c, c);
+  return f_days('0001-01-01'::date, (o - r) / c * 7 + days[r + 1] - 1); end $$;
 create function f_power(a numeric, b numeric) returns numeric language sql immutable parallel safe as $$
   select case when a = 0 then case when b < 0 then null when b = 0 then 1 else 0 end when a < 0 and b <> trunc(b) then null when abs(b) > 1000 then null when abs(b * ln(abs(a))) > 64 then null else power(a, b) end $$;
 create function f_ln(n numeric) returns numeric language sql immutable parallel safe as $$ select case when n > 0 then ln(n) end $$;

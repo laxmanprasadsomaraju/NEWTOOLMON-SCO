@@ -33,7 +33,7 @@ step('a dashboard and reports to put on it', 'owner', async (p) => {
   near = (await api(p, 'POST', '/r/companies', { name: `Harbour ${T}` })).id; const far = (await api(p, 'POST', '/r/companies', { name: `Hills ${T}` })).id
   await api(p, 'POST', '/r/deals', { name: `One ${T}`, value: 1200, company_id: near, source: `Src${T}` }); await api(p, 'POST', '/r/deals', { name: `Two ${T}`, value: 300, company_id: far, source: `Src${T}` })
   const settings = { query: { source: 'deals', measure: { agg: 'sum', field: 'value' }, filter: { field: 'source', op: 'eq', value: `Src${T}` } } }
-  folder = (await api(p, 'POST', '/report-folders', { name: `Sales ${T}`, visibility: 'main' })).id; const open_ = (await api(p, 'POST', '/saved_reports', { name: `Pipeline ${T}`, type: 'number', settings })).id
+  folder = (await api(p, 'POST', '/report-folders', { name: `Sales ${T}`, visibility: 'main' })).id; const open_ = (await api(p, 'POST', '/saved_reports', { name: `Pipeline ${T}`, type: 'number', visibility: 'main', settings })).id
   secret = (await api(p, 'POST', '/saved_reports', { name: `Hush ${T}`, type: 'number', visibility: 'private', settings })).id; await api(p, 'POST', '/pages/batch', { action: 'move', folder_id: folder, items: [{ kind: 'saved_report', id: open_ }] })
   board = (await api(p, 'POST', '/dashboards/build', { name: `Built ${T}`, visibility: 'main', everyone: 'view', filters: [{ key: 'client', kind: 'record', of: 'companies', label: 'Client' }], widgets: [{ type: 'bar', title: 'Wide', settings: { query: { source: 'deals', measure: { agg: 'count' }, group_by: [{ field: 'source' }] } }, w: 6, h: 4 }] })).id
 })
@@ -67,6 +67,9 @@ step('a reader sees the lock and can’t get round it with an address', 'member'
 })
 step('a private report stays hidden from others', 'owner', async (p, page) => {
   await api(p, 'POST', `/dashboards/${board}/reports`, { report_id: secret }); const m = await page('member'); await open(m); await m.getByText('This report was deleted or isn’t open to you').waitFor(); is(!(await m.content()).includes(`Hush ${T}`), 'its name shows'); if (shots) await m.screenshot({ path: `${shots}/closed.png` })
+})
+step('the owner looks at it as a reader does', 'owner', async (p) => {
+  await open(p); await option(p, 'dashboards.as-reader'); await act(p, 'dashboards.back-to-editing').waitFor(); is(await act(p, 'dashboards.add-widget').count() === 0 && await act(p, 'dashboards.live-figures').count() === 0, 'the means to build still show'); await act(p, 'dashboards.back-to-editing').click(); await act(p, 'dashboards.add-widget').waitFor()
 })
 step('a link is turned into a copy', 'owner', async (p) => {
   await open(p); const t = tile(p, `Pipeline ${T}`); await t.hover(); await act(t, 'dashboards.tile.options-for').click(); await act(p, 'dashboards.tile.unlink').click(); await t.locator('[data-region="dashboards.linked"]').waitFor({ state: 'detached' }); is((await widgets(p)).filter((w) => w.settings.report_id).length === 1, 'it is still linked')

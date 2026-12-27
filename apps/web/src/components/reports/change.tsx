@@ -38,7 +38,8 @@ export function useChange({ keys, rows, name, text, label }: { keys: string[]; r
   // Which record holds each value is asked for once somebody comes near the table.
   const body = useQuery({ queryKey: ['changeable', 'rows', ask, ids], enabled: any && live, staleTime: 15_000, placeholderData: (o: Changeable | undefined) => o, queryFn: () => api.post<Changeable>('/query/changeable', { ...ask, ids }) }), look = body.data?.rows
   const [sign, setSign] = useState(on?.sign); if (sign !== on?.sign) { setSign(on?.sign); setTouched(new Set()); setTicked(new Set()); setSaid({}); setStates({}); setCur(null); setTo(null); setOpen(null) }
-  const spec = (h: { table: string; field: string }) => qc.fetchQuery({ queryKey: specKey(h.table, h.field), staleTime: 60_000, queryFn: () => loadSpec(h.table, h.field, resources ?? []) })
+  // A cell asks under the same key, so it reads with `load`: with `spec` it would wait for itself.
+  const load = (h: { table: string; field: string }) => loadSpec(h.table, h.field, resources ?? []), spec = (h: { table: string; field: string }) => qc.fetchQuery({ queryKey: specKey(h.table, h.field), staleTime: 60_000, queryFn: () => load(h) })
   /** The values of the lines, asked for right away when nobody came near before. */
   const seen = async () => look && ids.every((i) => look[i]) ? look : (await qc.fetchQuery({ queryKey: ['changeable', 'rows', ask, ids], staleTime: 15_000, queryFn: () => api.post<Changeable>('/query/changeable', { ...ask, ids }) })).rows
   const place = (row: string, key: string, l = look) => held(l?.[row]?.[key], fields[key]), refresh = () => qc.invalidateQueries({ predicate: (q) => q.queryKey.some((k) => k === 'widget' || k === 'drill' || k === 'findings') || q.queryKey[0] !== 'changeable' && !!on && [on.source, 'board', 'item', ...Object.values(fields).flatMap((f) => f.table ?? [])].includes(String(q.queryKey[0])) || (q.queryKey[0] === 'changeable' && q.queryKey[1] === 'rows') })
@@ -71,13 +72,13 @@ export function useChange({ keys, rows, name, text, label }: { keys: string[]; r
     setSaid({}); setStates({}); if (no) toast.error(`${no} stayed as ${no === 1 ? 'it is' : 'they are'}: somebody changed ${no === 1 ? 'it' : 'them'} after you`); else toast(way === 'back' ? 'Taken back' : 'Done again'); await refresh()
   }
   const undo = past.length ? () => void turn(past[past.length - 1]!, 'back') : undefined, redo = next.length ? () => void turn(next[next.length - 1]!, 'forth') : undefined
-  const change = { on: any, live: () => setLive(true), can, fields, why: (k: string) => (may && head.data && !can(k) ? fields[k]?.why ?? null : null), rows, keys, names, look, place, seen, spec, states, open, setOpen, cur, setCur, to, setTo, ticked, setTicked, said, save, undo, redo, touched, setTouched, many, setMany, left, setLeft, box, name, text, label, within: on?.within, rule: on?.rule, setRule: on?.setRule, paint, setSaid }
+  const change = { on: any, live: () => setLive(true), can, fields, why: (k: string) => (may && head.data && !can(k) ? fields[k]?.why ?? null : null), rows, keys, names, look, place, seen, spec, load, states, open, setOpen, cur, setCur, to, setTo, ticked, setTicked, said, save, undo, redo, touched, setTouched, many, setMany, left, setLeft, box, name, text, label, within: on?.within, rule: on?.rule, setRule: on?.setRule, paint, setSaid }
   return change
 }
 
 /** One value. It looks as it always does until somebody comes near its line. */
 export function ChangeCell({ ch, row, k, num, link, children }: { ch: Change; row?: string; k: string; num?: boolean; /** What is shown opens the record, so only the pencil changes it. */ link?: boolean; children: ReactNode }) {
-  const it = row ?? '', st = ch.states[at(it, k)], open = ch.open?.row === it && ch.open.key === k, p = ch.place(it, k), spec = useQuery({ queryKey: p ? specKey(p.table, p.field) : ['changeable', 'spec', 'none'], enabled: open && !!p, staleTime: 60_000, queryFn: () => ch.spec(p!) }).data
+  const it = row ?? '', st = ch.states[at(it, k)], open = ch.open?.row === it && ch.open.key === k, p = ch.place(it, k), spec = useQuery({ queryKey: p ? specKey(p.table, p.field) : ['changeable', 'spec', 'none'], enabled: open && !!p, staleTime: 60_000, queryFn: () => ch.load(p!) }).data
   if (!row || !ch.on || !ch.can(k)) return <>{children}</>
   const text = ch.said[at(it, k)], shown = text !== undefined ? <span className={cn(!text && 'text-ink-3')}>{text || '–'}</span> : children, h = ch.look?.[it]?.[k], far = !!ch.fields[k]?.through, n = far && h ? ch.rows.filter((r) => ch.look?.[r]?.[k]?.id === h.id).length : 0, name = `${ch.label(k)} of ${ch.name(it)}`
   const done = (v: unknown, t?: string, move?: Move) => { ch.setOpen(null); if (v !== undefined && p && h) void ch.save([{ row: it, key: k, at: p, value: v, was: h.value, text: spec && ['minutes', 'number', 'date', 'datetime'].includes(spec.kind) ? undefined : t }]); requestAnimationFrame(() => step(ch, it, k, move)) }, cancel = () => { ch.setOpen(null); requestAnimationFrame(() => step(ch, it, k)) }
@@ -152,7 +153,7 @@ export function Tick({ ch, row }: { ch: Change; row?: string }) {
 /** One field for every ticked line, after saying what will happen. */
 function Many({ ch, onClose }: { ch: Change; onClose: () => void }) {
   const able = ch.keys.filter(ch.can), [key, setKey] = useState<string | null>(able[0] ?? null), [pick, setPick] = useState<{ value: unknown; text?: string } | null>(null), [dry, setDry] = useState<{ n: number; same: number; left: Left[] } | null>(null), [busy, setBusy] = useState(false), rows = ch.rows.filter((r) => ch.ticked.has(r)), look = ch.look
-  const one = rows.map((r) => (key ? ch.place(r, key) : null)).find((p) => !!p), spec: Spec | undefined = useQuery({ queryKey: one ? specKey(one.table, one.field) : ['changeable', 'spec', 'none'], enabled: !!one, staleTime: 60_000, queryFn: () => ch.spec(one!) }).data
+  const one = rows.map((r) => (key ? ch.place(r, key) : null)).find((p) => !!p), spec: Spec | undefined = useQuery({ queryKey: one ? specKey(one.table, one.field) : ['changeable', 'spec', 'none'], enabled: !!one, staleTime: 60_000, queryFn: () => ch.load(one!) }).data
   const wants = (v: { value: unknown; text?: string }) => rows.flatMap((row): Want[] => { const p = ch.place(row, key!), h = look?.[row]?.[key!]; return p && h && p.table === one?.table ? [{ row, key: key!, at: p, value: v.value, was: h.value, text: v.text }] : [] })
   const test = async (v: { value: unknown; text?: string }) => {
     setPick(v); setDry(null); setBusy(true); const l = wants(v), out = { n: 0, same: 0, left: rows.filter((r) => !l.some((w) => w.row === r)).map((r): Left => ({ name: ch.name(r), key: key!, reason: 'It has no such value to change' })) }

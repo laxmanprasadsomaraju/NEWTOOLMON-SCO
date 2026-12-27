@@ -76,6 +76,12 @@ Done, reviewed for security and on `main`.
 - Access for reports as for dashboards: private, everyone may look, change or share, or named people and teams
 - A switch for live figures, to arrange a heavy dashboard without waiting
 - Changing values in the table behind a figure, one or several at once, with undo
+  - In every table that shows records: the builder's preview, saved reports, dashboards and the table behind a figure
+  - Whoever makes the report chooses which fields can be changed. Fields that can't be changed are listed with the reason
+  - The change is saved in the record itself, with the rights and rules of the person making it, never those of the report's maker
+  - Typing, pasting from a spreadsheet, filling down and changing many lines at once
+  - If two people change the same value, the second sees both and chooses
+  - Never through public links, emails to people outside, or files
 
 **How**
 - A lock is kept by the server, for links, emails, exports, opened figures and the API too, not only by the screen.

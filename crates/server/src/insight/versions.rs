@@ -29,6 +29,7 @@ pub async fn write(tx: &mut Tx) -> Result<()> {
         // Pushing widgets around is one change until something else happens.
         if let Some((v, _, a, by, s, t, true, _)) = &last && moved && back.is_none() && a == "moved" && *by == tx.who.user && *s == source && *t == through { sqlx::query("update report_versions set snapshot = $2 where id = $1").bind(v).bind(&new).execute(&mut *tx.c).await?; continue; }
         sqlx::query("insert into report_versions (object_type, object_id, n, source, through, action, words, snapshot) values ($1, $2, $3, $4, $5, $6, $7, $8)").bind(kind).bind(id).bind(last.as_ref().map_or(1, |l| l.1 + 1)).bind(&source).bind(&through).bind(action).bind(back.map_or(words, |b| vec![b])).bind(&new).execute(&mut *tx.c).await?;
+        if action != "moved" { super::stand::changed(tx, kind, id, last.as_ref().map_or(1, |l| l.1 + 1)).await?; }
         sqlx::query("delete from report_versions where object_type = $1 and object_id = $2 and n < $3 - 10 and (n <= $3 - $4 or created_at < now() - make_interval(days => $5))").bind(kind).bind(id).bind(last.as_ref().map_or(1, |l| l.1 as i64 + 1)).bind(MOST).bind(DAYS).execute(&mut *tx.c).await?;
     }
     Ok(())

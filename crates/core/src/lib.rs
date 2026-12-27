@@ -6,6 +6,7 @@ pub mod dedupe;
 pub mod filter;
 pub mod filter_eval;
 pub mod formula;
+pub mod functions;
 pub mod ical;
 pub mod infer;
 pub mod matching;

@@ -56,6 +56,7 @@ impl Error {
                 Some("42501") => (S::FORBIDDEN, "forbidden", "That would be outside what you have access to".into(), None),
                 Some("KS001") => (S::CONFLICT, "restricted", "This person asked for their data to be left as it is, so it can't be changed. An admin can lift this under Settings → Privacy.".into(), None),
                 Some("40P01" | "40001") => (S::CONFLICT, "conflict", "Someone else changed this at the same moment. Try again.".into(), None),
+                Some("57014") => (S::BAD_REQUEST, "too_slow", "This took too long. Ask for less at a time, such as a shorter period.".into(), None),
                 Some(c) if c.starts_with("22") => (S::BAD_REQUEST, "bad_request", d.message().to_string(), None),
                 _ => (S::INTERNAL_SERVER_ERROR, "internal", "Something went wrong on our side".into(), None),
             },

@@ -168,3 +168,18 @@ async fn a_question_is_answered_with_its_sources() {
     let first = c.json(&["assistant", "show", &id]).await["turns"][0]["id"].as_str().unwrap().to_string(); assert!(c.run(&["assistant", "source", &first, "1"]).await.out.contains("Globex")); assert!(c.run(&["assistant", "usage"]).await.out.contains("claude-opus-5-6"));
     assert_eq!(c.run(&["assistant", "forget", &id]).await.code, 0); assert_eq!(c.json(&["assistant", "chats"]).await["total"], 0); assert_eq!(c.run(&["assistant", "disconnect"]).await.code, 0);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn formulas_are_tried_kept_changed_and_used() {
+    let t = boot().await; let (c, r) = (cli(&t, "write").await, cli(&t, "read").await); for (n, v) in [("One", 1000), ("Two", 500)] { t.post("/r/deals", json!({"name": n, "value": v})).await; }
+    assert!(r.run(&["formula", "functions"]).await.out.contains("DATE_DIFF")); let o = r.run(&["formula", "check", "deals", "{Value} * 2"]).await; assert!(o.code == 0 && o.out.contains("each record") && o.out.contains("2000"), "{} {}", o.out, o.err); let o = r.run(&["formula", "check", "deals", "1 + {Nope}"]).await; assert!(o.out.contains("\n    ^\n") && o.out.contains("no field"), "{}", o.out);
+    assert_eq!(r.json(&["formula", "check", "deals", "{formula.a} + 1", "--formula-too", "a={value}", "--kind", "text", "--name", "N", "--filter", r#"{"field": "name", "op": "eq", "value": "One"}"#]).await["examples"]["count"], 1); assert!(r.json(&["formula", "check", "deals", "1", "--no-examples"]).await.get("examples").is_none()); assert_eq!(r.run(&["formula", "suggest", "deals"]).await.code, 0);
+    let q = r.json(&["query", "deals", "--show", "formula.mean", "--formula", "mean:money=SUM({value}) / COUNT_RECORDS()"]).await; assert_eq!(q["rows"][0]["value"], 750, "{q}");
+    assert_ne!(r.run(&["formula", "keep", "deals", "Twice", "{value} * 2"]).await.code, 0); let k = c.json(&["formula", "keep", "deals", "Twice", "{value} * 2", "--kind", "money", "--key", "twice", "--description", "Double", "--editors", "me"]).await; let id = k["id"].as_str().unwrap().to_string(); assert_eq!((&k["key"], &k["kind"], &k["editors"]), (&json!("twice"), &json!("money"), &json!([])));
+    assert!(r.run(&["formula", "list", "deals"]).await.out.contains("Twice")); t.post("/r/saved_reports", json!({"name": "Uses it", "type": "query", "settings": {"query": {"source": "deals", "measures": ["sum:formula.twice"]}}})).await; assert!(r.json(&["formula", "show", &id]).await["uses"].to_string().contains("Uses it"));
+    let o = c.run(&["formula", "change", &id, "--formula", "{value} * 3"]).await; assert!(o.code == 1 && o.err.contains("Uses it"), "{} {}", o.code, o.err); let v = c.json(&["formula", "change", &id, "--formula", "{value} * 3", "--name", "Thrice", "--kind", "number", "--editors", "all", "--anyway"]).await; assert_eq!((&v["name"], &v["editors"]), (&json!("Thrice"), &Value::Null));
+    assert_eq!(c.run(&["formula", "delete", &id]).await.code, 1); assert_eq!(c.run(&["formula", "delete", &id, "--anyway"]).await.code, 0); assert_eq!(r.run(&["formula", "show", &id]).await.code, 4);
+    // From a sentence, once the organisation has an assistant.
+    assert_ne!(c.run(&["formula", "describe", "deals", "twice the value"]).await.code, 0); let a = ai::ai().await; t.put("/assistant/connection", json!({"provider": "anthropic", "address": a.url, "key": "k", "model": "claude-opus-5-6"})).await; t.post("/assistant/connection/test", json!({})).await; t.patch("/assistant/settings", json!({"enabled": true})).await;
+    a.plan([ai::say(r#"{"name": "Twice", "formula": "{value} * 2", "kind": "money"}"#)]); let v = c.json(&["formula", "describe", "deals", "twice the value"]).await; assert_eq!(v["formula"], "{value} * 2", "{v}");
+}

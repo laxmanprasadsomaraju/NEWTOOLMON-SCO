@@ -2,9 +2,10 @@ import type { TableView } from './arrange'
 import { addDays, endOfMonth, endOfQuarter, endOfWeek, endOfYear, format, parseISO, startOfMonth, startOfQuarter, startOfWeek, startOfYear, subDays, subMonths, subQuarters } from 'date-fns'
 import type { Filter, Row } from './api'
 import type { FieldDef } from './fields'
+import type { FormulaDef } from './formula-box'
 import type { Line, Look } from './look'
 
-export type Agg = 'count' | 'sum' | 'avg' | 'min' | 'max' | 'median' | 'count_distinct'
+export type Agg = 'count' | 'sum' | 'avg' | 'min' | 'max' | 'median' | 'count_distinct' | /** A formula worked out on totals. */ 'formula'
 export type Bucket = 'day' | 'week' | 'month' | 'quarter' | 'year'
 export type Names = Record<string, string>
 /** One thing shown. Without `agg` it is the field itself, and its sum or count once something is grouped. */
@@ -12,7 +13,7 @@ export type Shown = { agg?: Agg; field?: string; label?: string; format?: string
 export type GroupBy = { field: string; bucket?: Bucket; label?: string; names?: Names }
 export type SortBy = string | { field: string; desc?: boolean; empty?: 'first' | 'last' }
 /** `measures` empty but there: nothing chosen yet, so `measure` only counts along until something is. */
-export type Query = { source: string; measure: { agg?: Agg; field?: string }; measures?: Shown[]; group_by?: GroupBy[]; filter?: Filter; having?: Filter; limit?: number; sort?: SortBy | SortBy[]; subtotals?: boolean; include_subitems?: boolean }
+export type Query = { source: string; measure: { agg?: Agg; field?: string }; measures?: Shown[]; group_by?: GroupBy[]; filter?: Filter; having?: Filter; limit?: number; sort?: SortBy | SortBy[]; subtotals?: boolean; /** Formulas kept with this report, each a field `formula.<key>`. */ formulas?: FormulaDef[]; include_subitems?: boolean }
 export type Column = { key: string; label: string; format?: string; kind?: string; /** There when the question named several figures. */ agg?: Agg; field?: string }
 /** `all_columns` is there when a report shows only some of them. */
 export type Result = { columns: Column[]; all_columns?: Column[]; rows: Record<string, unknown>[]; /** The records themselves, one per row. */ plain?: boolean; count?: number; subtotals?: Record<string, unknown>[]; left?: { groups: number }; spread?: { count: number; lowest: number; highest: number; average: number; q1: number; middle: number; q3: number; format?: string }; field?: string; of?: string }

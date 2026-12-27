@@ -194,6 +194,7 @@ pub static MAP: LazyLock<Vec<Table>> = LazyLock::new(|| { use Rows::*; vec![
     t("bundle_holders", "Who has which bundle", Delete, "user_id:who"),
     t("portal_people", "Client logins", Delete, "user_id:who invited_by:user project_ids:computed"),
     t("portal_messages", "Messages with clients", Scrub, "body:text file_ids:computed"),
+    t("formulas", "Formulas kept for a table", Scrub, "source key name:text description:text formula:text kind editors:users"), t("formula_authors", "Who changed formulas kept for a table", Scrub, "user_id:user"),
     t("saved_reports", "Saved reports", Scrub, "name:text description:text type settings:json visibility everyone every attach recipients:users"),
     // ── model ──
     t("object_types", "Object types", Scrub, "key name plural description:text icon color parent_key synonyms properties:json owner_id:user"),

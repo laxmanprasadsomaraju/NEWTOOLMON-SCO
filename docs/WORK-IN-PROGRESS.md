@@ -13,10 +13,10 @@ The whole picture is in [STATUS.md](STATUS.md). Here: what is being built, on wh
 | `wip/export` | Dashboards and reports as PDF, Excel, CSV and pictures, emails on a schedule, own addresses, history, log of openings (migration 0032) | Done, tested | On `main` |
 | `wip/assistant` | Assistant with your own key: answers with evidence, dashboards from a sentence (migration 0034) | Done, tested | On `main` |
 | `wip/money` | Capped contracts, milestone billing, client orders, approval rules, role grid on quotes (migration 0033) | Done, tested | On `main` |
-| `wip/report-builder` | Report builder (migration 0035) | Built, final tests | Review, then `main`. [Plan](PLAN-REPORTING.md) |
-| `wip/formulas` | Formula fields in reports (migration 0036) | Started | [Plan](PLAN-REPORTING.md) |
-| `wip/dashboards` | Dashboard builder (migration 0037) | Started | [Plan](PLAN-REPORTING.md) |
-| `wip/security` | Security pass: attack tests over every route, updated packages, stricter browser and container rules | Begun, not fully tested | [SECURITY-CHECKS.md](SECURITY-CHECKS.md) |
+| `wip/report-builder` | Report builder (migration 0035) | Done, tested | On `main` |
+| `wip/formulas` | Formula fields in reports (migration 0036) | Being tested | [Plan](PLAN-REPORTING.md) |
+| `wip/dashboards` | Dashboard builder (migration 0037) | Being tested | [Plan](PLAN-REPORTING.md) |
+| `wip/security` | Security pass, first part | Done, tested | On `main`. [What is left](SECURITY-CHECKS.md) |
 | `wip/agents` | Agents with their own access, templates per role | Done, tested | On `main` |
 
 What comes next, and in which order: [STATUS.md](STATUS.md).
@@ -43,3 +43,5 @@ What comes next, and in which order: [STATUS.md](STATUS.md).
 | `use-cases.cjs`, "Add a form view" | The test looked once after 0.9 s, too early on a busy machine | Fixed: waits for the form |
 | `agreements.cjs` on 26 December | Three builds and three groups of tests at once | Passes 24 of 24 on a quiet machine. Not more than one full test run at a time |
 | `security.cjs`, "rules are kept" | The test left the page before the last rule was saved | Fixed: waits for each save |
+| Engine tests of the report builder with everything merged | The disk was full: test programs of three builders | Old test programs are removed when space gets low |
+| `context.cjs`, where a field is used | A real fault: fields named "value_…" were taken for figures of a report | Fixed, with a test |

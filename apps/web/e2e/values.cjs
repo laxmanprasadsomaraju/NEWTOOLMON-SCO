@@ -81,4 +81,19 @@ step('the maker chooses who and which fields, with reasons', 'owner', async (p) 
 step('a search in each column', 'owner', async (p) => { for (let i = 0; i < 3; i++) await api(p, 'POST', '/r/deals', { name: `Elm ${i} ${T}`, value: i + 1, source: `S${T}` }); await open(p); await act(p, 'charts.table.find-row').click(); await act(p, 'charts.table.search-column', 'name').fill('ced'); await p.waitForFunction(() => document.querySelectorAll('tr[data-line]').length === 1) })
 step('somebody with fewer rights', 'member', async (p) => { await p.goto(`${d.url}/reports/saved/${rid}`); await p.locator('[data-region="page.content"]').waitFor(); await p.waitForLoadState('networkidle'); const a = await api(p, 'POST', '/query/changeable', { source: 'deals', fields: ['value'], in: { report: rid } }).catch(() => null), n = await p.locator('[data-cell="value"]').count(); console.log('      may change:', !!a?.fields.value.can, 'cells:', n); is(!!a?.fields.value.can === n > 0, 'the page and the engine agree') })
 step('on a phone', 'owner', async (p) => { await p.setViewportSize({ width: 390, height: 844 }); await open(p); await fits(p); await cell(p, ids[2], 'value').click(); await act(p, 'reports.change.value').fill('31'); await act(p, 'reports.change.value').press('Enter'); await saved(p, 2, 'value', 31); await p.setViewportSize({ width: 1440, height: 900 }) })
+let plain
+step('a report without a choice is only for those who may edit it', 'member', async (p, page) => {
+  const o = await page('owner'), q = (await api(o, 'GET', `/saved_reports/${rid}`).catch(() => api(o, 'GET', `/r/saved_reports/${rid}`))).settings.query; plain = (await api(o, 'POST', '/saved_reports', { name: `Plain ${T}`, type: 'table', visibility: 'main', everyone: 'view', settings: { query: q } })).id
+  await p.goto(`${d.url}/reports/saved/${plain}`); await p.getByText(`Birch ${T}`).first().waitFor(); await p.waitForLoadState('networkidle'); is(await p.locator('[data-cell]').count() === 0, 'nothing to change'); is(await act(p, 'reports.change.tick').count() === 0, 'nothing to tick')
+  const e = await api(p, 'POST', '/r/deals/values', { update: [{ id: ids[1], value: 1 }], in: { report: plain } }).then(() => '', (x) => x.message); is(/ 403 /.test(e), `refused: ${e}`)
+})
+step('a guest changes nothing', 'client', async (p, page) => {
+  const was = (await deal(await page('owner'), 1)).value; await p.goto(`${d.url}/reports/saved/${rid}`); await p.waitForTimeout(1500); is(await p.locator('[data-cell]').count() === 0, 'no cell to change')
+  const e = await api(p, 'POST', '/r/deals/values', { update: [{ id: ids[1], value: 1 }] }).then((r) => (r.changed.length ? 'changed' : ' 403 '), (x) => x.message); is(/ 40[134] /.test(e), `refused: ${e}`); is((await deal(await page('owner'), 1)).value === was, 'the value stands')
+})
+step('an agent changes what its rights reach, and nothing else', 'owner', async (p) => {
+  const make = async (rules) => { const a = await api(p, 'POST', '/agents', { name: `Helper ${T} ${Object.values(rules.areas).join('')}`, rules }), k = await api(p, 'POST', `/agents/${a.id}/key`, {}); return k.token ?? k.key }
+  const put = async (key, value) => { const r = await fetch(`${d.url}/api/v1/r/deals/values`, { method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: JSON.stringify({ update: [{ id: ids[1], value }], in: { report: rid } }) }); return [r.status, await r.json()] }
+  const can = await make({ areas: { reports: 'view', crm: 'change' } }), look = await make({ areas: { reports: 'view', crm: 'view' } }); const [s, v] = await put(look, 1); is(s === 403, `looks only: ${s} ${JSON.stringify(v)}`); const [s2, v2] = await put(can, 4321); is(s2 === 200 && v2.changed.length === 1, `${s2} ${JSON.stringify(v2)}`); await saved(p, 1, 'value', 4321)
+})
 run()

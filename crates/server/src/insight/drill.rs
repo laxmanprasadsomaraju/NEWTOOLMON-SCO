@@ -169,7 +169,9 @@ pub async fn query_drill(tx: &mut Tx, q: &Query, ask: &Ask) -> Result<Value> {
     let t = Table { fields, preset, amounts: amount.into_iter().filter(|a| a.3 == Ty::Num).map(|a| ("amount", a.0, a.1, a.2)).collect(), record: (format!("'{kind}'"), "t.id".into()), sort: if matches!(q.measure.agg, Agg::Count | Agg::CountDistinct) || q.measure.field.is_none() { "-updated_at" } else { "-amount" } };
     let sort = if t.amounts.is_empty() && t.sort == "-amount" { "-updated_at" } else { t.sort }; let t = Table { sort, ..t };
     let filter = src.meant(Filter::parse(&within.filter).map_err(Error::Bad)?);
-    let (rows, count, columns) = page(tx, &t, ask, &|b, tx| { src.push_from(b, tx, "", q.include_subitems); b.push(" and "); sqlfilter::push(b, &filter, &|n| src.compared(tx, n))?; query::push_path(b, &src, tx, &within.path, week_start) }).await?;
+    let (rows, count, mut columns) = page(tx, &t, ask, &|b, tx| { src.push_from(b, tx, "", q.include_subitems); b.push(" and "); sqlfilter::push(b, &filter, &|n| src.compared(tx, n))?; query::push_path(b, &src, tx, &within.path, week_start) }).await?;
+    // The amount is a field of the record, so it can be changed as that field.
+    for c in columns.iter_mut().filter(|c| c["key"] == "amount") { c["field"] = json!(q.measure.field); }
     out["rows"] = json!(rows); out["count"] = json!(count); out["columns"] = json!(columns);
     Ok(out)
 }

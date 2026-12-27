@@ -110,7 +110,8 @@ pub async fn waits(tx: &mut Tx, s: &Stand, since: &Since, what: What<'_>, base: 
     let mut out = HashSet::new(); if since.nobody() { return Ok(out); } let mut ask: BTreeMap<Author, Vec<Uuid>> = BTreeMap::new();
     // Once something waited, what is changed after that waits too, whatever it says.
     let later = s.held.as_ref().is_some_and(|h| *h != since.up_to);
-    for p in base.keys() { let l = since.on(s.page, *p); if l.is_empty() { continue; } if later || l.len() > MOST || l.iter().any(|a| a.user.is_none()) { out.insert(*p); } else { for a in l { ask.entry(a).or_default().push(*p); } } }
+    for p in base.keys() { let l = since.on(s.page, *p); if l.is_empty() { continue; }
+        if later || l.len() > MOST || l.iter().any(|a| a.user.is_none()) { out.insert(*p); } else { for a in l { ask.entry(a).or_default().push(*p); } } }
     for (a, l) in ask {
         let l: Vec<Uuid> = l.into_iter().filter(|p| !out.contains(p)).collect(); if l.is_empty() { continue; }
         let theirs = worked_as(tx, a, &what, &l).await?; out.extend(l.into_iter().filter(|p| theirs.get(p) != base.get(p)));

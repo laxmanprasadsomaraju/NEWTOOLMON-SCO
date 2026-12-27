@@ -212,7 +212,7 @@ likelihood = How likely it is; higher is likelier
 mitigation = What is done about it
 cost_impact = What it could cost
 # ── resourcing & time ──
-[bookings] A stretch of days someone is planned on a project | Shows who is busy with what, before the work is done | allocations, assignments, resource plan
+[bookings] A stretch of days someone is planned on a project | Shows who is busy with what, before the work is done | allocations, assignments, resource plan, free hours, hours free ahead, availability, utilisation ahead
 measure = Whether hours a day, a share of the day, or hours in all were booked
 hours_per_day = Planned hours a day; for a share or hours in all the average when it was saved
 share = Share of each working day, in percent

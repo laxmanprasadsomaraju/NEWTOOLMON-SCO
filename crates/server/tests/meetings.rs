@@ -52,7 +52,7 @@ async fn guests_hear_only_what_was_written_for_them() {
 async fn a_private_meeting_is_a_taken_time_to_everybody_else() {
     let t = boot().await; let (m, k) = (t.member("mia", "member", &[]).await, t.member("kai", "member", &[]).await); let day = "2031-03-03";
     let a = m.post("/r/activities", json!({"kind": "meeting", "subject": "Doctor", "private": true, "starts_at": format!("{day}T09:00:00Z"), "ends_at": format!("{day}T10:00:00Z"), "owner_id": m.user})).await; let path = format!("/r/activities/{}", id(&a));
-    let look = format!("/calendar?from={day}&to={day}&users={}", m.user); assert!(m.get(&look).await.to_string().contains("Doctor"));
+    let look = format!("/calendar?from={day}&to={day}&user_ids={}", m.user); assert!(m.get(&look).await.to_string().contains("Doctor"));
     // The owner of the company too.
     for x in [&t, &k] { let v = x.get(&look).await.to_string(); assert!(!v.contains("Doctor"), "{v}"); x.fails(Method::GET, &path, Value::Null, 404).await; x.fails(Method::PATCH, &path, json!({"subject": "x"}), 404).await; assert!(!x.get("/r/activities").await.to_string().contains("Doctor")); }
     assert!(t.get(&look).await.to_string().contains("\"Busy\""), "{}", t.get(&look).await); assert!(!t.get("/search?q=Doctor").await.to_string().contains(id(&a)));
@@ -84,4 +84,15 @@ async fn everybody_in_it_is_reminded_once() {
     for _ in 0..2 { keystead_server::business::meetings::remind_due(&t.app).await.unwrap(); }
     let count = async || m.get("/notifications").await.to_string().matches("Soon: Stand-up").count(); assert_eq!(count().await, 1);
     t.patch(&format!("/r/activities/{}", id(&a)), json!({"starts_at": soon + chrono::TimeDelta::minutes(2)})).await; keystead_server::business::meetings::remind_due(&t.app).await.unwrap(); assert_eq!(count().await, 2);
+}
+
+#[tokio::test]
+async fn the_company_context_knows_all_of_it_and_only_for_those_with_the_right() {
+    let t = boot().await; let (boss, g) = (t.member("bo", "manager", &[]).await, t.member("gil", "guest", &[]).await);
+    let all = [("utilisation target", "utilisation_targets"), ("booked hours of a person", "bookings"), ("meetings with a client", "activities"), ("meeting rooms", "bookable_resources")];
+    let whole = boss.get("/context").await.to_string(); let (_, less) = g.req(Method::GET, "/context", Value::Null).await; let less = less.to_string();
+    for (q, table) in all {
+        assert!(whole.contains(&format!("\"{table}\"")), "{table} isn't in the context"); assert!(!less.contains(&format!("\"{table}\"")), "a guest is told of {table}");
+        let find = format!("/context/find?q={}", q.replace(' ', "%20")); let v = boss.get(&find).await; assert!(v.to_string().contains(table), "{q}: {v}"); let (_, v) = g.req(Method::GET, &find, Value::Null).await; assert!(!v.to_string().contains(table), "a guest finds {table}: {v}");
+    }
 }

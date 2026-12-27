@@ -102,5 +102,5 @@ async fn hours_ahead_planned_and_away() {
     for (name, col, sum) in [("availability", "free_hours", -4 + 40), ("planned-vs-actual", "planned_hours", 68), ("time-away", "days_off", 2)] { let d = t.post(&format!("/reports/{name}/drill"), json!({"report": {"from": "2026-03-02", "to": "2026-03-08"}, "column": col})).await; num!(d["value"], sum); }
     // Somebody without the right to see others sees themselves.
     let v = k.get(&format!("/reports/availability?{at}&group_by=user")).await; assert_eq!(v["rows"].as_array().unwrap().len(), 1); let v = k.get("/reports/time-away?from=2026-03-01&to=2026-03-31").await; assert_eq!(v["rows"].as_array().unwrap().len(), 0, "{v}");
-    assert!(t.get("/context/find?q=free%20hours%20ahead").await.to_string().contains("availability"));
+    assert!(t.get("/context/find?q=free%20hours%20ahead").await.to_string().contains("bookings")); assert!(t.get("/reports").await.as_array().unwrap().iter().any(|r| r["name"] == "availability" && r["how"].as_str().unwrap().contains("available less booked")));
 }

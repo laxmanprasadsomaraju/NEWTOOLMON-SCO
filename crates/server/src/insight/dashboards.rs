@@ -301,7 +301,11 @@ pub async fn answer(tx: &mut Tx, k: &Kind, s: &Map<String, Value>, f: &Value, co
     let metric: Option<Value> = match s.get("metric").and_then(Value::as_str) { Some(m) => Some(sqlx::query_scalar("select to_jsonb(m) from metrics m where key = $1 and deleted_at is null").bind(m).fetch_optional(&mut *tx.c).await?.ok_or_else(|| not_found("Metric"))?), None => None };
     let src = metric.as_ref().and_then(|m| m["source"].as_str()).map_or(src, String::from);
     if let Some(m) = &metric { let g = s.get("metric_group").and_then(Value::as_str); settings["query"] = json!({"source": src, "measure": m["measure"], "filter": m["filter"], "group_by": g.into_iter().map(|g| { let (f, b) = g.split_once(':').unwrap_or((g, "")); if b.is_empty() { json!({"field": f}) } else { json!({"field": f, "bucket": b}) } }).collect::<Vec<_>>()}); }
-    let fields = if k.shape == Report { vec![] } else { let s = Source::open_with(tx, &src, &names_in(&settings), &[], &formulas::within(&settings)).await?; fields_of(tx, &s).await? };
+    let fields = if k.shape == Report { vec![] } else { 
+        // A filter can go by a formula kept for the table that the widget itself doesn't use.
+        let mut asked = names_in(&settings); asked.extend(controls.as_array().into_iter().flatten().filter(|c| c["source"].as_str().is_none_or(|o| o == src)).filter_map(|c| c["field"].as_str().map(String::from)));
+        let s = Source::open_with(tx, &src, &asked, &[], &formulas::within(&settings)).await?; fields_of(tx, &s).await?
+    };
     for c in controls.as_array().into_iter().flatten() {
         let Some(v) = chosen(c, f) else { continue }; let key = c["key"].as_str().unwrap_or_default(); let ids: Vec<Value> = v.as_array().cloned().unwrap_or_else(|| vec![v.clone()]);
         if k.shape == Report {

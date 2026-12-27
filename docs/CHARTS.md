@@ -34,5 +34,10 @@ A radar needs three groups and shows at most 16. With fewer it is drawn as bars,
 ## Tables
 `apps/web/src/lib/arrange.ts` and `crates/charts/src/arrange.rs` do the same: search in every shown column, then the filters of columns, then sort (several keys, empty last), then groups with subtotals. Averages and shares are left out of subtotals, because they can't be added.
 
+## On a dashboard
+A saved report added to a dashboard stays linked unless "Keep it linked" is off: the widget keeps only the report's id, and the report is read with the rights of whoever looks. If it was deleted or isn't open to them, the widget says so without its name, and doesn't say which of the two it is. "Turn into a copy" ends the link.
+A locked filter keeps the value stored with the dashboard for everybody, editors included. The server puts it back over whatever a page, address, link, email, file, drill or API call sends. It is a setting and not a right: who may open a record is decided by the record.
+"See it as a reader does" hides the means to build. The figures stay those of the person looking.
+
 ## In a file
 Every kind is drawn except tables, lists, calendars and goals, which are tables, and timelines, workload, activity and other web pages, which are named with where to see them. A kind that has no drawing yet falls back to its table and says "Shown as a table". Files use light colours unless dark is asked for, and nothing in them loads or runs anything.

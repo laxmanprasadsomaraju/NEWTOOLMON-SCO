@@ -6,7 +6,7 @@ use crate::{agreements::paper, boards::files, business::util::org, crud, ctx::{A
 use axum::{Json, Router, body::Body, extract::{Path, Query}, http::{HeaderValue, StatusCode, header}, response::{IntoResponse, Response}, routing::{get, post}};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use keystead_charts::{Widget, figures::long_day};
-use make::{Content, Format, Orientation, Part, Sheet};
+use make::{Format, Orientation, Part}; pub use make::{Content, Sheet};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;

@@ -14,7 +14,7 @@ fn sum(client: Option<&Value>) -> Value { let mut q = json!({"source": "deals", 
 /// 1200 with one client, 300 with the other. Bob works with the first one only, and may change the dashboard and the report on it.
 async fn desk() -> Desk {
     let t = boot().await; let (a, b) = (t.company("Harbour").await, t.company("Quiet client").await); for (n, c, v) in [("One", &a, 1200), ("Two", &b, 300)] { t.post("/r/deals", json!({"name": n, "value": v, "company_id": c["id"]})).await; }
-    let bundle = t.post("/org/bundles", json!({"name": "Harbour only", "reach": "assigned", "company_ids": [a["id"]], "grants": ["crm:write"]})).await; let bob = t.member("bob", "custom", &[]).await; t.put(&format!("/org/members/{}/bundles", bob.user), json!({"bundle_ids": [bundle["id"]]})).await;
+    let bundle = t.post("/org/bundles", json!({"name": "Harbour only", "reach": "assigned", "company_ids": [a["id"]], "grants": ["crm:write", "work:write"]})).await; let bob = t.member("bob", "custom", &[]).await; t.put(&format!("/org/members/{}/bundles", bob.user), json!({"bundle_ids": [bundle["id"]]})).await;
     let r = id(&t.post("/saved_reports", json!({"name": "Harbour total", "type": "number", "visibility": "main", "settings": sum(Some(&a))})).await).to_string();
     let v = t.post("/dashboards/build", json!({"name": "For the client", "visibility": "main", "everyone": "edit", "widgets": [{"type": "number", "title": "Own", "settings": sum(Some(&a))}, {"settings": {"report_id": r}, "title": "Followed"}, {"type": "text", "title": "Words", "settings": {"text": "Hello"}}]})).await; let d = id(&v).to_string();
     let w = t.get(&format!("/dashboards/{d}/definition")).await; let at = |n: &str| w["widgets"].as_array().unwrap().iter().find(|x| x["title"] == n).unwrap_or_else(|| panic!("{w}"))["id"].as_str().unwrap().to_string(); let (own, linked) = (at("Own"), at("Followed")); Desk { t, bob, a, b, d, r, own, linked }
@@ -27,7 +27,7 @@ impl Desk {
     async fn yes(&self, l: &Value) { self.t.post(&format!("/share-links/{}/confirm", id(l)), json!({})).await; }
     async fn told(&self) -> i64 { sqlx::query_scalar("select count(*) from notifications where kind = 'share'").fetch_one(&mut *self.t.system().await.c).await.unwrap() }
 }
-fn n(v: &Value) -> f64 { biz::n(v) }
+fn n(v: &Value) -> f64 { if v.is_null() { -1.0 } else { biz::n(v) } }
 
 #[tokio::test]
 async fn a_changed_part_waits_until_the_maker_says_yes() {
@@ -55,7 +55,7 @@ async fn a_changed_part_waits_until_the_maker_says_yes() {
 async fn filters_reports_and_old_versions_count_as_changes() {
     let k = desk().await; let (t, bob) = (&k.t, &k.bob); let l = k.share("dashboard", &k.d).await; let single = k.share("saved_report", &k.r).await; assert_eq!(n(&k.seen(&single).await[0].0), 1200.0);
     // The report behind it.
-    bob.patch(&format!("/saved_reports/{}", k.r), json!({"settings": sum(None)})).await; let s = k.seen(&l).await; assert_eq!(s.iter().filter(|x| x.1).count(), 1, "{s:?}"); assert!(!s.iter().any(|x| n(&x.0) == 1500.0)); assert_eq!(k.waiting(&l).await, ["Followed"]); assert_eq!(k.seen(&single).await, [(Value::Null, true)]);
+    bob.patch(&format!("/r/saved_reports/{}", k.r), json!({"settings": sum(None)})).await; let s = k.seen(&l).await; assert_eq!(s.iter().filter(|x| x.1).count(), 1, "{s:?}"); assert!(!s.iter().any(|x| n(&x.0) == 1500.0)); assert_eq!(k.waiting(&l).await, ["Followed"]); assert_eq!(k.seen(&single).await, [(Value::Null, true)]);
     k.yes(&l).await; assert!(k.seen(&l).await.iter().any(|x| n(&x.0) == 1500.0)); assert!(k.seen(&single).await[0].1, "each page has its own yes"); k.yes(&single).await; assert_eq!(n(&k.seen(&single).await[0].0), 1500.0);
     // Another report in its place: the page changed, and so did everything on it.
     let other = id(&t.post("/saved_reports", json!({"name": "Quiet total", "type": "number", "visibility": "main", "settings": sum(Some(&k.b))})).await).to_string();
@@ -100,10 +100,10 @@ async fn mailed(t: &T) -> (String, String) {
 #[tokio::test]
 async fn mail_to_people_outside_waits_as_well() {
     let k = desk().await; let (t, bob) = (&k.t, &k.bob); let s = t.post(&format!("/dashboards/{}/schedules", k.d), json!({"every": "week", "format": "xlsx", "outside": ["client@else.example"], "recipients": [t.user]})).await;
-    let (_, f) = mailed(t).await; assert!(f.contains("1200") && !f.contains(NOTE));
-    bob.patch(&format!("/r/widgets/{}", k.own), json!({"settings": sum(None)})).await; let (_, f) = mailed(t).await; assert!(!f.contains("1500") && f.contains(NOTE), "held back"); assert_eq!(k.told().await, 1);
+    let (_, f) = mailed(t).await; assert!(f.contains(">1200<") && !f.contains(NOTE));
+    bob.patch(&format!("/r/widgets/{}", k.own), json!({"settings": sum(None)})).await; let (_, f) = mailed(t).await; assert!(!f.contains(">1500<") && f.contains(NOTE), "held back"); assert_eq!(k.told().await, 1);
     let at = format!("/dashboard-schedules/{}", id(&s)); let w = t.get(&format!("{at}/waiting")).await; assert_eq!(w["parts"][0]["title"], "Own", "{w}"); assert!(matches!(bob.req(Method::POST, &format!("{at}/confirm"), json!({})).await.0.as_u16(), 403 | 404));
-    t.post(&format!("{at}/confirm"), json!({"as_of": w["as_of"]})).await; let (_, f) = mailed(t).await; assert!(f.contains("1500") && !f.contains(NOTE));
+    t.post(&format!("{at}/confirm"), json!({"as_of": w["as_of"]})).await; let (_, f) = mailed(t).await; assert!(f.contains(">1500<") && !f.contains(NOTE));
     // The words over the file name clients too.
     bob.patch(&format!("/r/dashboards/{}", k.d), json!({"settings": {"filters": {"client": [k.b["id"]]}}})).await; let (m, f) = mailed(t).await; assert!(!m.contains("Quiet client") && !f.contains("Quiet client"), "{m}");
     // Saving the schedule is standing by the page.

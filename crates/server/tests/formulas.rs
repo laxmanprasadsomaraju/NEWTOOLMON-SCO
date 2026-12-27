@@ -170,14 +170,14 @@ async fn nobody_learns_what_they_may_not_see() {
 /// docs/CHARTS.md lists every option with its way on the screen, in the API, for agents and on the command line. What the engine takes and the table doesn't name, or no tool offers, fails here.
 #[tokio::test]
 async fn every_option_of_a_formula_has_its_way() {
-    let t = boot().await; let read = |p: &str| std::fs::read_to_string(format!("{}/../../{p}", env!("CARGO_MANIFEST_DIR"))).unwrap(); let (doc, ids, cli) = (read("docs/CHARTS.md"), read("apps/web/src/lib/ui-map.json"), read("crates/cli/src/formulas.rs") + &read("crates/cli/src/main.rs"));
+    let t = boot().await; let read = |p: &str| std::fs::read_to_string(format!("{}/../../{p}", env!("CARGO_MANIFEST_DIR"))).unwrap(); let (doc, ids, cli) = (read("docs/CHARTS.md"), read("crates/server/src/ui-map.json"), read("crates/cli/src/formulas.rs") + &read("crates/cli/src/main.rs"));
     let ticked = |s: &str| s.split('`').skip(1).step_by(2).map(String::from).collect::<Vec<_>>(); let rows: Vec<Vec<String>> = doc.lines().skip_while(|l| !l.starts_with("| Option |")).skip(2).take_while(|l| l.starts_with('|')).map(|l| l.trim_matches('|').split('|').map(|c| c.trim().to_string()).collect()).collect(); assert!(rows.len() > 9);
     let id = kept(&t).await; let mut seen = vec![];
     for r in &rows {
         let (options, screen, api, tool, command) = (ticked(&r[0]), ticked(&r[1]), ticked(&r[2]).remove(0), ticked(&r[3]), ticked(&r[4]).remove(0)); let (method, path) = api.split_once(' ').unwrap(); seen.push(api.clone());
         for s in screen { assert!(ids.contains(&format!("\"{s}\"")), "{s} is no control"); }
         let word = command.split(' ').next_back().unwrap(); assert!(if let Some(flag) = word.strip_prefix("--") { cli.contains(&format!("#[arg(long)] {flag}:")) } else { cli.contains(&format!("    {}", word[..1].to_uppercase() + &word[1..])) }, "{command} is no command");
-        let Some(tool) = tool.first() else { assert_eq!(path, "/formulas/describe"); continue }; let tool = keystead_core::tools::get(tool).unwrap_or_else(|| panic!("no tool {tool}")); assert_eq!((tool.method, tool.path), (method, path)); let schema = tool.schema().to_string();
+        let Some(tool) = tool.first() else { assert_eq!(path, "/formulas/describe"); continue }; let tool = keystead_core::tools::get(tool).unwrap_or_else(|| panic!("no tool {tool}")); assert_eq!((tool.method, tool.path), (method, path)); let schema = tool.input_schema().to_string();
         // What the engine itself says it takes, asked with a word it doesn't know.
         if matches!(method, "POST" | "PATCH") { let bad = if path == "/query" { json!({"source": "projects", "measures": ["count"], "formulas": [{"zz": 1}]}) } else { json!({"zz": 1}) }; let (_, e) = t.req(method.parse().unwrap(), &path.replace("{id}", &id), bad).await; let e = e["error"]["message"].as_str().unwrap().to_string(); assert!(e.contains("expected"), "{e}"); let takes = ticked(e.split_once("expected").unwrap().1); assert!(!takes.is_empty());
             for o in takes { if method == "PATCH" && ["source", "key"].contains(&o.as_str()) || api == "POST /formulas" && o == "anyway" { continue; } assert!(options.contains(&o), "`{o}` of {api} is missing in docs/CHARTS.md"); } }

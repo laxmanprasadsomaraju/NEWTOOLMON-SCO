@@ -335,3 +335,17 @@ Two places told more than the figure: a widget's drill-down question (`ask`) car
 
 ## [2026-12-27] context | Unknown tables of a file are made before the rest is planned
 An import first makes outside systems, tables and links inside a savepoint, then plans everything else against that catalogue, also for the preview. Rules and words about an outside table therefore find it. When some are left out the savepoint is rolled back and made again without them.
+## [2026-12-26] dashboards | A linked report is looked up for whoever reads
+A widget that shows a saved report keeps only the report's id. Its kind, question and name are read each time under the reader's own rights, so a shared dashboard can't pass on a private report, and a deleted and a closed one sound the same. The report's own period and people stay behind: on a dashboard its filters decide. Public links read under whoever made the link.
+
+## [2026-12-26] dashboards | A lock is about the dashboard, not about rights
+The engine puts the stored value of a locked filter in place of whatever is sent, for editors too, so a figure, its file, its mail and its records always agree. Readers can still ask the same question elsewhere if their rights allow it. Whoever must not see something needs less access, not a lock.
+
+## [2026-12-26] dashboards | Folders never open anything
+Access to a folder comes from its topmost folder and decides who finds and arranges it. What lies in it keeps its own access and is neither listed nor counted for those who may not open it. Deleting a folder never deletes content.
+
+## [2026-12-27] dashboards | Shared pages show changes once their maker confirms
+A public link and a mail to people outside work with the rights of whoever set them up, so that person answers for what they show. `insight/stand.rs` keeps which version of the page, and of each report on it, they stand by; making the link, changing the page oneself and confirming all count. `report_authors` holds who changed a page apart from its versions, because those are thinned out. Any new way to show a page to people outside goes through `stand` too.
+
+## [2026-12-27] reports | Whoever shares a page stands by its formulas too
+A kept formula changes figures without touching the page, so links and mails to people outside look at `formula_authors` the way they look at `report_authors`. Formulas are found through the widget, the report it follows, its metric, the page's filters, other formulas and links between tables, and with the engine's own eyes, because a maker who can't open a formula still has to hear that others changed it. Versions of formulas stand beside those of pages in `stood` and `held`, under the formula's id.

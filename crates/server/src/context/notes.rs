@@ -163,9 +163,9 @@ pub async fn history_h(ctx: Ctx, Params(q): Params<HistoryQ>) -> Result<Json<Val
     let mut tx = ctx.tx().await?; let c = Catalogue::load(&mut tx).await?; if let Some(a) = &q.about { c.need(a)?; }
     let rows: Vec<Value> = sqlx::query_scalar("select jsonb_build_object('id', h.id, 'note_id', h.note_id, 'about', h.about, 'kind', h.kind, 'action', h.action, 'before', h.before, 'after', h.after, 'origin', h.origin, 'origin_name', h.origin_name, 'by', (select name from users u where u.id = h.created_by), 'at', h.created_at) from context_history h where h.deleted_at is null and ($1::text is null or h.about = $1 or h.about like $1 || '.%') and ($2::uuid is null or h.note_id = $2) order by h.created_at desc, h.id limit $3").bind(&q.about).bind(q.note_id).bind(q.limit.unwrap_or(100).clamp(1, 500)).fetch_all(&mut *tx.c).await?;
     let out: Vec<Value> = rows.into_iter().filter_map(|mut r| { let at = r["about"].as_str()?.to_string();
-        // What was removed outside is still told to who may bring it back.
-        let gone = c.writes && matches!(r["kind"].as_str(), Some("system" | "table")); let n = c.name(&at).or_else(|| gone.then(|| r["before"]["title"].as_str().or(r["after"]["title"].as_str()).map(Into::into)).flatten())?;
-        for k in ["from", "to"] { for s in ["before", "after"] { if r["kind"] == "link" && r[s][k].as_str().is_some_and(|x| c.name(x).is_none()) { return None; } } } if r["after"]["query"]["source"].as_str().or(r["before"]["query"]["source"].as_str()).is_some_and(|s| !c.tables.iter().any(|t| t.source.as_deref() == Some(s))) { return None; } r["about_name"] = n.into(); Some(r) }).collect();
+        // What was removed outside is still told to who may bring it back, with nothing about a table of ours they can't open.
+        let gone = c.writes && matches!(r["kind"].as_str(), Some("system" | "table" | "link")); let n = c.name(&at).or_else(|| gone.then(|| r["before"]["title"].as_str().or(r["after"]["title"].as_str()).map(Into::into)).flatten())?;
+        for k in ["from", "to"] { for s in ["before", "after"] { if r["kind"] == "link" && r[s][k].as_str().is_some_and(|x| c.name(x).is_none() && !(gone && x.starts_with("outside:"))) { return None; } } } if r["after"]["query"]["source"].as_str().or(r["before"]["query"]["source"].as_str()).is_some_and(|s| !c.tables.iter().any(|t| t.source.as_deref() == Some(s))) { return None; } r["about_name"] = n.into(); Some(r) }).collect();
     Ok(Json(json!({"total": out.len(), "data": out})))
 }
 #[derive(Default, Deserialize)] pub struct Sure { #[serde(default)] anyway: bool }

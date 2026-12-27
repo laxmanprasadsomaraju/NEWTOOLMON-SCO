@@ -45,7 +45,7 @@ Last updated: 27 December 2026. How the protection works is in [SECURITY.md](../
 
 ## Still to do, in this order
 
-1. Security review of formula fields and of the dashboard builder. The review of the report builder is done: linked tables, saved layouts, approval checks and its database change.
+1. Security review of formula fields and of the dashboard builder. The review of the report builder is done: linked tables, saved layouts, approval checks and its database change. Public links and mails to people outside: done. Still to decide: named metrics keep no history, so a link doesn't notice when somebody else changes one.
 2. The same attack with **every role** and with limited people inside one company, not only from outside.
 3. The same attack with **agent keys**, and with keys that may only read.
 4. **Public links**: guess, reuse, expired, taken back; for shares, forms, bookings, signing and rooms.

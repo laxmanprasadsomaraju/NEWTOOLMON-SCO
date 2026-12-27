@@ -1,4 +1,5 @@
 //! From figures to files. Nothing here reads the database or the network, so it can run beside other work.
+use uuid::Uuid;
 use super::{File, Made};
 use crate::{agreements::paper::wrong, boards::export::safe, error::{Error, Result, bad}, wire::format::csv_line};
 use chrono::NaiveDate;
@@ -13,7 +14,7 @@ use std::{collections::HashSet, io::Write};
 impl Format { pub fn of(s: &str) -> Self { match s { "xlsx" => Self::Xlsx, "csv" => Self::Csv, "png" => Self::Png, "svg" => Self::Svg, _ => Self::Pdf } } pub fn ext(self) -> &'static str { match self { Self::Pdf => "pdf", Self::Xlsx => "xlsx", Self::Csv => "csv", Self::Png => "png", Self::Svg => "svg" } } }
 #[derive(Default)] pub enum Content { #[default] Nothing, Figures(Box<Widget>), /** A rich text as the editor keeps it. */ Words(Value), Big(String, String), Said(String) }
 /// A widget with its place on the page of twelve columns.
-#[derive(Default)] pub struct Part { pub x: f64, pub y: f64, pub w: f64, pub h: f64, pub title: String, pub content: Content, pub said: Vec<String> }
+#[derive(Default)] pub struct Part { pub id: Uuid, /** It follows a saved report. */ pub linked: bool, pub x: f64, pub y: f64, pub w: f64, pub h: f64, pub title: String, pub content: Content, pub said: Vec<String> }
 pub struct Sheet { pub name: String, pub about: String, pub org: String, pub by: String, pub path: String, pub brand: Brand, pub today: NaiveDate, pub currency: String, pub week_start: u32, /** The dashboard's look. */ pub look: Value, pub filters: Vec<(String, String)>, pub parts: Vec<Part>, /** One report, so no grid. */ pub single: bool }
 impl Sheet {
     pub fn empty(today: NaiveDate) -> Self { Self { name: String::new(), about: String::new(), org: String::new(), by: String::new(), path: String::new(), brand: Brand { name: String::new(), color: None, logo: None }, today, currency: String::new(), week_start: 1, look: Value::Null, filters: vec![], parts: vec![], single: false } }

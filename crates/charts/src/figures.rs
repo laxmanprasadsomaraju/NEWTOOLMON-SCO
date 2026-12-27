@@ -168,7 +168,7 @@ pub fn table(w: &Widget) -> Option<Table> {
         "box" => { let g = w.groups().into_iter().next()?; let f = w.spread_format(); let mut cols = vec![col("label", w.head(&g), None), Col { adds: true, ..col("count", "Records", Some("number")) }]; for (k, l) in [("lowest", "Lowest"), ("q1", "A quarter below"), ("value", "Middle"), ("average", "Average"), ("q3", "A quarter above"), ("highest", "Highest")] { cols.push(col(k, l, Some(&f))); }
             let list = rows?.iter().map(|r| { let mut m = map(r.clone()); m.insert("label".into(), json!(w.label(&g, r))); m }).collect(); return Some(finish(w, cols, list, None, None)) }
         "pivot" => return pivot(w),
-        "text" | "embed" | "countdown" | "gantt" | "workload" | "activity" => return None, _ => {}
+        "text" | "embed" | "image" | "countdown" | "gantt" | "workload" | "activity" => return None, _ => {}
     }
     let groups = w.groups(); let many = asked(d); if (groups.is_empty() && many.len() < 2) || rows?.is_empty() { return None; } let (v0, f, adds) = (measure_key(d), w.format(), w.adds()); let change = w.kind == "change" && w.before["rows"].is_array(); let both = if change { w.with_before() } else { rows?.clone() }; let (two, three) = (w.also("second"), w.also("third"));
     let value = match w.first_name() { x if x == "value" || x == "Value" => "Total".into(), x => x }; let mut cols: Vec<Col> = groups.iter().map(|g| { let b = w.bucket_of(g); col(g, w.head(g), (b == Some("day") || b == Some("week")).then_some("date")) }).collect(); cols.push(Col { adds, ..col(&v0, value, Some(&f)) });

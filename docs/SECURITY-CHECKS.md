@@ -19,14 +19,14 @@ Last updated: 26 December 2026. How the protection works is in [SECURITY.md](../
 | Privacy | Every column has a rule, requests of a person, erasure | `privacy_*` |
 | Security log | Shows when it was touched, copied elsewhere in order | `security_policy` |
 
-## This pass, on `wip/security`, not on `main` yet
+## This pass, on `wip/guide`, not on `main` yet
 
 | Check | Result |
 |---|---|
-| Every route without signing in (560 asked) | All closed, except eight that are open on purpose: steps of signing in, health checks and a chart guide. Most of them were described wrongly in the API description; corrected, to be run again |
-| Another company tries nearly every route with real ids (about 16,000 tries) | Nothing leaked, no crash. 937 of the tries were stopped by the limits on how often. The last part, that nothing was changed, still has to run to the end |
+| Every route without signing in (560 asked) | All closed, except eight that are open on purpose: steps of signing in, health checks and a chart guide. Most of them were described wrongly in the API description; corrected. Passed |
+| Another company tries nearly every route with real ids (about 16,000 tries) | Passed: nothing leaked, nothing changed, no crash. 937 of the tries in the first run were stopped by the limits on how often |
 | A guest invited to nothing tries to read, change and delete | Passed |
-| Links from one company's records to another's (73 fields) | One gap: a list of people accepted somebody from another company. Fixed for every such list, with a test; to be run again |
+| Links from one company's records to another's (73 fields) | One gap: a list of people accepted somebody from another company. Fixed for every such list, with a test. Passed |
 | Known weaknesses in web packages | All serious ones fixed by updates. One moderate one left in a developer tool, no fix exists |
 | Known weaknesses in engine packages | Four listed. Two are never built in, two are in a part our documents don't use. Reasons in `.cargo/audit.toml` |
 | Engine packages nobody maintains any more | Eight, no known weakness. To be replaced over time |
@@ -38,12 +38,12 @@ Last updated: 26 December 2026. How the protection works is in [SECURITY.md](../
 
 ## Known gap on `main`
 
-People with finance rights who are limited to certain clients can see more of the **approval rules** than they should. The fix is part of the report builder and goes to `main` with it. Until then, don't set up approval rules for single clients if you have such people.
+People with finance rights who are limited to certain clients can see more of the **approval rules** than they should. The fix is on `wip/guide` with the report builder and goes to `main` with it. Until then, don't set up approval rules for single clients if you have such people.
 
 ## Still to do, in this order
 
-1. Run the attack tests above again, then all tests and browser walks, and merge `wip/security`.
-2. Security review of the report builder: rights on every linked table, and its database change 0035.
+1. Last checks of `wip/guide` (see [STATUS.md](STATUS.md)), then merge it. The attack tests pass there.
+2. Security review of formula fields and of the dashboard builder. The review of the report builder is done: linked tables, saved layouts, approval checks and its database change.
 3. The same attack with **every role** and with limited people inside one company, not only from outside.
 4. The same attack with **agent keys**, and with keys that may only read.
 5. **Public links**: guess, reuse, expired, taken back; for shares, forms, bookings, signing and rooms.

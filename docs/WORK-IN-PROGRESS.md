@@ -90,3 +90,12 @@ Still to build, after reporting and time logging:
 4. **Backups seen in the app**: when the last one ran, how large, whether a practice restore worked, and a warning when it is late.
 5. **Updates seen in the app**: which version runs, whether a newer one exists, what changes, and a script that takes a backup, updates, checks and goes back by itself if the check fails.
 6. **Node 22 ends in April 2027**: move to the next long-term version before that, tested like any other change.
+
+## Where it stopped (27 December, 19:20 UTC)
+
+- `wip/guide`: the fix for public links and outside mails is merged with `main`. The full check runs in batches (it needs about 20 GB of disk otherwise). `ids`, `core`, `dashboards` and `builder` walks passed. Once the rest passes: push to `main`.
+- `wip/dashboards`: changing values in reports, being built.
+- `wip/formulas`: formula fields nearly finished; formulas in the context and outside systems, being built.
+- `wip/logging`: the timesheet, being built.
+- Branches ending in `-snapshot` hold files that were open at that moment, untested.
+- One builder compiles at a time (`build.lock`), or memory runs out.

@@ -1,4 +1,5 @@
 // From a project to approved hours, as the three people who take part. Run it like core.cjs:
+//   (with new demo data each time: at the end the week is approved, and closed)
 //   node apps/web/e2e/logging.cjs demo.json [screenshot-dir]
 const { chromium } = require('playwright')
 const d = JSON.parse(require('node:fs').readFileSync(process.argv[2], 'utf8')), shots = process.argv[3]
@@ -40,12 +41,19 @@ step('a target for everybody, seen by the person it is for', 'manager', async (p
   await p.goto(`${d.url}/settings/targets`); await act(p, 'settings.targets.change').first().click(); await act(p, 'settings.targets.pct').fill('70'); await shot(p, 'target'); await act(p, 'settings.targets.save').click(); await act(p, 'settings.targets.pct').waitFor({ state: 'detached' })
   const m = await page('member'); is((await call(m, 'POST', '/r/utilisation_targets', { user_id: made.mia, pct: 1 })).status === 403, 'a member can set a target')
 })
+step('the manager books the consultant for half their time', 'manager', async (p) => {
+  const from = day(7 - ((new Date().getUTCDay() + 6) % 7)), to = day(11 - ((new Date().getUTCDay() + 6) % 7)); await p.goto(`${d.url}/planner`); await act(p, 'planner.planner-page.new-booking').click()
+  const pick = async (id, text) => { await act(p, `planner.booking-dialog.${id}`).first().click(); await p.keyboard.type(text); await p.getByRole('option', { name: text }).first().click() }
+  await pick('project', name); await pick('person', 'Kai'); await act(p, 'planner.booking-dialog.from').fill(from); await act(p, 'planner.booking-dialog.to').fill(to); await act(p, 'planner.booking-dialog.measure').first().click(); await p.getByRole('option', { name: '% of a day' }).click(); await act(p, 'planner.booking-dialog.hours-a-day').fill('50')
+  await p.getByText('5 working days').waitFor(); await shot(p, 'booking'); await act(p, 'planner.booking-dialog.save-changes').click(); await p.getByRole('dialog').waitFor({ state: 'detached' })
+  const l = (await api(p, 'GET', `/r/bookings?filter=${encodeURIComponent(JSON.stringify({ field: 'project_id', op: 'eq', value: made.project.id }))}`)).data; is(l.length === 1 && l[0].measure === 'share' && Number(l[0].share) === 50 && l[0].user_id === made.mia, JSON.stringify(l))
+})
 step('the consultant opens the timesheet, finds the tasks and logs in two clicks and a time', 'member', async (p) => {
   await p.goto(`${d.url}/time`); await p.getByText(PLAN).first().waitFor(); await p.getByText(TALK).first().waitFor(); is(!(await p.getByText('Only for the manager').count()), 'somebody else’s task is offered'); await shot(p, 'timesheet')
   await cell(p, PLAN, monday).click(); await act(p, 'time.log-box.time').fill('2:30'); await act(p, 'time.log-box.note').fill('Outline and dates'); await shot(p, 'log-box'); await act(p, 'time.log-box.save').click(); await p.waitForFunction(() => [...document.querySelectorAll('input[data-col]')].some((i) => i.value === '2:30'))
 })
 step('with the keyboard alone, and straight into the grid', 'member', async (p) => {
-  const c = cell(p, TALK, monday); await c.focus(); await p.keyboard.type('1.5'); await p.keyboard.press('Enter'); await p.waitForFunction(() => [...document.querySelectorAll('input[data-col]')].some((i) => i.value === '1:30')); await c.focus(); await p.keyboard.press('F2'); await act(p, 'time.log-box.time').or(act(p, 'time.log-box.entry')).first().waitFor(); await p.keyboard.press('Escape')
+  const c = cell(p, TALK, monday); await c.focus(); await p.keyboard.type('1.5'); const saved = p.waitForResponse((r) => /\/time/.test(r.url()) && r.request().method() !== 'GET'); await p.keyboard.press('Enter'); is((await saved).ok(), 'not saved'); await p.waitForFunction(() => [...document.querySelectorAll('input[data-col]')].some((i) => i.value === '1:30')); await c.focus(); await p.keyboard.press('F2'); await act(p, 'time.log-box.time').or(act(p, 'time.log-box.entry')).first().waitFor(); await p.keyboard.press('Escape')
   const w = await api(p, 'GET', `/time/week?start=${monday}`), row = w.rows.find((r) => r.item?.name === TALK); is(row.days[monday].minutes === 90, `logged ${JSON.stringify(row.days)}`); is(row.project.id === made.project.id, 'not on the project')
 })
 step('on a phone, one day at a time', 'member', async (p) => {
@@ -67,7 +75,7 @@ step('the week is handed in', 'member', async (p) => {
 })
 step('the manager approves and sees the same hours everywhere', 'manager', async (p) => {
   const sheet = (await api(p, 'GET', `/r/timesheets?filter=${encodeURIComponent(JSON.stringify({ field: 'user_id', op: 'eq', value: made.mia }))}`)).data.find((x) => x.status === 'submitted'); is(sheet, 'no timesheet came in'); await api(p, 'POST', `/timesheets/${sheet.id}/approve`, {})
-  const f = await api(p, 'GET', `/projects/${made.project.id}/financials`); is(Number(f.actual_hours) === 4, `the project says ${f.actual_hours}`); is(Number(f.left_hours) === 56, `left ${f.left_hours}`); is(f.late_tasks === 1, `late tasks ${f.late_tasks}`)
+  const f = await api(p, 'GET', `/projects/${made.project.id}/financials`); is(Number(f.actual_hours) === 4, `the project says ${f.actual_hours}`); is(Number(f.left_hours) === 36, `left ${f.left_hours}`); is(f.late_tasks === 1, `late tasks ${f.late_tasks}`)
   const r = await api(p, 'GET', `/reports/time?from=${monday}&to=${day(7)}&group_by=user&project_id=${made.project.id}`); is(Number(r.totals.hours) === 4, 'the report says otherwise'); const u = (await api(p, 'GET', `/reports/utilization?from=${monday}&to=${day(7)}&group_by=user&user_id=${made.mia}`)).rows[0]; is(Number(u.target_pct) === 70, `target ${u.target_pct}`)
   await p.goto(`${d.url}/projects/${made.project.id}`); await p.getByText('Hours left').first().waitFor(); await shot(p, 'project-after'); await p.goto(`${d.url}/planner`); await p.locator('main').getByText('Kai').first().waitFor(); await shot(p, 'planner'); await p.goto(`${d.url}/reports/availability`); await p.getByText('Utilisation ahead').first().waitFor(); await shot(p, 'free-ahead')
 })

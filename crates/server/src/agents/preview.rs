@@ -50,7 +50,7 @@ pub async fn describe(app: &App, tx: &mut Tx, method: &str, path: &str, body: &V
     if let ["r", key, rest @ ..] = &seg[..] && let Some(r) = platform::resource_for(key) {
         let id = rest.first().and_then(|s| s.parse::<Uuid>().ok());
         let title = match (method, id, rest) {
-            ("POST", _, ["bulk"]) => {
+            ("POST", _, ["bulk" | "values"]) => {
                 let (c, u, d) = (body["create"].as_array().map_or(0, Vec::len), uuids(&body["update"]), uuids(&body["delete"])); let both = body["upsert"].as_array().map_or(0, Vec::len);
                 if both > 0 { let l: Vec<String> = body["upsert"].as_array().into_iter().flatten().take(FIRST).map(|x| plain(&x[r.title])).collect(); rows.push(json!({"label": "Add, or change if it is there", "value": format!("{}: {}{}", count(both, r.singular, r.label), l.join(", "), if both > FIRST { ", …" } else { "" })})); }
                 if c > 0 { let l: Vec<String> = body["create"].as_array().into_iter().flatten().take(FIRST).map(|x| plain(&x[r.title])).collect(); rows.push(json!({"label": "Add", "value": format!("{}: {}{}", count(c, r.singular, r.label), l.join(", "), if c > FIRST { ", …" } else { "" })})); }
@@ -71,7 +71,7 @@ pub async fn describe(app: &App, tx: &mut Tx, method: &str, path: &str, body: &V
         rows.push(json!({"label": "Items", "value": names(tx, "item", &ids).await?})); if let Some(p) = body["patch"].as_object() { rows.extend(fields(tx, None, p, None).await?); }
         return Ok((format!("{} {}", words(act), count(ids.len(), "item", "items")), rows.into()));
     }
-    if let ["boards", b, "items", "bulk"] = seg[..] && let Ok(b) = b.parse::<Uuid>() {
+    if let ["boards", b, "items", "bulk" | "values"] = seg[..] && let Ok(b) = b.parse::<Uuid>() {
         let n = |k: &str| body[k].as_array().map_or(0, Vec::len); let parts: Vec<String> = [("add", n("create")), ("change", n("update")), ("add or change", n("upsert")), ("delete", n("delete"))].iter().filter(|p| p.1 > 0).map(|p| format!("{} {}", p.0, p.1)).collect();
         for (k, l) in [("create", "Add"), ("upsert", "Add, or change if it is there")] { if n(k) > 0 { rows.push(json!({"label": l, "value": short(&body[k].as_array().into_iter().flatten().take(FIRST).map(|x| plain(&x["name"])).collect::<Vec<_>>().join(", "))})); } }
         for (k, l) in [("update", "Change"), ("delete", "Delete")] { let ids = uuids(&body[k]); if !ids.is_empty() { rows.push(json!({"label": l, "value": names(tx, "item", &ids).await?})); } }

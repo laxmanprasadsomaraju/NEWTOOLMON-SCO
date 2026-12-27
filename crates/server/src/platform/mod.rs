@@ -92,6 +92,7 @@ pub async fn can_edit(tx: &mut Tx, object_type: &str, id: Uuid) -> Result<()> {
     need_visible(tx, object_type, id).await?;
     if let Some(b) = board_of(tx, object_type, id).await? { return need_board_editor(tx, b).await; }
     if matches!(object_type, "dashboard" | "dashboards") { crate::insight::dashboards::need(tx, id, "edit").await?; }
+    if matches!(object_type, "saved_report" | "saved_reports") { crate::insight::access::need(tx, crate::insight::access::Of::Report, id, "edit").await?; }
     match resource_for(object_type) { Some(r) => tx.who.need_on(r, Access::Write), None => tx.who.admin() }
 }
 pub async fn need_board_editor(tx: &mut Tx, board: Uuid) -> Result<()> {

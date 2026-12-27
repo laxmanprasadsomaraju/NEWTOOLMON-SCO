@@ -41,10 +41,11 @@ pub async fn through(tx: &mut Tx, src: &str, c: &Value) -> Result<Option<String>
 #[derive(Deserialize, Default)] #[serde(default, deny_unknown_fields)] struct Try { filters: Option<Value> }
 /// Every filter against every widget: the field it goes by, how that was found, what else would do, or why it can't apply.
 async fn match_h(ctx: Ctx, Path(id): Path<Uuid>, b: Option<Json<Try>>) -> Result<Json<Value>> {
-    let mut tx = ctx.tx().await?; let (dash, widgets) = dashboards::load(&mut tx, id).await?; let list = b.and_then(|b| b.0.filters).filter(Value::is_array).or_else(|| dash["settings"]["controls"].is_array().then(|| dash["settings"]["controls"].clone())).unwrap_or_else(dashboards::usual); let mut out = vec![];
+    let mut tx = ctx.tx().await?; let (dash, widgets) = dashboards::load(&mut tx, id).await?; let list = b.and_then(|b| b.0.filters).filter(Value::is_array).or_else(|| dash["settings"]["controls"].is_array().then(|| dash["settings"]["controls"].clone())).unwrap_or_else(dashboards::usual); let mut out = vec![]; let mut shown = widgets; for w in &mut shown { super::linked::real(&mut tx, w).await?; }
     for c in list.as_array().into_iter().flatten().take(20) {
         let mut rows = vec![]; let (key, kind) = (c["key"].as_str().unwrap_or_default(), c["kind"].as_str().unwrap_or_default());
-        for w in &widgets {
+        for w in &shown {
+            if super::linked::gone(w) { rows.push(json!({"id": w["id"], "type": w["type"], "title": w["title"], "source": "", "how": "none", "why": super::linked::GONE})); continue; }
             let s = w["settings"].as_object().cloned().unwrap_or_default(); let t = w["type"].as_str().unwrap_or_default(); let reach = s.get("reach").cloned().unwrap_or_default(); let own = &reach[key];
             let metric = match s.get("metric").and_then(Value::as_str) { Some(m) => sqlx::query_scalar::<_, String>("select source from metrics where key = $1 and deleted_at is null").bind(m).fetch_optional(&mut *tx.c).await?, None => None };
             let src = metric.or_else(|| dashboards::source_of(&s).map(String::from)).unwrap_or_default(); let mut row = json!({"id": w["id"], "title": w["title"], "type": t, "source": src});

@@ -10,8 +10,8 @@ use serde_json::{Map, Value, json};
 use sqlx::{Postgres, QueryBuilder};
 use uuid::Uuid;
 
-#[derive(Deserialize)] pub struct Body { /** The report as it was asked for: period, grouping and filters. */ #[serde(default)] report: Q, /** The figure that was clicked. Default: the first one that adds up. */ #[serde(default)] column: Option<String>, #[serde(flatten)] ask: Ask }
-pub async fn drill_h(ctx: Ctx, Path(name): Path<String>, Json(b): Json<Body>) -> Result<Response> { let mut tx = ctx.tx().await?; let v = open(&mut tx, &name, b.report, b.column.as_deref(), &b.ask).await?; drill::answer(v, &b.ask, &name) }
+#[derive(Deserialize)] pub struct Body { /** The report as it was asked for: period, grouping and filters. */ #[serde(default)] report: Q, /** The figure that was clicked. Default: the first one that adds up. */ #[serde(default)] column: Option<String>, /** The widget it was opened from: period and filters come from there, with the dashboard's locks. */ #[serde(default)] on: Option<crate::insight::locks::On>, #[serde(flatten)] ask: Ask }
+pub async fn drill_h(ctx: Ctx, Path(name): Path<String>, Json(mut b): Json<Body>) -> Result<Response> { let mut tx = ctx.tx().await?; if let Some(on) = &b.on { let a = crate::insight::locks::asked(&mut tx, on).await?; if a["report"] != name.as_str() { return field("on", "This widget doesn’t show that report"); } b.report = serde_json::from_value(a).map_err(|e| Error::Bad(e.to_string()))?; } let v = open(&mut tx, &name, b.report, b.column.as_deref(), &b.ask).await?; drill::answer(v, &b.ask, &name) }
 
 /// How a column is made from facts.
 enum Sum {

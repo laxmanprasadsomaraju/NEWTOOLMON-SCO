@@ -5,10 +5,10 @@ use axum::{Json, Router, extract::{Path, Query}, routing::{get, post}};
 use chrono::{Days, NaiveDate};
 use keystead_core::caps::{Access, Module};
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
-pub fn routes() -> Router<App> { Router::new().route("/planner", get(planner_h)).route("/time-off/{id}/approve", post(approve_h)).route("/time-off/{id}/reject", post(reject_h)) }
+pub fn routes() -> Router<App> { Router::new().route("/planner", get(planner_h)).route("/bookings/preview", get(preview_h)).route("/bookings/{id}/split", post(split_h)).route("/time-off/{id}/approve", post(approve_h)).route("/time-off/{id}/reject", post(reject_h)) }
 
 pub async fn time_off_rules(tx: &mut Tx, b: &mut Body, old: Option<&Value>) -> Result<()> {
     in_order(b, old, "start_date", "end_date")?;
@@ -22,8 +22,15 @@ pub async fn time_off_rules(tx: &mut Tx, b: &mut Body, old: Option<&Value>) -> R
     }
     super::leave::enough(tx, b, old).await
 }
+/// What somebody fills in says how they mean it: hours a day, a share of the day, or hours in all. The other two are dropped.
 pub fn booking_rules(b: &mut Body, old: Option<&Value>) -> Result<()> {
     in_order(b, old, "start_date", "end_date")?;
+    const BY: [(&str, &str); 3] = [("hours", "hours_per_day"), ("share", "share"), ("total", "total_hours")];
+    if !b.contains_key("measure") && let Some((m, _)) = BY.iter().rev().find(|(_, f)| changes(b, old, f) && !after(b, old, f).is_null()) { b.insert("measure".into(), json!(m)); }
+    let by = after(b, old, "measure").as_str().unwrap_or("hours").to_string();
+    for (m, f) in BY { if m == by { if m != "hours" && after(b, old, f).is_null() { return field(f, if m == "share" { "Enter a share of the day" } else { "Enter the hours in all" }); } } else if f != "hours_per_day" && (b.contains_key(f) || old.is_some_and(|o| !o[f].is_null())) { b.insert(f.into(), Value::Null); } else if f == "hours_per_day" { b.shift_remove(f); } }
+    if b.get("share").and_then(dec).is_some_and(|h| h <= 0.into() || h > 100.into()) { return field("share", "Enter more than 0 and up to 100 % of a day"); }
+    if b.get("total_hours").and_then(dec).is_some_and(|h| h <= 0.into() || h > 20_000.into()) { return field("total_hours", "Enter more than 0 and up to 20,000 hours"); }
     if b.get("hours_per_day").and_then(dec).is_some_and(|h| h <= 0.into() || h > 24.into()) { return field("hours_per_day", "Enter more than 0 and up to 24 hours a day"); }
     Ok(())
 }
@@ -57,9 +64,49 @@ async fn planner_h(ctx: Ctx, Query(q): Query<Q>) -> Result<Json<Value>> {
     // Colleagues need to see that someone is away, not why.
     if !tx.who.manages() || !tx.who.can(Module::Time, Access::Read) { for t in off.as_array_mut().into_iter().flatten() { if id(&t["user_id"]) != tx.who.user && let Some(m) = t.as_object_mut() { m.shift_remove("kind"); m.shift_remove("note"); } } }
     let of = |list: &Value, user: &Value| Value::Array(list.as_array().into_iter().flatten().filter(|x| x["user_id"] == *user).cloned().collect());
+    // The hours of each day, however the booking was put, so that the page has nothing to work out.
+    let days: Vec<(Uuid, Value)> = sqlx::query_as("select id, jsonb_object_agg(day, round(hours, 2)::float8) filter (where hours > 0) from booking_days($1, $2) group by id").bind(from).bind(to).fetch_all(&mut *tx.c).await?;
+    let days: std::collections::HashMap<Uuid, Value> = days.into_iter().collect(); let mut bookings = bookings;
+    for b in bookings.as_array_mut().into_iter().flatten() { let d = id(&b["id"]).and_then(|i| days.get(&i).cloned()).unwrap_or(Value::Null); b["days"] = if d.is_null() { json!({}) } else { d }; }
     for p in &mut people { let u = p["user"]["id"].clone(); p["bookings"] = of(&bookings, &u); p["time_off"] = of(&off, &u); }
     let holidays: Value = sqlx::query_scalar("select coalesce(jsonb_agg(jsonb_build_object('id', id, 'date', date, 'name', name, 'region', region) order by date), '[]') from holidays where deleted_at is null and date between $1 and $2").bind(from).bind(to).fetch_one(&mut *tx.c).await?;
     Ok(Json(json!({"from": from, "to": to, "people": people, "unassigned": of(&bookings, &Value::Null), "holidays": holidays})))
+}
+
+#[derive(Deserialize)] struct Preview { user_id: Option<Uuid>, start_date: NaiveDate, end_date: NaiveDate, measure: Option<String>, amount: rust_decimal::Decimal, /** The booking being changed, which doesn't stand in its own way. */ instead_of: Option<Uuid> }
+/// What a booking would take before it is saved: working days, hours, days that drop out, and days that would be too full.
+async fn preview_h(ctx: Ctx, Query(q): Query<Preview>) -> Result<Json<Value>> {
+    let mut tx = ctx.tx().await?; tx.who.need(Module::Resourcing, Access::Read)?; if q.end_date < q.start_date || (q.end_date - q.start_date).num_days() > 1100 { return field("end_date", "Choose a period of up to three years"); }
+    let m = q.measure.as_deref().unwrap_or("hours"); if !["hours", "share", "total"].contains(&m) { return field("measure", "Use hours, share or total"); }
+    let v: Value = sqlx::query_scalar("with d as (select day, contract, contract - holiday - blocked base, capacity cap, off, holiday_name from people_days($2, $3) where user_id = $1 and contract > 0 union all select day, base, base, base, 0, null from usual_days($2, $3) where $1 is null),
+        h as (select d.*, booked_hours($4, $5, $5, $5, base, cap, sum(cap) over ()) h from d), n as (select h.*, case when base > 0 then case when $4 = 'total' then h else h * cap / base end else 0 end net from h),
+        o as (select day, sum(net) h from booking_days($2, $3) where user_id = $1 and not tentative and id is distinct from $6 group by 1)
+        select jsonb_build_object('days', count(*) filter (where net > 0), 'minutes', coalesce(round(sum(net) * 60), 0)::int, 'most', coalesce(max(net), 0)::float8, 'free_minutes', coalesce(round(sum(greatest(cap - coalesce(o.h, 0), 0)) * 60), 0)::int,
+          'skipped', coalesce(jsonb_agg(jsonb_build_object('date', day, 'why', case when off > 0 and base > 0 then 'Time off' else coalesce(holiday_name, 'Not worked') end) order by day) filter (where cap = 0), '[]'), 'too_full', coalesce(jsonb_agg(day order by day) filter (where net + coalesce(o.h, 0) > cap + 0.01), '[]'))
+        from n left join o using (day)").bind(q.user_id).bind(q.start_date).bind(q.end_date).bind(m).bind(q.amount).bind(q.instead_of).fetch_one(&mut *tx.c).await?;
+    Ok(Json(v))
+}
+/// Stored beside a share or a total, for whoever only reads hours a day.
+pub async fn booking_saved(tx: &mut Tx, id: Uuid) -> Result<()> {
+    let most: Option<f64> = sqlx::query_scalar("with b as (select * from bookings where id = $1 and measure <> 'hours'), d as (select d.hours from b cross join lateral booking_days(b.start_date, b.end_date) d where d.id = b.id and d.hours > 0), s as (update bookings set hours_per_day = coalesce((select round(avg(hours), 2) from d), 0) where id in (select id from b)) select max(hours)::float8 from d").bind(id).fetch_one(&mut *tx.c).await?;
+    if most.is_some_and(|m| m > 24.0) { return field("total_hours", "That is more than 24 hours on a working day"); } Ok(())
+}
+
+#[derive(Deserialize)] struct Split { /** First day of the second part. */ on: NaiveDate, /** Who does the second part; nobody yet if null, the same person if left out. */ #[serde(default, deserialize_with = "given")] user_id: Option<Option<Uuid>> }
+fn given<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Option<Option<Uuid>>, D::Error> { Option::deserialize(d).map(Some) }
+/// Two bookings instead of one. Hours in all are shared out by what falls on each side.
+async fn split_h(ctx: Ctx, Path(id): Path<Uuid>, Json(s): Json<Split>) -> Result<Json<Value>> {
+    let mut tx = ctx.tx().await?; let r = crud::resource("bookings")?; tx.who.need_on(r, Access::Write)?; let b = crud::fetch(&mut tx, r, id).await?;
+    let (Some(a), Some(z)) = (date(&b["start_date"]), date(&b["end_date"])) else { return Err(crate::error::not_found("booking")) }; if s.on <= a || s.on > z { return field("on", "Choose a day after the first and up to the last"); }
+    let (mut first, mut second) = (json!({"end_date": s.on - Days::new(1)}), Map::new());
+    for k in ["user_id", "job_role_id", "project_id", "item_id", "tentative", "note", "measure", "hours_per_day", "share", "total_hours"] { if !b[k].is_null() { second.insert(k.into(), b[k].clone()); } }
+    if b["measure"] == "total" {
+        let (x, all): (rust_decimal::Decimal, rust_decimal::Decimal) = sqlx::query_as("select coalesce(sum(net) filter (where day < $4), 0), coalesce(sum(net), 0) from booking_days($2, $3) where id = $1").bind(id).bind(a).bind(z).bind(s.on).fetch_one(&mut *tx.c).await?;
+        let x = calc::round2(x); if x.is_zero() || x >= all { return field("on", "One of the parts would have no working day"); }
+        first["total_hours"] = json!(x.to_string()); second.insert("total_hours".into(), json!((dec(&b["total_hours"]).unwrap_or(all) - x).to_string()));
+    }
+    second.insert("start_date".into(), json!(s.on)); second.insert("end_date".into(), json!(z)); if let Some(u) = s.user_id { second.insert("user_id".into(), json!(u)); }
+    let first = crud::update(&mut tx, r, id, first).await?; let second = crud::insert(&mut tx, r, Value::Object(second)).await?; tx.commit().await?; Ok(Json(json!({"first": first, "second": second})))
 }
 
 /// Item load: the board's estimate in hours (its first number column measured in "h") spread over the working days of the item's
@@ -67,8 +114,8 @@ async fn planner_h(ctx: Ctx, Query(q): Query<Q>) -> Result<Json<Value>> {
 const PEOPLE: &str = "
 with cap as (select * from people_capacity($1, $2)),
 aim as materialized (select * from target_spans($1, $2) where pct is not null and ($3 or user_id = cur_user())),
-book as (select c.user_id, c.day, sum(b.hours_per_day) filter (where not b.tentative) booked, sum(b.hours_per_day) filter (where b.tentative) tentative, sum(b.hours_per_day) filter (where not b.tentative and b.project_id is not null and coalesce(pr.billing, '') <> 'non_billable') billable
-    from cap c join bookings b on b.user_id = c.user_id and c.day between b.start_date and b.end_date and b.deleted_at is null left join projects pr on pr.id = b.project_id where c.base > 0 group by 1, 2),
+book as (select b.user_id, b.day, sum(b.hours) filter (where not b.tentative) booked, sum(b.hours) filter (where b.tentative) tentative, sum(b.hours) filter (where not b.tentative and b.project_id is not null and coalesce(pr.billing, '') <> 'non_billable') billable
+    from booking_days($1, $2) b left join projects pr on pr.id = b.project_id where b.user_id is not null group by 1, 2),
 cols as (select b.id board_id,
       (select key from columns where board_id = b.id and type = 'people' and scope = 'item' and deleted_at is null order by position limit 1) people,
       (select key from columns where board_id = b.id and type in ('timeline','date') and scope = 'item' and deleted_at is null order by type desc, position limit 1) dates,

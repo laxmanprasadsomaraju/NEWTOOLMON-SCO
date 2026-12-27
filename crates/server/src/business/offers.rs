@@ -45,8 +45,8 @@ pub async fn add(tx: &mut Tx, user: Uuid, (start, end): (NaiveDate, NaiveDate), 
     let mine = tx.who.user == Some(user); let today = Utc::now().with_timezone(&rules::zone(tx, user).await?).date_naive();
     let of = |r: &Value, k: &str| id(&r[k]["id"]); let (mut items, mut projects): (Vec<Uuid>, Vec<Uuid>) = (rows.iter().filter_map(|r| of(r, "item")).collect(), rows.iter().filter_map(|r| of(r, "project")).collect());
     // Bookings count on days the person works, and never for more than the day has.
-    let booked: Vec<(Option<Uuid>, Option<Uuid>, i64, bool)> = if tx.who.can(Module::Resourcing, Access::Read) { sqlx::query_as("select b.item_id, b.project_id, round(sum(least(b.hours_per_day, d.capacity)) * 60)::bigint, bool_and(b.tentative) from bookings b join people_days($2, $3) d on d.user_id = b.user_id and d.day between b.start_date and b.end_date and d.capacity > 0
-        where b.user_id = $1 and b.deleted_at is null and b.start_date <= $3 and b.end_date >= $2 and (b.item_id is not null or b.project_id is not null) group by 1, 2").bind(user).bind(start).bind(end).fetch_all(&mut *tx.c).await? } else { vec![] };
+    let booked: Vec<(Option<Uuid>, Option<Uuid>, i64, bool)> = if tx.who.can(Module::Resourcing, Access::Read) { sqlx::query_as("select b.item_id, b.project_id, round(sum(least(b.hours, d.capacity)) * 60)::bigint, bool_and(b.tentative) from booking_days($2, $3) b join people_days($2, $3) d on d.user_id = b.user_id and d.day = b.day and d.capacity > 0
+        where b.user_id = $1 and (b.item_id is not null or b.project_id is not null) group by 1, 2").bind(user).bind(start).bind(end).fetch_all(&mut *tx.c).await? } else { vec![] };
     let (mut on_item, mut on_project): (HashMap<Uuid, Booked>, HashMap<Uuid, Booked>) = Default::default();
     for (item, project, minutes, tentative) in booked {
         if let Some(p) = project { projects.push(p); } let (map, key) = match (item, project) { (Some(i), _) => { items.push(i); (&mut on_item, i) } (None, Some(p)) => (&mut on_project, p), _ => continue };

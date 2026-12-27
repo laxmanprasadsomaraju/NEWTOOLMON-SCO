@@ -33,7 +33,7 @@ async fn week_h(ctx: Ctx, Query(q): Query<Q>) -> Result<Json<Value>> {
             .filter(|b| b["kind"] != "booking" || d.expected > 0.0).map(|b| {
                 let mut v = pick(b, &["id", "kind", "row_id", "title", "start", "end", "all_day", "url", "project_id", "project_name", "color", "item_id", "tentative", "logged", "milestone", "company_name"]);
                 let span = |k: &str| b[k].as_str().and_then(|s| s.parse::<DateTime<Utc>>().ok());
-                v["minutes"] = match b["kind"].as_str() { Some("booking") => json!((dec(&b["hours_per_day"]).and_then(|h| h.to_string().parse::<f64>().ok()).unwrap_or(0.0).min(d.expected) * 60.0).round() as i64), Some("planned") => b["minutes"].clone(), Some("deadline") => Value::Null,
+                v["minutes"] = match b["kind"].as_str() { Some("booking") => json!((dec(&b["hours"][d.date.to_string()]).and_then(|h| h.to_string().parse::<f64>().ok()).unwrap_or(0.0).min(d.expected) * 60.0).round() as i64), Some("planned") => b["minutes"].clone(), Some("deadline") => Value::Null,
                     _ => match (span("start"), span("end")) { (Some(a), Some(z)) if b["all_day"] != true => json!((z - a).num_minutes()), _ => Value::Null } };
                 v
             }).collect();

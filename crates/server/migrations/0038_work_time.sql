@@ -63,3 +63,47 @@ begin
   return null;
 end $$;
 create trigger shown after insert or update on utilisation_targets for each row execute function target_shown();
+
+-- ───────────── what a booking takes ─────────────
+-- Somebody books hours a day, a share of the day, or hours in all. What they said is kept, and the hours of each day are worked out from it when asked for,
+-- so other dates, a holiday or another working week change the days and not what was meant. `hours_per_day` then holds the average when it was saved.
+alter table bookings add column measure text not null default 'hours' check (measure in ('hours','share','total')), add column share numeric(5,2) check (share > 0 and share <= 100), add column total_hours numeric(8,2) check (total_hours > 0),
+  add check (measure <> 'share' or share is not null), add check (measure <> 'total' or total_hours is not null);
+-- One day of it: `base` is the working day without holidays, `cap` that without time off, `sum_cap` the latter over the whole booking.
+create function booked_hours(measure text, hpd numeric, share numeric, total numeric, base numeric, cap numeric, sum_cap numeric) returns numeric language sql immutable as $$
+  select case measure when 'share' then base * share / 100 when 'total' then coalesce(total * cap / nullif(sum_cap, 0), 0) else hpd end $$;
+-- The usual working days, for work nobody is chosen for yet.
+create function usual_days(d1 date, d2 date) returns table (day date, base numeric) language sql stable as $$
+  select g.d::date, o.hours_per_day * (1 - h.share) from orgs o cross join generate_series(d1::timestamp, d2::timestamp, interval '1 day') g(d)
+    cross join lateral (select coalesce(max(case when x.half_day then 0.5 else 1 end), 0) share from holidays x left join holiday_calendars c on c.id = x.calendar_id where x.date = g.d::date and x.deleted_at is null and case when x.calendar_id is null then coalesce(x.region, '') = '' else c.is_default and c.deleted_at is null end) h
+    where o.id = cur_org() and extract(isodow from g.d)::int = any(o.workdays) and h.share < 1 $$;
+-- Every working day of every booking. `hours` is what is booked, `net` what is left of it after time off.
+create function booking_days(d1 date, d2 date) returns table (id uuid, user_id uuid, job_role_id uuid, project_id uuid, item_id uuid, tentative boolean, day date, hours numeric, net numeric) language sql stable as $$
+  with b as materialized (select x.* from bookings x where x.deleted_at is null and x.start_date <= d2 and x.end_date >= d1),
+  s as (select least(d1, min(b.start_date) filter (where b.measure = 'total')) a, greatest(d2, max(b.end_date) filter (where b.measure = 'total')) z from b),
+  p as materialized (select x.user_id, x.day, x.contract - x.holiday - x.blocked base, x.capacity cap from s cross join lateral people_days(s.a, s.z) x where exists (select 1 from b) and x.user_id in (select b.user_id from b)),
+  u as materialized (select x.day, x.base from s cross join lateral usual_days(s.a, s.z) x where exists (select 1 from b where b.user_id is null)),
+  d as (select b.id, p.day, p.base, p.cap from b join p on p.user_id = b.user_id and p.day between b.start_date and b.end_date where p.base > 0 union all select b.id, u.day, u.base, u.base from b join u on b.user_id is null and u.day between b.start_date and b.end_date),
+  t as (select d.id, sum(d.cap) cap from d group by 1)
+  select b.id, b.user_id, b.job_role_id, b.project_id, b.item_id, b.tentative, d.day, h.h, case when b.measure = 'total' then h.h else h.h * d.cap / d.base end
+    from d join b on b.id = d.id join t on t.id = d.id cross join lateral (select booked_hours(b.measure, b.hours_per_day, b.share, b.total_hours, d.base, d.cap, t.cap) h) h where d.day between d1 and d2 $$;
+-- As in 0031, from the days above.
+create or replace function project_ahead(p uuid, c uuid) returns table (kind text, id uuid, project_id uuid, user_id uuid, date date, tentative boolean, hours numeric, value numeric, cost numeric, unpriced boolean) language sql stable as $$
+  with pr as (select x.id, x.company_id, x.billing from projects x where x.deleted_at is null and x.status not in ('completed','cancelled') and (p is null or x.id = p) and (c is null or x.company_id = c)),
+  b as (select x.id, x.user_id, x.job_role_id, x.project_id, x.start_date, x.end_date, x.tentative, pr.company_id, pr.billing from bookings x join pr on pr.id = x.project_id where x.deleted_at is null and x.end_date >= org_today()),
+  e as (select x.id, x.user_id, x.project_id, x.work_type_id, x.date, x.minutes / 60.0 h, x.billable, pr.company_id, pr.billing from time_entries x join pr on pr.id = x.project_id where x.deleted_at is null and x.status = 'planned' and x.date >= org_today()),
+  days as (select d.id, d.user_id, d.project_id, d.tentative, d.day, d.net h from booking_days(org_today(), least((select max(end_date) from b), org_today() + 1095)) d where d.id in (select b.id from b)),
+  done as (select x.user_id, x.project_id, sum(x.minutes) / 60.0 h from time_entries x where x.deleted_at is null and x.status <> 'planned' and x.date = org_today() and x.project_id in (select pr.id from pr) group by 1, 2),
+  firm as (select days.user_id, days.project_id, days.day, sum(days.h) h from days where not days.tentative and days.user_id is not null group by 1, 2, 3),
+  booked as (select days.id, sum(case when done.h is null or days.day <> org_today() or days.tentative then days.h else days.h * greatest(firm.h - done.h, 0) / nullif(firm.h, 0) end) h
+    from days left join firm on firm.user_id = days.user_id and firm.project_id = days.project_id and firm.day = days.day left join done on done.user_id = days.user_id and done.project_id = days.project_id group by 1),
+  plan as (select e.user_id, e.project_id, e.date, sum(e.h) h from e group by 1, 2, 3),
+  extra as (select e.id, e.h * greatest(plan.h - greatest(coalesce(firm.h, 0), case when e.date = org_today() then coalesce(done.h, 0) else 0 end), 0) / nullif(plan.h, 0) h
+    from e join plan on plan.user_id = e.user_id and plan.project_id = e.project_id and plan.date = e.date left join firm on firm.user_id = e.user_id and firm.project_id = e.project_id and firm.day = e.date left join done on done.user_id = e.user_id and done.project_id = e.project_id)
+  select 'bookings', b.id, b.project_id, b.user_id, greatest(b.start_date, org_today()), b.tentative, booked.h, case when b.billing = 'time_materials' then round(booked.h * r.bill, 2) else 0 end, round(booked.h * r.cost, 2), r.cost = 0
+    from b join booked on booked.id = b.id cross join lateral work_rates(b.user_id, b.job_role_id, b.project_id, b.company_id, null, org_today()) r where booked.h > 0
+  union all select 'time_entries', e.id, e.project_id, e.user_id, e.date, false, extra.h, case when e.billing = 'time_materials' and e.billable then round(extra.h * r.bill, 2) else 0 end, round(extra.h * r.cost, 2), r.cost = 0
+    from e join extra on extra.id = e.id cross join lateral work_rates(e.user_id, null, e.project_id, e.company_id, e.work_type_id, org_today()) r where extra.h > 0
+  union all select 'documents', o.id, o.project_id, null, coalesce(o.due_date, o.issue_date), false, 0, 0, o.subtotal_base - o.billed, false
+    from (select d.*, coalesce((select sum(l.net) from ledger_lines l join documents s on s.id = l.document_id where s.source_id = d.id and l.kind = 'bill'), 0) billed from documents d join pr on pr.id = d.project_id
+      where d.kind = 'purchase_order' and d.status in ('sent','viewed','accepted','received') and d.deleted_at is null) o where o.subtotal_base > o.billed $$;

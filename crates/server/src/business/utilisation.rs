@@ -6,7 +6,7 @@ use axum::{Json, Router, extract::Query, routing::get};
 use chrono::NaiveDate;
 use keystead_core::caps::{Access, Module};
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 use uuid::Uuid;
 
 pub fn routes() -> Router<App> { Router::new().route("/time/targets", get(targets_h)) }

@@ -445,6 +445,8 @@ GET /projects/*/financials projects:view
 GET /projects/*/expected projects:view
 POST /time/start time:create
 POST /time/stop time:create
+GET /bookings/preview resourcing:view
+POST /bookings/*/split resourcing:change
 GET /time/* time:view
 POST /time/log time:create
 POST /time/skip time:change

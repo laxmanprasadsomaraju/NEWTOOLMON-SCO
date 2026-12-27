@@ -63,6 +63,7 @@ pub async fn after_write(tx: &mut Tx, r: &Resource, id: Uuid, old: Option<&Value
         "billing_parts" => { let p: Uuid = sqlx::query_scalar("select project_id from billing_parts where id = $1").bind(id).fetch_one(&mut *tx.c).await?; plan::sound(tx, p).await }
         "exchange_rates" => crm::revalue(tx, id).await,
         "retainers" => retainers::after_write(tx, id).await,
+        "bookings" => planner::booking_saved(tx, id).await,
         // Taking one back out of the trash is setting it, too.
         "utilisation_targets" if old.is_none() => utilisation::manage(tx),
         "leave_policies" | "leave_allowances" if old.is_none() => leave::before_delete(tx),

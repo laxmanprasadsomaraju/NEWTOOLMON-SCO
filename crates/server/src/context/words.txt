@@ -201,7 +201,10 @@ mitigation = What is done about it
 cost_impact = What it could cost
 # ── resourcing & time ──
 [bookings] A stretch of days someone is planned on a project | Shows who is busy with what, before the work is done | allocations, assignments, resource plan
-hours_per_day = Planned hours a day
+measure = Whether hours a day, a share of the day, or hours in all were booked
+hours_per_day = Planned hours a day; for a share or hours in all the average when it was saved
+share = Share of each working day, in percent
+total_hours = Hours in all, spread over the working days without holidays and time off
 tentative = Whether it is not certain yet
 [time_off] A request to be away | Holidays and sick days; planning counts the person as away once approved | leave, absence, vacation
 half_day = Whether it is only half a day

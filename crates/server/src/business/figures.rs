@@ -45,8 +45,8 @@ pub const MEANING: &[(&str, &str, &str, &str, &str)] = &[
 
 const DAYS: &str = "with u as (select distinct user_id from people_days($1, $2) where $5 or user_id = any($3) union select unnest($3::uuid[])),
     d as (select * from people_days($1, $2) where $4::uuid is null and user_id in (select user_id from u)),
-    b as (select d.user_id, d.day, sum(case when d.contract > 0 then b.hours_per_day * d.capacity / nullif(d.capacity + d.off, 0) end) filter (where not b.tentative) planned, sum(b.hours_per_day * d.capacity / nullif(d.capacity + d.off, 0)) filter (where b.tentative) tentative
-        from people_days($1, $2) d join bookings b on b.user_id = d.user_id and b.deleted_at is null and d.day between b.start_date and b.end_date where d.capacity > 0 and (d.user_id in (select user_id from u) or $4 is not null) and ($4::uuid is null or b.project_id = $4) group by 1, 2),
+    b as (select b.user_id, b.day, sum(b.net) filter (where not b.tentative) planned, sum(b.net) filter (where b.tentative) tentative
+        from booking_days($1, $2) b where b.net > 0 and b.user_id is not null and (b.user_id in (select user_id from u) or $4 is not null) and ($4::uuid is null or b.project_id = $4) group by 1, 2),
     w as (select w.user_id, w.date as day, sum(w.minutes)::bigint minutes, sum(w.billable_minutes)::bigint billable, sum(w.value) value, sum(w.cost) cost, coalesce(sum(w.value) filter (where l.id is not null), 0) linked, coalesce(sum(l.net * w.value / nullif(s.value, 0)), 0) invoiced
         from work_ledger w left join ledger_lines l on l.id = w.document_line_id and l.kind = 'invoice' left join lateral (select sum(x.value) value from work_ledger x where x.document_line_id = l.id) s on l.id is not null
         where w.source = 'time' and w.date between $1 and $2 and (w.user_id in (select user_id from u) or $4 is not null) and ($4::uuid is null or w.project_id = $4) group by 1, 2)

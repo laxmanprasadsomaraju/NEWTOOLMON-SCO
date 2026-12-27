@@ -45,3 +45,18 @@ What comes next, and in which order: [STATUS.md](STATUS.md).
 | `security.cjs`, "rules are kept" | The test left the page before the last rule was saved | Fixed: waits for each save |
 | Engine tests of the report builder with everything merged | The disk was full: test programs of three builders | Old test programs are removed when space gets low |
 | `context.cjs`, where a field is used | A real fault: fields named "value_…" were taken for figures of a report | Fixed, with a test |
+
+## Easier time logging (`wip/logging`, migration 0038)
+
+Started 27 December. A comparison with how consultants log time every day showed what is already there and what isn't.
+
+Already there: suggestions from meetings and bookings, timer, week grid, approval, conflicts, time off, holidays, planner with tentative bookings, finding a free time, booking pages.
+
+Being built, in this order:
+
+1. The timesheet shows the tasks and projects somebody is assigned to without adding rows, with one small box for time, note, type of work and billable.
+2. Billable targets for the company, a role or a person, each with the date it starts.
+3. Bookings in percent of a day, hours a day or hours in total.
+4. Meetings with project, phase, task, contact, type of work, billable, video link, repeats, and rooms that can't be booked twice.
+5. Ready-made reports that are missing, such as planned against actual by person and free hours in the coming weeks.
+6. A walk through the whole chain as manager, consultant and somebody who must not see it.

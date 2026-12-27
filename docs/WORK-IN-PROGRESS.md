@@ -60,3 +60,7 @@ Being built, in this order:
 4. Meetings with project, phase, task, contact, type of work, billable, video link, repeats, and rooms that can't be booked twice.
 5. Ready-made reports that are missing, such as planned against actual by person and free hours in the coming weeks.
 6. A walk through the whole chain as manager, consultant and somebody who must not see it.
+
+## Fewer clicks for everybody
+
+After reporting and time logging are on `main`: go through the ten most frequent jobs of each role in the running app (consultant, project manager, owner, finance, sales, client, contractor), count clicks and page changes, and shorten every job that takes more than it needs. Changing values in place, good defaults, changing many at once, keyboard use, and undo in place of questions.

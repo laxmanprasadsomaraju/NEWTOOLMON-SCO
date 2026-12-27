@@ -37,7 +37,7 @@ const tbl = (p, k) => p.locator(`[data-action="reports.question.table.option"][d
 const start = async (p, table) => { await p.goto(`${d.url}/reports/new`); clicks = 0; await press(tbl(p, table)); await act(p, 'reports.fields.add').first().waitFor() }
 const save = async (p, name) => { await act(p, 'reports.builder.save-report').click(); await act(p, 'reports.builder.save-dialog.name').fill(name); await act(p, 'reports.builder.save-dialog.save-report-2').click(); await p.waitForURL(/reports\/saved\//); const id = p.url().split('/saved/')[1].split('?')[0]; made.push(id); return id }
 const box = (p) => p.locator('[data-region="reports.formula.dialog"]'), text = (p) => act(p, 'reports.formula.text'), said = async (p, r) => { await box(p).getByText(r).first().waitFor() }
-const open = async (p, table) => { await start(p, table); await act(p, 'reports.formula.add').first().click(); await box(p).waitFor() }
+const open = async (p, table) => { await start(p, table); await act(p, 'reports.formula.add').first().click(); await box(p).waitFor(); await box(p).locator('[data-action="reports.formula.option"][data-item="SUM"]').waitFor() }
 const selected = (p) => text(p).evaluate((e) => e.value.slice(e.selectionStart, e.selectionEnd)), pick = async (p, item) => { await box(p).locator(`[data-action="reports.formula.option"][data-item="${item}"]`).first().click() }
 
 step('a function from the list, its slots with Tab, dates first', 'owner', async (p) => {

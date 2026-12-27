@@ -3,7 +3,7 @@
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertCircle, Check, FunctionSquare, Lightbulb, Pencil, Sigma, Sparkles, Trash2 } from 'lucide-react'
 import { useDraggable } from '@dnd-kit/core'
-import { useDeferredValue, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { toast } from 'sonner'
 import { api, ApiError, qs, type Filter } from '@/lib/api'
 import type { AskField } from '@/lib/ask'
@@ -65,13 +65,13 @@ export function FormulaDialog({ query: q, at, kept, onDone, onRemove, onClose }:
 
   // ── what fits ──
   const fns = useFunctions(), base = useAskFields(q.source), links = useMemo(() => base.fields.filter((f) => f.link && f.link.to !== 'users' && !f.key.includes('.')).map((f) => f.key).slice(0, 12), [base.fields]), { fields, ready } = useAskFields(q.source, links), mine = useOwnFields(q)
-  const piece = typing(text, caret.to), now = around(text, caret.from, fns), words = (search || piece?.q || '').trim(), shownWords = useDeferredValue(words)
+  const piece = typing(text, caret.to), now = around(text, caret.from, fns), words = (search || piece?.q || '').trim(), shownWords = words
   const items = useMemo(() => {
-    const slot = now?.slot?.kind, before = tokens(text.slice(0, piece?.from ?? caret.from)), eq = before.at(-1), left = before.at(-2), out: Item[] = [], level = now?.fn.totals
+    const twice = (f: AskField) => fields.filter((x) => x.label.toLowerCase() === f.label.toLowerCase()).length > 1, slot = now?.slot?.kind, before = tokens(text.slice(0, piece?.from ?? caret.from)), eq = before.at(-1), left = before.at(-2), out: Item[] = [], level = now?.fn.totals
     // After `Status =` its values are what is wanted.
     if (eq?.s === '=' && left?.t === 'field') { const n = left.s.slice(1, -1).trim().toLowerCase(), f = fields.find((x) => x.key === n || x.label.toLowerCase() === n); for (const o of f?.options ?? []) out.push({ id: `v:${o.value}`, group: 'Values', label: o.label, piece: `"${o.label.replace(/"/g, '""')}"`, rank: 100 + match(o.label, shownWords) }) }
     if (slot === 'unit') for (const u of ['days', 'weeks', 'months', 'quarters', 'years', 'hours', 'minutes']) out.push({ id: `u:${u}`, group: 'Units', label: u, piece: `"${u}"`, rank: 90 + match(u, shownWords) })
-    for (const f of [...mine.filter((m) => m.key !== `formula.${at}`), ...fields.filter((f) => f.key !== `formula.${old?.key}` && !mine.some((m) => m.key === f.key))]) { const m = Math.max(match(f.label, shownWords), match(f.name, shownWords), f.key === shownWords ? 3 : 0), s = suits(f.kind, slot); if (m) out.push({ id: `f:${f.key}`, group: 'Fields', label: f.label, kind: f.kind, piece: mine.some((x) => x.key === f.key) ? `{${f.key}}` : named(f), hint: s ? undefined : 'Doesn’t fit here', rank: s * 10 + m + (f.key.includes('.') ? 0 : 2) }) }
+    for (const f of [...mine.filter((m) => m.key !== `formula.${at}`), ...fields.filter((f) => f.key !== `formula.${old?.key}` && !mine.some((m) => m.key === f.key))]) { const m = Math.max(match(f.label, shownWords), match(f.name, shownWords), f.key === shownWords ? 3 : 0), s = suits(f.kind, slot); if (m) out.push({ id: `f:${f.key}`, group: 'Fields', label: f.label, kind: f.kind, piece: mine.some((x) => x.key === f.key) || twice(f) ? `{${f.key}}` : named(f), hint: s ? undefined : 'Doesn’t fit here', rank: s * 10 + m + (f.key.includes('.') ? 0 : 2) }) }
     if (!piece?.field) for (const f of fns) { const m = Math.max(match(f.name, shownWords), ...f.also.map((a) => match(a, shownWords)), f.does.toLowerCase().includes(shownWords.toLowerCase()) && shownWords.length > 2 ? 1 : 0), s = suits(f.gives, slot); if (m && !(level && f.totals && f.slots.length <= 1)) out.push({ id: `n:${f.name}`, group: 'Functions', label: f.name, hint: f.does, fn: f, piece: written(f), rank: s * 10 + m + (shownWords ? 1 : 0) }) }
     return out.filter((i) => tab === 'all' || i.group === tab || i.group === 'Values' || i.group === 'Units')
   }, [fields, mine, fns, shownWords, now?.slot?.kind, now?.fn, text, caret.from, piece?.from, piece?.field, tab, at, old?.key])
@@ -79,7 +79,8 @@ export function FormulaDialog({ query: q, at, kept, onDone, onRemove, onClose }:
   useEffect(() => setOn(0), [shownWords, now?.slot?.name, tab])
   const listRef = useRef<HTMLDivElement>(null); useEffect(() => { if (on) listRef.current?.querySelector('[data-active]')?.scrollIntoView({ block: 'nearest' }) }, [on])
 
-  const mark = (s: Span) => { setCaret(s); requestAnimationFrame(() => { box.current?.focus(); box.current?.setSelectionRange(s.from, s.to) }) }
+  // Set as soon as the text stands there, so the next key already finds the slot marked.
+  const next = useRef<Span | null>(null), mark = (s: Span) => { next.current = s; setCaret({ ...s }) }; useLayoutEffect(() => { const s = next.current; if (!s) return; next.current = null; box.current?.focus(); box.current?.setSelectionRange(s.from, s.to) })
   const take = (i: Item) => { const span = !search && piece ? piece : caret, inSlot = caret.from !== caret.to || !!piece || !text.trim(), glue = !inSlot && !/[(,\s{&+*/=<>^%-]$/.test(text.slice(0, caret.from)) && caret.from > 0 ? ' ' : '', e = put(text, span, glue + i.piece); setText(e.text); setSearch(''); mark(e.select) }
   const all = (t: string) => { setText(t); const h = nextHole(t, 0); mark(h ?? { from: t.length, to: t.length }) }
   const keys = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -101,7 +102,7 @@ export function FormulaDialog({ query: q, at, kept, onDone, onRemove, onClose }:
   return <Dialog data-action="reports.formula.dialog" open onOpenChange={(o) => !o && onClose()} size="xl" title={old ? old.name : 'Add a formula'} footer={<>{old && !locked && <Button data-action="reports.formula.remove" variant="ghost" className="mr-auto" loading={drop.isPending} onClick={() => remove()}><Trash2 className="size-4" />{kept ? 'Delete' : 'Remove'}</Button>}<Button data-action="reports.formula.cancel" onClick={onClose}>{locked ? 'Close' : 'Cancel'}</Button>{!locked && <Button data-action="reports.formula.save" variant="primary" disabled={!fine} loading={send.isPending} onClick={() => save()}>{old ? 'Save formula' : 'Add formula'}</Button>}</>}>
     <div className="grid items-start gap-5 md:grid-cols-[minmax(0,1fr)_19rem]"><div className="grid min-w-0 gap-4">
       {!old && !text && <Start source={q.source} defs={others} onPick={(i) => { if (!name) setName(i.name); setKind(i.kind); all(i.shown) }} />}
-      <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_11rem]"><FormField label="Name" error={why && !name.trim() ? why : undefined}>{(p) => <Input data-action="reports.formula.name" {...p} disabled={locked} value={name} maxLength={120} placeholder="Such as Margin" onChange={(e) => setName(e.target.value)} />}</FormField>
+      <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_11rem]"><FormField label="Name" error={why && !name.trim() ? why : undefined}>{(p) => <Input data-action="reports.formula.name" {...p} disabled={locked} value={name} autoFocus={!old} maxLength={120} placeholder="Such as Margin" onChange={(e) => setName(e.target.value)} />}</FormField>
         <FormField label="Kind of answer">{(p) => <Select data-action="reports.formula.kind" {...p} disabled={locked} value={kind ?? 'auto'} options={[{ value: 'auto', label: fine ? `By itself: ${KIND_WORDS[fine.guessed]?.toLowerCase() ?? fine.guessed}` : 'By itself' }, ...kinds.map((k) => ({ value: k, label: KIND_WORDS[k] ?? k }))]} onChange={(v) => setKind(!v || v === 'auto' ? null : v)} />}</FormField></div>
       <div className="grid gap-1"><label htmlFor={`${listId}-box`} className="text-sm font-medium">Formula</label>
         <div className={cn('relative rounded-md border border-line-strong bg-surface focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/25', off && 'border-danger')}><Painted text={text} wrong={wrong} />

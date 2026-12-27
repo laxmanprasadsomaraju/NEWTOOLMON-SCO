@@ -3,12 +3,13 @@ import { useQuery } from '@tanstack/react-query'
 import { BookMarked, Download, History, Plus, Sparkles, Undo2, Upload } from 'lucide-react'
 import Link from 'next/link'
 import { useDeferredValue, useState } from 'react'
-import { api, qs } from '@/lib/api'
+import { toast } from 'sonner'
+import { api, ApiError, qs } from '@/lib/api'
 import { search, undo, type Change, type CMetric, type CNote, type CTable, type Gap, type Whole } from '@/lib/context'
 import { useAction } from '@/lib/data'
 import { ago, human, num } from '@/lib/format'
 import { Rows, useParam } from '@/components/business'
-import { Button, Dialog, Empty, ErrorState, PageFrame, Pill, SearchInput, TabPanel, Tabs } from '@/components/ui'
+import { Button, Confirm, Dialog, Empty, ErrorState, PageFrame, Pill, SearchInput, TabPanel, Tabs } from '@/components/ui'
 import { ExportDialog, ImportDialog } from './files'
 import { NoteDialog } from './notes'
 import { Describe, Trust } from './shared'
@@ -67,7 +68,9 @@ function Gaps({ onOpen }: { onOpen: (ref: string) => void }) {
     <div className="flex gap-2">{g.fix === 'describe' && g.draft && <Button data-action="context.gap.accept" loading={save.isPending && save.variables === g} onClick={() => save.mutate(g)}>Keep this text</Button>}{g.fix === 'certify' && <Button data-action="context.gap.certify" loading={cert.isPending && cert.variables === g} onClick={() => cert.mutate(g)}>This is right</Button>}{g.ref.startsWith('metric:') ? <Link data-action="context.gap.metric" href={`/context?tab=metrics&metric=${g.ref.slice(7)}`} className="inline-flex h-7.5 items-center px-2 text-sm hover:underline">Look</Link> : g.ref !== 'org' && <Button data-action="context.gap.open" variant="ghost" onClick={() => onOpen(g.ref)}>Look</Button>}</div></li>)}</ul></div>
 }
 function Past() {
-  const q = useQuery({ queryKey: ['context', 'history'], queryFn: () => api.get<{ data: Change[] }>('/context/history?limit=100') }), back = useAction((h: Change) => (h.before ? api.post(`/context-history/${h.id}/restore`, {}) : api.del(`/context-notes/${h.note_id}`)), ['context'])
+  const [used, setUsed] = useState<{ h: Change; why: string } | null>(null)
+  const go = (h: Change) => back.mutate(h, { onSuccess: () => setUsed(null), onError: (e) => (e instanceof ApiError && e.status === 409 && h.kind === 'formula' && !used ? setUsed({ h, why: e.message }) : toast.error(e.message)) })
+  const q = useQuery({ queryKey: ['context', 'history'], queryFn: () => api.get<{ data: Change[] }>('/context/history?limit=100') }), back = useAction((h: Change) => (h.before ? api.post(`/context-history/${h.id}/restore${used?.h === h ? '?anyway=true' : ''}`, {}) : api.del(`/context-notes/${h.note_id}`)), ['context'], true)
   if (q.isPending) return <Rows n={6} />; if (q.error) return <ErrorState error={q.error} retry={() => void q.refetch()} />; if (!q.data.data.length) return <Empty icon={History} title="Nothing has been changed yet" body="Every description, rule and word you change is kept here, and can be brought back." />
-  return <ul className="divide-y divide-line rounded-lg border border-line bg-surface text-sm">{q.data.data.map((h) => <li key={h.id} data-item={h.id} className="flex items-start gap-3 px-3 py-2.5"><div className="min-w-0 flex-1 [overflow-wrap:anywhere]"><p><span className="font-medium">{h.about === 'org' ? h.after?.title ?? h.before?.title ?? 'Organisation' : h.about_name}</span> <span className="text-ink-3">{human(h.action)} by {h.by ?? 'the system'}{h.origin_name ? ` from ${h.origin_name}` : h.origin === 'agent' ? ' through an agent' : ''}, {ago(h.at)}</span></p>{h.before?.body && h.before.body !== h.after?.body && <p className="text-ink-3 line-through">{h.before.body}</p>}{h.after?.body && <p>{h.after.body}</p>}</div>{undo(q.data.data, h) && <Button data-action="context.history.restore" icon={Undo2} loading={back.isPending && back.variables === h} onClick={() => back.mutate(h)}>{h.before ? 'Bring back' : 'Take back'}</Button>}</li>)}</ul>
+  return <><Confirm data-action="context.history.anyway" open={!!used} onOpenChange={(v) => !v && setUsed(null)} title="Other figures depend on it" body={used?.why.split('. Send')[0] ?? ''} action="Bring it back" danger={false} loading={back.isPending} onConfirm={() => used && go(used.h)} /><ul className="divide-y divide-line rounded-lg border border-line bg-surface text-sm">{q.data.data.map((h) => <li key={h.id} data-item={h.id} className="flex items-start gap-3 px-3 py-2.5"><div className="min-w-0 flex-1 [overflow-wrap:anywhere]"><p><span className="font-medium">{h.about === 'org' ? h.after?.title ?? h.before?.title ?? 'Organisation' : h.about_name}</span> <span className="text-ink-3">{human(h.action)} by {h.by ?? 'the system'}{h.origin_name ? ` from ${h.origin_name}` : h.origin === 'agent' ? ' through an agent' : ''}, {ago(h.at)}</span></p>{h.before?.body && h.before.body !== h.after?.body && <p className="text-ink-3 line-through">{h.before.body}</p>}{h.after?.body && <p>{h.after.body}</p>}{h.before?.formula && h.before.formula !== h.after?.formula && <p className="font-mono text-xs text-ink-3 line-through">{h.before.formula}</p>}{h.after?.formula && h.before?.formula !== h.after.formula && <p className="font-mono text-xs text-ink-2">{h.after.formula}</p>}</div>{undo(q.data.data, h) && <Button data-action="context.history.restore" icon={Undo2} loading={back.isPending && back.variables === h} onClick={() => go(h)}>{h.before ? 'Bring back' : 'Take back'}</Button>}</li>)}</ul></>
 }

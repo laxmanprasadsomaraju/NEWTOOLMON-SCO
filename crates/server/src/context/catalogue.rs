@@ -1,7 +1,7 @@
 //! What there is and what it means, worked out from the data model, the boards, what people wrote and what uses what.
 //! Everything is read with the caller's rights, so nobody learns of a table, field or name they couldn't open.
 use super::{notes::{self, Note}, uses::{self, Flow, Use}, words};
-use crate::{ctx::Tx, crud, error::{Result, not_found}, insight::{fields::{VISIBLE, humanise}, ontology::{readable, singular}}};
+use crate::{ctx::Tx, crud, error::{Result, not_found}, insight::{fields::{VISIBLE, humanise}, formulas::kept, ontology::{readable, singular}}};
 use chrono::{DateTime, Utc};
 use keystead_core::{caps::{Access, Module}, columns::{self, ColumnType}, registry::{self, Kind, REGISTRY}};
 use serde::Serialize;
@@ -57,7 +57,16 @@ pub struct Field {
     #[serde(skip_serializing_if = "Option::is_none")] pub owner: Option<Value>, #[serde(skip_serializing_if = "Option::is_none")] pub certified: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")] pub filled: Option<f64>, #[serde(skip_serializing_if = "Option::is_none")] pub lowest: Option<Value>, #[serde(skip_serializing_if = "Option::is_none")] pub highest: Option<Value>,
     #[serde(skip_serializing_if = "List::is_empty")] pub used_by: List,
+    /// `{key, formula, kind}` of a formula kept for this table, as it is written.
+    #[serde(skip_serializing_if = "Option::is_none")] pub formula: Option<Value>,
+    /// Whether a kept formula is worked out for each `record`, or only for `totals`.
+    #[serde(skip_serializing_if = "Option::is_none")] pub level: Option<&'static str>, #[serde(skip_serializing_if = "Option::is_none")] pub made_by: Option<String>,
     #[serde(skip)] pub raw: String, #[serde(skip)] pub id: Option<Uuid>, #[serde(skip)] pub custom: bool, #[serde(skip)] pub sub: bool,
+}
+impl Field {
+    /// What someone agrees to: the words, and for a kept formula also how it is worked out.
+    pub fn agreed(&self) -> Option<String> { let m = self.meaning.clone()?; Some(match &self.formula { Some(k) => format!("{m}\n{}", k["formula"].as_str().unwrap_or_default()), None => m }) }
+    pub fn node(&self) -> &'static str { if self.formula.is_some() { "formula" } else { "field" } }
 }
 #[derive(Clone, Debug, Default, Serialize)] pub struct Choice { pub value: String, pub label: String, #[serde(skip_serializing_if = "Option::is_none")] pub rows: Option<i64>, #[serde(skip_serializing_if = "no")] pub done: bool }
 #[derive(Clone, Debug, Serialize)] pub struct Link { pub from: String, pub to: String, pub name: String, #[serde(skip_serializing_if = "Option::is_none")] pub field: Option<String>, /** `many_one`, `many_many`, … */ pub cardinality: String, #[serde(skip_serializing_if = "Option::is_none")] pub about: Option<String> }
@@ -111,7 +120,7 @@ impl Catalogue {
         }
         if tx.who.can(Module::Work, Access::Read) { tables.push(tasks(writes)); links.push(Link { from: "tasks".into(), to: "projects".into(), name: "Project".into(), field: Some("project_id".into()), cardinality: "many_one".into(), about: None }); tables.push(people(writes)); }
         links.retain(|l| tables.iter().any(|t| t.at == l.to));
-        boards(tx, &mut tables, &mut links, writes).await?;
+        boards(tx, &mut tables, &mut links, writes).await?; formulas(tx, &mut tables, &org).await?;
         let mut c = Catalogue { metrics: metrics(tx, &tables, &org).await?, notes: vec![], uses: vec![], flows: vec![], org, tables, links, writes };
         c.flows = uses::flows(tx, &c).await?; c.uses = uses::uses(tx, &c).await?;
         c.notes = notes::load(tx).await?; c.annotate(); c.weigh();
@@ -140,7 +149,7 @@ impl Catalogue {
                 if t.about.is_some() && (!n.body.is_empty() || t.kind != "business") { t.about_from = Some(from); }
                 if owner.is_some() { t.owner = owner; } t.also = merged(&t.also, &n.synonyms); t.given = n.synonyms.clone(); if let Some(c) = stamp(t.about.as_deref()) { t.certified = Some(c); } }
             else if let Some(f) = self.tables.iter_mut().flat_map(|t| t.fields.iter_mut()).find(|f| f.at == n.about) { let native = f.id.is_some() && !f.custom; if body.is_some() { f.meaning = body; }
-                if f.meaning.is_some() && (!n.body.is_empty() || native) { f.meaning_from = Some(from); } f.owner = owner; f.also = merged(&f.also, &n.synonyms); f.certified = stamp(f.meaning.as_deref()); }
+                if f.meaning.is_some() && (!n.body.is_empty() || native) { f.meaning_from = Some(from); } f.owner = owner; f.also = merged(&f.also, &n.synonyms); f.certified = stamp(f.agreed().as_deref()); }
         }
         // A rule about something the caller can't see would tell them that it exists.
         self.notes = notes.into_iter().filter(|n| self.name(&n.about).is_some() && n.query.as_ref().is_none_or(|q| q["source"].as_str().is_none_or(|s| self.tables.iter().any(|t| t.source.as_deref() == Some(s))))).collect();
@@ -272,6 +281,27 @@ async fn boards(tx: &mut Tx, tables: &mut Vec<Table>, links: &mut Vec<Link>, wri
 }
 fn agg(s: &Value) -> &'static str { match s["agg"].as_str().unwrap_or("sum") { "avg" | "average" => "Average", "min" => "Lowest", "max" => "Highest", "count" => "Number", "median" => "Median", "list" => "List", _ => "Total" } }
 
+/// The fields behind a name in a question or a formula: the field itself, or through a link the link and what it leads to.
+pub fn reach(tables: &[Table], at: &str, name: &str) -> List {
+    let mut out = vec![]; let (mut at, mut name) = (at.to_string(), name.to_string());
+    for _ in 0..8 {
+        let Some(t) = tables.iter().find(|t| t.at == at) else { break }; let k = plain(&name); if let Some(f) = t.fields.iter().find(|f| f.key == k) { out.push(f.at.clone()); break; }
+        let Some((f, rest)) = k.match_indices('.').find_map(|(p, _)| t.fields.iter().find(|f| f.key == k[..p] && f.links_to.is_some()).map(|f| (f, k[p + 1..].to_string()))) else { break };
+        out.push(f.at.clone()); at = f.links_to.clone().unwrap_or_default(); name = rest;
+    } out
+}
+/// Formulas kept for a table are fields of it, for whoever may read everything in them.
+async fn formulas(tx: &mut Tx, tables: &mut [Table], org: &Basics) -> Result<()> {
+    for k in kept::for_context(tx).await? {
+        let Some(i) = tables.iter().position(|t| t.source.as_deref() == k["source"].as_str()) else { continue }; let at = tables[i].at.clone(); let s = |n: &str| k[n].as_str().map(String::from); let kind = k["kind"].as_str().unwrap_or("number"); let totals = k["level"] == "totals"; let raw_text = s("formula").unwrap_or_default();
+        let (ty, raw) = match kind { "text" => ("Text", "text"), "percent" => ("Percent", "pct"), "money" => ("Amount of money", "money"), "time" => ("Minutes", "num"), "date" => ("Date", "date"), "yes_no" => ("Yes or no", "bool"), _ => ("Number", "num") };
+        tables[i].fields.push(Field { at: format!("{at}.{}", s("field").unwrap_or_default()), key: s("field").unwrap_or_default(), name: s("name").unwrap_or_default(), ty: ty.into(), raw: raw.into(), meaning: s("description"), meaning_from: k["description"].is_string().then_some("people"), unit: match kind { "money" => Some(org.currency.clone()), "time" => Some("minutes".into()), "percent" => Some("%".into()), _ => None },
+            worked_out: Some(format!("Formula{}: {}", if totals { " for totals" } else { "" }, s("shown").unwrap_or_default().chars().take(500).collect::<String>())), readonly: true, askable: !totals, level: Some(if totals { "totals" } else { "record" }), made_by: s("made_by"), formula: Some(json!({"key": k["key"], "formula": raw_text, "kind": k["set_kind"]})), id: k["id"].as_str().and_then(|x| x.parse().ok()), ..Default::default() });
+    }
+    // What each one reads, once all of them are there: they may read each other.
+    let from: Vec<(usize, usize, List)> = tables.iter().enumerate().flat_map(|(i, t)| t.fields.iter().enumerate().filter_map(move |(j, f)| Some((i, j, t.at.clone(), f.formula.as_ref()?["formula"].as_str()?.to_string())))).map(|(i, j, at, e)| (i, j, keystead_core::formula::Formula::parse(&e).map(|p| p.refs()).unwrap_or_default().iter().flat_map(|r| reach(tables, &at, r)).fold(vec![], |mut v: List, x| { if !v.contains(&x) { v.push(x); } v }))).collect();
+    for (i, j, l) in from { tables[i].fields[j].from = l; } Ok(())
+}
 async fn metrics(tx: &mut Tx, tables: &[Table], org: &Basics) -> Result<Vec<Metric>> {
     type Row = (Uuid, String, String, Option<String>, String, Value, Vec<String>, Value, String, Vec<String>, bool);
     let rows: Vec<Row> = sqlx::query_as("select id, key, name, nullif(trim(description), ''), source, measure, dimensions, filter, format, synonyms, certified from metrics where deleted_at is null order by name").fetch_all(&mut *tx.c).await?;
@@ -286,7 +316,7 @@ async fn metrics(tx: &mut Tx, tables: &[Table], org: &Basics) -> Result<Vec<Metr
     Ok(out)
 }
 /// `cells.status` and `due.start` name the same columns as `status` and `due`.
-pub fn plain(k: &str) -> &str { let k = k.strip_prefix("cells.").unwrap_or(k); k.split_once(':').map_or(k, |x| x.0).trim_end_matches(".start").trim_end_matches(".end") }
+pub fn plain(k: &str) -> &str { if k.contains(crate::insight::formulas::WITHIN) { return k; } let k = k.strip_prefix("cells.").unwrap_or(k); k.split_once(':').map_or(k, |x| x.0).trim_end_matches(".start").trim_end_matches(".end") }
 
 /// A stored question in one sentence: “Total of Value base of Deals where Closed at is empty”.
 pub fn define(t: &Table, measure: &Value, filter: &Value, format: &str, org: &Basics) -> String {

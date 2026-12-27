@@ -2,7 +2,7 @@
 export type Certified = { by?: string | null; at?: string; outdated?: boolean; by_agent?: boolean }
 export type Person = { id: string; name: string | null }
 type Said = { about?: string; about_from?: string; also?: string[]; owner?: Person | null; certified?: Certified | null }
-export type CField = { ref: string; key: string; name: string; type: string; meaning?: string; meaning_from?: string; also?: string[]; choices?: { value: string; label: string; rows?: number; done?: boolean }[]; unit?: string; links_to?: string; worked_out?: string; personal?: boolean; filled?: number; lowest?: unknown; highest?: unknown; used_by?: string[]; certified?: Certified | null }
+export type CField = { ref: string; key: string; name: string; type: string; meaning?: string; meaning_from?: string; also?: string[]; choices?: { value: string; label: string; rows?: number; done?: boolean }[]; unit?: string; links_to?: string; worked_out?: string; personal?: boolean; filled?: number; lowest?: unknown; highest?: unknown; used_by?: string[]; certified?: Certified | null; formula?: { key: string; formula: string; kind?: string | null }; level?: 'record' | 'totals'; made_by?: string }
 export type CTable = Said & { ref: string; kind: 'business' | 'board' | 'type'; name: string; row: string; place?: string; url: string; rows?: number; changed_at?: string; weight: number; why?: string[]; field_count?: number; fields?: CField[]; can_edit?: boolean }
 export type CMetric = Said & { ref: string; key: string; name: string; definition: string; source: string; format: string; used_by?: string[]; broken?: string }
 export type CNote = { id: string; about: string; about_name?: string; kind: Kind; title?: string | null; body: string; synonyms: string[]; query?: unknown; origin: string; origin_name?: string | null; by?: string | null; updated_at: string; certified?: Certified | null; unconfirmed?: boolean }
@@ -15,7 +15,8 @@ export type Full = CTable & { fields: CField[]; links: { name: string; other: st
 export type LNode = { id: string; kind: string; name: string; url?: string; detail?: string }
 export type Lineage = { ref: string; name: string; nodes: LNode[]; edges: { from: string; to: string; how: string }[] }
 export type Gap = { kind: string; ref: string; name: string; worth: number; title: string; why: string; fix: string; draft?: string; note_id?: string }
-export type Change = { id: string; note_id: string; about: string; about_name: string; kind: Kind; action: string; before?: { body?: string; title?: string } | null; after?: { body?: string; title?: string } | null; origin: string; origin_name?: string | null; by?: string | null; at: string }
+export type Change = { id: string; note_id: string | null; about: string; about_name: string; kind: Kind | 'formula'; action: string; before?: Was | null; after?: Was | null; origin: string; origin_name?: string | null; by?: string | null; at: string }
+type Was = { body?: string; title?: string; formula?: string }
 export type ImportRow = { n: number; what: string; name: string; action: 'add' | 'change' | 'same' | 'unclear' | 'skip'; here?: string; now?: string; then?: string; why: string; candidates?: { ref: string; name: string }[] }
 export type Preview = { format: string; stamp: string; counts: Record<ImportRow['action'], number>; rows: ImportRow[]; shortened?: string; done?: { added: number; changed: number } }
 
@@ -27,7 +28,7 @@ export function columns(l: Lineage): { n: LNode; col: number }[] {
 }
 /** Which changes can be taken back: a change goes back to the text before it, a first text is removed while it is still there. */
 export function undo(all: Change[], h: Change): 'restore' | 'remove' | null {
-  if (h.before) return 'restore'
+  if (h.before) return h.kind === 'formula' && h.action === 'removed' ? null : 'restore'; if (!h.note_id) return null
   return h.action === 'added' && !all.some((x) => x.note_id === h.note_id && x.action === 'removed') ? 'remove' : null
 }
 /** Tables and fields that answer to some words, the closest name first. */

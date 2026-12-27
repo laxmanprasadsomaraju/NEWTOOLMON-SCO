@@ -1,5 +1,5 @@
 -- Formulas kept for a table: every report on it can use them as `formula.<key>`.
-create table formulas (source text not null check (length(source) between 1 and 120), key text not null check (key ~ '^[a-z][a-z0-9_]{0,59}$'), name text not null check (length(name) between 1 and 120), description text check (length(description) <= 500),
+create table formulas (source text not null check (length(source) between 1 and 120), key text not null check (key ~ '^[a-z][a-z0-9_]{0,59}$'), name text not null check (length(name) between 1 and 120), description text check (length(description) <= 4000),
   formula text not null check (length(formula) between 1 and 4000), kind text check (kind in ('text', 'number', 'percent', 'money', 'time', 'date', 'yes_no')),
   -- Who may change it besides the person who made it and administrators. Null: everybody who can make reports.
   editors uuid[],

@@ -26,6 +26,13 @@ async fn seen(tx: &mut Tx, rows: Vec<Row>) -> Result<Vec<Value>> {
         out.push(json!({"id": r.id, "source": r.source, "key": r.key, "field": name, "name": r.name, "description": r.description, "formula": r.formula, "shown": shown(&r.formula, &names, all), "kind": r.kind.as_deref().or(src.worked.guess.get(&r.key).copied()), "level": if total { "totals" } else { "record" }, "editors": r.editors, "created_by": r.created_by, "may_edit": may_edit(tx, &r), "updated_at": r.updated_at}));
     } Ok(out)
 }
+/// Everything about the kept formulas this reader may see, for the context.
+pub async fn for_context(tx: &mut Tx) -> Result<Vec<Value>> {
+    if tx.who.need_on(crud::resource("saved_reports")?, Access::Read).is_err() { return Ok(vec![]); }
+    let rows: Vec<Row> = sqlx::query_as(&format!("select {COLUMNS} from formulas where deleted_at is null order by source, lower(name), key limit 5000")).fetch_all(&mut *tx.c).await?; if rows.is_empty() { return Ok(vec![]); }
+    let kinds: HashMap<Uuid, Option<String>> = rows.iter().map(|r| (r.id, r.kind.clone())).collect(); let by: HashMap<Uuid, String> = sqlx::query_as::<_, (Uuid, String)>("select id, name from users where id = any($1)").bind(rows.iter().filter_map(|r| r.created_by).collect::<Vec<_>>()).fetch_all(&mut *tx.c).await?.into_iter().collect();
+    let mut l = seen(tx, rows).await?; for v in &mut l { let id = |k: &str| v[k].as_str().and_then(|x| x.parse::<Uuid>().ok()); let (kind, who) = (id("id").and_then(|i| kinds[&i].clone()), id("created_by").and_then(|i| by.get(&i).cloned())); v["set_kind"] = json!(kind); v["made_by"] = json!(who); } Ok(l)
+}
 #[derive(Deserialize)] struct Of { #[serde(default)] source: Option<String> }
 async fn list_h(ctx: Ctx, Query(q): Query<Of>) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?; tx.who.need_on(crud::resource("saved_reports")?, Access::Read)?; if let Some(s) = &q.source { Source::open(&mut tx, s, &[], &[]).await?; }
@@ -65,15 +72,33 @@ async fn sound(tx: &mut Tx, source: &str, key: &str, name: &str, formula: &str, 
     let a = Ask { source: source.into(), formula: formula.into(), key: Some(key.into()), name: Some(name.trim().into()), kind, formulas: vec![], filter: Value::Null, examples: false };
     match check::look(tx, &a, false).await? { Ok(f) => Ok(f.def), Err((m, _)) => field("formula", m) }
 }
-async fn add_h(ctx: Ctx, Json(b): Json<Body>) -> Result<(StatusCode, Json<Value>)> {
-    let mut tx = ctx.tx().await?; builder(&tx)?; let source = b.source.unwrap_or_default(); if source.is_empty() { return field("source", "Which table is it for?"); } Source::open(&mut tx, &source, &[], &[]).await?; alone(&mut tx).await?;
+async fn add_h(ctx: Ctx, Json(b): Json<Body>) -> Result<(StatusCode, Json<Value>)> { let mut tx = ctx.tx().await?; let id = add(&mut tx, b).await?; let v = one(&mut tx, id).await?.1; tx.commit().await?; Ok((StatusCode::CREATED, Json(v))) }
+async fn add(tx: &mut Tx, b: Body) -> Result<Uuid> {
+    builder(tx)?; let source = b.source.unwrap_or_default(); if source.is_empty() { return field("source", "Which table is it for?"); } Source::open(tx, &source, &[], &[]).await?; alone(tx).await?;
     let name = b.name.unwrap_or_default(); let key = match b.key.filter(|k| !k.is_empty()) { Some(k) if valid(&k) => k, Some(_) => return field("key", "Use small letters, digits and _"), None => key_of(&name) };
-    let l = of_table(&mut tx, &source).await?; if l.len() as i64 >= super::KEPT { return bad("This table has as many formulas as it can hold"); }
+    let l = of_table(tx, &source).await?; if l.len() as i64 >= super::KEPT { return bad("This table has as many formulas as it can hold"); }
     if l.iter().any(|d| d.key == key) { return Err(Error::Conflict(format!("This table already has a formula `{}`. Use another name", key))); }
-    let editors = b.editors.flatten(); known_people(&mut tx, &editors).await?; let d = sound(&mut tx, &source, &key, &name, b.formula.as_deref().unwrap_or_default(), b.kind).await?;
-    let id: Uuid = sqlx::query_scalar("insert into formulas (source, key, name, description, formula, kind, editors) values ($1, $2, $3, nullif($4, ''), $5, $6, $7) returning id").bind(&source).bind(&d.key).bind(&d.name).bind(b.description.unwrap_or_default().trim()).bind(&d.formula).bind(&d.kind).bind(editors).fetch_one(&mut *tx.c).await?; noted(&mut tx, id, true).await?;
-    events::emit(&mut tx, Ev { verb: "created", object_type: "formula", object_id: id, board_id: None, title: Some(&d.name), data: json!({"source": source, "formula": d.formula}) }).await?; let v = one(&mut tx, id).await?.1; tx.commit().await?; Ok((StatusCode::CREATED, Json(v)))
+    let editors = b.editors.flatten(); known_people(tx, &editors).await?; let d = sound(tx, &source, &key, &name, b.formula.as_deref().unwrap_or_default(), b.kind).await?;
+    let id: Uuid = sqlx::query_scalar("insert into formulas (source, key, name, description, formula, kind, editors) values ($1, $2, $3, nullif($4, ''), $5, $6, $7) returning id").bind(&source).bind(&d.key).bind(&d.name).bind(b.description.unwrap_or_default().trim()).bind(&d.formula).bind(&d.kind).bind(editors).fetch_one(&mut *tx.c).await?; noted(tx, id, true).await?;
+    events::emit(tx, Ev { verb: "created", object_type: "formula", object_id: id, board_id: None, title: Some(&d.name), data: json!({"source": source, "formula": d.formula}) }).await?; remember(tx, id, "added", None).await?; Ok(id)
 }
+/// One out of a file, by whoever may make one here.
+pub async fn take(tx: &mut Tx, source: &str, k: &Value, name: &str, about: Option<&str>) -> Result<Uuid> { let s = |n: &str| k[n].as_str().map(String::from); add(tx, Body { source: Some(source.into()), key: s("key"), name: Some(name.into()), description: about.map(Into::into), formula: s("formula"), kind: s("kind"), editors: None, anyway: false }).await }
+async fn row(tx: &mut Tx, id: Uuid) -> Result<Row> { sqlx::query_as(&format!("select {COLUMNS} from formulas where id = $1")).bind(id).fetch_optional(&mut *tx.c).await?.ok_or_else(|| not_found("Formula")) }
+fn state(r: &Row) -> Value { json!({"title": r.name, "body": r.description.clone().unwrap_or_default(), "formula": r.formula, "kind": r.kind}) }
+/// Keeps every change in the history of the context, where it can be taken back.
+async fn remember(tx: &mut Tx, id: Uuid, action: &str, before: Option<Value>) -> Result<()> {
+    let r = row(tx, id).await?; let after = (action != "removed").then(|| state(&r)); if before.is_some() && before == after { return Ok(()); } let origin = match tx.who.source { "api" => "agent", "import" => "import", _ => "person" };
+    sqlx::query("insert into context_history (about, kind, action, before, after, origin) values ($1, 'formula', $2, $3, $4, $5)").bind(format!("{}.{WITHIN}{}", r.source, r.key)).bind(action).bind(before).bind(after).bind(origin).execute(&mut *tx.c).await?; Ok(())
+}
+pub async fn need_edit(tx: &mut Tx, id: Uuid) -> Result<()> { let r = row(tx, id).await?; if may_edit(tx, &r) { Ok(()) } else { Err(Error::Forbidden("Only the people named for this formula can change it".into())) } }
+/// Its description, written where the context shows it. The history of the note says what changed.
+pub async fn describe(tx: &mut Tx, id: Uuid, text: &str) -> Result<()> {
+    need_edit(tx, id).await?; let r = row(tx, id).await?; if r.description.as_deref().unwrap_or_default() == text { return Ok(()); }
+    sqlx::query("update formulas set description = nullif($2, '') where id = $1").bind(id).bind(text).execute(&mut *tx.c).await?; events::emit(tx, Ev { verb: "updated", object_type: "formula", object_id: id, board_id: None, title: Some(&r.name), data: json!({"changes": {"description": {"from": r.description, "to": text}}}) }).await?; Ok(())
+}
+/// Back to how it was before a change, by the rules of any other change.
+pub async fn back(tx: &mut Tx, id: Uuid, b: &Value, anyway: bool) -> Result<()> { let s = |k: &str| Some(b[k].as_str().unwrap_or_default().to_string()); change(tx, id, Body { source: None, key: None, name: s("title"), description: s("body"), formula: s("formula"), kind: s("kind"), editors: None, anyway }).await }
 pub fn key_of(name: &str) -> String { let mut k: String = name.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect(); while k.contains("__") { k = k.replace("__", "_"); } let k = k.trim_matches('_').chars().take(50).collect::<String>(); if k.is_empty() { "formula".into() } else if k.starts_with(|c: char| c.is_ascii_digit()) { format!("f_{k}") } else { k } }
 /// Counts a change, or a formula that is new or gone, and notes whose it is: for links and mails that stand by the page of somebody else.
 async fn noted(tx: &mut Tx, id: Uuid, new: bool) -> Result<()> {
@@ -112,17 +137,18 @@ async fn unused(tx: &mut Tx, r: &Row, anyway: bool, act: &str) -> Result<()> {
     let l: Vec<&str> = u["data"].as_array().into_iter().flatten().filter_map(|x| x["name"].as_str()).take(5).collect(); let more = u["total"].as_i64().unwrap_or(0) - l.len() as i64;
     Err(Error::Conflict(format!("{} use{} it{}. Send `anyway` to {act} it all the same", if l.is_empty() { format!("{more} reports, dashboards or formulas") } else if more > 0 { format!("{} and {more} more", l.join(", ")) } else { l.join(", ") }, if l.len() == 1 && more == 0 { "s" } else { "" }, if act == "delete" { " and would stop working" } else { " and would show other figures" })))
 }
-async fn change_h(ctx: Ctx, Path(id): Path<Uuid>, Json(b): Json<Body>) -> Result<Json<Value>> {
-    let mut tx = ctx.tx().await?; alone(&mut tx).await?; let (r, was) = one(&mut tx, id).await?; if !may_edit(&tx, &r) { return Err(Error::Forbidden("Only the people named for this formula can change it".into())); }
+async fn change_h(ctx: Ctx, Path(id): Path<Uuid>, Json(b): Json<Body>) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; change(&mut tx, id, b).await?; let v = one(&mut tx, id).await?.1; tx.commit().await?; Ok(Json(v)) }
+async fn change(tx: &mut Tx, id: Uuid, b: Body) -> Result<()> {
+    alone(tx).await?; let (r, was) = one(tx, id).await?; if !may_edit(tx, &r) { return Err(Error::Forbidden("Only the people named for this formula can change it".into())); }
     if b.source.as_ref().is_some_and(|s| *s != r.source) || b.key.as_ref().is_some_and(|k| *k != r.key) { return bad("The table and the key of a formula stay as they are. Reports find it by them"); }
-    if let Some(e) = &b.editors { if r.created_by != tx.who.user && tx.who.admin().is_err() { return Err(Error::Forbidden("Who may change it is up to the person who made it and to admins".into())); } known_people(&mut tx, e).await?; }
-    let d = sound(&mut tx, &r.source, &r.key, b.name.as_deref().unwrap_or(&r.name), b.formula.as_deref().unwrap_or(&r.formula), match &b.kind { Some(k) if k.is_empty() => None, Some(k) => Some(k.clone()), None => r.kind.clone() }).await?;
-    if d.formula != r.formula || d.kind != r.kind { unused(&mut tx, &r, b.anyway, "change").await?; }
-    sqlx::query("update formulas set name = $2, formula = $3, kind = $4, description = case when $5 then nullif($6, '') else description end, editors = case when $7 then $8 else editors end where id = $1").bind(id).bind(&d.name).bind(&d.formula).bind(&d.kind).bind(b.description.is_some()).bind(b.description.unwrap_or_default().trim()).bind(b.editors.is_some()).bind(b.editors.flatten()).execute(&mut *tx.c).await?; if d.formula != r.formula || d.kind != r.kind || d.name != r.name { noted(&mut tx, id, false).await?; }
-    let v = one(&mut tx, id).await?.1; events::emit(&mut tx, Ev { verb: "updated", object_type: "formula", object_id: id, board_id: None, title: Some(&d.name), data: json!({"changes": events::diff(&was, &v)}) }).await?; tx.commit().await?; Ok(Json(v))
+    if let Some(e) = &b.editors { if r.created_by != tx.who.user && tx.who.admin().is_err() { return Err(Error::Forbidden("Who may change it is up to the person who made it and to admins".into())); } known_people(tx, e).await?; }
+    let d = sound(tx, &r.source, &r.key, b.name.as_deref().unwrap_or(&r.name), b.formula.as_deref().unwrap_or(&r.formula), match &b.kind { Some(k) if k.is_empty() => None, Some(k) => Some(k.clone()), None => r.kind.clone() }).await?;
+    if d.formula != r.formula || d.kind != r.kind { unused(tx, &r, b.anyway, "change").await?; }
+    sqlx::query("update formulas set name = $2, formula = $3, kind = $4, description = case when $5 then nullif($6, '') else description end, editors = case when $7 then $8 else editors end where id = $1").bind(id).bind(&d.name).bind(&d.formula).bind(&d.kind).bind(b.description.is_some()).bind(b.description.unwrap_or_default().trim()).bind(b.editors.is_some()).bind(b.editors.flatten()).execute(&mut *tx.c).await?; if d.formula != r.formula || d.kind != r.kind || d.name != r.name { noted(tx, id, false).await?; }
+    remember(tx, id, "changed", Some(state(&r))).await?; let v = one(tx, id).await?.1; events::emit(tx, Ev { verb: "updated", object_type: "formula", object_id: id, board_id: None, title: Some(&d.name), data: json!({"changes": events::diff(&was, &v)}) }).await?; Ok(())
 }
 #[derive(Deserialize)] struct Sure { #[serde(default)] anyway: bool }
 async fn remove_h(ctx: Ctx, Path(id): Path<Uuid>, Query(q): Query<Sure>) -> Result<StatusCode> {
     let mut tx = ctx.tx().await?; alone(&mut tx).await?; let (r, _) = one(&mut tx, id).await?; if !may_edit(&tx, &r) { return Err(Error::Forbidden("Only the people named for this formula can delete it".into())); } unused(&mut tx, &r, q.anyway, "delete").await?;
-    noted(&mut tx, id, false).await?; sqlx::query("update formulas set deleted_at = now() where id = $1").bind(id).execute(&mut *tx.c).await?; events::emit(&mut tx, Ev { verb: "deleted", object_type: "formula", object_id: id, board_id: None, title: Some(&r.name), data: json!({"source": r.source}) }).await?; tx.commit().await?; Ok(StatusCode::NO_CONTENT)
+    noted(&mut tx, id, false).await?; remember(&mut tx, id, "removed", Some(state(&r))).await?; sqlx::query("update formulas set deleted_at = now() where id = $1").bind(id).execute(&mut *tx.c).await?; events::emit(&mut tx, Ev { verb: "deleted", object_type: "formula", object_id: id, board_id: None, title: Some(&r.name), data: json!({"source": r.source}) }).await?; tx.commit().await?; Ok(StatusCode::NO_CONTENT)
 }

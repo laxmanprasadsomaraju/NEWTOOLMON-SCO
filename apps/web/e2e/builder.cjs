@@ -11,7 +11,7 @@ const run = async () => {
   const b = await chromium.launch(); const people = {}
   const page = async (who) => {
     if (people[who]) return people[who]
-    const c = await b.newContext({ viewport: { width: 1360, height: 860 }, acceptDownloads: true }); c.setDefaultTimeout(8000); const p = await c.newPage(); p.bad = []
+    const c = await b.newContext({ timezoneId: 'Europe/Berlin', viewport: { width: 1360, height: 860 }, acceptDownloads: true }); c.setDefaultTimeout(8000); const p = await c.newPage(); p.bad = []
     // What was clicked, what had the focus and how the export button stood, for when a step fails.
     await p.addInitScript(() => { const l = window.__trail = [], note = (m) => { l.push(`${Math.round(performance.now())} ${m}`); if (l.length > 80) l.shift() }; let was = ''
       for (const e of ['pointerdown', 'click', 'focusin', 'blur']) addEventListener(e, (v) => note(`${e} ${v.target?.dataset?.action ?? v.target?.getAttribute?.('role') ?? v.target?.tagName ?? 'window'}`), true)

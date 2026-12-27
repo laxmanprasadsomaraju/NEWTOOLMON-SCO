@@ -5,7 +5,7 @@ const d = JSON.parse(require('node:fs').readFileSync(process.argv[2], 'utf8')), 
 let bad = 0, n = 0; const ok = (what, yes, more = '') => { n++; if (!yes) bad++; console.log(`${yes ? 'ok  ' : 'FAIL'} ${what}${yes ? '' : ` ${more}`}`) }
 const at = (p, id) => p.locator(`[data-action="${id}"]`).first()
 ;(async () => {
-  const b = await chromium.launch(), c = await b.newContext({ viewport: { width: 1360, height: 900 } }), p = await c.newPage(); const errors = []; p.on('pageerror', (e) => errors.push(e.message))
+  const b = await chromium.launch(), c = await b.newContext({ timezoneId: 'Europe/Berlin', viewport: { width: 1360, height: 900 } }), p = await c.newPage(); const errors = []; p.on('pageerror', (e) => errors.push(e.message))
   const shot = async (name) => { if (!shots) return; await p.waitForTimeout(250); await p.screenshot({ path: `${shots}/${name}.png` }) }
   await p.goto(`${d.url}/login`); await p.locator('[data-action="auth.parts.submit"]:enabled').waitFor(); await at(p, 'auth.login.email').fill(d.owner); await at(p, 'auth.login.password').fill(d.password); await p.keyboard.press('Enter'); await p.waitForURL(/home/)
   const call = (path, key, method = 'GET', body) => p.request.fetch(`${d.url}/api/v1${path}`, { method, headers: key ? { authorization: `Bearer ${key}` } : { 'x-keystead': '1' }, ...(body && { data: body }) }).then(async (r) => ({ status: r.status(), body: await r.json().catch(() => null) }))

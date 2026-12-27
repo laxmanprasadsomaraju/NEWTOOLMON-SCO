@@ -89,7 +89,7 @@ Still to build, after reporting and time logging:
 3. **Erased stays erased**: a list outside the backup, holding no names, of who was erased, so that a restore erases them again before anybody signs in.
 4. **Backups seen in the app**: when the last one ran, how large, whether a practice restore worked, and a warning when it is late.
 5. **Updates seen in the app**: which version runs, whether a newer one exists, what changes, and a script that takes a backup, updates, checks and goes back by itself if the check fails.
-6. **Node 22 ends in April 2027**: move to the next long-term version before that, tested like any other change.
+6. **Node 22 ends in April 2027**: move to the next long-term version before that, tested like any other change. The same goes for other big version jumps (TypeScript 7, sqlx 0.9): one at a time, by hand. Small updates and security fixes are proposed by themselves.
 
 ## Where it stands (27 December, 22:45 UTC)
 

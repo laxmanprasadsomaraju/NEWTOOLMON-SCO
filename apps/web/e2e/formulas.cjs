@@ -1,6 +1,6 @@
 // Formulas in reports: picked from the list, typed with completion, checked while writing, kept for a table. Run it like core.cjs:
 //   node apps/web/e2e/formulas.cjs demo.json [screenshot-dir]
-const { chromium } = require('playwright')
+const { chromium } = require('playwright'), model = require('./model.cjs')
 const d = JSON.parse(require('node:fs').readFileSync(process.argv[2], 'utf8')), shots = process.argv[3]
 const steps = []; let failed = 0
 const step = (name, who, fn) => steps.push({ name, who, fn })
@@ -61,6 +61,21 @@ step('useful ones are offered and one is kept for the table', 'owner', async (p)
   await open(p, 'projects'); await act(p, 'reports.formula.suggestion').first().waitFor(); await shot(p, 'start'); await act(p, 'reports.formula.suggestion').first().click(); await said(p, /Worked out/); await act(p, 'reports.formula.name').fill(`Kept ${T}`); await act(p, 'reports.formula.keep').check(); await shot(p, 'keep')
   await act(p, 'reports.formula.save').click(); await box(p).waitFor({ state: 'detached' }); await start(p, 'projects'); const row = p.locator('[data-action="reports.formula.put"]').filter({ hasText: `Kept ${T}` }); await row.first().waitFor(); await row.first().click(); const id = await save(p, `Uses kept ${T}`)
   await p.goto(`${d.url}/reports/saved/${id}`); await act(p, 'reports.builder.edit').or(p.getByRole('button', { name: /^edit/i })).first().click(); await act(p, 'reports.formula.edit').first().click(); await said(p, /Used in/); await text(p).fill('1'); await said(p, /Worked out for/); await act(p, 'reports.formula.save').click(); await p.getByText('This formula is in use').waitFor(); await shot(p, 'in-use'); await p.keyboard.press('Escape'); await p.keyboard.press('Escape')
+})
+step('a formula is dragged into the report, and back out of the way', 'owner', async (p) => {
+  await start(p, 'time_entries'); await act(p, 'reports.formula.add').first().click(); await box(p).waitFor(); await text(p).fill('{Minutes} / 60'); await act(p, 'reports.formula.name').fill('In hours'); await said(p, /Worked out for each/); await act(p, 'reports.formula.save').click(); await box(p).waitFor({ state: 'detached' })
+  // Taken out of the report first, so that the drag is what puts it there.
+  const chip = (w) => p.locator(`[data-region="reports.question.${w}"] [data-item="formula.in_hours"]`), row = act(p, 'reports.formula.put', 'formula.in_hours'); if (await chip('show').count()) await row.first().click(); await chip('show').first().waitFor({ state: 'detached' })
+  const to = async (well) => { const a = await row.boundingBox(), z = await p.locator(`[data-region="reports.question.${well}"]`).boundingBox(); await p.mouse.move(a.x + 20, a.y + 10); await p.mouse.down(); await p.mouse.move(a.x + 60, a.y + 20, { steps: 4 }); await p.mouse.move(z.x + z.width - 30, z.y + z.height - 12, { steps: 8 }); await shot(p, `drag-${well}`); await p.mouse.up() }
+  await to('show'); await chip('show').first().waitFor(); is((await chip('group').count()) === 0, 'dropped in the wrong place'); await act(p, 'reports.fields.add', 'project_id').click(); await p.locator('.recharts-surface').first().waitFor(); await shot(p, 'dragged')
+})
+step('said in words, with a stand-in for the provider', 'owner', async (p) => {
+  const ai = await model.listen(); try {
+    await api(p, 'PUT', '/assistant/connection', { provider: 'other', address: model.address, key: 'sk-stand-in', model: 'stand-in' }); is((await api(p, 'POST', '/assistant/connection/test', {})).ok, 'the stand-in does not answer'); await api(p, 'PATCH', '/assistant/settings', { enabled: true }); ai.seen.length = 0
+    await open(p, 'projects'); const words = act(p, 'reports.formula.words'); await words.fill('What is the weather'); await act(p, 'reports.formula.describe').click(); await said(p, /Nothing here tells the weather/); await words.fill('How many days does a project take'); await p.keyboard.press('Enter')
+    await said(p, /Worked out for each record/); is(/^DATE_DIFF\(/.test(await text(p).inputValue()), await text(p).inputValue()); is((await act(p, 'reports.formula.name').inputValue()) === 'Days it takes', 'without its name'); await p.locator('[data-region="reports.formula.examples"] tbody tr').first().waitFor(); await shot(p, 'words')
+    const sent = JSON.stringify(ai.seen), names = (await api(p, 'GET', '/r/projects?limit=20')).data.map((x) => x.name); is(ai.seen.length === 3 && names.length > 2 && !names.some((n) => sent.includes(n)), `records went out, or ${ai.seen.length} requests`); await act(p, 'reports.formula.save').click(); await box(p).waitFor({ state: 'detached' }); await p.locator('[data-region="reports.question.show"] [data-item="formula.days_it_takes"]').first().waitFor()
+  } finally { await api(p, 'PATCH', '/assistant/settings', { enabled: false }).catch(() => {}); await api(p, 'DELETE', '/assistant/connection').catch(() => {}); ai.stop() }
 })
 step('on a phone', 'owner', async (p) => { await p.setViewportSize({ width: 380, height: 760 }); await open(p, 'projects'); await text(p).fill('UPPER({Name})'); await said(p, /Worked out for each/); await fits(p); const w = await box(p).evaluate((e) => e.scrollWidth <= e.clientWidth + 1); is(w, 'the box scrolls sideways'); await shot(p, 'phone'); await p.setViewportSize({ width: 1360, height: 860 }) })
 step('dark', 'owner', async (p) => { await p.emulateMedia({ colorScheme: 'dark' }); await p.evaluate(() => { document.documentElement.dataset.theme = 'dark'; document.documentElement.classList.add('dark') }); await act(p, 'reports.formula.search').count(); await shot(p, 'dark') })

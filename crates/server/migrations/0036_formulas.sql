@@ -2,8 +2,14 @@
 create table formulas (source text not null check (length(source) between 1 and 120), key text not null check (key ~ '^[a-z][a-z0-9_]{0,59}$'), name text not null check (length(name) between 1 and 120), description text check (length(description) <= 500),
   formula text not null check (length(formula) between 1 and 4000), kind text check (kind in ('text', 'number', 'percent', 'money', 'time', 'date', 'yes_no')),
   -- Who may change it besides the person who made it and administrators. Null: everybody who can make reports.
-  editors uuid[]);
+  editors uuid[],
+  -- Counts whatever changes an answer or its heading, deleting included.
+  version int not null default 1);
 select std('formulas'); create unique index on formulas (org_id, source, key) where deleted_at is null;
+-- Who changed a formula, and the last version that is theirs. Pages people outside can see depend on it like on the page itself. Somebody who is gone stays without a name.
+create table formula_authors (formula_id uuid not null, user_id uuid references users on delete set null, agent_id uuid, n int not null,
+  org_id uuid not null default cur_org() references orgs on delete cascade, id uuid primary key default gen_random_uuid());
+select secure('formula_authors'); create index on formula_authors (formula_id);
 
 -- What formulas need in SQL. Each gives null where the same function on a board gives an error, so one odd record never fails a report.
 create function f_int(n numeric) returns int language sql immutable parallel safe as $$ select least(greatest(trunc(n), -2000000000), 2000000000)::int $$;

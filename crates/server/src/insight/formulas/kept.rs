@@ -71,10 +71,41 @@ async fn add_h(ctx: Ctx, Json(b): Json<Body>) -> Result<(StatusCode, Json<Value>
     let l = of_table(&mut tx, &source).await?; if l.len() as i64 >= super::KEPT { return bad("This table has as many formulas as it can hold"); }
     if l.iter().any(|d| d.key == key) { return Err(Error::Conflict(format!("This table already has a formula `{}`. Use another name", key))); }
     let editors = b.editors.flatten(); known_people(&mut tx, &editors).await?; let d = sound(&mut tx, &source, &key, &name, b.formula.as_deref().unwrap_or_default(), b.kind).await?;
-    let id: Uuid = sqlx::query_scalar("insert into formulas (source, key, name, description, formula, kind, editors) values ($1, $2, $3, nullif($4, ''), $5, $6, $7) returning id").bind(&source).bind(&d.key).bind(&d.name).bind(b.description.unwrap_or_default().trim()).bind(&d.formula).bind(&d.kind).bind(editors).fetch_one(&mut *tx.c).await?;
+    let id: Uuid = sqlx::query_scalar("insert into formulas (source, key, name, description, formula, kind, editors) values ($1, $2, $3, nullif($4, ''), $5, $6, $7) returning id").bind(&source).bind(&d.key).bind(&d.name).bind(b.description.unwrap_or_default().trim()).bind(&d.formula).bind(&d.kind).bind(editors).fetch_one(&mut *tx.c).await?; noted(&mut tx, id, true).await?;
     events::emit(&mut tx, Ev { verb: "created", object_type: "formula", object_id: id, board_id: None, title: Some(&d.name), data: json!({"source": source, "formula": d.formula}) }).await?; let v = one(&mut tx, id).await?.1; tx.commit().await?; Ok((StatusCode::CREATED, Json(v)))
 }
 pub fn key_of(name: &str) -> String { let mut k: String = name.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect(); while k.contains("__") { k = k.replace("__", "_"); } let k = k.trim_matches('_').chars().take(50).collect::<String>(); if k.is_empty() { "formula".into() } else if k.starts_with(|c: char| c.is_ascii_digit()) { format!("f_{k}") } else { k } }
+/// Counts a change, or a formula that is new or gone, and notes whose it is: for links and mails that stand by the page of somebody else.
+async fn noted(tx: &mut Tx, id: Uuid, new: bool) -> Result<()> {
+    let n: i32 = sqlx::query_scalar("update formulas set version = version + $2 where id = $1 returning version").bind(id).bind(!new as i32).fetch_one(&mut *tx.c).await?; let agent = tx.who.agent.as_ref().map(|a| a.id);
+    let done = sqlx::query("update formula_authors set n = $4 where formula_id = $1 and user_id is not distinct from $2 and agent_id is not distinct from $3").bind(id).bind(tx.who.user).bind(agent).bind(n).execute(&mut *tx.c).await?.rows_affected();
+    if done == 0 { sqlx::query("insert into formula_authors (formula_id, user_id, agent_id, n) values ($1, $2, $3, $4)").bind(id).bind(tx.who.user).bind(agent).bind(n).execute(&mut *tx.c).await?; } Ok(())
+}
+/// Every kept formula behind a question, a report or a widget, with its version: named by it, read by another one, or reached through links. One that was deleted
+/// counts until its key is taken again. Works with the rights of `tx`, so somebody who has to know all of them asks as the system.
+pub async fn behind(tx: &mut Tx, source: &str, said: &Value) -> Result<Vec<(Uuid, i32)>> {
+    let own = super::within(said); let mut found: Vec<(Uuid, i32)> = vec![]; let mut names = vec![]; named(said, &mut names); let mut open: HashMap<String, Option<Source>> = HashMap::new();
+    let mut next: Vec<(String, String, bool)> = names.into_iter().map(|n| (source.to_string(), n, true)).collect(); let mut i = 0;
+    while i < next.len() {
+        let (at, name, top) = next[i].clone(); i += 1; let mut add = |s: &str, n: String, top: bool| if n.contains(WITHIN) && !next.iter().any(|x| x.0 == s && x.1 == n && x.2 == top) { next.push((s.into(), n, top)); };
+        if let Some(k) = name.strip_prefix(WITHIN) {
+            // What the question itself says about a key counts before what is kept, as when it is worked out.
+            let refs = |f: &str| Formula::parse(f).map(|f| f.refs()).unwrap_or_default(); if let Some(d) = own.iter().find(|d| top && d.key == k) { for r in refs(&d.formula) { add(&at, r, true); } continue; }
+            let row: Option<(Uuid, i32, String)> = sqlx::query_as("select id, version, formula from formulas where source = $1 and key = $2 order by deleted_at desc nulls first limit 1").bind(&at).bind(k).fetch_optional(&mut *tx.c).await?;
+            if let Some((id, n, f)) = row { if !found.iter().any(|x| x.0 == id) { found.push((id, n)); } for r in refs(&f) { add(&at, r, top); } } continue;
+        }
+        if !open.contains_key(&at) { let s = match Source::open(tx, &at, &[], &[]).await { Ok(s) => Some(s), Err(e) if !e.parts().0.is_server_error() => None, Err(e) => return Err(e) }; open.insert(at.clone(), s); }
+        let Some(src) = &open[&at] else { continue }; if let Some((to, rest)) = name.match_indices('.').find_map(|(p, _)| Some((src.link(tx, &name[..p])?, name[p + 1..].to_string()))) { add(to, rest, false); }
+    }
+    Ok(found)
+}
+/// Names of formulas anywhere in a setting: `sum:formula.a`, `-formula.a`, `{company_id.formula.a}`.
+fn named(v: &Value, out: &mut Vec<String>) {
+    match v {
+        Value::String(s) => for n in s.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '.')).filter(|n| n.contains(WITHIN)) { if !out.iter().any(|o| o == n) { out.push(n.into()); } },
+        Value::Array(l) => for x in l { named(x, out); }, Value::Object(m) => for (k, x) in m { named(&Value::String(k.clone()), out); named(x, out); }, _ => {}
+    }
+}
 /// Nothing changes under a report without a word: what uses it is listed, and has to be accepted with `anyway`.
 async fn unused(tx: &mut Tx, r: &Row, anyway: bool, act: &str) -> Result<()> {
     if anyway { return Ok(()); } let u = uses(tx, &r.source, &r.key).await?; if u["total"] == 0 { return Ok(()); }
@@ -87,11 +118,11 @@ async fn change_h(ctx: Ctx, Path(id): Path<Uuid>, Json(b): Json<Body>) -> Result
     if let Some(e) = &b.editors { if r.created_by != tx.who.user && tx.who.admin().is_err() { return Err(Error::Forbidden("Who may change it is up to the person who made it and to admins".into())); } known_people(&mut tx, e).await?; }
     let d = sound(&mut tx, &r.source, &r.key, b.name.as_deref().unwrap_or(&r.name), b.formula.as_deref().unwrap_or(&r.formula), match &b.kind { Some(k) if k.is_empty() => None, Some(k) => Some(k.clone()), None => r.kind.clone() }).await?;
     if d.formula != r.formula || d.kind != r.kind { unused(&mut tx, &r, b.anyway, "change").await?; }
-    sqlx::query("update formulas set name = $2, formula = $3, kind = $4, description = case when $5 then nullif($6, '') else description end, editors = case when $7 then $8 else editors end where id = $1").bind(id).bind(&d.name).bind(&d.formula).bind(&d.kind).bind(b.description.is_some()).bind(b.description.unwrap_or_default().trim()).bind(b.editors.is_some()).bind(b.editors.flatten()).execute(&mut *tx.c).await?;
+    sqlx::query("update formulas set name = $2, formula = $3, kind = $4, description = case when $5 then nullif($6, '') else description end, editors = case when $7 then $8 else editors end where id = $1").bind(id).bind(&d.name).bind(&d.formula).bind(&d.kind).bind(b.description.is_some()).bind(b.description.unwrap_or_default().trim()).bind(b.editors.is_some()).bind(b.editors.flatten()).execute(&mut *tx.c).await?; if d.formula != r.formula || d.kind != r.kind || d.name != r.name { noted(&mut tx, id, false).await?; }
     let v = one(&mut tx, id).await?.1; events::emit(&mut tx, Ev { verb: "updated", object_type: "formula", object_id: id, board_id: None, title: Some(&d.name), data: json!({"changes": events::diff(&was, &v)}) }).await?; tx.commit().await?; Ok(Json(v))
 }
 #[derive(Deserialize)] struct Sure { #[serde(default)] anyway: bool }
 async fn remove_h(ctx: Ctx, Path(id): Path<Uuid>, Query(q): Query<Sure>) -> Result<StatusCode> {
     let mut tx = ctx.tx().await?; alone(&mut tx).await?; let (r, _) = one(&mut tx, id).await?; if !may_edit(&tx, &r) { return Err(Error::Forbidden("Only the people named for this formula can delete it".into())); } unused(&mut tx, &r, q.anyway, "delete").await?;
-    sqlx::query("update formulas set deleted_at = now() where id = $1").bind(id).execute(&mut *tx.c).await?; events::emit(&mut tx, Ev { verb: "deleted", object_type: "formula", object_id: id, board_id: None, title: Some(&r.name), data: json!({"source": r.source}) }).await?; tx.commit().await?; Ok(StatusCode::NO_CONTENT)
+    noted(&mut tx, id, false).await?; sqlx::query("update formulas set deleted_at = now() where id = $1").bind(id).execute(&mut *tx.c).await?; events::emit(&mut tx, Ev { verb: "deleted", object_type: "formula", object_id: id, board_id: None, title: Some(&r.name), data: json!({"source": r.source}) }).await?; tx.commit().await?; Ok(StatusCode::NO_CONTENT)
 }

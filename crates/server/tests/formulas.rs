@@ -274,3 +274,20 @@ async fn a_formula_leaves_the_house_like_a_field_and_a_hidden_one_never_does() {
     // A link shows the figures, not how they are worked out or which formulas there are.
     for (ty, oid, has) in [("dashboard", me.as_str(), "15308"), ("saved_report", id(&r), "765.4")] { let l = t.post("/share-links", json!({"object_type": ty, "object_id": oid})).await; let v = t.post(&format!("/public/share/{}", l["token"].as_str().unwrap()), json!({})).await.to_string(); assert!(v.contains(has), "{v}"); for no in ["SUM({", "{budget_amount}", "golden", "Client worth", "budget_hours}"] { assert!(!v.contains(no), "{ty} tells {no}: {v}"); } }
 }
+
+/// What links and mails to people outside have to know: which kept formulas a page stands on, and who changed each last.
+#[tokio::test]
+async fn every_change_of_a_kept_formula_has_a_number_and_an_author() {
+    use keystead_server::insight::formulas::kept::behind; let t = boot().await; world(&t).await; let ann = t.member("bea", "member", &[]).await; let new = async |s: &str, n: &str, f: &str| id(&t.post("/formulas", json!({"source": s, "name": n, "formula": f})).await).to_string();
+    let base = new("projects", "Base", "{budget_hours} * 2").await; let far = new("companies", "Far", "LEN({name})").await; let top = new("projects", "Top", "{formula.base} + {company_id.formula.far}").await; let other = new("projects", "Other", "1").await;
+    let on = async |s: &str, said: Value| -> Vec<(String, i32)> { let mut tx = kit::tx(&t).await; let mut l: Vec<(String, i32)> = behind(&mut tx, s, &said).await.unwrap().into_iter().map(|x| (x.0.to_string(), x.1)).collect(); l.sort(); l }; let sorted = |l: &[(&String, i32)]| { let mut l: Vec<(String, i32)> = l.iter().map(|x| (x.0.clone(), x.1)).collect(); l.sort(); l };
+    let asks = [("projects", json!({"query": {"source": "projects", "measures": ["sum:formula.top"]}})), ("projects", json!({"query": {"source": "projects", "measures": ["count"], "filter": {"field": "formula.top", "op": "gt", "value": 1}}})), ("time_entries", json!({"query": {"source": "time_entries", "measures": ["count"], "group_by": ["project_id.formula.top"]}})), ("projects", json!({"query": {"source": "projects", "measures": ["formula.mine"], "formulas": [{"key": "mine", "formula": "SUM({formula.top})"}]}})), ("projects", json!({"source": "projects", "columns": ["name"], "sort": ["-formula.top"]}))];
+    for (s, q) in &asks { assert_eq!(on(s, q.clone()).await, sorted(&[(&base, 1), (&far, 1), (&top, 1)]), "{q}"); }
+    // A key the question brings itself isn't the kept one.
+    assert_eq!(on("projects", json!({"query": {"source": "projects", "measures": ["sum:formula.top"], "formulas": [{"key": "top", "formula": "{formula.other}"}]}})).await, sorted(&[(&other, 1)]));
+    let authors = async |f: &str| -> Vec<(String, i32)> { sqlx::query_as("select coalesce(user_id::text, ''), n from formula_authors where formula_id = $1::uuid order by n").bind(f).fetch_all(&mut *t.system().await.c).await.unwrap() };
+    let at = |f: &str| format!("/formulas/{f}"); ann.patch(&at(&base), json!({"formula": "{budget_hours} * 3", "anyway": true})).await; t.patch(&at(&base), json!({"description": "Only words about it", "editors": null})).await; assert_eq!(authors(&base).await, [(t.user.clone(), 1), (ann.user.clone(), 2)]); t.patch(&at(&base), json!({"name": "Basis"})).await; assert_eq!(authors(&base).await, [(ann.user.clone(), 2), (t.user.clone(), 3)]);
+    ann.fails(Method::PATCH, &at(&base), json!({"formula": "{nope}", "anyway": true}), 422).await; assert_eq!(on("projects", asks[0].1.clone()).await, sorted(&[(&base, 3), (&far, 1), (&top, 1)]));
+    // Deleted it still counts, and the next one of that key is another one.
+    ann.del(&format!("{}?anyway=true", at(&base))).await; assert_eq!(authors(&base).await, [(t.user.clone(), 3), (ann.user.clone(), 4)]); assert_eq!(on("projects", asks[0].1.clone()).await, sorted(&[(&base, 4), (&far, 1), (&top, 1)])); let again = new("projects", "Base", "1").await; assert_eq!(on("projects", asks[0].1.clone()).await, sorted(&[(&again, 1), (&far, 1), (&top, 1)]));
+}

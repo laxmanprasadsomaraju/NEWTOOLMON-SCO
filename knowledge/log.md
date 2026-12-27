@@ -327,3 +327,11 @@ Boards evaluate the tree, reports turn it into SQL. `boards_and_reports_give_the
 ## [2026-12-27] reports | A formula out of sight doesn't exist
 When a reader may not see one of its fields, the formula is left out before the question is read, so every message is the one for an unknown field. That keeps totals, filters, order and errors from telling anything, without a check in each of them.
 
+## [2026-12-27] reports | A formula is told only to who may know it
+Two places told more than the figure: a widget's drill-down question (`ask`) carried all of its own formulas, and a public dashboard link carried the widget's settings with them. `ask` now holds only formulas it uses, a public link none. A circle names another formula only if the reader may see it. One bad record gives an empty value, never a failed report, and all formula SQL of one question together has a limit.
+
+## [2026-12-27] context | Another system is described, never connected
+`context_systems`, `context_tables` and `context_links` (0039) hold what a company keeps elsewhere. They join the same catalogue as boards and formulas, so rights, search, notes, certificates, history and exports needed no second way. There is no row, no connection and no secret, and every answer for an assistant says so, because a described table looks as if it could be asked. Restricted systems are left out while loading, before anything is worked out from them.
+
+## [2026-12-27] context | Unknown tables of a file are made before the rest is planned
+An import first makes outside systems, tables and links inside a savepoint, then plans everything else against that catalogue, also for the preview. Rules and words about an outside table therefore find it. When some are left out the savepoint is rolled back and made again without them.

@@ -182,6 +182,8 @@ pub fn lineage(c: &Catalogue, at: &str, changed: &[Flow]) -> Value {
         if via.is_empty() { edges.push(json!({"from": from, "to": id, "how": "used by"})); } else { for v in via { edges.push(json!({"from": v, "to": id, "how": "used by"})); } }
         users.push(u);
     }
+    // How tables outside belong to ours. Not a way data takes, but a change there is felt here.
+    if key.is_none() && metric.is_none() { for l in c.links.iter().filter(|l| l.id.is_some() && (l.from == at || l.to == at)) { let other = if l.from == at { &l.to } else { &l.from }; if let Some(t) = c.table(other) { node(&mut nodes, other, if t.kind == "outside" { "outside" } else { "table" }, &t.name, Some(&t.url), t.system.as_ref().and(t.place.as_deref())); edges.push(json!({"from": l.from, "to": l.to, "how": if l.same { "is the same as" } else { l.name.as_str() }})); } } }
     json!({"ref": at, "name": mine, "filled_by": fills, "used_by": users, "nodes": nodes, "edges": edges})
 }
 

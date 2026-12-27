@@ -226,6 +226,7 @@ pub static MAP: LazyLock<Vec<Table>> = LazyLock::new(|| { use Rows::*; vec![
     t("duplicate_rules", "Rules for finding duplicates", Scrub, "object_type on_create fields updated_by:user"),
     t("context_notes", "What people wrote about the data", Scrub, "about kind title:text body:text synonyms:texts query:json owner_id:user certified_by:user certified_text:text certified_via origin origin_name:text"),
     t("context_history", "Earlier versions of notes about the data", Scrub, "about kind action before:json after:json origin origin_name:text"),
+    t("context_systems", "Systems used outside, described only", Scrub, "key name:text kind link:text description:text restricted origin origin_name:text"), t("context_tables", "Tables of systems outside, described only", Scrub, "system_id key name:text item_name:text description:text fields:json origin origin_name:text"), t("context_links", "How tables outside belong to ours", Scrub, "from_ref to_ref name:text same cardinality pairs:json description:text origin origin_name:text"),
     t("duplicate_pairs", "Possible duplicates", Scrub, "object_type level reasons dismissed_by:user"),
     t("merges", "Merged records", Delete, "object_type from_id:about into_id:contact title:text moves:json before:json undone_by:user"),
     // ── privacy ──

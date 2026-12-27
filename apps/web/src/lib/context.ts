@@ -2,23 +2,24 @@
 export type Certified = { by?: string | null; at?: string; outdated?: boolean; by_agent?: boolean }
 export type Person = { id: string; name: string | null }
 type Said = { about?: string; about_from?: string; also?: string[]; owner?: Person | null; certified?: Certified | null }
-export type CField = { ref: string; key: string; name: string; type: string; meaning?: string; meaning_from?: string; also?: string[]; choices?: { value: string; label: string; rows?: number; done?: boolean }[]; unit?: string; links_to?: string; worked_out?: string; personal?: boolean; filled?: number; lowest?: unknown; highest?: unknown; used_by?: string[]; certified?: Certified | null; formula?: { key: string; formula: string; kind?: string | null }; level?: 'record' | 'totals'; made_by?: string }
-export type CTable = Said & { ref: string; kind: 'business' | 'board' | 'type'; name: string; row: string; place?: string; url: string; rows?: number; changed_at?: string; weight: number; why?: string[]; field_count?: number; fields?: CField[]; can_edit?: boolean }
+export type CField = { ref: string; key: string; name: string; type: string; meaning?: string; meaning_from?: string; also?: string[]; choices?: { value: string; label: string; rows?: number; done?: boolean }[]; unit?: string; links_to?: string; worked_out?: string; personal?: boolean; filled?: number; lowest?: unknown; highest?: unknown; used_by?: string[]; certified?: Certified | null; formula?: { key: string; formula: string; kind?: string | null }; level?: 'record' | 'totals'; made_by?: string; /** Type of an outside field, as it is sent. */ kind?: string; unique?: boolean }
+export type CSystem = Said & { ref: string; key: string; name: string; kind: string; link?: string; restricted: boolean; tables: number }
+export type CTable = Said & { ref: string; kind: 'business' | 'board' | 'type' | 'outside'; system?: string; notice?: string; name: string; row: string; place?: string; url: string; rows?: number; changed_at?: string; weight: number; why?: string[]; field_count?: number; fields?: CField[]; can_edit?: boolean }
 export type CMetric = Said & { ref: string; key: string; name: string; definition: string; source: string; format: string; used_by?: string[]; broken?: string }
 export type CNote = { id: string; about: string; about_name?: string; kind: Kind; title?: string | null; body: string; synonyms: string[]; query?: unknown; origin: string; origin_name?: string | null; by?: string | null; updated_at: string; certified?: Certified | null; unconfirmed?: boolean }
 export type Kind = 'description' | 'rule' | 'caution' | 'example' | 'term'
 export type CWord = { word: string; means?: string; about?: string | null; about_name?: string | null; also?: string[]; from: string; note_id?: string; certified?: Certified }
-export type Whole = { organisation: { name: string; currency: string; timezone: string; week_starts: string }; tables: CTable[]; metrics: CMetric[]; words: CWord[]; rules: CNote[]; examples: CNote[]; can_edit: boolean }
+export type Whole = { organisation: { name: string; currency: string; timezone: string; week_starts: string }; systems: CSystem[]; tables: CTable[]; metrics: CMetric[]; words: CWord[]; rules: CNote[]; examples: CNote[]; can_edit: boolean }
 export type Flow = { kind: string; name: string; url?: string; how: string; at?: string }
 export type Use = { kind: string; name: string; url: string; lead: boolean }
-export type Full = CTable & { fields: CField[]; links: { name: string; other: string; other_name: string; out: boolean }[]; notes: CNote[]; metrics: CMetric[]; filled_by: Flow[]; used_by: Use[]; measured?: { measured_at?: string; newest_only?: boolean } }
+export type Full = CTable & { fields: CField[]; links: { name: string; other: string; other_name: string; out: boolean; id?: string; said?: string }[]; notes: CNote[]; metrics: CMetric[]; filled_by: Flow[]; used_by: Use[]; measured?: { measured_at?: string; newest_only?: boolean } }
 export type LNode = { id: string; kind: string; name: string; url?: string; detail?: string }
 export type Lineage = { ref: string; name: string; nodes: LNode[]; edges: { from: string; to: string; how: string }[] }
 export type Gap = { kind: string; ref: string; name: string; worth: number; title: string; why: string; fix: string; draft?: string; note_id?: string }
-export type Change = { id: string; note_id: string | null; about: string; about_name: string; kind: Kind | 'formula'; action: string; before?: Was | null; after?: Was | null; origin: string; origin_name?: string | null; by?: string | null; at: string }
+export type Change = { id: string; note_id: string | null; about: string; about_name: string; kind: Kind | 'formula' | 'system' | 'table' | 'link'; action: string; before?: Was | null; after?: Was | null; origin: string; origin_name?: string | null; by?: string | null; at: string }
 type Was = { body?: string; title?: string; formula?: string }
 export type ImportRow = { n: number; what: string; name: string; action: 'add' | 'change' | 'same' | 'unclear' | 'skip'; here?: string; now?: string; then?: string; why: string; candidates?: { ref: string; name: string }[] }
-export type Preview = { format: string; stamp: string; counts: Record<ImportRow['action'], number>; rows: ImportRow[]; shortened?: string; done?: { added: number; changed: number } }
+export type Preview = { format: string; stamp: string; counts: Record<ImportRow['action'], number>; rows: ImportRow[]; shortened?: string; /** Tables that aren't here. */ unknown?: { name: string; fields: number }[]; done?: { added: number; changed: number } }
 
 /** Steps before (negative) and after (positive) the thing asked about, for a picture read from left to right. */
 export function columns(l: Lineage): { n: LNode; col: number }[] {

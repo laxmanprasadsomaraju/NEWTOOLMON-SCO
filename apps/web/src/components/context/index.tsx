@@ -13,6 +13,7 @@ import { Button, Confirm, Dialog, Empty, ErrorState, PageFrame, Pill, SearchInpu
 import { ExportDialog, ImportDialog } from './files'
 import { NoteDialog } from './notes'
 import { Describe, Trust } from './shared'
+import { Systems } from './outside'
 import { LineageView, Notes, TablePage } from './table'
 
 /** `/context` lists what data there is; `?ref=deals` shows one table and `?tab=metrics&metric=won` one metric. */
@@ -22,9 +23,9 @@ export function ContextPage() {
   return <PageFrame title="Context" icon={BookMarked} actions={<>{d?.can_edit && <Button data-action="context.import" icon={Upload} onClick={() => setOpen('import')}>Import</Button>}<Button data-action="context.export" icon={Download} onClick={() => setOpen('export')}>Export</Button></>}>
     <div className="@container grid max-w-5xl gap-4">
       <Ask onOpen={setRef} />
-      {all.error ? <ErrorState error={all.error} retry={() => void all.refetch()} /> : <Tabs data-action="context.tab" value={tab} onChange={setTab} tabs={[{ value: 'tables', label: 'Tables', count: d?.tables.length }, { value: 'metrics', label: 'Metrics', count: d?.metrics.length }, { value: 'words', label: 'Words and rules' }, { value: 'gaps', label: 'What to add' }, { value: 'history', label: 'History' }]} end={tab === 'tables' ? <SearchInput data-action="context.find-table" value={q} onChange={setQ} placeholder="Find a table" /> : tab === 'words' && d?.can_edit ? <Button data-action="context.add-note" icon={Plus} onClick={() => setOpen('note')}>Add</Button> : undefined}>
+      {all.error ? <ErrorState error={all.error} retry={() => void all.refetch()} /> : <Tabs data-action="context.tab" value={tab} onChange={setTab} tabs={[{ value: 'tables', label: 'Tables', count: d?.tables.length }, { value: 'metrics', label: 'Metrics', count: d?.metrics.length }, { value: 'systems', label: 'Other systems', count: d?.systems.length }, { value: 'words', label: 'Words and rules' }, { value: 'gaps', label: 'What to add' }, { value: 'history', label: 'History' }]} end={tab === 'tables' ? <SearchInput data-action="context.find-table" value={q} onChange={setQ} placeholder="Find a table" /> : tab === 'words' && d?.can_edit ? <Button data-action="context.add-note" icon={Plus} onClick={() => setOpen('note')}>Add</Button> : undefined}>
         <TabPanel value="tables" className="pt-4">{d ? <TableList tables={search(d.tables, words)} onOpen={setRef} /> : <Rows n={8} />}</TabPanel><TabPanel value="metrics" className="pt-4">{d ? <Metrics list={d.metrics} can={d.can_edit} /> : <Rows n={8} />}</TabPanel>
-        <TabPanel value="words" className="pt-4">{d ? <Words d={d} /> : <Rows n={8} />}</TabPanel><TabPanel value="gaps" className="pt-4"><Gaps onOpen={setRef} /></TabPanel><TabPanel value="history" className="pt-4"><Past /></TabPanel></Tabs>}
+        <TabPanel value="systems" className="pt-4">{d ? <Systems d={d} onOpen={setRef} /> : <Rows n={8} />}</TabPanel><TabPanel value="words" className="pt-4">{d ? <Words d={d} /> : <Rows n={8} />}</TabPanel><TabPanel value="gaps" className="pt-4"><Gaps onOpen={setRef} /></TabPanel><TabPanel value="history" className="pt-4"><Past /></TabPanel></Tabs>}
     </div>
     {open === 'import' && <ImportDialog onClose={() => setOpen(null)} />}{open === 'export' && <ExportDialog onClose={() => setOpen(null)} />}{open === 'note' && <NoteDialog kind="term" onClose={() => setOpen(null)} />}
   </PageFrame>
@@ -46,7 +47,7 @@ const Group = ({ name, children }: { name: string; children: React.ReactNode }) 
 function TableList({ tables, onOpen }: { tables: CTable[]; onOpen: (ref: string) => void }) {
   if (!tables.length) return <Empty icon={BookMarked} title="No table goes by that name" body="Ask in your own words above, or search for part of the name." />
   return <ul className="divide-y divide-line rounded-lg border border-line bg-surface text-sm">{tables.map((t) => <li key={t.ref} data-item={t.ref}><button data-action="context.table" onClick={() => onOpen(t.ref)} className="grid w-full gap-x-4 px-3 py-2.5 text-left hover:bg-hover @2xl:grid-cols-[13rem_minmax(0,1fr)_9rem]">
-    <span className="min-w-0"><span className="block truncate font-medium">{t.name}</span><span className="block truncate text-xs text-ink-3">{t.kind === 'type' ? 'Object type' : t.place || 'Board'}</span></span><span className={t.about ? 'line-clamp-2 min-w-0 text-ink-2' : 'text-ink-3'}>{t.about ?? 'Not described yet'} <Trust certified={t.certified} /></span><span className="text-xs text-ink-3 @2xl:text-right">{num(t.rows ?? 0)} {t.rows === 1 ? 'row' : 'rows'}{t.changed_at && <span className="@2xl:block"> {ago(t.changed_at)}</span>}</span></button></li>)}</ul>
+    <span className="min-w-0"><span className="block truncate font-medium">{t.name}</span><span className="block truncate text-xs text-ink-3">{t.kind === 'type' ? 'Object type' : t.kind === 'outside' ? `In ${t.place}, described only` : t.place || 'Board'}</span></span><span className={t.about ? 'line-clamp-2 min-w-0 text-ink-2' : 'text-ink-3'}>{t.about ?? 'Not described yet'} <Trust certified={t.certified} /></span><span className="text-xs text-ink-3 @2xl:text-right">{t.kind === 'outside' ? `${num(t.field_count ?? 0)} ${t.field_count === 1 ? 'field' : 'fields'}` : <>{num(t.rows ?? 0)} {t.rows === 1 ? 'row' : 'rows'}{t.changed_at && <span className="@2xl:block"> {ago(t.changed_at)}</span>}</>}</span></button></li>)}</ul>
 }
 function Metrics({ list, can }: { list: CMetric[]; can: boolean }) {
   const [key] = useParam('metric'), [line, setLine] = useState<CMetric | null>(null), l = key ? [...list].sort((a, b) => Number(b.key === key) - Number(a.key === key)) : list

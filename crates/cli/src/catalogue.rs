@@ -47,9 +47,26 @@ fn word<T: ValueEnum>(v: T) -> String { v.to_possible_value().map(|p| p.get_name
         #[arg(short, long)] out: Option<PathBuf> },
     /// Bring in a glossary, catalogue or context file. Shows what would happen until you add --yes
     Import { file: PathBuf, /// Do it
-        #[arg(long)] yes: bool, /// Also change texts that differ: `all`, or numbers separated by commas
+        #[arg(long)] yes: bool, /// Tables that aren't here become described tables of this system: its key, or a new name
+        #[arg(long)] system: Option<String>, /// The file is a list (CSV or Excel) from that system: take only its headings
+        #[arg(long, requires = "system")] header: bool, /// Also change texts that differ: `all`, or numbers separated by commas
         #[arg(long)] replace: Option<String>, /// For unclear rows: 12=deals.value
         #[arg(long)] choose: Vec<String> },
+    /// Systems you use besides Keystead, described only: no data and no connection
+    Systems,
+    /// Describe a system
+    System { name: String, #[arg(long, default_value = "other")] kind: String, #[arg(long)] about: Option<String>, /// Its address, without any password
+        #[arg(long)] link: Option<String>, /// Only for people who may change the data model
+        #[arg(long)] restricted: bool },
+    /// Describe a table of a system: `keystead catalogue outside finance Invoices --field "Net amount:money" --field "Number"`
+    Outside { system: String, name: String, #[arg(long)] row: Option<String>, #[arg(long)] about: Option<String>, /// name:type:meaning, once for each field
+        #[arg(long)] field: Vec<String> },
+    /// Say how two tables belong together: `keystead catalogue link outside:finance:customers companies --same --on vat_no=vat_number`
+    Link { from: String, to: String, #[arg(long)] same: bool, #[arg(long)] name: Option<String>, /// Fields with equal values
+        #[arg(long)] on: Vec<String> },
+    /// Remove a system, a table outside (outside:…) or a link (its id)
+    Forget { what: String, /// A system goes with all its tables
+        #[arg(long)] anyway: bool },
 }
 fn at<'a>(v: &'a Value, k: &str) -> &'a [Value] { v[k].as_array().map_or(&[], Vec::as_slice) }
 fn query(p: &[(&str, Option<String>)]) -> String { let q: Vec<String> = p.iter().filter_map(|(k, v)| Some(format!("{k}={}", encode(v.as_ref()?)))).collect(); if q.is_empty() { String::new() } else { format!("?{}", q.join("&")) } }
@@ -79,13 +96,29 @@ pub async fn run(c: &Client, cmd: Catalogue, js: bool) -> Res<()> {
         Catalogue::History { about, limit } => { let v = c.get(&format!("/context/history{}", query(&[("about", about), ("limit", num(limit))]))).await?; if js { show::json(&v) } else { let l: Vec<Value> = at(&v, "data").iter().map(|h| json!({"when": h["at"], "who": h["by"], "what": h["action"], "about": h["about_name"], "before": h["before"]["body"], "after": h["after"]["body"], "id": h["id"]})).collect(); table(&l, &["when", "who", "what", "about", "before", "after", "id"]) } }
         Catalogue::Restore { change } => { let v = c.post(&format!("/context-history/{}/restore", encode(&change)), &json!({})).await?; if js { show::json(&v) } else { show::out("Brought back.") } }
         Catalogue::Export { format, tables, out } => { let v = c.get(&format!("/context/export{}", query(&[("format", Some(word(format))), ("tables", tables)]))).await?; let t = v["content"].as_str().unwrap_or_default(); match out { Some(p) => { write_file(&p, t.as_bytes())?; eprintln!("Wrote {}", p.display()); } None if js => show::json(&v), None => text(t) } }
-        Catalogue::Import { file, yes, replace, choose } => {
-            let content = std::fs::read_to_string(&file).map_err(|e| Fail::Usage(format!("Can't read {}: {e}", file.display())))?; let name = file.file_name().map(|n| n.to_string_lossy().into_owned());
+        Catalogue::Systems => { let v = c.get("/context/systems").await?; if js { show::json(&v) } else { table(at(&v, "data"), &["name", "key", "kind", "tables", "about"]) } }
+        Catalogue::System { name, kind, about, link, restricted } => { let v = c.post("/context/systems", &json!({"name": name, "kind": kind, "about": about, "link": link, "restricted": restricted})).await?; if js { show::json(&v) } else { show::out(&format!("Saved as {}.", show::cell(&v["key"]))) } }
+        Catalogue::Outside { system, name, row, about, field } => {
+            let fields: Vec<Value> = field.iter().map(|f| { let mut p = f.splitn(3, ':').map(str::trim); let mut v = json!({"name": p.next()}); if let Some(t) = p.next().filter(|t| !t.is_empty()) { v["type"] = t.into(); } if let Some(m) = p.next() { v["meaning"] = m.into(); } v }).collect();
+            let v = c.post("/context/outside", &json!({"system": system, "name": name, "row": row, "about": about, "fields": fields})).await?; if js { show::json(&v) } else { show::out(&format!("Saved as {}.", show::cell(&v["ref"]))) }
+        }
+        Catalogue::Link { from, to, same, name, on } => {
+            let on: Vec<Value> = on.iter().map(|p| p.split_once('=').map(|(a, b)| json!({"from": a.trim(), "to": b.trim()})).ok_or_else(|| Fail::Usage(format!("Write --on field=field, not `{p}`")))).collect::<Res<_>>()?;
+            let v = c.post("/context/links", &json!({"from": from, "to": to, "same": same, "name": name, "on": on})).await?; if js { show::json(&v) } else { show::out(&format!("{}: {}.", show::cell(&v["from"]), show::cell(&v["said"]))) }
+        }
+        Catalogue::Forget { what, anyway } => {
+            let path = if what.starts_with("outside:") { format!("/context/outside/{}", encode(&what)) } else if what.len() == 36 && what.matches('-').count() == 4 { format!("/context/links/{}", encode(&what)) } else { format!("/context/systems/{}{}", encode(&what), if anyway { "?anyway=true" } else { "" }) };
+            let v = c.send(c.request(Method::DELETE, &path)).await?; if js { show::json(&v) } else { show::out("Removed. `keystead catalogue history` can bring it back.") }
+        }
+        Catalogue::Import { file, yes, replace, choose, system, header } => {
+            let bytes = std::fs::read(&file).map_err(|e| Fail::Usage(format!("Can't read {}: {e}", file.display())))?; if header && bytes.len() > 4 << 20 { return Err(Fail::Usage("Keep the file under 4 MB. A few rows are enough: only the headings are taken".into())); }
+            let content = if header { Ok(String::new()) } else { String::from_utf8(bytes.clone()) }.map_err(|e| Fail::Usage(format!("Can't read {}: {e}", file.display())))?; let name = file.file_name().map(|n| n.to_string_lossy().into_owned());
             let replace = match replace.as_deref() { None => Value::Null, Some("all") => "all".into(), Some(l) => json!(l.split(',').map(|n| n.trim().parse::<u64>().map_err(|_| Fail::Usage(format!("`{n}` isn't a number")))).collect::<Res<Vec<_>>>()?) };
             let choices: Map<String, Value> = choose.iter().map(|c| c.split_once('=').map(|(n, r)| (n.trim().to_string(), json!(r.trim()))).ok_or_else(|| Fail::Usage(format!("Write --choose number=reference, not `{c}`")))).collect::<Res<_>>()?;
-            let v = c.post("/context/import", &json!({"content": content, "name": name, "dry_run": !yes, "replace": replace, "choices": choices})).await?; if js { show::json(&v); return Ok(()); }
+            let mut b = json!({"content": content, "name": name, "dry_run": !yes, "replace": replace, "choices": choices, "system": system}); if header { use base64::Engine; b["format"] = "header".into(); b["base64"] = base64::engine::general_purpose::STANDARD.encode(&bytes).into(); }
+            let v = c.post("/context/import", &b).await?; if js { show::json(&v); return Ok(()); }
             let l: Vec<Value> = at(&v, "rows").iter().filter(|r| r["action"] != "same").cloned().collect(); if l.is_empty() { show::out("Everything in it is already here."); } else { table(&l, &["n", "action", "what", "name", "here", "now", "then", "why"]); }
-            if yes { show::out(&format!("{} added, {} changed.", v["done"]["added"], v["done"]["changed"])); } else { eprintln!("Nothing was changed. Add --yes to do it{}.", if v["counts"]["change"].as_i64().unwrap_or(0) > 0 { ", and --replace to change texts that differ" } else { "" }); }
+            if yes { show::out(&format!("{} added, {} changed.", v["done"]["added"], v["done"]["changed"])); } else { eprintln!("Nothing was changed. Add --yes to do it{}.", if v["counts"]["change"].as_i64().unwrap_or(0) > 0 { ", and --replace to change texts that differ" } else { "" }); if let Some(l) = v["unknown"].as_array() { eprintln!("Not kept here: {}. Add --system <name> to describe them as tables of another system.", l.iter().filter_map(|x| x["name"].as_str()).take(10).collect::<Vec<_>>().join(", ")); } }
         }
     }
     Ok(())

@@ -11,6 +11,8 @@ use tower::ServiceExt;
 struct Shop { t: T, a: Value, b: Value }
 /// Two clients: 1200 with one, 300 with the other.
 async fn shop() -> Shop { let t = boot().await; let (a, b) = (t.company("Harbour").await, t.company("Quiet client").await); for (n, c, v) in [("One", &a, 1200), ("Two", &b, 300)] { t.post("/r/deals", json!({"name": n, "value": v, "company_id": c["id"], "source": "Web"})).await; } Shop { t, a, b } }
+/// The first file in a zip.
+fn first(b: Vec<u8>) -> String { let mut z = zip::ZipArchive::new(std::io::Cursor::new(b)).unwrap(); std::io::read_to_string(z.by_index(0).unwrap()).unwrap() }
 fn total(field: &str) -> Value { json!({"query": {"source": "deals", "measure": format!("sum:{field}")}}) }
 fn value(w: &Value) -> f64 { biz::n(&w["data"]["rows"][0]["value"]) }
 async fn figures(t: &T, d: &str, f: Value) -> Value { t.post(&format!("/dashboards/{d}/figures"), json!({"filters": f})).await["widgets"].take() }
@@ -58,7 +60,7 @@ async fn a_locked_filter_holds_for_everyone_everywhere() {
         for who in [&t, &ann] { let g = figures(who, &d, f.clone()).await; assert_eq!(value(&g[0]), 1200.0, "{f}"); assert_eq!(g[1]["data"]["total"], 1, "{f}"); }
         let p = json!({"type": "number", "settings": total("value"), "filters": f, "controls": [], "dashboard_id": d, "widget": w[0]}); assert_eq!(value(&ann.post("/dashboards/preview", p.clone()).await), 1200.0, "{f}"); assert_eq!(value(&t.post("/dashboards/preview", p).await), 1200.0, "{f}");
         let g = ann.post("/query/drill", json!({"on": {"dashboard": d, "widget": w[0], "filters": f}, "query": {"source": "deals", "measure": {"agg": "count"}}})).await; assert_eq!((biz::n(&g["value"]), &g["count"]), (1200.0, &json!(1)), "{f}");
-        let x = ann.post("/exports", json!({"what": "dashboard", "id": d, "format": "csv", "widgets": [w[1]], "as": "base64", "filters": f})).await; let csv = String::from_utf8(base64::Engine::decode(&base64::engine::general_purpose::STANDARD, x["base64"].as_str().unwrap()).unwrap()).unwrap(); assert!(csv.contains("One") && !csv.contains("Two"), "{f}: {csv}");
+        let x = ann.post("/exports", json!({"what": "dashboard", "id": d, "format": "csv", "widgets": [w[1]], "as": "base64", "filters": f})).await; let csv = first(base64::Engine::decode(&base64::engine::general_purpose::STANDARD, x["base64"].as_str().unwrap()).unwrap()); assert!(csv.contains("One") && !csv.contains("Two"), "{f}: {csv}");
     }
     // A reader can't leave the widget out of the filter, ask another question under its name, or take the lock off.
     let sly = json!({"type": "number", "settings": {"query": total("value")["query"], "reach": {"client": false}}, "filters": {}, "dashboard_id": d, "widget": w[0]}); assert_eq!(value(&ann.post("/dashboards/preview", sly.clone()).await), 1200.0); let mut no = sly; no.as_object_mut().unwrap().remove("widget"); ann.fails(Method::POST, "/dashboards/preview", no, 404).await;

@@ -488,7 +488,7 @@ async fn preview_h(ctx: Ctx, Json(b): Json<Preview>) -> Result<Json<Value>> { le
 pub async fn preview(tx: &mut Tx, mut b: Preview) -> Result<Value> {
     if let Some(id) = b.dashboard_id {
         let (d, all) = load(tx, id).await?; let level = level(tx, id).await?; let sent = b.filters.take(); let sent = if sent.is_object() { sent } else { json!({}) }; (b.filters, b.controls) = choices(&d, sent);
-        if !matches!(level.as_str(), "edit" | "share") {
+        if !matches!(level.as_str(), "edit" | "share") || (b.settings.is_null() && b.widget.is_some()) {
             let mut w = all.into_iter().find(|w| b.widget.is_some_and(|i| w["id"] == i.to_string().as_str())).ok_or_else(|| not_found("Widget"))?; linked::real(tx, &mut w).await?; if linked::gone(&w) { return Err(not_found("Report")); }
             // How many rows fit is up to the screen, everything else to the dashboard.
             if w["settings"].is_object() && let Some(n) = b.settings["limit"].as_i64() && kind(&b.kind).is_some_and(|k| k.shape == Records) { w["settings"]["limit"] = n.clamp(1, 500).into(); }

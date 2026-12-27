@@ -145,7 +145,7 @@ function Start({ source, defs, onPick }: { source: string; defs: FormulaDef[]; o
 }
 function Uses({ id }: { id: string }) {
   const u = useQuery({ queryKey: ['formulas', 'uses', id], queryFn: () => api.get<{ total: number; hidden: number; data: { type: string; id: string; name: string; url?: string }[] }>(`/formulas/${id}/uses`) }).data; if (!u) return null
-  return <p className="text-sm text-ink-2">{u.total ? <>Used in {u.data.map((x, i) => <span key={x.id}>{i > 0 && ', '}{x.url ? <a data-action="reports.formula.use" data-item={x.id} href={x.url} target="_blank" rel="noreferrer" className="underline underline-offset-2">{x.name}</a> : x.name}</span>)}{u.hidden > 0 && `${u.data.length ? ' and ' : ''}${u.hidden} you can’t open`}.</> : 'No saved report uses it yet.'}</p>
+  return <p className="text-sm text-ink-2">{u.total ? <>Used in {u.data.map((x, i) => <span key={x.id} data-item={x.id}>{i > 0 && ', '}{x.url ? <a data-action="reports.formula.use" data-item={x.id} href={x.url} target="_blank" rel="noreferrer" className="underline underline-offset-2">{x.name}</a> : x.name}</span>)}{u.hidden > 0 && `${u.data.length ? ' and ' : ''}${u.hidden} you can’t open`}.</> : 'No saved report uses it yet.'}</p>
 }
 /** The value once it has stood still for a moment. */
 function useLater<T>(v: T, ms: number): T { const [x, set] = useState(v); useEffect(() => { const t = setTimeout(() => set(v), ms); return () => clearTimeout(t) }, [v, ms]); return x }

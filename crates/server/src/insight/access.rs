@@ -20,7 +20,8 @@ impl Of {
 pub async fn level(tx: &mut Tx, of: Of, id: Uuid) -> Result<String> { Ok(sqlx::query_scalar(if of == Of::Report { "select report_access($1)" } else { "select folder_access($1)" }).bind(id).fetch_one(&mut *tx.c).await?) }
 /// Refuses unless the caller may do this much. Someone who can't see it hears that there is nothing there.
 pub async fn need(tx: &mut Tx, of: Of, id: Uuid, want: &str) -> Result<()> {
-    let has = level(tx, of, id).await?; if reaches(&has, want) { return Ok(()); } if has == "none" { return Err(not_found(if of == Of::Report { "Report" } else { "Folder" })); }
+    let has = level(tx, of, id).await?; if reaches(&has, want) { return Ok(()); }
+    if has == "none" { return Err(not_found(if of == Of::Report { "Report" } else { "Folder" })); }
     Err(Error::Forbidden(if want == "share" { format!("Only its owner, admins and people allowed to share this {} can do that", of.noun()) } else if of == Of::Report { "You can look at this report but not change it. Ask its owner, or make your own copy".into() } else { "You can look into this folder but not change it. Ask its owner".into() }))
 }
 async fn of(tx: &mut Tx, of: Of, id: Uuid) -> Result<Value> {

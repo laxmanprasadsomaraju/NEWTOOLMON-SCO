@@ -673,7 +673,8 @@ pub fn needs(method: &str, path: &str, query: &str, body: &Value) -> Option<Need
             if !matches!(body["chat_url"].as_str(), None | Some("")) { n.acts.push("share"); } n }
         // Mail that goes out by itself, and to people outside when it names any.
         ("POST", ["dashboards", _, "schedules"]) | ("PUT", ["dashboard-schedules", _]) => { let mut n = one("reports", if method == "POST" { Level::Create } else { Level::Change }); n.acts.push("export"); if body["enabled"] != false { n.acts.push("automation"); if count(body, &["outside"]) > 0 { n.acts.push("send"); } } n }
-        ("POST", ["saved_reports"]) | ("PATCH", ["saved_reports", _]) => { let mut n = one("reports", if method == "POST" { Level::Create } else { Level::Change }); if mails(body) { n.acts.push("automation"); } if method == "PATCH" && opened(body) { n.acts.push("access"); } n }
+        ("POST", ["saved_reports"]) | ("PATCH", ["saved_reports", _]) => { let mut n = one("reports", if method == "POST" { Level::Create } else { Level::Change }); if mails(body) { n.acts.push("automation"); }
+        if method == "PATCH" && opened(body) { n.acts.push("access"); } n }
         ("POST", ["report-folders"]) | ("PATCH", ["report-folders", _]) => { let mut n = one("reports", if method == "POST" { Level::Create } else { Level::Change }); if opened(body) { n.acts.push("access"); } n }
         ("POST", ["pages", "batch"]) => { let gone = body["action"] == "delete"; let mut n = one("reports", if gone { Level::Delete } else { Level::Change }); if gone { n.acts.push("delete"); } many(n, count(body, &["items"])) }
         ("PATCH", ["dashboards", _, "parts"]) if opened(body) => { let mut n = one("reports", Level::Change); n.acts.push("access"); n }

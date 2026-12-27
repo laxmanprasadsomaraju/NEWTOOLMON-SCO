@@ -42,8 +42,10 @@ fn kind(k: Option<&str>) -> Result<Option<&'static str>> { Ok(match k { None | S
 #[derive(Deserialize)] #[serde(deny_unknown_fields)] struct New { name: String, #[serde(default)] parent_id: Option<Uuid>, /** main: for everyone in the organisation. Only for a topmost folder. */ #[serde(default)] visibility: Option<String>, #[serde(default)] everyone: Option<String> }
 async fn make_h(ctx: Ctx, Json(b): Json<New>) -> Result<(StatusCode, Json<Value>)> {
     let mut tx = ctx.tx().await?; may(&tx)?; let name = named(&b.name)?;
-    if let Some(p) = b.parent_id { live(&mut tx, p).await?; need(&mut tx, Of::Folder, p, "edit").await?; if path(&mut tx, p).await?.len() >= DEEP { return field("parent_id", format!("Folders go {DEEP} levels deep")); } if b.visibility.is_some() || b.everyone.is_some() { return field("visibility", "A folder inside another one has the access of the topmost one"); } }
-    if !matches!(b.visibility.as_deref(), None | Some("main" | "private")) { return field("visibility", "Choose main or private"); } if !matches!(b.everyone.as_deref(), None | Some("view" | "edit" | "share")) { return field("everyone", "Choose view, edit or share"); }
+    if let Some(p) = b.parent_id { live(&mut tx, p).await?; need(&mut tx, Of::Folder, p, "edit").await?; if path(&mut tx, p).await?.len() >= DEEP { return field("parent_id", format!("Folders go {DEEP} levels deep")); }
+    if b.visibility.is_some() || b.everyone.is_some() { return field("visibility", "A folder inside another one has the access of the topmost one"); } }
+    if !matches!(b.visibility.as_deref(), None | Some("main" | "private")) { return field("visibility", "Choose main or private"); }
+    if !matches!(b.everyone.as_deref(), None | Some("view" | "edit" | "share")) { return field("everyone", "Choose view, edit or share"); }
     let n: i64 = sqlx::query_scalar("select count(*) from report_folders where deleted_at is null").fetch_one(&mut *tx.c).await?; if n >= MOST { return bad(format!("There can be {MOST} folders. Delete some first")); }
     let id: Uuid = sqlx::query_scalar("insert into report_folders (name, parent_id, visibility, everyone) values ($1, $2, coalesce($3, 'private'), coalesce($4, 'view')) returning id").bind(&name).bind(b.parent_id).bind(&b.visibility).bind(&b.everyone).fetch_one(&mut *tx.c).await?;
     platform::audit(&mut tx, "created", "report_folder", id, &name, json!({"visibility": b.visibility})).await?; tx.commit().await?; Ok((StatusCode::CREATED, Json(json!({"id": id, "name": name, "parent_id": b.parent_id}))))
@@ -110,7 +112,8 @@ async fn pages_h(ctx: Ctx, Query(b): Query<Pages>) -> Result<Json<Value>> {
 /// The same step for many. What the caller may not do is left alone and said; the rest happens.
 async fn batch_h(ctx: Ctx, Json(b): Json<Batch>) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?; may(&tx)?; if b.items.is_empty() || b.items.len() > 200 { return field("items", "Name 1 to 200 dashboards and reports"); }
-    if !["move", "delete", "restore"].contains(&b.action.as_str()) { return field("action", "Choose move, delete or restore"); } if b.action == "move" && let Some(f) = b.folder_id { live(&mut tx, f).await?; need(&mut tx, Of::Folder, f, "edit").await?; }
+    if !["move", "delete", "restore"].contains(&b.action.as_str()) { return field("action", "Choose move, delete or restore"); }
+    if b.action == "move" && let Some(f) = b.folder_id { live(&mut tx, f).await?; need(&mut tx, Of::Folder, f, "edit").await?; }
     let (mut done, mut refused) = (vec![], vec![]);
     for i in &b.items {
         let k = kind(Some(&i.kind))?.ok_or_else(|| Error::Field { field: "items".into(), message: "Each has a kind, dashboard or saved_report".into() })?; sqlx::query("savepoint one_page").execute(&mut *tx.c).await?;

@@ -46,7 +46,8 @@ pub async fn run(c: &Client, cmd: Pages, raw: bool) -> Res<()> {
         Pages::Restore { items: l } => batch(c, json!({"action": "restore", "items": items(&l)?}), raw).await?,
         Pages::Folders { trashed } => { let v = c.get(&format!("/report-folders?trashed={trashed}")).await?; if raw { show::json(&v); } else { show::any(&v["folders"], &["name", "owner", "visibility", "count", "id"].map(String::from)); } }
         Pages::NewFolder { name, inside, shared } => { let mut b = json!({"name": name, "parent_id": inside}); if shared { b["visibility"] = json!("main"); } let v = c.post("/report-folders", &b).await?; if raw { show::json(&v); } else { show::out(&format!("Made. {}", show::cell(&v["id"]))); } }
-        Pages::ChangeFolder { id, name, inside } => { let mut b = Map::new(); if let Some(n) = name { b.insert("name".into(), json!(n)); } if let Some(i) = inside { b.insert("parent_id".into(), if i == "top" { Value::Null } else { json!(i) }); } let v = c.send(c.request(Method::PATCH, &at(&id, "")).json(&b)).await?; if raw { show::json(&v); } else { show::out("Changed."); } }
+        Pages::ChangeFolder { id, name, inside } => { let mut b = Map::new(); if let Some(n) = name { b.insert("name".into(), json!(n)); }
+        if let Some(i) = inside { b.insert("parent_id".into(), if i == "top" { Value::Null } else { json!(i) }); } let v = c.send(c.request(Method::PATCH, &at(&id, "")).json(&b)).await?; if raw { show::json(&v); } else { show::out("Changed."); } }
         Pages::DeleteFolder { id } => { c.send(c.request(Method::DELETE, &at(&id, ""))).await?; show::out("Deleted. What was in it is still there."); }
         Pages::RestoreFolder { id } => { c.post(&at(&id, "/restore"), &json!({})).await?; show::out("Restored."); }
         Pages::FolderAccess { id, to } => share::run(c, &at(&id, "/access"), to).await?,

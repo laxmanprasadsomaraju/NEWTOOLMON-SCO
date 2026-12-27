@@ -23,13 +23,7 @@ const run = async () => {
   }
   await b.close(); process.exit(failed ? 1 : 0)
 }
-const T = Date.now().toString(36); let board, near, secret, folder
-const act = (p, id, item) => p.locator(`[data-action="${id}"]${item ? `[data-item="${item}"]` : ''}`), tile = (p, title) => p.locator(`section[aria-label="${title}"]`)
-const open = async (p) => { await p.goto(`${d.url}/dashboards/${board}`); await p.locator('[data-region="page.content"]').waitFor(); await p.waitForLoadState('networkidle') }
-const widgets = async (p) => (await api(p, 'GET', `/r/widgets?limit=200&filter=${encodeURIComponent(JSON.stringify({ field: 'dashboard_id', op: 'eq', value: board }))}`)).data
-const option = async (p, id) => { await act(p, 'dashboards.dashboard-options').click(); await act(p, id).click() }
-
-const T = Date.now().toString(36); let ann, bob, ids, near, rid, shut, board, wid
+const T = Date.now().toString(36); let ids, near, rid, shut, board
 const row = (p, name) => p.locator('tr[data-line]', { hasText: name }).first(), cell = (p, id, k) => p.locator(`tr[data-line="${id}"] [data-cell="${k}"]`)
 const act = (p, id, item) => p.locator(`[data-action="${id}"]${item ? `[data-item="${item}"]` : ''}`), box = (p) => p.locator('[data-region="reports.changeable"]').first()
 const deal = (p, i) => api(p, 'GET', `/r/deals/${ids[i]}`), saved = async (p, i, f, v) => { for (let n = 0; n < 40; n++) { if (String((await deal(p, i))[f]) === String(v)) return; await p.waitForTimeout(100) } throw new Error(`${f} is ${(await deal(p, i))[f]}, not ${v}`) }
@@ -38,7 +32,7 @@ const open = async (p, id = rid) => { await p.goto(`${d.url}/reports/saved/${id}
 step('a report with deals', 'owner', async (p) => {
   near = (await api(p, 'POST', '/r/companies', { name: `Harbour ${T}`, industry: 'Ships' })).id; const other = (await api(p, 'POST', '/r/companies', { name: `Hills ${T}` })).id; ids = []
   for (const [n, v, c] of [['Ash', 100, near], ['Birch', 200, near], ['Cedar', 300, other], ['Dogwood', 400, other]]) ids.push((await api(p, 'POST', '/r/deals', { name: `${n} ${T}`, value: v, company_id: c, source: `S${T}` })).id)
-  const query = { source: 'deals', measures: [{ field: 'name' }, { field: 'value' }, { field: 'close_date' }, { field: 'owner_id' }, { field: 'company_id.industry' }, { field: 'weighted_value' }].slice(0, 5), filter: { field: 'source', op: 'eq', value: `S${T}` }, sort: 'name' }
+  const query = { source: 'deals', measures: [{ field: 'name' }, { field: 'value' }, { field: 'expected_close' }, { field: 'owner_id' }, { field: 'company_id.industry' }, { field: 'weighted_value' }].slice(0, 5), filter: { field: 'source', op: 'eq', value: `S${T}` }, sort: 'name' }
   rid = (await api(p, 'POST', '/saved_reports', { name: `Lines ${T}`, type: 'table', visibility: 'main', settings: { query, change: { on: true } } })).id; shut = (await api(p, 'POST', '/saved_reports', { name: `Closed ${T}`, type: 'table', visibility: 'main', settings: { query, change: { on: false } } })).id
   const b = await api(p, 'POST', '/dashboards/build', { name: `Wall ${T}`, visibility: 'main', everyone: 'view', widgets: [{ type: 'table', title: 'Lines', w: 12, h: 6, settings: { query, change: { on: true, fields: ['value'] } } }, { type: 'number', title: 'Sum', w: 4, h: 2, settings: { query: { source: 'deals', measure: { agg: 'sum', field: 'value' }, filter: query.filter }, change: { on: true } } }] }); board = b.id
 })
@@ -48,7 +42,7 @@ step('the pencil shows near a line and a click changes a value', 'owner', async 
 })
 step('the name still opens the record', 'owner', async (p) => { const l = row(p, `Ash ${T}`).locator('a').first(); is(await l.count() === 1, 'a link'); is((await l.getAttribute('href')).includes(ids[0]), 'to the deal') })
 step('typing on a cell, moving with keys and undo', 'owner', async (p) => {
-  await cell(p, ids[1], 'value').focus(); await p.keyboard.type('250'); await p.keyboard.press('Tab'); await saved(p, 1, 'value', 250); await p.waitForFunction(() => document.activeElement?.dataset.cell === 'close_date')
+  await cell(p, ids[1], 'value').focus(); await p.keyboard.type('250'); await p.keyboard.press('Tab'); await saved(p, 1, 'value', 250); await p.waitForFunction(() => document.activeElement?.dataset.cell === 'expected_close')
   await p.keyboard.press('ArrowLeft'); await p.waitForFunction(() => document.activeElement?.dataset.cell === 'value'); await p.keyboard.type('999'); await p.keyboard.press('Escape'); await p.waitForTimeout(300); await saved(p, 1, 'value', 250)
   await cell(p, ids[1], 'value').focus(); await p.keyboard.press('Control+z'); await saved(p, 1, 'value', 200); await act(p, 'reports.change.redo').click(); await saved(p, 1, 'value', 250)
 })
@@ -58,7 +52,7 @@ step('a linked field says which record it changes, and all its lines follow', 'o
 })
 step('a person is picked', 'owner', async (p) => { const m = await api(p, 'GET', '/org/members'), one = m.find((x) => x.active); await cell(p, ids[2], 'owner_id').click(); await p.locator(`[data-value="${one.user_id}"]`).click(); await saved(p, 2, 'owner_id', one.user_id) })
 step('a block is pasted and a value filled down', 'owner', async (p) => {
-  await p.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: d.url }); await p.evaluate(() => navigator.clipboard.writeText('11\t2026-05-01\n12\t2026-05-02')); await cell(p, ids[0], 'value').focus(); await p.keyboard.press('Control+v'); await saved(p, 0, 'value', 11); await saved(p, 1, 'value', 12); await saved(p, 1, 'close_date', '2026-05-02')
+  await p.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: d.url }); await p.evaluate(() => navigator.clipboard.writeText('11\t2026-05-01\n12\t2026-05-02')); await cell(p, ids[0], 'value').focus(); await p.keyboard.press('Control+v'); await saved(p, 0, 'value', 11); await saved(p, 1, 'value', 12); await saved(p, 1, 'expected_close', '2026-05-02')
   await cell(p, ids[0], 'value').focus(); for (let i = 0; i < 3; i++) await p.keyboard.press('Shift+ArrowDown'); await act(p, 'reports.change.fill-down').click(); for (const i of [1, 2, 3]) await saved(p, i, 'value', 11); await act(p, 'reports.change.undo').click(); await saved(p, 3, 'value', 400)
 })
 step('several ticked lines at once, after saying how many', 'owner', async (p) => {
@@ -71,7 +65,7 @@ step('two people at once: both values, and a choice', 'owner', async (p) => {
 })
 step('a report that is closed looks as it always did', 'owner', async (p) => { await p.goto(`${d.url}/reports/saved/${shut}`); await p.getByText(`Ash ${T}`).first().waitFor(); is(await p.locator('[data-cell]').count() === 0, 'nothing to change') })
 step('on a dashboard only the chosen field, and the number follows', 'owner', async (p) => {
-  await p.goto(`${d.url}/dashboards/${board}`); await cell(p, ids[0], 'value').waitFor(); is(await cell(p, ids[0], 'close_date').count() === 0, 'only the value'); const sum = p.locator('section[aria-label="Sum"]'), before = await sum.innerText(); await cell(p, ids[0], 'value').click(); await act(p, 'reports.change.value').fill('1006'); await act(p, 'reports.change.value').press('Enter'); await saved(p, 0, 'value', 1006); for (let i = 0; i < 40 && (await sum.innerText()) === before; i++) await p.waitForTimeout(100); is((await sum.innerText()) !== before, 'the number follows')
+  await p.goto(`${d.url}/dashboards/${board}`); await cell(p, ids[0], 'value').waitFor(); is(await cell(p, ids[0], 'expected_close').count() === 0, 'only the value'); const sum = p.locator('section[aria-label="Sum"]'), before = await sum.innerText(); await cell(p, ids[0], 'value').click(); await act(p, 'reports.change.value').fill('1006'); await act(p, 'reports.change.value').press('Enter'); await saved(p, 0, 'value', 1006); for (let i = 0; i < 40 && (await sum.innerText()) === before; i++) await p.waitForTimeout(100); is((await sum.innerText()) !== before, 'the number follows')
 })
 step('in the records behind a figure', 'owner', async (p) => {
   await p.locator('section[aria-label="Sum"]').locator('button').filter({ hasText: /\d/ }).first().click(); const c = p.getByRole('dialog').locator(`tr[data-line="${ids[1]}"] [data-cell="value"]`); await c.waitFor(); await c.click(); await act(p, 'reports.change.value').fill('55'); await act(p, 'reports.change.value').press('Enter'); await saved(p, 1, 'value', 55); await p.keyboard.press('Escape')

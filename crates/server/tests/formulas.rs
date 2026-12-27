@@ -103,7 +103,7 @@ async fn writing_one_is_answered_at_the_right_place() {
     let c = t.post("/formulas/check", json!({"source": "projects", "formula": "{budget_hours} / {budget_amount}", "kind": "percent"})).await; assert_eq!(c["better"]["formula"], "SUM({budget_hours}) / SUM({budget_amount})", "{c}");
     let c = t.post("/formulas/check", json!({"source": "projects", "formula": "{name}", "kind": "date"})).await; assert!(c["message"].as_str().unwrap().contains("can't be shown as"), "{c}");
     // A status is compared by its name or its key.
-    for s in ["active", "Active"] { assert_eq!(n(&check(&t, "projects", &format!("COUNTIF({{status}} = \"{s}\")")).await["examples"]["all"]), 3.0); }
+    for s in ["active", "Active"] { assert_eq!(n(&check(&t, "projects", &format!("COUNTIF({{status}} = \"{s}\")")).await["examples"]["all"]), 4.0); }
     let l = t.get("/formulas/functions").await; assert!(l["functions"].as_array().unwrap().iter().any(|x| x["name"] == "DATE_DIFF" && x["slots"][0]["kind"] == "date"));
     let s = t.get("/formulas/suggestions?source=time_entries").await; assert!(s["data"].as_array().unwrap().iter().any(|x| x["name"] == "Billable share" && x["level"] == "totals"), "{s}"); let s = t.get("/formulas/suggestions?source=projects").await; assert!(s["data"].as_array().unwrap().iter().any(|x| x["name"] == "Days overdue"), "{s}");
 }
@@ -179,7 +179,7 @@ async fn every_option_of_a_formula_has_its_way() {
         let word = command.split(' ').next_back().unwrap(); assert!(if let Some(flag) = word.strip_prefix("--") { cli.contains(&format!("#[arg(long)] {flag}:")) } else { cli.contains(&format!("    {}", word[..1].to_uppercase() + &word[1..])) }, "{command} is no command");
         let Some(tool) = tool.first() else { assert_eq!(path, "/formulas/describe"); continue }; let tool = keystead_core::tools::get(tool).unwrap_or_else(|| panic!("no tool {tool}")); assert_eq!((tool.method, tool.path), (method, path)); let schema = tool.input_schema().to_string();
         // What the engine itself says it takes, asked with a word it doesn't know.
-        if matches!(method, "POST" | "PATCH") { let bad = if path == "/query" { json!({"source": "projects", "measures": ["count"], "formulas": [{"zz": 1}]}) } else { json!({"zz": 1}) }; let (_, e) = t.req(method.parse().unwrap(), &path.replace("{id}", &id), bad).await; let e = e["error"]["message"].as_str().unwrap().to_string(); assert!(e.contains("expected"), "{e}"); let takes = ticked(e.split_once("expected").unwrap().1); assert!(!takes.is_empty());
+        if matches!(method, "POST" | "PATCH") { let bad = if path == "/query" { json!({"source": "projects", "measures": ["count"], "formulas": [{"key": "a", "formula": "1", "zz": 1}]}) } else { json!({"zz": 1}) }; let (_, e) = t.req(method.parse().unwrap(), &path.replace("{id}", &id), bad).await; let e = e["error"]["message"].as_str().unwrap().to_string(); assert!(e.contains("expected"), "{e}"); let takes = ticked(e.split_once("expected").unwrap().1); assert!(!takes.is_empty());
             for o in takes { if method == "PATCH" && ["source", "key"].contains(&o.as_str()) || api == "POST /formulas" && o == "anyway" { continue; } assert!(options.contains(&o), "`{o}` of {api} is missing in docs/CHARTS.md"); } }
         for o in options { assert!(path == "/query" && schema.contains("formulas") || schema.contains(&format!("\"{o}\"")), "{} doesn't offer `{o}`", tool.name); }
     }

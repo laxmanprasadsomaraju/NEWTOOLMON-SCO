@@ -19,7 +19,7 @@ pub const MOST: usize = 20; const FIELDS: usize = 40; const LONG: usize = 4000; 
 pub fn routes() -> Router<App> { Router::new().merge(check::routes()).merge(kept::routes()).merge(suggest::routes()) }
 
 /// A formula as it is stored. Fields stand in it by key, so a renamed field still is the same field.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)] #[serde(deny_unknown_fields)]
 pub struct Def { pub key: String, #[serde(default)] pub name: String, pub formula: String, /** One of `KINDS`; by itself what the formula gives. */ #[serde(default, skip_serializing_if = "Option::is_none")] pub kind: Option<String> }
 impl Def { pub fn called(&self) -> String { if self.name.trim().is_empty() { super::fields::humanise(&self.key) } else { self.name.trim().into() } } }
 /// Said about a list of them before anything is worked out.

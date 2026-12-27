@@ -33,8 +33,8 @@ async fn describe_h(ctx: Ctx, Json(b): Json<Words>) -> Result<Json<Value>> {
     Err(Error::Bad(last))
 }
 /// The first JSON object in an answer, whatever stands around it.
-fn object(t: &str) -> Option<Value> { let (a, z) = (t.find('{')?, t.rfind('}')?); serde_json::from_str(t.get(a..=z)?).ok() }
-async fn over(ctx: &Ctx, id: Uuid, c: &Connection, u: Option<Usage>, how: &str) -> Result<()> { let mut tx = Tx::begin(&ctx.app.pool, system(&ctx.who)).await?; if let Some(u) = u { count(&mut tx, id, c, &u).await?; } sqlx::query("update ai_uses set steps = steps + 1, outcome = $2, finished_at = now() where id = $1").bind(id).bind(how).execute(&mut *tx.c).await?; tx.commit().await }
+pub(super) fn object(t: &str) -> Option<Value> { let (a, z) = (t.find('{')?, t.rfind('}')?); serde_json::from_str(t.get(a..=z)?).ok() }
+pub(super) async fn over(ctx: &Ctx, id: Uuid, c: &Connection, u: Option<Usage>, how: &str) -> Result<()> { let mut tx = Tx::begin(&ctx.app.pool, system(&ctx.who)).await?; if let Some(u) = u { count(&mut tx, id, c, &u).await?; } sqlx::query("update ai_uses set steps = steps + 1, outcome = $2, finished_at = now() where id = $1").bind(id).bind(how).execute(&mut *tx.c).await?; tx.commit().await }
 /// Fields of the table and one link further, as this person sees them.
 async fn known(tx: &mut Tx, source: &str) -> Result<String> {
     let (_, l) = Source::known(tx, source, None).await?; let mut out = vec![]; let links: Vec<String> = l.iter().filter(|k| k.link.is_some_and(|t| t != "users")).map(|k| k.key.clone()).take(10).collect(); let mut say = |l: Vec<crate::insight::fields::Known>| for k in l { out.push(format!("{} | {} | {}", k.key, k.field.name.replace(['\n', '|'], " "), k.field.format.unwrap_or(crate::insight::drill::kind_of(&k.field)))); };

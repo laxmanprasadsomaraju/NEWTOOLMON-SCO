@@ -2,14 +2,16 @@
 export type Certified = { by?: string | null; at?: string; outdated?: boolean; by_agent?: boolean }
 export type Person = { id: string; name: string | null }
 type Said = { about?: string; about_from?: string; also?: string[]; owner?: Person | null; certified?: Certified | null }
-export type CField = { ref: string; key: string; name: string; type: string; meaning?: string; meaning_from?: string; also?: string[]; choices?: { value: string; label: string; rows?: number; done?: boolean }[]; unit?: string; links_to?: string; worked_out?: string; personal?: boolean; filled?: number; lowest?: unknown; highest?: unknown; used_by?: string[]; certified?: Certified | null; formula?: { key: string; formula: string; kind?: string | null }; level?: 'record' | 'totals'; made_by?: string; /** Type of an outside field, as it is sent. */ kind?: string; unique?: boolean }
+export type CField = { ref: string; key: string; name: string; type: string; meaning?: string; meaning_from?: string; also?: string[]; choices?: { value: string; label: string; rows?: number; done?: boolean }[]; unit?: string; links_to?: string; worked_out?: string; personal?: boolean; filled?: number; lowest?: unknown; highest?: unknown; used_by?: string[]; certified?: Certified | null; formula?: { key: string; formula: string; kind?: string | null }; level?: 'record' | 'totals'; made_by?: string; owner?: Person | null; /** Type of an outside field, as it is sent. */ kind?: string; unique?: boolean }
 export type CSystem = Said & { ref: string; key: string; name: string; kind: string; link?: string; restricted: boolean; tables: number }
 export type CTable = Said & { ref: string; kind: 'business' | 'board' | 'type' | 'outside'; system?: string; notice?: string; name: string; row: string; place?: string; url: string; rows?: number; changed_at?: string; weight: number; why?: string[]; field_count?: number; fields?: CField[]; can_edit?: boolean }
 export type CMetric = Said & { ref: string; key: string; name: string; definition: string; source: string; format: string; used_by?: string[]; broken?: string }
 export type CNote = { id: string; about: string; about_name?: string; kind: Kind; title?: string | null; body: string; synonyms: string[]; query?: unknown; origin: string; origin_name?: string | null; by?: string | null; updated_at: string; certified?: Certified | null; unconfirmed?: boolean }
 export type Kind = 'description' | 'rule' | 'caution' | 'example' | 'term'
 export type CWord = { word: string; means?: string; about?: string | null; about_name?: string | null; also?: string[]; from: string; note_id?: string; certified?: Certified }
-export type Whole = { organisation: { name: string; currency: string; timezone: string; week_starts: string }; systems: CSystem[]; tables: CTable[]; metrics: CMetric[]; words: CWord[]; rules: CNote[]; examples: CNote[]; can_edit: boolean }
+export type CLink = { id?: string; from: string; to: string; name: string; field?: string; cardinality: string; same?: boolean; on?: { from: string; to: string }[] }
+export type Ideas = { begun: boolean; businesses: { key: string; name: string; does: string; tables: string[] }[]; names: { ref: string; name: string; asks: string; ideas: string[]; also: string[] }[]; systems: { key: string; name: string; about: string; tables: string[]; here: boolean }[]; figures: { key: string; name: string; about?: string; here: boolean }[] }
+export type Whole = { links: CLink[];  organisation: { name: string; currency: string; timezone: string; week_starts: string }; systems: CSystem[]; tables: CTable[]; metrics: CMetric[]; words: CWord[]; rules: CNote[]; examples: CNote[]; can_edit: boolean }
 export type Flow = { kind: string; name: string; url?: string; how: string; at?: string }
 export type Use = { kind: string; name: string; url: string; lead: boolean }
 export type Full = CTable & { fields: CField[]; links: { name: string; other: string; other_name: string; out: boolean; id?: string; said?: string }[]; notes: CNote[]; metrics: CMetric[]; filled_by: Flow[]; used_by: Use[]; measured?: { measured_at?: string; newest_only?: boolean } }
@@ -31,6 +33,19 @@ export function columns(l: Lineage): { n: LNode; col: number }[] {
 export function undo(all: Change[], h: Change): 'restore' | 'remove' | null {
   if (h.before) return h.kind === 'formula' && h.action === 'removed' ? null : 'restore'; if (!h.note_id) return null
   return h.action === 'added' && !all.some((x) => x.note_id === h.note_id && x.action === 'removed') ? 'remove' : null
+}
+export type Line = { body?: string; also?: string; owner?: string | null; certified?: boolean }
+type Kept = { ref: string; body?: string; also?: string[]; owner?: Person | null; certified?: Certified | null }
+/** What the server is asked for: only what is another than before. A text that was agreed on and then changed isn't agreed any more, unless ticked again. */
+export function sheetChanges(list: Kept[], v: Record<string, Line>): { ref: string; body?: string; synonyms?: string[]; owner_id?: string | null; certified?: boolean }[] {
+  return list.flatMap((e) => { const x = v[e.ref]; if (!x) return []; const was = !!e.certified && !e.certified.outdated, words = x.also?.split(',').map((s) => s.trim()).filter(Boolean), body = x.body?.trim(), moved = body !== undefined && body !== (e.body ?? ''), names = words && words.join('|') !== (e.also ?? []).join('|'), owner = x.owner !== undefined && (x.owner ?? null) !== (e.owner?.id ?? null), sure = x.certified !== undefined && (x.certified !== was || (x.certified && moved))
+    return moved || names || owner || sure ? [{ ref: e.ref, ...(moved ? { body } : {}), ...(names ? { synonyms: words } : {}), ...(owner ? { owner_id: x.owner ?? null } : {}), ...(sure ? { certified: x.certified } : {}) }] : [] })
+}
+/** What the picture shows: tables in use, what matches the words, and the neighbours of the one chosen, so its links are never cut off. */
+export function onMap(d: Pick<Whole, 'tables' | 'links'>, q: string, all: boolean, sel: string | null): { nodes: CTable[]; edges: { from: string; to: string; key: string; name: string }[] } {
+  const hit = new Set(search(d.tables, q).map((t) => t.ref)), linked = new Set(d.links.filter((l) => l.id).flatMap((l) => [l.from, l.to])), near = new Set(sel ? d.links.flatMap((l) => (l.from === sel ? [l.to] : l.to === sel ? [l.from] : [])) : [])
+  const nodes = d.tables.filter((t) => t.ref === sel || near.has(t.ref) || (hit.has(t.ref) && (all || !!q.trim() || t.kind === 'outside' || t.kind === 'type' || !!t.rows || linked.has(t.ref)))), on = new Set(nodes.map((t) => t.ref))
+  return { nodes, edges: d.links.filter((l) => on.has(l.from) && on.has(l.to)).map((l, i) => ({ from: l.from, to: l.to, key: l.id ?? `${l.field ?? l.name}${i}`, name: l.same ? 'the same' : l.name })) }
 }
 /** Tables and fields that answer to some words, the closest name first. */
 export function search(tables: CTable[], q: string): CTable[] {

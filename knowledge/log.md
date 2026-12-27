@@ -1,5 +1,11 @@
 # Log
 
+## [2026-12-28] context | A guided start writes a file, not the context
+The answers of the guided start, and a text read with or without the assistant, become an ordinary context file. It goes through the same preview, choice and history as every import, so there is one way in, nothing is kept by asking, and all of it stays unconfirmed until a person certifies it. The provider sees the text and the names of tables; its answer is taken apart field by field, never used as it is.
+
+## [2026-12-28] context | One picture, two kinds of links
+The map under Context draws our tables and those of other systems. A link between two of our kinds of things is a link type and goes through the data model with its preview; one that ends outside is a described link. A link from a field or a board column is only shown, because it changes where that field is.
+
 ## [2026-12-25] history | An old version is read with today's rights
 Whoever may change a page may not have been there when it showed something else. So a version that names a record or board they may not open comes without its content, and restoring it is refused: the restored page would tell them. Names typed as text (colour keys, titles) can't be checked, so people limited to certain clients find only their own changes and the state right before them.
 

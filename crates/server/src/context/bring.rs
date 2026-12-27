@@ -39,7 +39,9 @@ pub fn header(name: &str, b: &[u8]) -> Result<Vec<Raw>> {
     Ok(l.into_iter().filter(|t| !t.0.cols.is_empty()).map(|(t, _)| Raw { name: t.name.clone(), fields: t.cols.iter().filter(|c| !c.name.trim().is_empty()).map(|c| { let mut v = column(&c.name, None, match c.ty.as_str() { "status" | "dropdown" => "choice", "checkbox" => "yes_no", "long_text" => "long", "people" => "text", "currency" | "money" => "money", "number" | "progress" => "number", "timeline" => "date", o => o }, ""); v["name"] = super::find::line(&c.name).chars().take(120).collect::<String>().into(); v }).collect(), ..Default::default() }).collect())
 }
 
-fn is_ours(c: &Catalogue, r: &Raw) -> bool { r.at.as_deref().is_some_and(|a| c.table(a).is_some()) || c.table(&r.name).is_some() || !matching(c.tables.iter(), &r.name, table_names).0.is_empty() }
+/// A table that says which system it is in isn't one of ours, even when ours goes by that name.
+fn theirs(r: &Raw) -> bool { r.at.as_deref().is_some_and(|a| a.starts_with("outside:")) }
+fn is_ours(c: &Catalogue, r: &Raw) -> bool { r.at.as_deref().is_some_and(|a| c.table(a).is_some()) || !theirs(r) && (c.table(&r.name).is_some() || !matching(c.tables.iter(), &r.name, table_names).0.is_empty()) }
 /// Tables of the file that have no place here yet.
 pub fn unknown(c: &Catalogue, l: &[Raw]) -> Vec<Value> { l.iter().filter(|r| !is_ours(c, r) && !r.at.as_deref().is_some_and(|a| a.starts_with("outside:"))).map(|r| json!({"name": r.name, "fields": r.fields.len()})).collect() }
 
@@ -47,10 +49,10 @@ pub fn unknown(c: &Catalogue, l: &[Raw]) -> Vec<Value> { l.iter().filter(|r| !is
 pub async fn take(tx: &mut Tx, c: &Catalogue, v: &Value, l: &[Raw], found: &mut Vec<Incoming>, system: Option<&str>, from: &str, skip: &[usize]) -> Result<(Vec<Made>, HashMap<String, String>)> {
     let mut out: Vec<Made> = vec![]; let mut places: HashMap<String, String> = HashMap::new(); let mut systems: HashMap<String, Option<String>> = HashMap::new(); let mut n = 0; let known: Vec<&Value> = arr(v, "systems").collect();
     for r in l {
-        let theirs = r.at.as_deref().filter(|a| a.starts_with("outside:"));
+        let away = theirs(r); let theirs = r.at.as_deref().filter(|a| a.starts_with("outside:"));
         if is_ours(c, r) {
             // Fields that are new to a table outside are added to it. Ours only change in their own place.
-            let t = r.at.as_deref().and_then(|a| c.table(a)).or_else(|| c.table(&r.name)).or_else(|| { let m = matching(c.tables.iter(), &r.name, table_names).0; (m.len() == 1).then(|| m[0]) }); let Some(t) = t.filter(|t| t.kind == "outside") else { continue };
+            let t = r.at.as_deref().and_then(|a| c.table(a)).or_else(|| c.table(&r.name).filter(|_| !away)).or_else(|| { if away { return None; } let m = matching(c.tables.iter(), &r.name, table_names).0; (m.len() == 1).then(|| m[0]) }); let Some(t) = t.filter(|t| t.kind == "outside") else { continue };
             let new: Vec<Value> = r.fields.iter().filter(|f| !t.fields.iter().any(|x| f["key"] == *x.key)).cloned().collect(); if new.is_empty() || !c.writes { continue; } n += 1; let names = names(&new); if !skip.contains(&n) { if let Some(id) = t.id { outside::change_table(tx, id, &t.at, &TableB { fields: new.clone(), ..Default::default() }, Some(from)).await?; } }
             found.retain(|i| !(i.kind == "field" && i.table.as_deref() == Some(&r.name) && i.also.is_empty() && new.iter().any(|f| f["key"] == key_of(&i.name)))); out.push(Made { n, what: "fields", name: t.name.clone(), at: t.at.clone(), then: names, why: if new.len() == 1 { "A new field".into() } else { format!("{} new fields", new.len()) } }); continue;
         }

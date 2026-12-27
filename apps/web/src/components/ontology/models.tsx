@@ -11,7 +11,7 @@ import { Icon } from '@/components/icon'
 import { SidePanel } from '@/components/side-panel'
 import { Button, Checkbox, Dialog, Empty, ErrorState, SearchInput, Skeleton } from '@/components/ui'
 
-function useOutcome(ask: ModelAsk | null) { return useQuery({ queryKey: ['model-preview', ask], queryFn: () => previewModel(ask!), enabled: !!ask, retry: false, gcTime: 0, staleTime: 0 }) }
+export function useOutcome(ask: ModelAsk | null) { return useQuery({ queryKey: ['model-preview', ask], queryFn: () => previewModel(ask!), enabled: !!ask, retry: false, gcTime: 0, staleTime: 0 }) }
 /** What a preview found: tables first, then fields, with anything that touches values said out loud. */
 export function OutcomeList({ value }: { value: Outcome }) {
   const l = value.changes, e = effectWords(total(l)), types = l.filter((c) => !c.field_key), tables = types.filter((c) => c.action.startsWith('type_')).length, fields = l.filter((c) => c.field_key), by = new Map<string, Change[]>(); for (const c of fields) by.set(c.type_key, [...(by.get(c.type_key) ?? []), c])
@@ -21,7 +21,7 @@ export function OutcomeList({ value }: { value: Outcome }) {
     <ul className="max-h-72 divide-y divide-line overflow-y-auto border-y border-line">{[...new Set([...types.map((c) => c.type_key), ...by.keys()])].map((k) => <li key={k} data-item={k} className="py-1.5">{types.filter((c) => c.type_key === k).map((c) => <p key={c.action} className="font-medium">{changeWords(c)}</p>)}{by.get(k) && (types.some((c) => c.type_key === k && c.action === 'type_added') ? <p className="text-ink-2">{by.get(k)!.map((c) => (c.after?.name as string) ?? c.field_key).join(', ')}</p> : by.get(k)!.map((c) => <p key={c.field_key + c.action}>{changeWords(c)}<span className="text-ink-3">{(() => { const w = effectWords(c.effect); return [...w.loud, ...w.calm].map((x) => `, ${x}`).join('') })()}</span></p>))}</li>)}</ul>
     {value.waiting.length > 0 && <p className="text-ink-2">Still waiting for something they read: {value.waiting.map((w) => w.name).join(', ')}.</p>}</div>
 }
-function useApply(onDone: () => void) { const write = useModelWrite(); return { write, go: (a: ModelAsk) => write.mutate(a, { onSuccess: (r) => { toast(r.boards.length ? `Done. ${r.boards.length} new ${r.boards.length === 1 ? 'table is' : 'tables are'} in the sidebar.` : 'The model is changed'); onDone() } }) } }
+export function useApply(onDone: () => void) { const write = useModelWrite(); return { write, go: (a: ModelAsk) => write.mutate(a, { onSuccess: (r) => { toast(r.boards.length ? `Done. ${r.boards.length} new ${r.boards.length === 1 ? 'table is' : 'tables are'} in the sidebar.` : 'The model is changed'); onDone() } }) } }
 
 export function ModelPicker({ onClose }: { onClose: () => void }) {
   const [q, setQ] = useState(''), [pick, setPick] = useState<ModelInfo | null>(null), list = useQuery({ queryKey: ['model-templates', q], queryFn: () => api.get<{ data: ModelInfo[] }>(`/model/templates${qs({ q })}`), placeholderData: (x) => x }), look = useOutcome(pick ? { template: pick.key } : null), { write, go } = useApply(onClose)

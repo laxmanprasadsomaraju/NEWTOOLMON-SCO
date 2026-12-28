@@ -6,7 +6,7 @@ use keystead_core::caps::{Access, Module};
 use rust_decimal::{Decimal, prelude::ToPrimitive};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use uuid::Uuid;
 
 #[derive(Clone, Debug, Deserialize, Serialize)] #[serde(deny_unknown_fields)] pub struct To { pub user_id: Uuid, #[serde(default)] pub hours: Option<f64> }

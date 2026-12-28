@@ -802,10 +802,36 @@
    {
     "text": "Managers set how many days a year gives, and see what everybody has left, under Allowances.",
     "at": "time.time-off-page.tabs.leave"
+   },
+   {
+    "text": "Give tasks and booked hours of somebody who is away to colleagues.",
+    "at": "time.time-off-page.tabs.requests"
    }
   ],
   "cases": [
-   "staffing"
+   "staffing",
+   "cover"
+  ]
+ },
+ "/cover": {
+  "title": "Cover",
+  "what": "Colleagues take the tasks and booked hours of somebody who is away or leaves. After an absence, everything unfinished goes back by itself.",
+  "steps": [
+   {
+    "text": "Say who is away and when, or that it is for good.",
+    "at": "cover.new"
+   },
+   {
+    "text": "People who are away soon and whose work nobody has yet are listed first.",
+    "at": "cover.plan-for"
+   },
+   {
+    "text": "Open a plan to see who has what, to end it early or to change the last day.",
+    "at": "cover.open"
+   }
+  ],
+  "cases": [
+   "cover"
   ]
  },
  "/reports": {

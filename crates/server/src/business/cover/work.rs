@@ -15,7 +15,6 @@ impl Period {
     /// How far ahead to look when there is no last day.
     pub fn last(&self) -> NaiveDate { self.to.unwrap_or(self.first() + Days::new(366)) }
     pub fn for_good(&self) -> bool { self.to.is_none() }
-    pub fn days(&self) -> impl Iterator<Item = NaiveDate> + use<> { let (a, z) = (self.first(), self.last()); a.iter_days().take_while(move |d| *d <= z) }
 }
 pub async fn period(tx: &mut Tx, user: Uuid, from: NaiveDate, to: Option<NaiveDate>, half: bool) -> Result<Period> {
     let name: Option<String> = sqlx::query_scalar("select u.name from users u join memberships m on m.user_id = u.id and m.org_id = cur_org() and m.role <> 'guest' where u.id = $1").bind(user).fetch_optional(&mut *tx.c).await?;
@@ -47,7 +46,7 @@ pub async fn reach(tx: &mut Tx, user: Uuid) -> Result<Reach> {
     pub key: String, pub kind: &'static str, pub object_type: String, pub id: Uuid, pub title: String, pub url: Option<String>, pub board: Option<(Uuid, String)>, pub project: Option<(Uuid, String)>, pub company: Option<Uuid>,
     pub start: Option<NaiveDate>, pub due: Option<NaiveDate>, /** A meeting's clock time. */ pub at: Option<DateTime<Utc>>,
     /// Hours that need somebody in these days, and for bookings on which.
-    pub hours: Option<f64>, pub days: BTreeMap<NaiveDate, f64>, pub role: Option<Uuid>, pub others: Vec<Uuid>, pub may: Vec<&'static str>, pub why: Option<String>, pub adds: bool,
+    pub hours: Option<f64>, pub days: BTreeMap<NaiveDate, f64>, pub role: Option<Uuid>, pub others: Vec<Uuid>, pub may: Vec<&'static str>, pub why: Option<String>,
 }
 impl Piece {
     /// The days within the period this is about.
@@ -88,7 +87,7 @@ pub async fn find(tx: &mut Tx, p: &Period, reach: &Reach) -> Result<Found> {
     for t in tasks.iter().filter(|t| in_period(p, t) && !settled.contains(&t.id)) {
         let project = pr.get(&t.board_id).cloned(); if !reach.project(project.as_ref().map(|x| x.0)) { hidden += 1; continue; }
         let mut may = vec![]; if t.mine { may.push("give"); if t.movable && !p.for_good() { may.push("later"); } may.push("open"); }
-        out.push(Piece { key: format!("task:{}", t.id), kind: "task", object_type: "item".into(), id: t.id, title: t.name.clone(), url: Some(format!("/boards/{}?item={}", t.board_id, t.id)), board: Some((t.board_id, t.board.clone())), project, company: None, start: t.start, due: t.due, at: None, hours: share(p, t), days: BTreeMap::new(), role: None, others: t.others.clone(), why: (!t.mine).then(|| "You can only view this board".into()), may, adds: t.level == crate::boards::model::Level::Owner });
+        out.push(Piece { key: format!("task:{}", t.id), kind: "task", object_type: "item".into(), id: t.id, title: t.name.clone(), url: Some(format!("/boards/{}?item={}", t.board_id, t.id)), board: Some((t.board_id, t.board.clone())), project, company: None, start: t.start, due: t.due, at: None, hours: share(p, t), days: BTreeMap::new(), role: None, others: t.others.clone(), why: (!t.mine).then(|| "You can only view this board".into()), may });
     }
     // ── booked hours ──
     let may_plan = *reach == Reach::Own || matches!(reach, Reach::Projects(_)) || tx.who.can(Module::Resourcing, Access::Write);
@@ -102,7 +101,7 @@ pub async fn find(tx: &mut Tx, p: &Period, reach: &Reach) -> Result<Found> {
             // Half a day off is seen as cover only for that half; what a colleague took already is known from the plan.
             if p.half { let had: Option<f64> = sqlx::query_scalar("select sum(x)::float8 from cover_pieces c join cover_plans l on l.id = c.plan_id, unnest(c.hours) x where c.object_id = $1 and c.state = 'given' and l.half_day and l.status in ('planned','active') and l.start_date <= $3 and l.end_date >= $2 and c.deleted_at is null").bind(id).bind(p.first()).bind(p.last()).fetch_one(&mut *tx.c).await?; if had.is_some_and(|h| h + 0.01 >= hours) { continue; } }
             let title = name.clone().or(item).or(note).unwrap_or_else(|| "Booked time".into());
-            out.push(Piece { key: format!("booking:{id}"), kind: "booking", object_type: "booking".into(), id, title, url: Some(format!("/planner?booking={id}")), board: None, project: project.zip(name), company, start: Some(start), due: Some(end), at: None, hours: Some(hours), days, role, others: vec![], may: if may_plan { vec!["give", "open"] } else { vec![] }, why: (!may_plan).then(|| "You may not change bookings".into()), adds: false });
+            out.push(Piece { key: format!("booking:{id}"), kind: "booking", object_type: "booking".into(), id, title, url: Some(format!("/planner?booking={id}")), board: None, project: project.zip(name), company, start: Some(start), due: Some(end), at: None, hours: Some(hours), days, role, others: vec![], may: if may_plan { vec!["give", "open"] } else { vec![] }, why: (!may_plan).then(|| "You may not change bookings".into()) });
         }
     }
     if matches!(reach, Reach::Projects(_)) { return Ok(Found { list: out, hidden }); }
@@ -113,19 +112,19 @@ pub async fn find(tx: &mut Tx, p: &Period, reach: &Reach) -> Result<Found> {
     let crm = tx.who.can(Module::Crm, Access::Write) || own; let tz = crate::platform::local_day(tx).await?.0;
     for (id, title, at, private, project, name, others) in rows {
         if private && !own { hidden += 1; continue; } let day = at.with_timezone(&tz).date_naive();
-        out.push(Piece { key: format!("meeting:{id}"), kind: "meeting", object_type: "activity".into(), id, title: if title.is_empty() { "Meeting".into() } else { title }, url: Some(format!("/calendar?date={day}")), board: None, project: project.zip(name), company: None, start: Some(day), due: Some(day), at: Some(at), hours: None, days: BTreeMap::new(), role: None, others: others.into_iter().filter(|o| *o != p.user).collect(), may: if crm { vec!["give"] } else { vec![] }, why: (!crm).then(|| "You may not change meetings".into()), adds: false });
+        out.push(Piece { key: format!("meeting:{id}"), kind: "meeting", object_type: "activity".into(), id, title: if title.is_empty() { "Meeting".into() } else { title }, url: Some(format!("/calendar?date={day}")), board: None, project: project.zip(name), company: None, start: Some(day), due: Some(day), at: Some(at), hours: None, days: BTreeMap::new(), role: None, others: others.into_iter().filter(|o| *o != p.user).collect(), may: if crm { vec!["give"] } else { vec![] }, why: (!crm).then(|| "You may not change meetings".into()) });
     }
     // ── recurring work ──
     let r = crud::resource("recurring_rules")?; let ids: Vec<Uuid> = sqlx::query_scalar("select id from recurring_rules t where active and deleted_at is null and next_run <= $2 and coalesce(end_date, 'infinity') >= $3 and (kind = 'item' and jsonb_path_exists(template, '$.cells.*[*].id ? (@ == $u)', jsonb_build_object('u', $1::text)) or $4 and created_by = $1) order by next_run, id").bind(p.user).bind(p.last()).bind(p.first()).bind(p.for_good()).fetch_all(&mut *tx.c).await?;
     for v in crud::fetch_all(tx, r, &ids).await? {
         let Some(rule) = id(&v["id"]) else { continue }; if settled.contains(&rule) { continue; } let board = id(&v["template"]["board_id"]); let ok = match board { Some(b) => crate::platform::need_board_editor(tx, b).await.is_ok(), None => tx.who.can(Module::Finance, Access::Write) };
         let next = date(&v["next_run"]); let name = match board { Some(b) => Some((b, sqlx::query_scalar::<_, String>("select name from boards where id = $1").bind(b).fetch_optional(&mut *tx.c).await?.unwrap_or_default())), None => None };
-        out.push(Piece { key: format!("recurring:{rule}"), kind: "recurring", object_type: "recurring_rule".into(), id: rule, title: v["name"].as_str().unwrap_or("Recurring task").into(), url: Some("/settings/recurring".into()), board: name, project: None, company: None, start: next, due: None, at: None, hours: None, days: BTreeMap::new(), role: None, others: vec![], may: if ok { vec!["give"] } else { vec![] }, why: (!ok).then(|| "You may not change this".into()), adds: false });
+        out.push(Piece { key: format!("recurring:{rule}"), kind: "recurring", object_type: "recurring_rule".into(), id: rule, title: v["name"].as_str().unwrap_or("Recurring task").into(), url: Some("/settings/recurring".into()), board: name, project: None, company: None, start: next, due: None, at: None, hours: None, days: BTreeMap::new(), role: None, others: vec![], may: if ok { vec!["give"] } else { vec![] }, why: (!ok).then(|| "You may not change this".into()) });
     }
     // ── approvals ──
     if super::super::approval::able(tx, &[p.user]).await? && (own || tx.who.manages()) {
         let has: bool = sqlx::query_scalar("select exists (select 1 from stand_ins where user_id = $1 and deleted_at is null and (start_date is null or start_date <= $2 and coalesce(end_date, 'infinity') >= $3))").bind(p.user).bind(p.first()).bind(if p.for_good() { p.first() } else { p.last() }).fetch_one(&mut *tx.c).await?;
-        if !has { out.push(Piece { key: format!("approvals:{}", p.user), kind: "approvals", object_type: "user".into(), id: p.user, title: "Documents that wait for approval".into(), url: Some("/inbox?tab=approvals".into()), board: None, project: None, company: None, start: None, due: None, at: None, hours: None, days: BTreeMap::new(), role: None, others: vec![], may: vec!["give"], why: None, adds: false }); }
+        if !has { out.push(Piece { key: format!("approvals:{}", p.user), kind: "approvals", object_type: "user".into(), id: p.user, title: "Documents that wait for approval".into(), url: Some("/inbox?tab=approvals".into()), board: None, project: None, company: None, start: None, due: None, at: None, hours: None, days: BTreeMap::new(), role: None, others: vec![], may: vec!["give"], why: None }); }
     }
     if !p.for_good() { return Ok(Found { list: out, hidden }); }
     // ── what they are responsible for ──
@@ -136,7 +135,7 @@ pub async fn find(tx: &mut Tx, p: &Period, reach: &Reach) -> Result<Found> {
             let Some(row) = id(&v["id"]) else { continue }; if settled.contains(&row) { continue; }
             let title = if k.0 == "people_profiles" { v["_labels"]["user_id"].as_str() } else { v[r.title].as_str() }.filter(|t| !t.is_empty()).unwrap_or(r.label).to_string();
             let project = if k.0 == "projects" { Some((row, title.clone())) } else { None };
-            out.push(Piece { key: format!("{}:{row}", k.0), kind: k.0, object_type: r.singular.into(), id: row, url: Some(if k.0 == "people_profiles" { "/settings/people".into() } else { crate::platform::path_of(r.singular, row, None) }), title, board: None, project, company: None, start: None, due: ["due_date", "expected_close"].iter().find_map(|f| date(&v[*f])), at: None, hours: None, days: BTreeMap::new(), role: None, others: vec![], may: if ok { vec!["give"] } else { vec![] }, why: (!ok).then(|| "You may not change this".into()), adds: false });
+            out.push(Piece { key: format!("{}:{row}", k.0), kind: k.0, object_type: r.singular.into(), id: row, url: Some(if k.0 == "people_profiles" { "/settings/people".into() } else { crate::platform::path_of(r.singular, row, None) }), title, board: None, project, company: None, start: None, due: ["due_date", "expected_close"].iter().find_map(|f| date(&v[*f])), at: None, hours: None, days: BTreeMap::new(), role: None, others: vec![], may: if ok { vec!["give"] } else { vec![] }, why: (!ok).then(|| "You may not change this".into()) });
         }
     }
     Ok(Found { list: out, hidden })
@@ -156,7 +155,7 @@ pub fn sum(l: &[Piece]) -> Value {
 }
 /// Puts colleagues in somebody's place in a cell that names people. Whoever is there already stays, once.
 pub fn swap(cell: &Value, out: &[Uuid], into: &[Uuid]) -> Value {
-    let mut l: Vec<Value> = vec![]; let mut add = |v: Value, l: &mut Vec<Value>| if !l.iter().any(|x| x["id"] == v["id"]) { l.push(v) };
+    let mut l: Vec<Value> = vec![]; let add = |v: Value, l: &mut Vec<Value>| if !l.iter().any(|x| x["id"] == v["id"]) { l.push(v) };
     for x in cell.as_array().into_iter().flatten() { if id(&x["id"]).is_some_and(|i| out.contains(&i)) { for i in into { add(json!({"id": i}), &mut l); } } else { add(x.clone(), &mut l); } } Value::Array(l)
 }
 pub fn names(cell: &Value, who: Uuid) -> bool { cell.as_array().into_iter().flatten().any(|x| id(&x["id"]) == Some(who)) }

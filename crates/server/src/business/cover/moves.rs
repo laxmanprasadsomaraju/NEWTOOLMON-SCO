@@ -209,10 +209,12 @@ pub async fn shift(tx: &mut Tx, p: &Plan, start: NaiveDate, end: NaiveDate, half
     }
     audit(tx, "cover_moved", "cover_plan", p.id, &p.name, json!({"user_id": p.user_id, "from": {"start_date": p.start_date, "end_date": p.end_date}, "to": {"start_date": start, "end_date": end}})).await?;
     let to = helpers(tx, p.id).await?; say(tx, &q, &to, "assigned", &format!("You cover for {} {} now", p.name, q.days()), Some("The days have changed.")).await?;
-    if q.status == "planned" && ready(tx, &q, today).await? { start(tx, p.id).await?; } Ok(())
+    if q.status == "planned" && ready(tx, &q, today).await? { self::start(tx, p.id).await?; } Ok(())
 }
 /// Time off that is moved, shortened, refused or taken back takes its cover along.
-pub async fn time_off(tx: &mut Tx, id_: Uuid, gone: bool) -> Result<()> {
+/// Boxed, because changing a record may lead back here.
+pub fn time_off(tx: &mut Tx, id: Uuid, gone: bool) -> std::pin::Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> { Box::pin(with_time_off(tx, id, gone)) }
+async fn with_time_off(tx: &mut Tx, id_: Uuid, gone: bool) -> Result<()> {
     let l: Vec<Uuid> = sqlx::query_scalar("select id from cover_plans where time_off_id = $1 and status in ('proposed','planned','active') and deleted_at is null").bind(id_).fetch_all(&mut *tx.c).await?; if l.is_empty() { return Ok(()); }
     let t: (NaiveDate, NaiveDate, bool, String) = sqlx::query_as("select start_date, end_date, half_day, status from time_off where id = $1").bind(id_).fetch_one(&mut *tx.c).await?; let who = server(tx, tx.who.user); let me = become_who(tx, who).await?;
     let r = async { for x in l { let p = hold(tx, x).await?; if !p.live() { continue; } if gone || t.3 == "rejected" { if p.status == "proposed" { sqlx::query("update cover_plans set status = 'ended', ended_at = now() where id = $1").bind(x).execute(&mut *tx.c).await?; } else { finish(tx, &p, if p.status == "planned" { Why::Undo } else { Why::Early }).await?; } } else { shift(tx, &p, t.0, t.1, t.2).await?; let today = org(tx).await?.today; if p.status == "planned" && ready(tx, &p, today).await? && plan(tx, x).await?.status == "planned" { start(tx, x).await?; } } } Ok::<_, Error>(()) }.await; become_who(tx, me).await?; r

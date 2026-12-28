@@ -81,6 +81,8 @@ await owner.add('approval_rules', { name: 'Big discounts', kinds: ['quote'], dis
 await owner.patch(`/r/documents/${late.id}`, { promised_on: day(-2) }); await owner.post('/updates', { object_type: 'document', object_id: late.id, body_text: 'Jonas said it would be paid this week.' })
 const year = new Date().getFullYear(); await owner.add('leave_policies', { kind: 'vacation', from_year: year, days: 28, carry_max: 5, carry_until: '03-31' })
 await owner.add('time_off', { user_id: kai.id, kind: 'vacation', start_date: day(20), end_date: day(24), status: 'approved' })
+// Kai's holiday falls into work that nobody has yet; Priya's is covered already, once the board is there.
+await owner.add('bookings', { user_id: kai.id, project_id: support.id, start_date: day(16), end_date: day(29), hours_per_day: 5 }); const priyaOff = await owner.add('time_off', { user_id: priya.id, kind: 'vacation', start_date: day(33), end_date: day(37), status: 'approved' })
 await owner.add('retainers', { name: 'Fennel care plan', company_id: fennel.id, amount: 1500, hours: 12, currency: 'EUR', period: 'month', start_date: day(-60) })
 await owner.add('products', { name: 'Hosting', price: 49, unit: 'month' })
 
@@ -97,6 +99,11 @@ for (const [i, name] of names.entries()) {
   const item = await owner.post(`/boards/${full.board.id}/items`, { name, group_id: full.groups[i % full.groups.length].id, cells })
   if (i < 2) for (const sub of ['First draft', 'Review']) await owner.post(`/boards/${full.board.id}/items`, { name: sub, parent_id: item.id })
   if (!i) await ada.who.post('/updates', { object_type: 'item', object_id: item.id, body_text: 'Draft is in the shared folder. Please check the tone.' })
+}
+if (people && when) {
+  const on = (n) => ({ [when.key]: when.type === 'date' ? { date: day(n) } : { start: day(n - 1), end: day(n) } }), task = (name, who, n) => owner.post(`/boards/${full.board.id}/items`, { name, group_id: full.groups[0].id, cells: { [people.key]: [{ id: who.id, kind: 'user' }], ...on(n) } })
+  await task('Update the support handbook', kai, 21); await task('Answer open support questions', kai, 23); const guide = await task('Send the style guide', priya, 35)
+  await owner.post('/cover', { time_off_id: priyaOff.id, note: 'The files are in the shared folder.', pieces: [{ key: `task:${guide.id}`, choice: 'give', to: [{ user_id: ada.id }] }] })
 }
 if (status) await owner.post('/automations', { name: 'Tell Ada when work is done', board_id: full.board.id, trigger: { type: 'status_changed', column: status.key }, actions: [{ type: 'notify', to: [{ id: ada.id, kind: 'user' }], message: '{item.name} changed status' }] })
 const goal = await owner.add('goals', { name: 'Grow recurring income', owner_id: me, start_date: day(-30), due_date: day(60) }); await owner.add('key_results', { goal_id: goal.id, name: 'Care plans sold', start_value: 0, target_value: 5, current_value: 1 })

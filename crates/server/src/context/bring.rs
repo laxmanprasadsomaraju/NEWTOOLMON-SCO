@@ -33,15 +33,23 @@ pub fn read(v: &Value, found: &[Incoming]) -> Vec<Raw> {
 }
 trait Pipe: Sized { fn pipe<T>(self, f: impl FnOnce(Self) -> T) -> T { f(self) } } impl Pipe for &str {}
 
+/// What a column holds, going by the first rows. Nothing of them is kept.
+fn kind_in(c: &crate::migrate::Col, rows: &[crate::migrate::Row]) -> String {
+    if !c.ty.is_empty() { return c.ty.clone(); }
+    let v: Vec<String> = rows.iter().take(200).filter_map(|r| r.cells.get(&c.key)).map(crate::migrate::values::text).collect(); let v: Vec<&str> = v.iter().map(String::as_str).collect();
+    [false, true].iter().map(|m| keystead_core::infer::infer(&c.name, &v, *m, &|_| false).ty).find(|t| *t != "text").unwrap_or("text").into()
+}
 /// The first line of a list, with the kind of value under each heading. The values themselves are only looked at.
 pub fn header(name: &str, b: &[u8]) -> Result<Vec<Raw>> {
     let source = crate::migrate::files::detect(name, b, None); let (_, l) = crate::migrate::files::parse(&source, name, b)?;
-    Ok(l.into_iter().filter(|t| !t.0.cols.is_empty()).map(|(t, _)| Raw { name: t.name.clone(), fields: t.cols.iter().filter(|c| !c.name.trim().is_empty()).map(|c| { let mut v = column(&c.name, None, match c.ty.as_str() { "status" | "dropdown" => "choice", "checkbox" => "yes_no", "long_text" => "long", "people" => "text", "currency" | "money" => "money", "number" | "progress" => "number", "timeline" => "date", o => o }, ""); v["name"] = super::find::line(&c.name).chars().take(120).collect::<String>().into(); v }).collect(), ..Default::default() }).collect())
+    Ok(l.into_iter().filter(|t| !t.0.cols.is_empty()).map(|(t, rows)| Raw { name: t.name.clone(), fields: t.cols.iter().filter(|c| !c.name.trim().is_empty()).map(|c| { let mut v = column(&c.name, None, match kind_in(c, &rows).as_str() { "status" | "dropdown" => "choice", "checkbox" => "yes_no", "long_text" => "long", "people" => "text", "currency" | "money" => "money", "number" | "progress" => "number", "timeline" => "date", o => o }, ""); v["name"] = super::find::line(&c.name).chars().take(120).collect::<String>().into(); v }).collect(), ..Default::default() }).collect())
 }
 
 /// A table that says which system it is in isn't one of ours, even when ours goes by that name.
 fn theirs(r: &Raw) -> bool { r.at.as_deref().is_some_and(|a| a.starts_with("outside:")) }
-fn is_ours(c: &Catalogue, r: &Raw) -> bool { r.at.as_deref().is_some_and(|a| c.table(a).is_some()) || !theirs(r) && (c.table(&r.name).is_some() || !matching(c.tables.iter(), &r.name, table_names).0.is_empty()) }
+fn is_ours(c: &Catalogue, r: &Raw) -> bool { r.at.as_deref().is_some_and(|a| c.table(a).is_some()) || !theirs(r) && (c.table(&r.name).is_some() || { let (l, how) = matching(c.tables.iter(), &r.name, table_names); l.iter().any(|t| how == "same name" || r.fields.is_empty() || alike(t, r)) }) }
+/// "Orders" of a shop aren't our orders because one of our tables goes by that word: half of its fields have to be there too.
+fn alike(t: &super::catalogue::Table, r: &Raw) -> bool { r.fields.iter().filter(|f| t.fields.iter().any(|x| f["key"] == *x.key || f["name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case(&x.name)))).count() * 2 >= r.fields.len() }
 /// Tables of the file that have no place here yet.
 pub fn unknown(c: &Catalogue, l: &[Raw]) -> Vec<Value> { l.iter().filter(|r| !is_ours(c, r) && !r.at.as_deref().is_some_and(|a| a.starts_with("outside:"))).map(|r| json!({"name": r.name, "fields": r.fields.len()})).collect() }
 

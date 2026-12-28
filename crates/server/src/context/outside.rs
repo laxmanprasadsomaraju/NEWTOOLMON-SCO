@@ -117,7 +117,8 @@ pub async fn add_system(tx: &mut Tx, b: &SystemB, from: Option<&str>) -> Result<
     let now = state(tx, "context_systems", SYSTEM, id).await?; remember(tx, "system", &format!("system:{k}"), None, now, from).await?; Ok(k)
 }
 pub async fn change_system(tx: &mut Tx, id: Uuid, at: &str, b: &SystemB) -> Result<()> {
-    may(tx)?; let was = state(tx, "context_systems", SYSTEM, id).await?; if b.key.is_some() { return field("key", "The key stays as it is. Everything about the system is found by it"); } if let Some(k) = &b.kind && !KINDS.contains(&k.as_str()) { return field("kind", format!("Use {}", KINDS.join(", "))); }
+    may(tx)?; let was = state(tx, "context_systems", SYSTEM, id).await?; if b.key.is_some() { return field("key", "The key stays as it is. Everything about the system is found by it"); }
+    if let Some(k) = &b.kind && !KINDS.contains(&k.as_str()) { return field("kind", format!("Use {}", KINDS.join(", "))); }
     let name = match &b.name { Some(n) => Some(called(Some(n))?), None => None }; let about = match &b.about { Some(a) => Some(text(a, "about", 4000)?), None => None }; let link = match &b.link { Some(l) => address(l)?, None => None };
     sqlx::query("update context_systems set name = coalesce($2, name), kind = coalesce($3, kind), link = case when $4 then $5 else link end, description = case when $6::text is null then description else nullif($6, '') end, restricted = coalesce($7, restricted) where id = $1").bind(id).bind(name).bind(&b.kind).bind(b.link.is_some()).bind(link).bind(about).bind(b.restricted).execute(&mut *tx.c).await?;
     let now = state(tx, "context_systems", SYSTEM, id).await?; remember(tx, "system", at, was, now, None).await
@@ -149,7 +150,8 @@ fn pairs(c: &Catalogue, a: &str, z: &str, l: &[Pair]) -> Result<()> { if l.len()
 const CARDS: &[&str] = &["one_one", "one_many", "many_one", "many_many"];
 pub async fn add_link(tx: &mut Tx, c: &Catalogue, b: &LinkB, from: Option<&str>) -> Result<Uuid> {
     may(tx)?; count(tx, "context_links", LINKS).await?; for (k, r) in [("from", &b.from), ("to", &b.to)] { if c.table(r).is_none() { return field(k, "Choose a table"); } }
-    if ![&b.from, &b.to].iter().any(|r| c.table(r).is_some_and(|t| t.kind == "outside")) { return field("from", "Both tables are kept here. Connect their kinds in the data model, so records can be linked"); } if b.from == b.to && b.same == Some(true) { return field("to", "A table is always the same as itself"); }
+    if ![&b.from, &b.to].iter().any(|r| c.table(r).is_some_and(|t| t.kind == "outside")) { return field("from", "Both tables are kept here. Connect their kinds in the data model, so records can be linked"); }
+    if b.from == b.to && b.same == Some(true) { return field("to", "A table is always the same as itself"); }
     let same = b.same.unwrap_or(false); let on = b.on.clone().unwrap_or_default(); pairs(c, &b.from, &b.to, &on)?; let card = b.cardinality.as_deref().unwrap_or(if same { "one_one" } else { "many_one" }); if !CARDS.contains(&card) { return field("cardinality", format!("Use {}", CARDS.join(", "))); }
     let name = match b.name.as_deref().filter(|n| !n.trim().is_empty()) { Some(n) => called(Some(n))?, None if same => "The same".into(), None => c.name(&b.to).unwrap_or_default().chars().take(120).collect() };
     let twice = c.links.iter().any(|l| l.id.is_some() && (l.from == b.from && l.to == b.to && l.name.eq_ignore_ascii_case(&name) || same && l.same && l.from == b.to && l.to == b.from)); if twice { return Err(Error::Conflict("These two are already connected like this".into())); }
@@ -158,7 +160,8 @@ pub async fn add_link(tx: &mut Tx, c: &Catalogue, b: &LinkB, from: Option<&str>)
 }
 async fn change_link(tx: &mut Tx, c: &Catalogue, id: Uuid, b: &LinkB) -> Result<()> {
     may(tx)?; let l = c.links.iter().find(|l| l.id == Some(id)).ok_or_else(|| not_found("link"))?; if !b.from.is_empty() && b.from != l.from || !b.to.is_empty() && b.to != l.to { return field("from", "A link stays between its two tables. Remove it and add another"); } let was = state(tx, "context_links", LINK, id).await?;
-    if let Some(on) = &b.on { pairs(c, &l.from, &l.to, on)?; } if let Some(k) = &b.cardinality && !CARDS.contains(&k.as_str()) { return field("cardinality", format!("Use {}", CARDS.join(", "))); } let name = match &b.name { Some(n) => Some(called(Some(n))?), None => None }; let about = match &b.about { Some(a) => Some(text(a, "about", 1000)?), None => None };
+    if let Some(on) = &b.on { pairs(c, &l.from, &l.to, on)?; }
+    if let Some(k) = &b.cardinality && !CARDS.contains(&k.as_str()) { return field("cardinality", format!("Use {}", CARDS.join(", "))); } let name = match &b.name { Some(n) => Some(called(Some(n))?), None => None }; let about = match &b.about { Some(a) => Some(text(a, "about", 1000)?), None => None };
     sqlx::query("update context_links set name = coalesce($2, name), same = coalesce($3, same), cardinality = coalesce($4, cardinality), pairs = coalesce($5, pairs), description = case when $6::text is null then description else nullif($6, '') end where id = $1").bind(id).bind(name).bind(b.same).bind(&b.cardinality).bind(b.on.as_ref().map(|o| json!(o))).bind(about).execute(&mut *tx.c).await?;
     let now = state(tx, "context_links", LINK, id).await?; remember(tx, "link", &l.from, was, now, None).await
 }
@@ -182,7 +185,7 @@ pub async fn back(tx: &mut Tx, c: &Catalogue, kind: &str, at: &str, b: &Value, a
 async fn list_h(ctx: Ctx) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; let c = Catalogue::load(&mut tx).await?; Ok(Json(json!({"total": c.systems.len(), "data": c.systems, "kinds": KINDS, "types": TYPES.iter().map(|t| json!({"key": t.0, "label": t.1})).collect::<Vec<_>>(), "can_edit": c.writes}))) }
 /// Who looks after it and what else it is called are kept with its description.
 async fn extras(tx: &mut Tx, at: &str, owner: Option<Option<Uuid>>, also: Option<List>) -> Result<()> { if owner.is_none() && also.is_none() { return Ok(()); } let c = Catalogue::load(tx).await?; super::notes::save(tx, &c, None, super::notes::Said { about: Some(at.into()), kind: Some("description".into()), owner_id: owner, synonyms: also, ..Default::default() }).await.map(|_| ()) }
-async fn shown(tx: &mut Tx, at: &str) -> Result<Value> { let c = Catalogue::load(tx).await?; Ok(c.system(at).map(|s| json!(s)).or_else(|| c.table(at).map(|t| json!(t))).ok_or_else(|| not_found("entry"))?) }
+async fn shown(tx: &mut Tx, at: &str) -> Result<Value> { let c = Catalogue::load(tx).await?; c.system(at).map(|s| json!(s)).or_else(|| c.table(at).map(|t| json!(t))).ok_or_else(|| not_found("entry")) }
 async fn add_system_h(ctx: Ctx, Json(b): Json<SystemB>) -> Result<(StatusCode, Json<Value>)> { let mut tx = ctx.tx().await?; let at = format!("system:{}", add_system(&mut tx, &b, None).await?); extras(&mut tx, &at, b.owner_id, None).await?; let v = shown(&mut tx, &at).await?; tx.commit().await?; Ok((StatusCode::CREATED, Json(v))) }
 async fn change_system_h(ctx: Ctx, Path(k): Path<String>, Json(b): Json<SystemB>) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; let c = Catalogue::load(&mut tx).await?; let at = format!("system:{}", k.strip_prefix("system:").unwrap_or(&k)); let id = c.system(&at).ok_or_else(|| not_found("system"))?.id; change_system(&mut tx, id, &at, &b).await?; extras(&mut tx, &at, b.owner_id, None).await?; let v = shown(&mut tx, &at).await?; tx.commit().await?; Ok(Json(v)) }
 #[derive(Deserialize)] struct Sure { #[serde(default)] anyway: bool }

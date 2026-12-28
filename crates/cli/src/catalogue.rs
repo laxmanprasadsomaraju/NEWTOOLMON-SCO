@@ -1,5 +1,5 @@
 //! `keystead catalogue …`
-use crate::{Fail, Res, client::Client, show, write_file};
+use crate::{Fail, Res, client::Client, json_arg, show, write_file};
 use clap::{Subcommand, ValueEnum};
 use keystead_core::tools::encode;
 use reqwest::Method;
@@ -33,6 +33,17 @@ fn word<T: ValueEnum>(v: T) -> String { v.to_possible_value().map(|p| p.get_name
         #[arg(long)] query: Option<String> },
     /// What people wrote, with ids
     Notes { #[arg(long)] about: Option<String>, #[arg(long)] kind: Option<Kind> },
+    /// Change up to 200 descriptions and notes together, all or nothing: `keystead catalogue many '[{"ref":"deals.value","body":"Before tax"}]' --yes`. Without --yes it only lists them
+    Many { /// The changes as JSON, @file or - for standard input: [{ref or id, body?, synonyms?, owner_id?, title?, remove?}]
+        changes: String, /// Do it
+        #[arg(long)] yes: bool },
+    /// The first context of a company, from answers or a text. Alone it shows what can be answered; with something to read it shows what would be written down until you add --yes
+    Start { /// The answers as JSON, @file or - for standard input: {business?, does?, serves?, names?, systems?, figures?, own_figures?, words?, rules?}
+        #[arg(conflicts_with = "text")] answers: Option<String>, /// A text to read instead, one `Word: meaning` or rule on each line
+        #[arg(long)] text: Option<PathBuf>, /// Let the assistant read the text, with the key set up under Settings
+        #[arg(long, requires = "text")] assistant: bool, /// Write the context file here, to look at or change before `keystead catalogue import`
+        #[arg(short, long, conflicts_with = "yes")] out: Option<PathBuf>, /// Bring it in
+        #[arg(long)] yes: bool },
     /// Remove a note
     Remove { id: String },
     /// Take back a certificate. Certifying is for people, in the app under Context
@@ -74,6 +85,13 @@ fn table(l: &[Value], cols: &[&str]) { if l.is_empty() { return show::out("Nothi
 /// Text people wrote, line by line.
 fn text(s: &str) { for l in s.lines() { show::out(&show::clean(l)); } }
 
+/// What an import did, or would do.
+fn brought(v: &Value, yes: bool, js: bool) {
+    if js { show::json(v); return; }
+    let l: Vec<Value> = at(v, "rows").iter().filter(|r| r["action"] != "same").cloned().collect(); if l.is_empty() { show::out("Everything in it is already here."); } else { table(&l, &["n", "action", "what", "name", "here", "now", "then", "why"]); }
+    if yes { show::out(&format!("{} added, {} changed.", v["done"]["added"], v["done"]["changed"])); } else { eprintln!("Nothing was changed. Add --yes to do it{}.", if v["counts"]["change"].as_i64().unwrap_or(0) > 0 { ", and --replace to change texts that differ" } else { "" }); if let Some(l) = v["unknown"].as_array() { eprintln!("Not kept here: {}. Add --system <name> to describe them as tables of another system.", l.iter().filter_map(|x| x["name"].as_str()).take(10).collect::<Vec<_>>().join(", ")); } }
+}
+
 pub async fn run(c: &Client, cmd: Catalogue, js: bool) -> Res<()> {
     let num = |n: Option<u32>| n.map(|n| n.to_string());
     match cmd {
@@ -99,7 +117,8 @@ pub async fn run(c: &Client, cmd: Catalogue, js: bool) -> Res<()> {
         Catalogue::Systems => { let v = c.get("/context/systems").await?; if js { show::json(&v) } else { table(at(&v, "data"), &["name", "key", "kind", "tables", "about"]) } }
         Catalogue::System { name, kind, about, link, restricted } => { let v = c.post("/context/systems", &json!({"name": name, "kind": kind, "about": about, "link": link, "restricted": restricted})).await?; if js { show::json(&v) } else { show::out(&format!("Saved as {}.", show::cell(&v["key"]))) } }
         Catalogue::Outside { system, name, row, about, field } => {
-            let fields: Vec<Value> = field.iter().map(|f| { let mut p = f.splitn(3, ':').map(str::trim); let mut v = json!({"name": p.next()}); if let Some(t) = p.next().filter(|t| !t.is_empty()) { v["type"] = t.into(); } if let Some(m) = p.next() { v["meaning"] = m.into(); } v }).collect();
+            let fields: Vec<Value> = field.iter().map(|f| { let mut p = f.splitn(3, ':').map(str::trim); let mut v = json!({"name": p.next()}); if let Some(t) = p.next().filter(|t| !t.is_empty()) { v["type"] = t.into(); }
+            if let Some(m) = p.next() { v["meaning"] = m.into(); } v }).collect();
             let v = c.post("/context/outside", &json!({"system": system, "name": name, "row": row, "about": about, "fields": fields})).await?; if js { show::json(&v) } else { show::out(&format!("Saved as {}.", show::cell(&v["ref"]))) }
         }
         Catalogue::Link { from, to, same, name, on } => {
@@ -116,9 +135,23 @@ pub async fn run(c: &Client, cmd: Catalogue, js: bool) -> Res<()> {
             let replace = match replace.as_deref() { None => Value::Null, Some("all") => "all".into(), Some(l) => json!(l.split(',').map(|n| n.trim().parse::<u64>().map_err(|_| Fail::Usage(format!("`{n}` isn't a number")))).collect::<Res<Vec<_>>>()?) };
             let choices: Map<String, Value> = choose.iter().map(|c| c.split_once('=').map(|(n, r)| (n.trim().to_string(), json!(r.trim()))).ok_or_else(|| Fail::Usage(format!("Write --choose number=reference, not `{c}`")))).collect::<Res<_>>()?;
             let mut b = json!({"content": content, "name": name, "dry_run": !yes, "replace": replace, "choices": choices, "system": system}); if header { use base64::Engine; b["format"] = "header".into(); b["base64"] = base64::engine::general_purpose::STANDARD.encode(&bytes).into(); }
-            let v = c.post("/context/import", &b).await?; if js { show::json(&v); return Ok(()); }
-            let l: Vec<Value> = at(&v, "rows").iter().filter(|r| r["action"] != "same").cloned().collect(); if l.is_empty() { show::out("Everything in it is already here."); } else { table(&l, &["n", "action", "what", "name", "here", "now", "then", "why"]); }
-            if yes { show::out(&format!("{} added, {} changed.", v["done"]["added"], v["done"]["changed"])); } else { eprintln!("Nothing was changed. Add --yes to do it{}.", if v["counts"]["change"].as_i64().unwrap_or(0) > 0 { ", and --replace to change texts that differ" } else { "" }); if let Some(l) = v["unknown"].as_array() { eprintln!("Not kept here: {}. Add --system <name> to describe them as tables of another system.", l.iter().filter_map(|x| x["name"].as_str()).take(10).collect::<Vec<_>>().join(", ")); } }
+            brought(&c.post("/context/import", &b).await?, yes, js);
+        }
+        Catalogue::Many { changes, yes } => {
+            let v = json_arg(&changes)?; let l = if v.is_array() { v } else { v["changes"].clone() }; let Some(n) = l.as_array().map(Vec::len) else { return Err(Fail::Usage("Send a list of changes: [{\"ref\":\"deals.value\",\"body\":\"Before tax\"}]".into())) };
+            if !yes { if js { show::json(&json!({"changes": l, "changed": 0})); } else { table(at(&json!({"l": l}), "l"), &["ref", "id", "title", "body", "synonyms", "owner_id", "remove"]); } eprintln!("{n} to change. Nothing was changed. Add --yes to do it."); return Ok(()); }
+            let v = c.post("/context/many", &json!({"changes": l})).await?; if js { show::json(&v) } else { show::out(&format!("{} changed. `keystead catalogue history` shows each of them.", v["changed"])) }
+        }
+        Catalogue::Start { answers: None, text: None, .. } => {
+            let v = c.get("/context/start").await?; if js { show::json(&v); return Ok(()); }
+            for (k, what) in [("businesses", "What you do (business)"), ("names", "What you may call differently (names)"), ("systems", "Other systems (systems)"), ("figures", "Figures (figures)")] { show::out(what); table(at(&v, k), match k { "names" => &["ref", "name", "ideas"], "businesses" => &["key", "name"], _ => &["key", "name", "about", "here"] }); }
+            eprintln!("Answer what you can: keystead catalogue start '{{\"business\":\"consulting\",\"names\":{{\"companies\":\"Members\"}}}}'");
+        }
+        Catalogue::Start { answers, text: from, assistant, out, yes } => {
+            let f = match from { Some(p) => { let t = std::fs::read_to_string(&p).map_err(|e| Fail::Usage(format!("Can't read {}: {e}", p.display())))?; c.post("/context/start/text", &json!({"text": t, "assistant": assistant})).await? } None => c.post("/context/start", &json_arg(answers.as_deref().unwrap_or_default())?).await? };
+            if let Some(n) = f["left"].as_u64().filter(|n| *n > 0) { eprintln!("{n} {} neither a word with its meaning nor a rule.", if n == 1 { "line was" } else { "lines were" }); }
+            if let Some(p) = out { write_file(&p, f["content"].as_str().unwrap_or_default().as_bytes())?; if js { show::json(&json!({"file": p})) } else { show::out(&format!("Written to {}. Nothing was changed here.", p.display())) } return Ok(()); }
+            brought(&c.post("/context/import", &json!({"content": f["content"], "name": f["name"], "dry_run": !yes})).await?, yes, js);
         }
     }
     Ok(())

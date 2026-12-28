@@ -54,6 +54,7 @@ fn alike(t: &super::catalogue::Table, r: &Raw) -> bool { r.fields.iter().filter(
 pub fn unknown(c: &Catalogue, l: &[Raw]) -> Vec<Value> { l.iter().filter(|r| !is_ours(c, r) && !r.at.as_deref().is_some_and(|a| a.starts_with("outside:"))).map(|r| json!({"name": r.name, "fields": r.fields.len()})).collect() }
 
 /// Makes them, and says what was made. `skip` are the numbers somebody left out.
+#[allow(clippy::too_many_arguments)]
 pub async fn take(tx: &mut Tx, c: &Catalogue, v: &Value, l: &[Raw], found: &mut Vec<Incoming>, system: Option<&str>, from: &str, skip: &[usize]) -> Result<(Vec<Made>, HashMap<String, String>)> {
     let mut out: Vec<Made> = vec![]; let mut places: HashMap<String, String> = HashMap::new(); let mut systems: HashMap<String, Option<String>> = HashMap::new(); let mut n = 0; let known: Vec<&Value> = arr(v, "systems").collect();
     for r in l {
@@ -61,7 +62,7 @@ pub async fn take(tx: &mut Tx, c: &Catalogue, v: &Value, l: &[Raw], found: &mut 
         if is_ours(c, r) {
             // Fields that are new to a table outside are added to it. Ours only change in their own place.
             let t = r.at.as_deref().and_then(|a| c.table(a)).or_else(|| c.table(&r.name).filter(|_| !away)).or_else(|| { if away { return None; } let m = matching(c.tables.iter(), &r.name, table_names).0; (m.len() == 1).then(|| m[0]) }); let Some(t) = t.filter(|t| t.kind == "outside") else { continue };
-            let new: Vec<Value> = r.fields.iter().filter(|f| !t.fields.iter().any(|x| f["key"] == *x.key || f["name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case(&x.name)))).cloned().collect(); if new.is_empty() || !c.writes { continue; } n += 1; let names = names(&new); if !skip.contains(&n) { if let Some(id) = t.id { outside::change_table(tx, id, &t.at, &TableB { fields: new.clone(), ..Default::default() }, Some(from)).await?; } }
+            let new: Vec<Value> = r.fields.iter().filter(|f| !t.fields.iter().any(|x| f["key"] == *x.key || f["name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case(&x.name)))).cloned().collect(); if new.is_empty() || !c.writes { continue; } n += 1; let names = names(&new); if !skip.contains(&n) && let Some(id) = t.id { outside::change_table(tx, id, &t.at, &TableB { fields: new.clone(), ..Default::default() }, Some(from)).await?; }
             found.retain(|i| !(i.kind == "field" && i.table.as_deref() == Some(&r.name) && i.also.is_empty() && new.iter().any(|f| f["key"] == key_of(&i.name)))); out.push(Made { n, what: "fields", name: t.name.clone(), at: t.at.clone(), then: names, why: if new.len() == 1 { "A new field".into() } else { format!("{} new fields", new.len()) } }); continue;
         }
         let Some(want) = theirs.and_then(|a| a.split(':').nth(1)).map(String::from).or_else(|| system.map(String::from)) else { continue }; if !c.writes { continue; }
@@ -78,7 +79,8 @@ pub async fn take(tx: &mut Tx, c: &Catalogue, v: &Value, l: &[Raw], found: &mut 
         let name = if r.name.contains(' ') || r.at.is_some() && !r.name.contains('_') { r.name.clone() } else { humanise(r.name.rsplit('.').next().unwrap_or(&r.name)) }; let mut at = format!("outside:{}:{key}", sys.as_deref().unwrap_or("none"));
         if let Some(sys) = sys.filter(|_| !skip.contains(&n)) { at = outside::add_table(tx, &sys, &TableB { key: Some(key), name: Some(name.clone()), row: r.row.clone(), about: Some(r.text.clone()), fields: fields.clone(), ..Default::default() }, Some(from)).await?; }
         out.push(Made { n, what: "table", name, at: at.clone(), then: names(&fields), why: format!("Described only, with {} {}", fields.len(), if fields.len() == 1 { "field" } else { "fields" }) }); places.insert(r.name.clone(), at.clone());
-        found.retain_mut(|i| { let mine = i.table.as_deref() == Some(&r.name); if i.kind == "table" && i.name == r.name { i.at = Some(at.clone()); i.text = String::new(); return !i.also.is_empty(); } if i.kind == "field" && mine { i.at = Some(format!("{at}.{}", key_of(&i.name))); i.text = String::new(); return !i.also.is_empty(); } !(i.kind == "metric" && mine && i.metric.is_none()) });
+        found.retain_mut(|i| { let mine = i.table.as_deref() == Some(&r.name); if i.kind == "table" && i.name == r.name { i.at = Some(at.clone()); i.text = String::new(); return !i.also.is_empty(); }
+        if i.kind == "field" && mine { i.at = Some(format!("{at}.{}", key_of(&i.name))); i.text = String::new(); return !i.also.is_empty(); } !(i.kind == "metric" && mine && i.metric.is_none()) });
     }
     // Systems nobody has described a table of yet.
     for x in known { let (k, name) = (s(&x["key"]), s(&x["name"])); if !c.writes || k.is_empty() || name.is_empty() || systems.contains_key(&k) || c.systems.iter().any(|y| y.key == k || y.name.eq_ignore_ascii_case(&name)) { continue; } n += 1; systems.insert(k.clone(), None);

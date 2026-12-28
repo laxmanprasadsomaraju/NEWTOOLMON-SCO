@@ -50,7 +50,7 @@ pub fn file(c: &Catalogue, a: &Answers, name: &str) -> Result<Value> {
 }
 /// The answers as a context file. What is longer than its place is cut, and there is a limit to everything.
 pub fn document(c: &Catalogue, a: &Answers) -> Value {
-    let (mut words, mut rules, mut tables, mut systems, mut metrics, mut links): (Vec<Value>, Vec<Value>, Vec<Value>, Vec<Value>, Vec<Value>, Vec<Value>) = Default::default(); let mut seen: Vec<String> = vec![];
+    let [mut words, mut rules, mut tables, mut systems, mut metrics, mut links]: [Vec<Value>; 6] = Default::default(); let mut seen: Vec<String> = vec![];
     let mut word = |w: &str, means: &str, also: &[String]| { let w = short(w, 200); let means = short(means, 2000); if w.is_empty() || means.is_empty() || words.len() >= 300 || seen.contains(&w.to_lowercase()) { return; } seen.push(w.to_lowercase()); words.push(json!({"word": w, "means": means, "also": also.iter().map(|x| short(x, 80)).filter(|x| !x.is_empty()).take(30).collect::<Vec<_>>(), "about": "org", "note_id": "start"})); };
     let stop = |t: &str| { let t = t.trim(); if t.is_empty() || t.ends_with(['.', '!', '?']) { t.to_string() } else { format!("{t}.") } };
     let kind = a.business.as_deref().and_then(|b| l(&IDEAS, "businesses").find(|x| x["key"] == *b)).cloned().unwrap_or_default();
@@ -86,7 +86,8 @@ pub fn document(c: &Catalogue, a: &Answers) -> Value {
 pub fn plain(text: &str) -> (Answers, usize) {
     let mut a = Answers::default(); let mut left = 0;
     for raw in text.lines() {
-        let t = raw.trim().trim_start_matches(['#', '*', '-', '•', '>', ' ']).replace("**", ""); let t = t.trim(); if t.is_empty() { continue; } if raw.trim_start().starts_with('#') { continue; }
+        let t = raw.trim().trim_start_matches(['#', '*', '-', '•', '>', ' ']).replace("**", ""); let t = t.trim(); if t.is_empty() { continue; }
+        if raw.trim_start().starts_with('#') { continue; }
         let cut = [": ", " = ", " – ", " — ", " - ", " means "].iter().filter_map(|s| t.find(s).map(|i| (i, s.len()))).min();
         if let Some((i, n)) = cut { let (w, m) = (t[..i].trim(), t[i + n..].trim()); let (w, also) = match w.split_once('(') { Some((w, o)) => (w.trim(), list(o.trim_end_matches(')').trim_start_matches("also called ").trim_start_matches("also "))), None => (w, vec![]) };
             if !w.is_empty() && w.chars().count() <= 60 && w.split_whitespace().count() <= 6 && !m.is_empty() && !m.starts_with("//") { a.words.push(Word { word: w.into(), means: m.into(), also }); continue; } }

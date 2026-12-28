@@ -13,7 +13,8 @@ pub fn routes() -> Router<App> { Router::new().route("/context/start/text", post
 const MOST: usize = 30_000;
 
 async fn text_h(ctx: Ctx, Json(b): Json<Sent>) -> Result<Json<Value>> {
-    let text = b.text.trim(); if text.is_empty() { return field("text", "Paste a text first"); } if text.chars().count() > MOST { return field("text", format!("Keep it under {MOST} characters. Send the rest afterwards.")); }
+    let text = b.text.trim(); if text.is_empty() { return field("text", "Paste a text first"); }
+    if text.chars().count() > MOST { return field("text", format!("Keep it under {MOST} characters. Send the rest afterwards.")); }
     let mut tx = ctx.tx().await?; let c = Catalogue::load(&mut tx).await?; may(&c)?;
     if !b.assistant { let (a, left) = plain(text); if a.words.is_empty() && a.rules.is_empty() { return field("text", "No word with its meaning and no rule was found. Write one on each line, such as “Mandate: work for one client”."); } let mut v = file(&c, &a, "a pasted text")?; v["left"] = left.into(); return Ok(Json(v)); }
     member(&ctx)?; ctx.app.limits.take("assistant", &ctx.user.to_string(), 120, 3600)?;

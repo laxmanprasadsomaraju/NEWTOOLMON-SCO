@@ -1,5 +1,8 @@
 # Log
 
+## [2026-12-28] context | Agents draft the context, people agree to it
+Tools and commands exist for the guided start and for many changes at once. A call that certifies, alone or among others, is refused as something only people do, before any of it runs. An agent reads a text with its own model, so it can't ask for the organisation's; drafting needs create rights although it keeps nothing, because a draft is only of use to somebody who may write. More than ten changes wait for a yes that lists every one.
+
 ## [2026-12-28] context | A guided start writes a file, not the context
 The answers of the guided start, and a text read with or without the assistant, become an ordinary context file. It goes through the same preview, choice and history as every import, so there is one way in, nothing is kept by asking, and all of it stays unconfirmed until a person certifies it. The provider sees the text and the names of tables; its answer is taken apart field by field, never used as it is.
 

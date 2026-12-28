@@ -139,6 +139,7 @@ pub async fn matching(tx: &mut Tx, auto: &Auto, ev: &Event, item: Option<&Value>
         if !hit || matches!(ev.verb.as_str(), "deleted") { return nothing; }
         return Ok(found(crud::fetch(tx, r, ev.object_id).await)?.map(|row| (Value::Null, row, String::new())).into_iter().collect());
     }
+    if matches!(kind, "cover_started" | "cover_ended") { return Ok(if ev.verb == kind && ev.object_type == "cover_plan" { vec![(Value::Null, ev.data.clone(), String::new())] } else { vec![] }); }
     let Some(item) = item else { return nothing };
     let Some(board) = auto.board_id else { return nothing };
     let changes = &ev.data["changes"];

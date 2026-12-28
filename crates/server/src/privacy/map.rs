@@ -157,6 +157,8 @@ pub static MAP: LazyLock<Vec<Table>> = LazyLock::new(|| { use Rows::*; vec![
     t("time_blocks", "Blocked time", Scrub, "name:text note:text start_time end_time team_ids:computed user_ids:users"),
     t("approval_rules", "Approval rules", Scrub, "name:text kinds steps:json"),
     t("stand_ins", "Who stands in for whom", Delete, "user_id:who stand_in_id:user"),
+    t("cover_plans", "Who covers for whom", Delete, "user_id:who status note:own said_yes:users decided_by:user opened:json"),
+    t("cover_pieces", "What a colleague covers", Scrub, "kind choice to_ids:users state why before:json after:json"),
     t("client_orders", "Client orders", Scrub, "number title:text currency status project_ids:computed owner_id:user levels:json note:text"),
     t("billing_parts", "Billing plans", Scrub, "name:text"),
     t("retainers", "Retainers", Scrub, "name:text period currency"),

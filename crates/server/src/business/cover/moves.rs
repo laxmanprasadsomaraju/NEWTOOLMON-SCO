@@ -102,7 +102,7 @@ pub async fn start(tx: &mut Tx, plan_id: Uuid) -> Result<()> {
     let p = plan(tx, plan_id).await?; let mut left = 0;
     for r in rows(tx, p.id).await?.into_iter().filter(|r| r.state == "waiting") { left += give(tx, &p, &r).await? as usize; }
     sqlx::query("update cover_plans set status = case when for_good then 'ended' else 'active' end, started_at = coalesce(started_at, now()), ended_at = case when for_good then now() end where id = $1").bind(p.id).execute(&mut *tx.c).await?;
-    audit(tx, "cover_started", "cover_plan", p.id, &p.name, json!({"user_id": p.user_id, "start_date": p.start_date, "end_date": p.end_date, "for_good": p.for_good})).await?;
+    audit(tx, "cover_started", "cover_plan", p.id, &p.name, json!({"user_id": p.user_id, "person": p.name, "start_date": p.start_date, "end_date": p.end_date, "for_good": p.for_good})).await?;
     if left > 0 { let l = deciders(tx, &p).await?; say(tx, &p, &l, "assigned", &format!("{left} of {}'s tasks could not be handed over", p.name), Some("Open the plan to see why.")).await?; } Ok(())
 }
 /// One task, repeating task or record. True when it stayed although it shouldn't have.
@@ -181,7 +181,7 @@ pub async fn finish(tx: &mut Tx, p: &Plan, why: Why) -> Result<()> {
     let today = org(tx).await?.today; for r in rows(tx, p.id).await? { match r.state.as_str() { "given" => take_back(tx, p, &r, why, today).await?, "waiting" => state(tx, &r, "gone", Some("Cover ended before it began"), None, None).await?, _ => {} } }
     close_doors(tx, p).await?; let early = today.checked_sub_days(Days::new(1)).unwrap_or(today).max(p.start_date);
     sqlx::query("update cover_plans set status = $2, ended_at = now(), end_date = case when for_good or $3::date is null then end_date else least(end_date, $3) end where id = $1").bind(p.id).bind(if why == Why::Undo { "undone" } else { "ended" }).bind((why == Why::Early).then_some(early)).execute(&mut *tx.c).await?;
-    audit(tx, if why == Why::Undo { "cover_undone" } else { "cover_ended" }, "cover_plan", p.id, &p.name, json!({"user_id": p.user_id, "start_date": p.start_date, "end_date": p.end_date, "early": why == Why::Early})).await?;
+    audit(tx, if why == Why::Undo { "cover_undone" } else { "cover_ended" }, "cover_plan", p.id, &p.name, json!({"user_id": p.user_id, "person": p.name, "start_date": p.start_date, "end_date": p.end_date, "early": why == Why::Early})).await?;
     let to = helpers(tx, p.id).await?; match why { Why::Undo => say(tx, p, &to, "assigned", &format!("You no longer cover for {}", p.name), Some("The plan was taken back.")).await?, Why::Early => say(tx, p, &to, "assigned", &format!("{} is back", p.name), Some("What isn't finished went back to them.")).await?, Why::Over => {} }
     if why != Why::Undo && p.started_at.is_some() { let (_, words) = result(tx, p).await?; say(tx, p, &[p.user_id], "assigned", "Your work is back with you", Some(&words)).await?; } Ok(())
 }

@@ -1,13 +1,14 @@
 'use client'
 import { Check, ChevronLeft, ChevronRight, Palmtree, Plus, X } from 'lucide-react'
 import { addMonths, endOfMonth, format, parseISO, startOfMonth } from 'date-fns'
+import Link from 'next/link'
 import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { api, type Row } from '@/lib/api'
 import { useAction, useCan, useList, useMe, useMembers } from '@/lib/data'
 import { cn, human, iso, shortDate } from '@/lib/format'
 import { dayIndex, dayList, isWorkday, lanes, place, workdaysIn } from '@/lib/planner'
-import { Button, Empty, ErrorState, IconButton, PageFrame, Pill, StatusPill, Tabs, UserAvatar } from '@/components/ui'
+import { Button, buttonClass, Empty, ErrorState, IconButton, PageFrame, Pill, StatusPill, Tabs, UserAvatar } from '@/components/ui'
 import { RecordDialog } from '@/components/records'
 import { Gate, Rows, useManages, useParam } from '@/components/business'
 import { Uncovered, WorkThen } from '@/components/cover/mark'
@@ -37,7 +38,7 @@ export function TimeOffDialog({ row, start, user, onClose }: { row?: Row | null;
 }
 function TimeOff() {
   const [tab, setTab] = useParam('tab', 'calendar'); const manages = useManages(); const can = useCan()('time', true); const [edit, setEdit] = useState<Row | 'new' | null>(null); const wait = useList('time_off', { filter: { field: 'status', op: 'eq', value: 'requested' }, limit: 1 }, manages).data?.total; const today = iso(new Date())
-  return <PageFrame title="Time off" icon={Palmtree} actions={can && <Button data-action="time.time-off-page.request-time-off" variant="primary" icon={Plus} onClick={() => setEdit('new')}>Request time off</Button>}><MyLeave /><Tabs data-action="time.time-off-page.tabs" className="mb-4" value={tab} onChange={setTab} tabs={[{ value: 'calendar', label: 'Calendar' }, { value: 'requests', label: manages ? 'Requests' : 'My requests', count: wait || undefined }, ...(manages ? [{ value: 'leave', label: 'Allowances' }] : [])]} />{tab === 'requests' ? <Requests onEdit={setEdit} /> : tab === 'leave' && manages ? <TeamLeave /> : <Calendar onEdit={setEdit} />}
+  return <PageFrame title="Time off" icon={Palmtree} actions={can && <><Link data-action="time.time-off-page.cover" className={buttonClass({})} href="/cover">Cover</Link><Button data-action="time.time-off-page.request-time-off" variant="primary" icon={Plus} onClick={() => setEdit('new')}>Request time off</Button></>}><MyLeave /><Tabs data-action="time.time-off-page.tabs" className="mb-4" value={tab} onChange={setTab} tabs={[{ value: 'calendar', label: 'Calendar' }, { value: 'requests', label: manages ? 'Requests' : 'My requests', count: wait || undefined }, ...(manages ? [{ value: 'leave', label: 'Allowances' }] : [])]} />{tab === 'requests' ? <Requests onEdit={setEdit} /> : tab === 'leave' && manages ? <TeamLeave /> : <Calendar onEdit={setEdit} />}
     {edit && <TimeOffDialog row={edit === 'new' ? null : edit} start={today} onClose={() => setEdit(null)} />}</PageFrame>
 }
 export function TimeOffPage() { return <Gate module="time" title="Time off"><TimeOff /></Gate> }

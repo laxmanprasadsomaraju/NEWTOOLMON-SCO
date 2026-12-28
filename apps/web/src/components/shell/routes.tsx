@@ -1,6 +1,6 @@
 'use client'
 import { lazy, type ComponentType, type ReactNode } from 'react'
-import { FileText, Shapes, Sparkles, type LucideIcon } from 'lucide-react'
+import { FileText, Shapes, Sparkles, Users, type LucideIcon } from 'lucide-react'
 import { titleFor } from '@/components/settings/nav'
 import { FOOT, NAV } from './nav'
 
@@ -41,7 +41,7 @@ export function match(href: string): { def: Def; params: P } | null {
 }
 const ICONS = new Map([...NAV.flatMap((s) => s.links), ...FOOT].map((l) => [l.href.split('/')[1]!, l.icon]))
 const LIKE: Record<string, string> = { items: 'my-work', documents: 'invoices', r: 'ontology' }
-export const iconFor = (href: string): LucideIcon => { const k = href.split(/[/?#]/)[1] ?? ''; return ICONS.get(k) ?? ICONS.get(LIKE[k] ?? '') ?? (k === 'access' ? FileText : k === 'assistant' ? Sparkles : Shapes) }
+export const iconFor = (href: string): LucideIcon => { const k = href.split(/[/?#]/)[1] ?? ''; return ICONS.get(k) ?? ICONS.get(LIKE[k] ?? '') ?? (k === 'cover' ? Users : k === 'access' ? FileText : k === 'assistant' ? Sparkles : Shapes) }
 /** A list is called what the sidebar calls it; a page about one thing carries that thing's name. */
 export const ownName = (href: string) => !!match(href)?.def.path.includes('[')
 export const nameFor = (href: string) => { const m = match(href); return m ? (m.def.path === '/settings/[section]' && titleFor(m.params.section!)) || m.def.title : 'Page' }

@@ -111,7 +111,7 @@ async fn who_may_and_who_is_asked() {
     // Without the rule her word is enough.
     t.patch("/org", json!({"settings": {"cover_needs_yes": false}})).await; assert_eq!(ann.post("/cover", ask).await["status"], "planned"); let l = bob.get("/cover?status=open").await; assert_eq!(l["data"].as_array().unwrap().len(), 1); assert_eq!(cat.get("/cover").await["data"], json!([]));
     // Another organisation knows nothing of it.
-    let o = common::boot().await; assert_eq!(o.get("/cover").await["data"], json!([]));
+    let mut o = t.fork(); o.signup("else@example.com", "Other").await; assert_eq!(o.get("/cover").await["data"], json!([])); o.fails(Method::GET, &at, Value::Null, 404).await; o.fails(Method::POST, &format!("{at}/undo"), json!({}), 404).await; assert!(o.req(Method::GET, &look, Value::Null).await.0.is_client_error());
 }
 
 #[tokio::test]
@@ -120,7 +120,7 @@ async fn private_boards_are_counted_and_doors_close_again() {
     let i = kit::item(&t, &b, json!({"name": "Secret plan", "cells": {"owner": [{"id": ann.user}], "span": {"start": today, "end": today}}})).await; let adm = t.member("ada", "admin", &[]).await; let look = format!("/cover/work?user_id={}&from={today}&to={}", ann.user, today + Days::new(3)); let v = adm.get(&look).await; assert_eq!((&v["summary"]["tasks"], &v["hidden"]), (&json!(0), &json!(1)), "{v}"); assert!(!v.to_string().contains("Secret"));
     let mut ask = json!({"user_id": ann.user, "start_date": today, "end_date": today + Days::new(3), "pieces": [{"key": format!("task:{i}"), "choice": "give", "to": [{"user_id": bob.user}]}]}); let p = t.post("/cover/preview", ask.clone()).await; assert_eq!((&p["needs_access"][0]["may_add"], &p["ok"]), (&json!(true), &json!(true)), "{p}");
     let s = t.post("/cover/suggest", json!({"user_id": ann.user, "start_date": today, "end_date": today + Days::new(3)})).await; assert!(!s["pieces"].to_string().contains(&bob.user), "never somebody who can't open it: {s}");
-    t.fails(Method::POST, "/cover", ask.clone(), 422).await; ask["add_access"] = json!(true); let plan = t.post("/cover", ask).await; assert_eq!(owners(&t, i).await, [bob.user.clone()]); assert_eq!(bob.get(&format!("/boards/{}", b.id)).await["id"], json!(b.id));
+    t.fails(Method::POST, "/cover", ask.clone(), 422).await; ask["add_access"] = json!(true); let plan = t.post("/cover", ask).await; assert_eq!(owners(&t, i).await, [bob.user.clone()]); assert_eq!(bob.get(&format!("/boards/{}", b.id)).await["board"]["id"], json!(b.id));
     assert_eq!(adm.get(&format!("/cover/{}", plan["id"].as_str().unwrap())).await["pieces"][0]["title"], Value::Null, "an admin who isn't on the board learns no title");
     t.post(&format!("/cover/{}/end", plan["id"].as_str().unwrap()), json!({})).await; assert_eq!(owners(&t, i).await, [ann.user.clone()]); assert!(bob.req(Method::GET, &format!("/boards/{}", b.id), Value::Null).await.0.is_client_error(), "the door is closed again");
 }
@@ -149,4 +149,17 @@ async fn meetings_repeating_work_and_approvals_come_along() {
     // What the rule makes while she is away goes back with the rest.
     t.sql("update recurring_rules set next_run = current_date").await; kit::run(&t).await; let i: uuid::Uuid = kit::one(&t, "select id from items where name = 'Backup'").await["id"].as_str().unwrap().parse().unwrap(); assert_eq!(owners(&t, i).await, [bob.user.clone()]);
     t.post(&format!("/cover/{}/end", plan["id"].as_str().unwrap()), json!({})).await; assert_eq!((owners(&t, i).await, of("activities", &m).await["owner_id"].clone()), (vec![ann.user.clone()], json!(ann.user))); assert_eq!(of("recurring_rules", &r).await["template"]["cells"]["owner"][0]["id"], ann.user);
+}
+
+#[tokio::test]
+async fn agents_keep_their_limits_and_workflows_hear_of_it() {
+    let Shop { t, ann, bob, board, .. } = shop().await; let today = Utc::now().date_naive(); let i = kit::item(&t, &board, json!({"name": "One", "cells": {"owner": [{"id": ann.user}], "span": {"start": today, "end": today}}})).await;
+    let key = async |rules: Value| { let a = t.post("/agents", json!({"name": "Helper", "rules": rules})).await; t.post(&format!("/agents/{}/key", a["id"].as_str().unwrap()), json!({})).await["key"].as_str().unwrap().to_string() };
+    let call = async |k: &str, m: Method, p: &str, b: Value| { let a = format!("Bearer {k}"); let (s, _, v) = kit::raw(&t, m, p, &[("authorization", a.as_str())], b).await; (s.as_u16(), v) };
+    let days = json!({"user_id": ann.user, "start_date": today, "end_date": today + Days::new(2)}); let mut ask = days.clone(); ask["pieces"] = json!([{"key": format!("task:{i}"), "choice": "give", "to": [{"user_id": bob.user}]}]);
+    let looks = key(json!({"areas": {"work": "view", "resourcing": "view"}})).await; let at = format!("/cover/work?user_id={}&start_date={today}&end_date={}", ann.user, today + Days::new(2)); let (s, v) = call(&looks, Method::GET, &at, Value::Null).await; assert_eq!((s, v["pieces"].as_array().map(Vec::len), &v["pieces"][0]["why"]), (200, Some(1), &json!("You can only view this board")), "{v}"); assert_eq!(call(&looks, Method::POST, "/cover", ask.clone()).await.0, 403);
+    let asks = key(json!({"areas": {"work": "change", "resourcing": "change"}, "acts": {"bulk": "ask"}})).await; let (s, v) = call(&asks, Method::POST, "/cover/suggest", days).await; assert_eq!((s, v["pieces"].as_array().map(Vec::len)), (200, Some(1)), "{v}"); let (s, v) = call(&asks, Method::POST, "/cover", ask.clone()).await; assert_eq!(s, 202, "{v}"); assert_eq!(owners(&t, i).await, [ann.user.clone()], "a person says yes first");
+    t.post("/automations", json!({"name": "Tell", "trigger": {"type": "cover_started"}, "actions": [{"type": "notify", "to": [{"id": t.user, "kind": "user"}], "message": "Cover has begun"}]})).await;
+    let does = key(json!({"areas": {"work": "change", "resourcing": "change"}, "acts": {"bulk": "yes"}, "daily_changes": 50})).await; let (s, v) = call(&does, Method::POST, "/cover", ask).await; assert_eq!(s, 201, "{v}"); assert_eq!(owners(&t, i).await, [bob.user.clone()]);
+    kit::run(&t).await; assert!(t.get("/notifications").await.to_string().contains("Cover has begun"));
 }

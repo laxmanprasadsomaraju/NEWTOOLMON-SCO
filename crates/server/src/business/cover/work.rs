@@ -76,6 +76,11 @@ fn share(p: &Period, h: &Held) -> Option<f64> {
     let whole = work(a, z); let part = if a.max(p.first()) > z.min(p.last()) { 0.0 } else { work(a.max(p.first()), z.min(p.last())) }; Some(if whole > 0.0 { hours * part / whole } else { hours })
 }
 
+/// Whether an agent may look at this kind at all. What it may not is only counted, as private boards are.
+fn in_sight(who: &crate::ctx::Who, key: &str) -> bool {
+    use keystead_core::agents::{Level, Need, Verdict, area_of};
+    let (Some(a), Some(area)) = (&who.agent, area_of(key)) else { return true }; !matches!(a.rules.judge(&Need { areas: vec![(area, Level::View)], ..Default::default() }), Verdict::No(_))
+}
 /// Everything of theirs in the period that nobody covers yet.
 pub async fn find(tx: &mut Tx, p: &Period, reach: &Reach) -> Result<Found> {
     tx.who.need(Module::Work, Access::Read)?; let mut out: Vec<Piece> = vec![]; let mut hidden = 0;
@@ -112,12 +117,12 @@ pub async fn find(tx: &mut Tx, p: &Period, reach: &Reach) -> Result<Found> {
     let rows: Vec<M> = sqlx::query_as("select a.id, a.subject, a.starts_at, a.private, p.id, p.name, a.attendee_ids from activities a left join projects p on p.id = a.project_id and p.deleted_at is null where a.owner_id = $1 and a.kind in ('meeting','call') and not a.done and a.deleted_at is null and a.starts_at >= greatest($2, now()) and a.starts_at < $3 order by a.starts_at, a.id").bind(p.user).bind(a).bind(z).fetch_all(&mut *tx.c).await?;
     let crm = tx.who.can(Module::Crm, Access::Write) || own; let tz = crate::platform::local_day(tx).await?.0;
     for (id, title, at, private, project, name, others) in rows {
-        if private && !own { hidden += 1; continue; } let day = at.with_timezone(&tz).date_naive();
+        if private && !own || !in_sight(&tx.who, "activities") { hidden += 1; continue; } let day = at.with_timezone(&tz).date_naive();
         out.push(Piece { key: format!("meeting:{id}"), kind: "meeting", object_type: "activity".into(), id, title: if title.is_empty() { "Meeting".into() } else { title }, url: Some(format!("/calendar?date={day}")), board: None, project: project.zip(name), company: None, start: Some(day), due: Some(day), at: Some(at), hours: None, days: BTreeMap::new(), role: None, others: others.into_iter().filter(|o| *o != p.user).collect(), may: if crm { vec!["give"] } else { vec![] }, why: (!crm).then(|| "You may not change meetings".into()) });
     }
     // ── recurring work ──
     let r = crud::resource("recurring_rules")?; let ids: Vec<Uuid> = sqlx::query_scalar("select id from recurring_rules t where active and deleted_at is null and next_run <= $2 and coalesce(end_date, 'infinity') >= $3 and (kind = 'item' and jsonb_path_exists(template, '$.cells.*[*].id ? (@ == $u)', jsonb_build_object('u', $1::text)) or $4 and created_by = $1) order by next_run, id").bind(p.user).bind(p.last()).bind(p.first()).bind(p.for_good()).fetch_all(&mut *tx.c).await?;
-    for v in crud::fetch_all(tx, r, &ids).await? {
+    let shown = in_sight(&tx.who, r.key); if !shown { hidden += ids.len(); } for v in if shown && !ids.is_empty() { crud::fetch_all(tx, r, &ids).await? } else { vec![] } {
         let Some(rule) = id(&v["id"]) else { continue }; if settled.contains(&rule) { continue; } let board = id(&v["template"]["board_id"]); let ok = match board { Some(b) => crate::platform::need_board_editor(tx, b).await.is_ok(), None => tx.who.can(Module::Finance, Access::Write) };
         let next = date(&v["next_run"]); let name = match board { Some(b) => Some((b, sqlx::query_scalar::<_, String>("select name from boards where id = $1").bind(b).fetch_optional(&mut *tx.c).await?.unwrap_or_default())), None => None };
         out.push(Piece { key: format!("recurring:{rule}"), kind: "recurring", object_type: "recurring_rule".into(), id: rule, title: v["name"].as_str().unwrap_or("Recurring task").into(), url: Some("/settings/recurring".into()), board: name, project: None, company: None, start: next, due: None, at: None, hours: None, days: BTreeMap::new(), role: None, others: vec![], may: if ok { vec!["give"] } else { vec![] }, why: (!ok).then(|| "You may not change this".into()) });
@@ -130,7 +135,7 @@ pub async fn find(tx: &mut Tx, p: &Period, reach: &Reach) -> Result<Found> {
     if !p.for_good() { return Ok(Found { list: out, hidden }); }
     // ── what they are responsible for ──
     for k in handover::KINDS {
-        let r = crud::resource(k.0)?; let ids = handover::rows(tx, p.user, *k).await?; if ids.is_empty() { continue; } if !tx.who.can_on(r, Access::Read) { hidden += ids.len(); continue; }
+        let r = crud::resource(k.0)?; let ids = handover::rows(tx, p.user, *k).await?; if ids.is_empty() { continue; } if !tx.who.can_on(r, Access::Read) || !in_sight(&tx.who, r.key) { hidden += ids.len(); continue; }
         let ok = tx.who.can_on(r, Access::Write); let rows = crud::fetch_all(tx, r, &ids).await?; hidden += ids.len() - rows.len();
         for v in rows {
             let Some(row) = id(&v["id"]) else { continue }; if settled.contains(&row) { continue; }

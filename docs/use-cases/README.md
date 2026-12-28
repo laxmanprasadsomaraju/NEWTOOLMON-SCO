@@ -26,6 +26,7 @@ Whole jobs, step by step. Every picture is taken by `apps/web/e2e/use-cases.cjs`
 
 - [Plan a project with phases, dates and dependencies](plan-project.md): Everyone sees what comes when, and late work shows what else it moves.
 - [Put the right people on the work](staffing.md): Nobody is booked twice, and you promise dates your team can keep.
+- [Cover for somebody who is away or leaves](cover.md): Work goes on while somebody is away, and what isn’t finished is back with them afterwards.
 - [Track time without thinking about it](log-time.md): Hours are on the right project the same day, ready to approve and invoice.
 - [See a budget problem while you can still fix it](watch-margin.md): You know which projects lose money, and why, before the invoice goes out.
 - [Let clients follow their own project](client-portal.md): Clients see their projects, documents and messages, and nothing else.

@@ -76,13 +76,13 @@ impl Team {
         let (mut n, mut why) = (0.0, vec![]); let (a, z) = x.span(p);
         if x.others.contains(&m.id) { n += 60.0; why.push(if x.kind == "meeting" { "Is invited already".into() } else { "Already on it".into() }); }
         if let Some((pr, name)) = &x.project {
-            if self.within.contains_key(&(m.id, *pr)) { n += 25.0; why.push(format!("Takes other work on {name}")); }
+            if self.within.contains_key(&(m.id, *pr)) { n += 25.0; if !m.on.contains_key(pr) { why.push(format!("Takes other work on {name}")); } }
             if let Some(role) = m.on.get(pr) { n += 40.0; let theirs = x.role.or(self.them.on.get(pr).copied().flatten()).or(self.them.role); let own = role.or(m.role.as_ref().map(|r| r.0)); if own.is_some() && own == theirs { n += 20.0; why.push(format!("Same role on {name}")); } else { why.push(format!("Works on {name}")); } }
         }
         if let Some((r, name)) = &m.role && Some(*r) == x.role.or(self.them.role) { n += 30.0; why.push(format!("Is a {name} too")); }
         let same: Vec<&str> = m.skills.iter().filter(|s| self.them.skills.contains(&s.to_lowercase())).map(String::as_str).collect(); if !same.is_empty() { n += (same.len() as f64 * 8.0).min(24.0); why.push(format!("Same skills: {}", same.iter().take(3).copied().collect::<Vec<_>>().join(", "))); }
         if m.teams.iter().any(|t| self.them.teams.contains(t)) { n += 10.0; why.push("Same team".into()); }
-        let free = m.free(a, z).max(0.0); n += (free / x.hours.unwrap_or(4.0).max(1.0)).min(1.0) * 10.0; n -= m.tasks as f64 * 1.5;
+        let (a, z) = if x.kind == "task" && x.hours.is_none() { (p.first(), p.last()) } else { (a, z) }; let free = m.free(a, z).max(0.0); n += (free / x.hours.unwrap_or(4.0).max(1.0)).min(1.0) * 10.0; n -= m.tasks as f64 * 1.5;
         if !p.for_good() || x.hours.is_some() { why.push(format!("{} h free in these days", r2(free))); }
         (n, why)
     }

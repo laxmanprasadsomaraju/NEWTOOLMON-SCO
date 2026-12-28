@@ -423,3 +423,12 @@ The erasure and its line in `erasures` are one transaction; the line is appended
 
 ## [2026-12-28] work | Cover keeps what was there before and what it left behind
 One plan (`cover_plans`, `cover_pieces`) serves an absence and somebody who leaves; the older one-colleague hand-over stays. Every piece stores `before` and `after`: on the way back only what still equals `after` is touched, so a colleague's own changes and later reassignments win. A booking is never edited in place: `lay` cuts it anew from `before` for the current days, which makes extending, shortening and undoing the same step. Shares are kept as fractions of the hours needed (`cover_hours`, as if nobody were away). Bookings, meetings, new dates and who approves move when the plan is applied, because they carry dates; tasks and repeating rules move on the first day (`cover::run_due`). Changing or refusing time off takes its cover along through the hook on `time_off`. Prices are worked out in the preview only and never stored.
+
+## [2026-12-28] onboarding | The plan is a document, the way of a person is rows
+`onboarding_plans.draft` and `onboarding_versions.content` hold whole plans, so undo, compare and restore are cheap. Starting somebody copies the published steps into `onboarding_steps`; publishing changes nothing for people under way until somebody chooses to bring them along, after a look at what would change for each. Finished steps are never touched by that.
+
+## [2026-12-28] onboarding | A plan never opens a door
+Linking a private page into a step doesn't share it. The editor is told who can't open it and may offer it properly, with the rights of whoever does so; the newcomer sees that the page exists only as "ask your buddy". Buddies and helpers see the steps that concern them and the progress. Answers to a quiz or a survey are for the person, their manager and whoever runs onboarding, and every average needs three people.
+
+## [2026-12-28] onboarding | Whoever is expected but not there yet
+A journey may wait for an email address. It begins when that person accepts their invitation, with the dates of the day they really start. Somebody whose access ends has their journeys ended with it; a buddy or manager who is away or gone is named on the journey instead of leaving steps with nobody.

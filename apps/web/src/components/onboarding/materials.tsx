@@ -15,7 +15,7 @@ import type { Shown } from './lib'
 const ICON: Record<string, LucideIcon> = { doc: FileText, folder: Folder, board: Table2, item: Table2 }
 export function Materials({ l, open, onAsk }: { l: Shown[]; /** Show the only one straight away. */ open?: boolean; onAsk?: (m: Shown) => void }) {
   if (!l.length) return null
-  return <ul className="grid gap-2">{l.map((m) => <li key={m.id} data-item={m.id}><One m={m} open={!!open && l.length === 1} onAsk={onAsk} /></li>)}</ul>
+  return <ul className="grid grid-cols-1 gap-2">{l.map((m) => <li key={m.id} data-item={m.id}><One m={m} open={!!open && l.length === 1} onAsk={onAsk} /></li>)}</ul>
 }
 function One({ m, open: start, onAsk }: { m: Shown; open: boolean; onAsk?: (m: Shown) => void }) {
   const [open, setOpen] = useState(start), [big, setBig] = useState(false), embed = m.url ? embedFor(m.url) : null, host = m.url ? new URL(m.url).hostname.replace(/^www\./, '') : ''
@@ -37,5 +37,5 @@ const Embed = ({ e, label }: { e: NonNullable<ReturnType<typeof embedFor>>; labe
 function Page({ id }: { id: string }) {
   const q = useQuery({ queryKey: ['docs', 'row', id, 'shown'], queryFn: () => api.get<Row>(`/r/docs/${id}`), meta: { quiet: true } })
   if (q.error) return <p className="px-4 py-3 text-sm text-ink-2">This page can’t be shown here. Open it instead.</p>
-  return q.data ? <div className="max-h-[70vh] overflow-y-auto px-5 py-4" tabIndex={0} role="region" aria-label={String(q.data.title)}>{q.data.content ? <RichText value={q.data.content as JSONDoc} /> : <p className="text-sm text-ink-2">This page is still empty.</p>}</div> : <div className="grid gap-2 p-4"><Skeleton className="h-4 w-1/2" /><Skeleton className="h-4" /><Skeleton className="h-4 w-4/5" /></div>
+  return q.data ? <div className="max-h-[70vh] overflow-y-auto px-5 py-4" tabIndex={0} role="region" aria-label={String(q.data.title)}>{q.data.content ? <RichText value={q.data.content as JSONDoc} /> : <p className="text-sm text-ink-2">This page is still empty.</p>}</div> : <div className="grid grid-cols-1 gap-2 p-4"><Skeleton className="h-4 w-1/2" /><Skeleton className="h-4" /><Skeleton className="h-4 w-4/5" /></div>
 }

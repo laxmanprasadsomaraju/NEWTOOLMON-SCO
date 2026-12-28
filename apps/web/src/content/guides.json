@@ -1437,7 +1437,7 @@
    },
    {
     "text": "Drag steps into order, or choose several and change them together.",
-    "at": "onboarding.plan.pick"
+    "at": "onboarding.plan.step-title"
    },
    {
     "text": "Publish when it is ready. You then choose whether people under way come along.",

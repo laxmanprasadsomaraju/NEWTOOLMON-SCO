@@ -5,6 +5,7 @@ Whole jobs, step by step. Every picture is taken by `apps/web/e2e/use-cases.cjs`
 ## Getting started
 
 - [Set up your organisation on day one](first-day.md): The basics are right, your team is invited and everyone sees what they should.
+- [Bring somebody on board](onboard.md): Somebody new finds everything for their first weeks on one page, and you see where they are stuck.
 - [Get through your day](daily-work.md): You see what is due, answer what waits for you, and finish work without looking for it.
 - [Keep everything you need on one page](one-page.md): Pages stay open as tabs or side by side, so you never lose your place.
 - [Give people exactly the access their job needs](access.md): A bundle for each job, so a consultant sees their own projects and a bookkeeper sees the money.

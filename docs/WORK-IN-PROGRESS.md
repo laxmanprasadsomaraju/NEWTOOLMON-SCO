@@ -45,3 +45,56 @@ What comes next, and in which order: [STATUS.md](STATUS.md).
 | `security.cjs`, "rules are kept" | The test left the page before the last rule was saved | Fixed: waits for each save |
 | Engine tests of the report builder with everything merged | The disk was full: test programs of three builders | Old test programs are removed when space gets low |
 | `context.cjs`, where a field is used | A real fault: fields named "value_…" were taken for figures of a report | Fixed, with a test |
+
+## Easier time logging (`wip/logging`, migration 0038)
+
+Started 27 December. A comparison with how consultants log time every day showed what is already there and what isn't.
+
+Already there: suggestions from meetings and bookings, timer, week grid, approval, conflicts, time off, holidays, planner with tentative bookings, finding a free time, booking pages.
+
+Being built, in this order:
+
+1. The timesheet shows the tasks and projects somebody is assigned to without adding rows, with one small box for time, note, type of work and billable.
+2. Billable targets for the company, a role or a person, each with the date it starts.
+3. Bookings in percent of a day, hours a day or hours in total.
+4. Meetings with project, phase, task, contact, type of work, billable, video link, repeats, and rooms that can't be booked twice.
+5. Ready-made reports that are missing, such as planned against actual by person and free hours in the coming weeks.
+6. A walk through the whole chain as manager, consultant and somebody who must not see it.
+
+## Fewer clicks for everybody
+
+After reporting and time logging are on `main`: go through the ten most frequent jobs of each role in the running app (consultant, project manager, owner, finance, sales, client, contractor), count clicks and page changes, and shorten every job that takes more than it needs. Changing values in place, good defaults, changing many at once, keyboard use, and undo in place of questions.
+
+## The company's context
+
+Already there: a catalogue that builds itself from the data, boards and what people write; words, rules, cautions and examples; where data comes from and what uses it; a graph of records; evidence behind figures; history and certification; export and import as Markdown, JSON, CSV and in the formats of open catalogues.
+
+Next, right after the first part of formula fields:
+
+1. Formulas kept for a table are part of the context, from the field to the report that uses them.
+2. Systems outside Keystead can be described too: their tables, fields, links to ours, rules and figures. So the context of a company stays the same whichever products it uses. They are described only; there is no live data behind them, and the assistant says so.
+3. Everything can be changed where it is read, one entry or many, and links can be drawn in the graph.
+4. A company that starts with nothing answers a few questions and gets a first draft. Nothing counts as confirmed until a person agrees.
+
+Every new feature has to bring its meaning, links and figures into the context, with a test.
+
+## Looking after the application, and people who leave
+
+There today: packages with known weaknesses are checked at every change and every Monday; versions are pinned; a backup and a restore script with checksums; database changes that apply themselves at an upgrade; history of records; switching a member off, which ends sessions and tokens; handing over open work; finding, exporting and erasing everything about a person, with a preview, legal holds and what the law makes one keep; retention rules.
+
+Still to build, after reporting and time logging:
+
+1. **Somebody leaves**: one guided action for what are four separate steps today. Hand over open work, end sessions, tokens, links and agents, remove the rest of the access, and keep or erase personal data by a rule. With a date in advance, a summary that says what was done, and a list of outside accounts to close by hand.
+2. **Emergency stop** for owners: pause one project, all outside links and guests, all agents and automations, or everybody but the owners. Asked for twice, written in the log, undone in one place.
+3. **Erased stays erased**: a list outside the backup, holding no names, of who was erased, so that a restore erases them again before anybody signs in.
+4. **Backups seen in the app**: when the last one ran, how large, whether a practice restore worked, and a warning when it is late.
+5. **Updates seen in the app**: which version runs, whether a newer one exists, what changes, and a script that takes a backup, updates, checks and goes back by itself if the check fails.
+6. **Node 22 ends in April 2027**: move to the next long-term version before that, tested like any other change. The same goes for other big version jumps (TypeScript 7, sqlx 0.9): one at a time, by hand. Small updates and security fixes are proposed by themselves.
+
+## Where it stands (27 December, 22:45 UTC)
+
+- On `main`: the first part of the dashboard builder (one "Add" panel, linked reports, filters set up in one view and locked, folders, lists, trash, access for reports) and the fix for public links and outside mails: what somebody else changed waits until the maker of the link agrees.
+- `wip/dashboards`: changing values in reports, being tested.
+- `wip/formulas`: formula fields, last checks; then formulas and outside systems in the company's context.
+- `wip/logging`: timesheet, targets, bookings, meetings, being tested.
+- A full engine run needs about 20 GB of disk, so it runs in batches that clear up after themselves. One builder compiles at a time, or memory runs out.

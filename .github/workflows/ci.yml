@@ -29,6 +29,9 @@ jobs:
       - run: npm ci
       - run: npx tsc --noEmit
       - run: node ../../tools/ui-ids.mjs check && node e2e/use-cases.cjs check
+      # Payload's types and database steps have to match its configuration.
+      - run: npx payload generate:types && npx payload migrate:create drift --skip-empty && test -z "$(git status --porcelain .)" || { git status --short .; git diff .; exit 1; }
+        env: { PAYLOAD_SECRET: ci, DATABASE_URL: "postgres://none" }
       - run: npm test
       - run: npm run build
         env: { PAYLOAD_SECRET: ci }

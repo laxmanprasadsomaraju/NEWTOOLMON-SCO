@@ -121,7 +121,7 @@ pub fn describe() -> Value {
 
 // ── the parts that change the figures ──
 
-pub fn adds(q: &Value) -> bool { let one = |m: &Value| matches!(m["agg"].as_str(), None | Some("count" | "sum")); one(&q["measure"]) && q["measures"].as_array().is_none_or(|l| l.iter().all(one)) }
+pub fn adds(q: &Value) -> bool { let one = |m: &Value| matches!(m["agg"].as_str(), None | Some("count" | "sum")) && !(m["agg"].is_null() && m["field"].as_str().is_some_and(|f| f.starts_with(super::formulas::WITHIN))); one(&q["measure"]) && q["measures"].as_array().is_none_or(|l| l.iter().all(one)) }
 /// The figures a row of an answer holds: `value`, `value_2` and on.
 fn figures(r: &Value) -> Vec<String> { r.as_object().into_iter().flat_map(|m| m.keys()).filter(|k| *k == "value" || k.strip_prefix("value_").is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()))).cloned().collect() }
 pub fn num(v: &Value) -> f64 { v.as_f64().or_else(|| v.as_str().and_then(|s| s.parse().ok())).unwrap_or(0.0) }

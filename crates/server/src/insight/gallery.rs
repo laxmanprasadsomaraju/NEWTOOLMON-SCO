@@ -16,6 +16,8 @@ fn seen_by(tx: &Tx, t: &Value) -> Vec<Value> {
     // A heading with nothing under it goes too.
     let mut i = seen.len(); while i > 0 { i -= 1; if seen[i]["type"] == "text" && seen.get(i + 1).is_none_or(|n| n["type"] == "text") { seen.remove(i); } } seen
 }
+/// Every widget of every ready-made dashboard that the reader may see: (area, dashboard, widget).
+pub fn widgets(tx: &Tx) -> Vec<(String, String, Value)> { let text = |v: &Value| v.as_str().unwrap_or_default().to_string(); GALLERY.iter().flat_map(|t| seen_by(tx, t).into_iter().map(move |w| (text(&t["area"]), text(&t["name"]), w))).collect() }
 /// Gives every widget its size and place, then closes the holes that left-out ones leave: a row fills the width and is one height.
 fn laid(w: &mut [Value]) {
     for w in w.iter_mut() { let k = kind(w["type"].as_str().unwrap_or_default()); if w["w"].is_null() { w["w"] = json!(k.map(|k| k.w)); }

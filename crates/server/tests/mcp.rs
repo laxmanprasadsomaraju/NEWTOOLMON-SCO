@@ -65,3 +65,17 @@ async fn who_may_connect() {
     assert_eq!(send(&t, "wrong", &[], ping.clone()).await.0, 401); assert_eq!(send(&t, &k, &[("origin", "https://evil.example")], ping.clone()).await.0, 403); assert_eq!(send(&t, &k, &[("origin", "http://localhost:3000")], ping).await.0, 200);
     let res = t.router.clone().oneshot(Request::get("/api/v1/mcp").header("authorization", format!("Bearer {k}")).body(Body::empty()).unwrap()).await.unwrap(); assert_eq!(res.status(), 405);
 }
+
+#[tokio::test]
+async fn formulas_are_written_kept_and_used_by_an_agent() {
+    let t = boot().await; let (w, r) = (token(&t, "write").await, token(&t, "read").await); let c = t.post("/r/companies", json!({"name": "Globex"})).await; for (n, v) in [("One", 1000), ("Two", 500)] { t.post("/r/deals", json!({"name": n, "value": v, "company_id": c["id"], "expected_close": "2026-03-02"})).await; }
+    let ok = async |tok: &str, n: &str, a: Value| -> Value { let v = call(&t, tok, n, a).await; assert_eq!(v["isError"], false, "{n}: {v}"); v["structuredContent"].clone() };
+    assert!(ok(&r, "list_formula_functions", json!({})).await["functions"].as_array().unwrap().iter().any(|f| f["name"] == "DATE_DIFF")); let _ = ok(&r, "suggest_formulas", json!({"source": "deals"})).await;
+    let v = ok(&r, "check_formula", json!({"source": "deals", "formula": "{Value} * 2"})).await; assert!(v["ok"] == true && v["formula"] == "{value} * 2" && v["examples"]["rows"].as_array().unwrap().len() == 2, "{v}"); let v = ok(&r, "check_formula", json!({"source": "deals", "formula": "{Nope} * 2"})).await; assert!(v["ok"] == false && v["at"]["from"] == 0, "{v}");
+    let v = ok(&r, "query_data", json!({"source": "deals", "measures": [{"field": "formula.avg_deal"}], "formulas": [{"key": "avg_deal", "formula": "SUM({value}) / COUNT_RECORDS()"}]})).await; assert_eq!(v["rows"][0]["value"], 750, "{v}");
+    // A key for reading keeps nothing.
+    let keep = json!({"source": "deals", "name": "Twice", "formula": "{value} * 2", "description": "Double"}); let v = call(&t, &r, "keep_formula", keep.clone()).await; assert_eq!(v["isError"], true); let k = ok(&w, "keep_formula", keep).await; let id = k["id"].as_str().unwrap().to_string(); assert_eq!(k["key"], "twice");
+    assert_eq!(ok(&r, "list_formulas", json!({"source": "deals"})).await["total"], 1); assert_eq!(ok(&r, "get_formula", json!({"id": id})).await["uses"]["total"], 0); t.post("/r/saved_reports", json!({"name": "Uses it", "type": "query", "settings": {"query": {"source": "deals", "measures": ["sum:formula.twice"]}}})).await; assert_eq!(ok(&r, "list_formula_uses", json!({"id": id})).await["data"][0]["name"], "Uses it");
+    for (n, a) in [("change_formula", json!({"id": id, "formula": "{value} * 3"})), ("delete_formula", json!({"id": id}))] { let v = call(&t, &r, n, { let mut a = a.clone(); a["anyway"] = true.into(); a }).await; assert_eq!(v["isError"], true, "{v}"); let v = call(&t, &w, n, a).await; assert!(v["isError"] == true && v["content"][0]["text"].as_str().unwrap().contains("Uses it"), "{v}"); }
+    ok(&w, "change_formula", json!({"id": id, "formula": "{value} * 3", "anyway": true})).await; assert_eq!(ok(&r, "query_data", json!({"source": "deals", "measures": ["sum:formula.twice"]})).await["rows"][0]["value"], 4500); let v = call(&t, &w, "delete_formula", json!({"id": id, "anyway": true})).await; assert_eq!(v["isError"], false, "{v}"); assert_eq!(ok(&r, "list_formulas", json!({})).await["total"], 0);
+}

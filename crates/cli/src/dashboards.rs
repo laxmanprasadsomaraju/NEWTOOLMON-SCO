@@ -27,7 +27,20 @@ use serde_json::{Map, Value, json};
     /// Replace one with a new definition
     Replace { id: String, definition: String },
     /// Who may open it. Change it with `--everyone view`, `--private`, `--person <id>=edit`, `--team <id>=view`
-    Access { id: String, #[arg(long, value_parser = ["view", "edit"])] everyone: Option<String>, #[arg(long)] private: bool, #[arg(long, value_name = "ID=LEVEL")] person: Vec<String>, #[arg(long, value_name = "ID=LEVEL")] team: Vec<String> },
+    Access { id: String, #[command(flatten)] to: share::To },
+    /// Put a saved report on it. It follows the report; `--copy` makes it a widget of its own
+    AddReport { id: String, report: String, #[arg(long)] copy: bool, #[arg(long)] title: Option<String> },
+    /// Turn a linked report into a widget of its own
+    Unlink { id: String, widget: String },
+    /// What others changed since a public link was made, which people outside don't see yet. `--mail` for a schedule's id
+    Waiting { link: String, #[arg(long)] mail: bool },
+    /// Show a public link's page as it is now, with the figures you may see. `--mail` for a schedule's id
+    Confirm { link: String, #[arg(long)] mail: bool },
+    /// Ready-made single widgets
+    Widgets { /// Words to look for
+        q: Option<String> },
+    /// Your own copy
+    Duplicate { id: String, #[arg(long)] name: Option<String> },
     /// Who opened it, how often and when last
     Opens { id: String },
 }
@@ -74,13 +87,25 @@ pub async fn run(c: &Client, cmd: Dashboards, raw: bool) -> Res<()> {
             let v = c.post("/dashboards/build", &b).await?; if raw { show::json(&v); } else { show::out(&format!("Made. {}", show::cell(&v["url"]))); }
         }
         Dashboards::Replace { id, definition } => { let v = put(c, &at(&id, "/definition"), &json_arg(&definition)?).await?; if raw { show::json(&v); } else { show::out("Replaced."); } }
-        Dashboards::Access { id, everyone, private, person, team } => {
-            let mut b = Map::new(); if let Some(e) = everyone { b.insert("everyone".into(), json!(e)); b.insert("visibility".into(), json!("main")); }
-            if private { b.insert("visibility".into(), json!("private")); }
-            if !person.is_empty() || !team.is_empty() { let mut l = vec![]; for (k, all) in [("user_id", &person), ("team_id", &team)] { for p in all { let (i, lv) = pair(p)?; l.push(json!({k: i, "level": lv})); } } b.insert("people".into(), json!(l)); }
-            let v = if b.is_empty() { c.get(&at(&id, "/access")).await? } else { put(c, &at(&id, "/access"), &Value::Object(b)).await? }; show::json(&v);
-        }
+        Dashboards::Access { id, to } => share::run(c, &at(&id, "/access"), to).await?,
+        Dashboards::AddReport { id, report, copy, title } => { let v = c.post(&at(&id, "/reports"), &json!({"report_id": report, "linked": !copy, "title": title})).await?; if raw { show::json(&v); } else { show::out(&format!("Added “{}”.", show::cell(&v["report"]))); if let Some(n) = v["note"].as_str() { show::out(n); } } }
+        Dashboards::Unlink { id, widget } => { let v = c.post(&at(&id, &format!("/widgets/{}/unlink", encode(&widget))), &json!({})).await?; if raw { show::json(&v); } else { show::out("It no longer follows the report."); } }
+        Dashboards::Waiting { link, mail } => { let v = c.get(&format!("/{}/{}/waiting", if mail { "dashboard-schedules" } else { "share-links" }, encode(&link))).await?; if raw { show::json(&v); } else { let l = crate::list(&v["parts"]); if l.is_empty() { show::out("Nothing waits."); } else { show::out(&format!("Changed by {}. Not shown outside yet:", crate::list(&v["changed_by"]).iter().map(|p| show::cell(&p["name"])).collect::<Vec<_>>().join(", "))); for p in l { show::out(&format!("- {}", show::cell(&p["title"]))); } } } }
+        Dashboards::Confirm { link, mail } => { let v = c.post(&format!("/{}/{}/confirm", if mail { "dashboard-schedules" } else { "share-links" }, encode(&link)), &json!({})).await?; if raw { show::json(&v); } else { show::out("People outside see it as it is now, with the figures you may see."); } }
+        Dashboards::Widgets { q } => { let v = c.get(&format!("/dashboards/ready-widgets?q={}", encode(&q.unwrap_or_default()))).await?; if raw { show::json(&v); } else { print(&v["widgets"], &["title", "kind", "area"].map(String::from)); } }
+        Dashboards::Duplicate { id, name } => { let v = c.post(&at(&id, "/duplicate"), &json!({"name": name})).await?; if raw { show::json(&v); } else { show::out(&format!("Made. {}", show::cell(&v["url"]))); } }
         Dashboards::Opens { id } => { let v = c.get(&at(&id, "/opens")).await?; if raw { show::json(&v); } else { print(&v["people"], &["name", "times", "last_at"].map(String::from)); } }
     }
     Ok(())
+}
+/// Who may open a page or folder: shown, or changed when something is given.
+pub mod share {
+    use super::*;
+    #[derive(clap::Args)] pub struct To { #[arg(long, value_parser = ["view", "edit", "share"])] pub everyone: Option<String>, #[arg(long)] pub private: bool, #[arg(long, value_name = "ID=LEVEL")] pub person: Vec<String>, #[arg(long, value_name = "ID=LEVEL")] pub team: Vec<String> }
+    pub async fn run(c: &Client, path: &str, t: To) -> Res<()> {
+        let mut b = Map::new(); if let Some(e) = t.everyone { b.insert("everyone".into(), json!(e)); b.insert("visibility".into(), json!("main")); }
+        if t.private { b.insert("visibility".into(), json!("private")); }
+        if !t.person.is_empty() || !t.team.is_empty() { let mut l = vec![]; for (k, all) in [("user_id", &t.person), ("team_id", &t.team)] { for p in all { let (i, lv) = pair(p)?; l.push(json!({k: i, "level": lv})); } } b.insert("people".into(), json!(l)); }
+        let v = if b.is_empty() { c.get(path).await? } else { put(c, path, &Value::Object(b)).await? }; show::json(&v); Ok(())
+    }
 }

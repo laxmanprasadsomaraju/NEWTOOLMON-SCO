@@ -1,0 +1,28 @@
+# Proposes newer packages; nothing is merged by itself. A new version waits a while first, because bad ones are usually found within days.
+# Big jumps are planned by hand, since they need changes in the code; security fixes come whatever their size.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule: { interval: weekly, day: monday }
+    cooldown: { default-days: 7 }
+    ignore: [{ dependency-name: "*", update-types: ["version-update:semver-major"] }]
+    open-pull-requests-limit: 3
+    groups: { small: { update-types: [minor, patch] } }
+  - package-ecosystem: npm
+    directory: /apps/web
+    schedule: { interval: weekly, day: monday }
+    cooldown: { default-days: 7 }
+    ignore: [{ dependency-name: "*", update-types: ["version-update:semver-major"] }]
+    open-pull-requests-limit: 3
+    groups:
+      payload: { patterns: [payload, "@payloadcms/*"] }
+      small: { update-types: [minor, patch] }
+  - package-ecosystem: docker
+    directory: /deploy
+    schedule: { interval: monthly }
+    ignore: [{ dependency-name: node, update-types: ["version-update:semver-major"] }]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: monthly }
+    groups: { actions: { patterns: ["*"] } }

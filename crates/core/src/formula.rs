@@ -13,65 +13,76 @@ const MAX_DEPTH: usize = 64;
 const MAX_TEXT: usize = 50_000;
 type R<T> = Result<T, String>;
 
+/// Where something stands in the text, counted in characters. Two formulas are the same wherever they were typed.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct At { pub from: usize, pub to: usize }
+impl PartialEq for At { fn eq(&self, _: &At) -> bool { true } }
+/// What is wrong, and where.
 #[derive(Debug, Clone, PartialEq)]
-enum Node { Lit(Val), Ref(String, String), Neg(Box<Node>), Bin(Op, Box<Node>, Box<Node>), Call(String, Vec<Node>) }
+pub struct Wrong { pub message: String, pub at: At }
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Node { Lit(Val, At), Ref(String, String, At), Neg(Box<Node>), Bin(Op, Box<Node>, Box<Node>, At), Call(String, Vec<Node>, At) }
+impl Node {
+    pub fn at(&self) -> At { match self { Node::Lit(_, a) | Node::Ref(_, _, a) | Node::Call(_, _, a) => *a, Node::Neg(n) => n.at(), Node::Bin(_, a, b, _) => At { from: a.at().from, to: b.at().to } } }
+}
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum Op { Add, Sub, Mul, Div, Mod, Pow, Cat, Eq, Ne, Lt, Le, Gt, Ge }
+pub enum Op { Add, Sub, Mul, Div, Mod, Pow, Cat, Eq, Ne, Lt, Le, Gt, Ge }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Formula(Node);
 
 /// What the outside world looks like to a formula.
 #[derive(Debug, Clone, Copy)]
-pub struct Env { pub now: NaiveDateTime, pub calendar: Calendar }
+pub struct Env { pub now: NaiveDateTime, pub calendar: Calendar, /** ISO weekday the week starts on. 0 also means Sunday. */ pub week_start: i32 }
 
 // ───────────── lexer ─────────────
 #[derive(Debug, Clone, PartialEq)]
 enum Tok { Num(Decimal), Str(String), Ref(String), Id(String), Op(&'static str) }
 
-fn lex(src: &str) -> R<Vec<Tok>> {
+fn lex(src: &str) -> Result<Vec<(Tok, At)>, Wrong> {
     let c: Vec<char> = src.chars().collect();
     let (mut i, mut out) = (0, vec![]);
     while i < c.len() {
-        let ch = c[i];
-        if ch.is_whitespace() { i += 1; continue; }
-        if ch.is_ascii_digit() || (ch == '.' && c.get(i + 1).is_some_and(char::is_ascii_digit)) {
-            let s = i; while i < c.len() && (c[i].is_ascii_digit() || c[i] == '.') { i += 1; }
-            let t: String = c[s..i].iter().collect();
-            out.push(Tok::Num(t.parse().map_err(|_| format!("`{}` isn't a number", short(&t)))?)); continue;
-        }
-        if ch == '"' || ch == '\'' {
-            let (mut s, mut closed) = (String::new(), false); i += 1;
-            while i < c.len() {
-                if c[i] == ch { if c.get(i + 1) == Some(&ch) { s.push(ch); i += 2; continue; } closed = true; i += 1; break; }
-                if c[i] == '\\' && c.get(i + 1).is_some_and(|n| *n == ch || *n == '\\') { i += 1; }
-                s.push(c[i]); i += 1;
-            }
-            if !closed { return Err("A piece of text is missing its closing quote".into()); }
-            out.push(Tok::Str(s)); continue;
-        }
-        if ch == '{' {
-            let end = c[i..].iter().position(|x| *x == '}').ok_or("A column reference is missing its closing }")? + i;
-            let name = c[i + 1..end].iter().collect::<String>().trim().to_string();
-            if name.is_empty() { return Err("Empty column reference {}".into()); }
-            out.push(Tok::Ref(name)); i = end + 1; continue;
-        }
-        if ch.is_alphabetic() || ch == '_' {
-            let s = i; while i < c.len() && (c[i].is_alphanumeric() || c[i] == '_') { i += 1; }
-            out.push(Tok::Id(c[s..i].iter().collect::<String>().to_uppercase())); continue;
-        }
-        let two: String = c[i..(i + 2).min(c.len())].iter().collect();
-        if let Some(op) = ["<>", "!=", "<=", ">=", "=="].iter().find(|o| **o == two) { out.push(Tok::Op(op)); i += 2; continue; }
-        let op = ["+", "-", "*", "/", "%", "^", "&", "=", "<", ">", "(", ")", ","].iter().find(|o| o.starts_with(ch));
-        out.push(Tok::Op(match (op, ch) { (Some(o), _) => o, (None, ';') => ",", _ => return Err(format!("Unexpected `{ch}`")) })); i += 1;
+        if c[i].is_whitespace() { i += 1; continue; }
+        let from = i;
+        match token(&c, &mut i) { Ok(t) => out.push((t, At { from, to: i })), Err(message) => return Err(Wrong { message, at: At { from, to: i.max(from + 1).min(c.len()) } }) }
     }
     Ok(out)
 }
+fn token(c: &[char], i: &mut usize) -> R<Tok> {
+    let (ch, s) = (c[*i], *i);
+    if ch.is_ascii_digit() || (ch == '.' && c.get(*i + 1).is_some_and(char::is_ascii_digit)) {
+        while *i < c.len() && (c[*i].is_ascii_digit() || c[*i] == '.') { *i += 1; }
+        let t: String = c[s..*i].iter().collect(); return Ok(Tok::Num(t.parse().map_err(|_| format!("`{}` isn't a number", short(&t)))?));
+    }
+    if ch == '"' || ch == '\'' {
+        let mut s = String::new(); *i += 1;
+        while *i < c.len() {
+            if c[*i] == ch { if c.get(*i + 1) == Some(&ch) { s.push(ch); *i += 2; continue; } *i += 1; return Ok(Tok::Str(s)); }
+            if c[*i] == '\\' && c.get(*i + 1).is_some_and(|n| *n == ch || *n == '\\') { *i += 1; }
+            s.push(c[*i]); *i += 1;
+        }
+        return Err("A piece of text is missing its closing quote".into());
+    }
+    if ch == '{' {
+        let end = c[*i..].iter().position(|x| *x == '}').ok_or("A column reference is missing its closing }")? + *i;
+        let name = c[*i + 1..end].iter().collect::<String>().trim().to_string(); *i = end + 1;
+        return if name.is_empty() { Err("Empty column reference {}".into()) } else { Ok(Tok::Ref(name)) };
+    }
+    if ch.is_alphabetic() || ch == '_' { while *i < c.len() && (c[*i].is_alphanumeric() || c[*i] == '_') { *i += 1; } return Ok(Tok::Id(c[s..*i].iter().collect::<String>().to_uppercase())); }
+    let two: String = c[*i..(*i + 2).min(c.len())].iter().collect();
+    if let Some(op) = ["<>", "!=", "<=", ">=", "=="].iter().find(|o| **o == two) { *i += 2; return Ok(Tok::Op(op)); }
+    let op = ["+", "-", "*", "/", "%", "^", "&", "=", "<", ">", "(", ")", ","].iter().find(|o| o.starts_with(ch)); *i += 1;
+    Ok(Tok::Op(match (op, ch) { (Some(o), _) => o, (None, ';') => ",", _ => return Err(format!("Unexpected `{ch}`")) }))
+}
 
 // ───────────── parser (precedence climbing) ─────────────
-struct Parser { t: Vec<Tok>, i: usize, depth: usize }
+struct Parser { t: Vec<(Tok, At)>, i: usize, depth: usize }
 impl Parser {
-    fn peek(&self) -> Option<&Tok> { self.t.get(self.i) }
+    fn peek(&self) -> Option<&Tok> { self.t.get(self.i).map(|t| &t.0) }
+    /// From a token up to the last one read.
+    fn since(&self, i: usize) -> At { At { from: self.t.get(i).map_or(0, |t| t.1.from), to: self.t.get(self.i.max(1) - 1).map_or(0, |t| t.1.to) } }
     fn eat(&mut self, op: &str) -> bool { let hit = matches!(self.peek(), Some(Tok::Op(o)) if *o == op); if hit { self.i += 1; } hit }
     fn expr(&mut self, min: u8) -> R<Node> {
         self.depth += 1;
@@ -83,9 +94,9 @@ impl Parser {
             if p < min { break; }
             // Left-leaning trees recurse on evaluation too, so long chains are limited as well.
             chain += 1; if chain > 200 { return Err("This formula is too long".into()); }
-            self.i += 1;
+            let at = self.t[self.i].1; self.i += 1;
             let r = self.expr(if op == Op::Pow { p } else { p + 1 })?;
-            l = Node::Bin(op, l.into(), r.into());
+            l = Node::Bin(op, l.into(), r.into(), at);
         }
         self.depth -= 1;
         Ok(l)
@@ -97,20 +108,21 @@ impl Parser {
         self.atom()
     }
     fn atom(&mut self) -> R<Node> {
-        let t = self.peek().cloned().ok_or("The formula ends unexpectedly")?; self.i += 1;
+        let (t, here) = self.t.get(self.i).cloned().ok_or("The formula ends unexpectedly")?; let first = self.i; self.i += 1;
+        // An error is shown at the token the parser stands on, so it steps back to the one it is about.
         match t {
-            Tok::Num(d) => Ok(Node::Lit(Val::Num(d))), Tok::Str(s) => Ok(Node::Lit(Val::Str(s))),
-            Tok::Ref(r) => { let (n, part) = r.rsplit_once('#').map(|(a, b)| (a.trim().to_string(), b.trim().to_lowercase())).filter(|(_, p)| ["start", "end", "days"].contains(&p.as_str())).unwrap_or((r, String::new())); Ok(Node::Ref(n, part)) }
+            Tok::Num(d) => Ok(Node::Lit(Val::Num(d), here)), Tok::Str(s) => Ok(Node::Lit(Val::Str(s), here)),
+            Tok::Ref(r) => { let (n, part) = r.rsplit_once('#').map(|(a, b)| (a.trim().to_string(), b.trim().to_lowercase())).filter(|(_, p)| ["start", "end", "days"].contains(&p.as_str())).unwrap_or((r, String::new())); Ok(Node::Ref(n, part, here)) }
             Tok::Op("(") => { let e = self.expr(0)?; if !self.eat(")") { return Err("Missing )".into()); } Ok(e) }
             Tok::Id(name) => {
-                if !self.eat("(") { return match name.as_str() { "TRUE" => Ok(Node::Lit(Val::Bool(true))), "FALSE" => Ok(Node::Lit(Val::Bool(false))), _ => Err(format!("`{}` isn't a column or function. Put column names in {{braces}}.", short(&name))) }; }
-                let (_, lo, hi) = FUNCTIONS.iter().find(|f| f.0 == name).ok_or_else(|| format!("Unknown function {}", short(&name)))?;
+                if !self.eat("(") { return match name.as_str() { "TRUE" => Ok(Node::Lit(Val::Bool(true), here)), "FALSE" => Ok(Node::Lit(Val::Bool(false), here)), _ => { self.i = first; Err(format!("`{}` isn't a column or function. Put column names in {{braces}}.", short(&name))) } }; }
+                let (_, lo, hi) = FUNCTIONS.iter().find(|f| f.0 == name).ok_or_else(|| { self.i = first; format!("Unknown function {}", short(&name)) })?;
                 let mut args = vec![];
                 if !self.eat(")") { loop { args.push(self.expr(0)?); if self.eat(")") { break; } if !self.eat(",") { return Err(format!("Missing , or ) in {name}")); } } }
-                if args.len() < *lo || args.len() > *hi { return Err(match (lo, hi) { (l, h) if l == h => format!("{name} needs {l} value(s)"), (l, &ANY) => format!("{name} needs at least {l} value(s)"), (l, h) => format!("{name} needs {l} to {h} values") }); }
-                Ok(Node::Call(name, args))
+                if args.len() < *lo || args.len() > *hi { self.i = first; return Err(match (lo, hi) { (l, h) if l == h => format!("{name} needs {l} value(s)"), (l, &ANY) => format!("{name} needs at least {l} value(s)"), (l, h) => format!("{name} needs {l} to {h} values") }); }
+                Ok(Node::Call(name, args, self.since(first)))
             }
-            Tok::Op(o) => Err(format!("Unexpected `{o}`")),
+            Tok::Op(o) => { self.i = first; Err(format!("Unexpected `{o}`")) }
         }
     }
 }
@@ -119,27 +131,34 @@ const ANY: usize = usize::MAX;
 /// Name, fewest and most arguments.
 pub const FUNCTIONS: &[(&str, usize, usize)] = &[
     ("IF", 2, 3), ("IFS", 2, ANY), ("SWITCH", 3, ANY), ("AND", 1, ANY), ("OR", 1, ANY), ("XOR", 1, ANY), ("NOT", 1, 1), ("IFERROR", 2, 2), ("ISBLANK", 1, 1), ("ISERROR", 1, 1), ("ISNUMBER", 1, 1), ("COALESCE", 1, ANY), ("TRUE", 0, 0), ("FALSE", 0, 0),
-    ("SUM", 1, ANY), ("AVG", 1, ANY), ("AVERAGE", 1, ANY), ("MIN", 1, ANY), ("MAX", 1, ANY), ("MEDIAN", 1, ANY), ("COUNT", 1, ANY), ("PRODUCT", 1, ANY), ("ROUND", 1, 2), ("ROUNDUP", 1, 2), ("ROUNDDOWN", 1, 2), ("ABS", 1, 1), ("CEILING", 1, 2), ("FLOOR", 1, 2), ("INT", 1, 1), ("TRUNC", 1, 1), ("MOD", 2, 2), ("POWER", 2, 2), ("SQRT", 1, 1), ("EXP", 1, 1), ("LN", 1, 1), ("LOG", 1, 2), ("SIGN", 1, 1), ("NUMBER", 1, 1), ("VALUE", 1, 1), ("DIVIDE", 2, 2), ("MULTIPLY", 2, 2), ("MINUS", 2, 2),
+    ("SUM", 1, ANY), ("AVG", 1, ANY), ("AVERAGE", 1, ANY), ("MIN", 1, ANY), ("MAX", 1, ANY), ("MEDIAN", 1, ANY), ("COUNT", 1, ANY), ("COUNT_DISTINCT", 1, ANY), ("COUNT_RECORDS", 0, 0), ("SUMIF", 2, ANY), ("COUNTIF", 1, ANY), ("AVGIF", 2, ANY), ("PRODUCT", 1, ANY), ("ROUND", 1, 2), ("ROUNDUP", 1, 2), ("ROUNDDOWN", 1, 2), ("ABS", 1, 1), ("CEILING", 1, 2), ("FLOOR", 1, 2), ("INT", 1, 1), ("TRUNC", 1, 1), ("MOD", 2, 2), ("POWER", 2, 2), ("SQRT", 1, 1), ("EXP", 1, 1), ("LN", 1, 1), ("LOG", 1, 2), ("SIGN", 1, 1), ("NUMBER", 1, 1), ("VALUE", 1, 1), ("DIVIDE", 2, 2), ("MULTIPLY", 2, 2), ("MINUS", 2, 2),
     ("CONCAT", 1, ANY), ("CONCATENATE", 1, ANY), ("JOIN", 2, ANY), ("TEXTJOIN", 2, ANY), ("LEFT", 1, 2), ("RIGHT", 1, 2), ("MID", 3, 3), ("LEN", 1, 1), ("UPPER", 1, 1), ("LOWER", 1, 1), ("PROPER", 1, 1), ("TRIM", 1, 1), ("SUBSTITUTE", 3, 3), ("REPLACE", 4, 4), ("SEARCH", 2, 3), ("FIND", 2, 3), ("CONTAINS", 2, 2), ("STARTSWITH", 2, 2), ("ENDSWITH", 2, 2), ("EXACT", 2, 2), ("REPT", 2, 2), ("TEXT", 1, 2),
-    ("TODAY", 0, 0), ("NOW", 0, 0), ("DATE", 3, 3), ("DAYS", 2, 2), ("WORKDAYS", 2, 2), ("ADD_DAYS", 2, 2), ("SUBTRACT_DAYS", 2, 2), ("ADD_WEEKS", 2, 2), ("ADD_MONTHS", 2, 2), ("ADD_YEARS", 2, 2), ("ADD_WORKDAYS", 2, 2), ("FORMAT_DATE", 1, 2), ("YEAR", 1, 1), ("QUARTER", 1, 1), ("MONTH", 1, 1), ("DAY", 1, 1), ("WEEKDAY", 1, 1), ("WEEKNUM", 1, 1), ("HOUR", 1, 1), ("MINUTE", 1, 1), ("EOMONTH", 1, 2), ("HOURS_DIFF", 2, 2), ("START_OF_WEEK", 1, 1), ("START_OF_MONTH", 1, 1),
+    ("TODAY", 0, 0), ("NOW", 0, 0), ("DATE", 3, 3), ("DAYS", 2, 2), ("WORKDAYS", 2, 2), ("ADD_DAYS", 2, 2), ("SUBTRACT_DAYS", 2, 2), ("ADD_WEEKS", 2, 2), ("ADD_MONTHS", 2, 2), ("ADD_QUARTERS", 2, 2), ("ADD_YEARS", 2, 2), ("SUBTRACT_WEEKS", 2, 2), ("SUBTRACT_MONTHS", 2, 2), ("SUBTRACT_QUARTERS", 2, 2), ("SUBTRACT_YEARS", 2, 2), ("DATE_DIFF", 3, 3), ("ADD_WORKDAYS", 2, 2), ("FORMAT_DATE", 1, 2), ("YEAR", 1, 1), ("QUARTER", 1, 1), ("MONTH", 1, 1), ("DAY", 1, 1), ("WEEKDAY", 1, 1), ("WEEKNUM", 1, 1), ("HOUR", 1, 1), ("MINUTE", 1, 1), ("EOMONTH", 1, 2), ("HOURS_DIFF", 2, 2), ("START_OF_WEEK", 1, 1), ("START_OF_MONTH", 1, 1), ("END_OF_WEEK", 1, 1), ("END_OF_MONTH", 1, 1), ("START_OF_QUARTER", 1, 1), ("END_OF_QUARTER", 1, 1), ("START_OF_YEAR", 1, 1), ("END_OF_YEAR", 1, 1), ("WEEK_IN_MONTH", 1, 1), ("DAY_NAME", 1, 1), ("MONTH_NAME", 1, 1),
 ];
 
 impl Formula {
-    pub fn parse(src: &str) -> R<Formula> {
-        if src.trim().is_empty() { return Err("Write a formula".into()); }
-        if src.len() > MAX_LEN { return Err("This formula is too long".into()); }
-        let mut p = Parser { t: lex(src.trim().trim_start_matches('='))?, i: 0, depth: 0 };
-        let n = p.expr(0)?;
-        if p.i < p.t.len() { return Err("Unexpected text after the end of the formula".into()); }
+    pub fn parse(src: &str) -> R<Formula> { Formula::read(src).map_err(|e| e.message) }
+    /// Like `parse`, and says where something is wrong.
+    pub fn read(src: &str) -> Result<Formula, Wrong> {
+        let all = src.chars().count(); let no = |m: &str| Err(Wrong { message: m.into(), at: At { from: 0, to: all } });
+        if src.trim().is_empty() { return no("Write a formula"); }
+        if src.len() > MAX_LEN { return no("This formula is too long"); }
+        // A leading `=` is a habit from spreadsheets. A space keeps every place where it was typed.
+        let lead = src.chars().take_while(|c| c.is_whitespace() || *c == '=').count(); let text: String = " ".repeat(lead) + &src.chars().skip(lead).collect::<String>();
+        let mut p = Parser { t: lex(&text)?, i: 0, depth: 0 };
+        let wrong = |p: &Parser, message: String| Wrong { message, at: p.t.get(p.i).map_or(At { from: all, to: all }, |t| t.1) };
+        let n = match p.expr(0) { Ok(n) => n, Err(m) => return Err(wrong(&p, m)) };
+        if p.i < p.t.len() { return Err(wrong(&p, "Unexpected text after the end of the formula".into())); }
         Ok(Formula(n))
     }
+    pub fn node(&self) -> &Node { &self.0 }
     /// Rewrites every reference with `f` (column name → key). Names it doesn't know stay as written.
     pub fn bind(mut self, f: &dyn Fn(&str) -> Option<String>) -> Self {
-        fn go(n: &mut Node, f: &dyn Fn(&str) -> Option<String>) { match n { Node::Ref(r, _) => if let Some(k) = f(r) { *r = k }, Node::Neg(a) => go(a, f), Node::Bin(_, a, b) => { go(a, f); go(b, f) } Node::Call(_, a) => a.iter_mut().for_each(|x| go(x, f)), Node::Lit(_) => {} } }
+        fn go(n: &mut Node, f: &dyn Fn(&str) -> Option<String>) { match n { Node::Ref(r, _, _) => if let Some(k) = f(r) { *r = k }, Node::Neg(a) => go(a, f), Node::Bin(_, a, b, _) => { go(a, f); go(b, f) } Node::Call(_, a, _) => a.iter_mut().for_each(|x| go(x, f)), Node::Lit(..) => {} } }
         go(&mut self.0, f); self
     }
     pub fn refs(&self) -> Vec<String> {
-        fn go(n: &Node, out: &mut Vec<String>) { match n { Node::Ref(r, _) => if !out.contains(r) { out.push(r.clone()) }, Node::Neg(a) => go(a, out), Node::Bin(_, a, b) => { go(a, out); go(b, out) } Node::Call(_, a) => a.iter().for_each(|x| go(x, out)), Node::Lit(_) => {} } }
+        fn go(n: &Node, out: &mut Vec<String>) { match n { Node::Ref(r, _, _) => if !out.contains(r) { out.push(r.clone()) }, Node::Neg(a) => go(a, out), Node::Bin(_, a, b, _) => { go(a, out); go(b, out) } Node::Call(_, a, _) => a.iter().for_each(|x| go(x, out)), Node::Lit(..) => {} } }
         let mut v = vec![]; go(&self.0, &mut v); v
     }
     /// `get(name, part)` supplies column values; `part` is "", "start", "end" or "days".
@@ -233,11 +252,11 @@ fn cmp(a: &Val, b: &Val) -> R<std::cmp::Ordering> {
 
 fn eval(node: &Node, get: &dyn Fn(&str, &str) -> R<Val>, env: &Env) -> R<Val> {
     match node {
-        Node::Lit(v) => Ok(v.clone()),
-        Node::Ref(r, p) => get(r, p),
+        Node::Lit(v, _) => Ok(v.clone()),
+        Node::Ref(r, p, _) => get(r, p),
         Node::Neg(a) => Ok(Val::Num(-n(&eval(a, get, env)?)?)),
-        Node::Bin(op, a, b) => bin(*op, eval(a, get, env)?, eval(b, get, env)?),
-        Node::Call(f, a) => call(f, a, get, env),
+        Node::Bin(op, a, b, _) => bin(*op, eval(a, get, env)?, eval(b, get, env)?),
+        Node::Call(f, a, _) => call(f, a, get, env),
     }
 }
 fn bin(op: Op, a: Val, b: Val) -> R<Val> {
@@ -324,7 +343,14 @@ fn call(f: &str, a: &[Node], get: &dyn Fn(&str, &str) -> R<Val>, env: &Env) -> R
         // Both ends included, negative when the first date is earlier.
         "WORKDAYS" => { let (to, from, c) = (d(&v[0])?, d(&v[1])?, env.calendar); let span = |a: NaiveDate, b: NaiveDate| c.ordinal(b) + c.is_workday(b) as i64 - c.ordinal(a); Ok(Val::Num(if to >= from { span(from, to) } else { -span(to, from) }.into())) }
         "ADD_DAYS" => add_days(d(&v[0])?, int(&v[1])?), "SUBTRACT_DAYS" => add_days(d(&v[0])?, int(&v[1])?.checked_neg().ok_or(OVERFLOW)?), "ADD_WEEKS" => add_days(d(&v[0])?, int(&v[1])?.checked_mul(7).ok_or(OVERFLOW)?),
-        "ADD_MONTHS" => add_months(d(&v[0])?, int(&v[1])?), "ADD_YEARS" => add_months(d(&v[0])?, int(&v[1])?.checked_mul(12).ok_or(OVERFLOW)?),
+        "SUBTRACT_WEEKS" => add_days(d(&v[0])?, int(&v[1])?.checked_mul(-7).ok_or(OVERFLOW)?),
+        "ADD_MONTHS" | "ADD_QUARTERS" | "ADD_YEARS" | "SUBTRACT_MONTHS" | "SUBTRACT_QUARTERS" | "SUBTRACT_YEARS" => add_months(d(&v[0])?, int(&v[1])?.checked_mul(months_in(f)).ok_or(OVERFLOW)?),
+        "DATE_DIFF" => {
+            let unit = Unit::of(&t(2)).ok_or_else(|| format!("`{}` isn't a unit. Use {UNITS}", short(&t(2))))?;
+            if let Unit::Hours | Unit::Minutes = unit { let m = Decimal::from((time(&v[1])? - time(&v[0])?).num_minutes()); return some(if unit == Unit::Hours { m.checked_div(60.into()).map(|q| q.round_dp(2)) } else { Some(m) }); }
+            let (a, z) = (d(&v[0])?, d(&v[1])?); let m = months_between(a, z);
+            Ok(Val::Num(match unit { Unit::Days => (z - a).num_days(), Unit::Weeks => (z - a).num_days() / 7, Unit::Months => m, Unit::Quarters => m / 3, _ => m / 12 }.into()))
+        }
         "ADD_WORKDAYS" => { let (x, k, c) = (d(&v[0])?, int(&v[1])?, env.calendar); if k == 0 { return Ok(Val::Date(x)); } if k.unsigned_abs() > 4_000_000 { return Err(RANGE.into()); } c.date(c.ordinal(x) + k - (k > 0 && !c.is_workday(x)) as i64).map(Val::Date).ok_or_else(|| RANGE.into()) }
         "FORMAT_DATE" => s(format_date(time(&v[0])?, &if v.len() > 1 { t(1) } else { "MMM D, YYYY".into() })),
         "YEAR" => Ok(Val::Num(d(&v[0])?.year().into())), "MONTH" => Ok(Val::Num(d(&v[0])?.month().into())), "QUARTER" => Ok(Val::Num((d(&v[0])?.month0() / 3 + 1).into())), "DAY" => Ok(Val::Num(d(&v[0])?.day().into())),
@@ -332,11 +358,30 @@ fn call(f: &str, a: &[Node], get: &dyn Fn(&str, &str) -> R<Val>, env: &Env) -> R
         "HOUR" => Ok(Val::Num(time(&v[0])?.hour().into())), "MINUTE" => Ok(Val::Num(time(&v[0])?.minute().into())),
         "EOMONTH" => { let first = d(&v[0])?.with_day(1).ok_or(RANGE)?; add_days(d(&add_months(first, num_or(1, 0)?.checked_add(1).ok_or(OVERFLOW)?)?)?, -1) }
         "HOURS_DIFF" => some(Decimal::from((time(&v[0])? - time(&v[1])?).num_minutes()).checked_div(60.into()).map(|q| q.round_dp(2))),
-        "START_OF_WEEK" => { let x = d(&v[0])?; add_days(x, -(x.weekday().num_days_from_monday() as i64)) } "START_OF_MONTH" => d(&v[0])?.with_day(1).map(Val::Date).ok_or_else(|| RANGE.into()),
+        "START_OF_WEEK" => { let x = d(&v[0])?; add_days(x, -week_day(x, env.week_start)) } "END_OF_WEEK" => { let x = d(&v[0])?; add_days(x, 6 - week_day(x, env.week_start)) }
+        "START_OF_MONTH" | "START_OF_QUARTER" | "START_OF_YEAR" => first_of(d(&v[0])?, f).map(Val::Date).ok_or_else(|| RANGE.into()),
+        "END_OF_MONTH" | "END_OF_QUARTER" | "END_OF_YEAR" => first_of(d(&v[0])?, f).and_then(|x| x.checked_add_months(Months::new(months_in(f) as u32))?.pred_opt()).map(Val::Date).ok_or_else(|| RANGE.into()),
+        // The week the first of the month is in counts as the first, whatever day it starts on.
+        "WEEK_IN_MONTH" => { let x = d(&v[0])?; let first = x.with_day(1).ok_or(RANGE)?; Ok(Val::Num(((x.day0() as i64 + week_day(first, env.week_start)) / 7 + 1).into())) }
+        "DAY_NAME" => s(format_date(time(&v[0])?, "dddd")), "MONTH_NAME" => s(format_date(time(&v[0])?, "MMMM")),
+        "COUNT_DISTINCT" => aggregate("count_unique", &v).ok_or_else(|| OVERFLOW.into()), "COUNT_RECORDS" => Ok(Val::Num(Decimal::ONE)),
+        "COUNTIF" => Ok(Val::Num(v.iter().filter(|x| x.truthy()).count().into())),
+        "SUMIF" | "AVGIF" => { if v.len() % 2 == 1 { return Err(format!("{f} needs a condition and a number, in pairs")); } let l: Vec<Val> = v.chunks(2).filter(|p| p[0].truthy()).map(|p| p[1].clone()).collect(); if let Some(x) = l.iter().find(|x| !x.is_empty() && x.as_num().is_none()) { return Err(format!("`{}` isn't a number", short(&x.text()))); } aggregate(if f == "SUMIF" { "sum" } else { "avg" }, &l).ok_or_else(|| OVERFLOW.into()) }
         _ => Err(format!("Unknown function {f}")),
     }
 }
 fn ln(v: &Val) -> R<Decimal> { let x = n(v)?; if x <= Decimal::ZERO { return Err("Logarithms need a number above zero".into()); } x.checked_ln().ok_or_else(|| OVERFLOW.into()) }
+
+#[derive(Debug, Clone, Copy, PartialEq)] pub enum Unit { Minutes, Hours, Days, Weeks, Months, Quarters, Years }
+pub const UNITS: &str = "days, weeks, months, quarters, years, hours or minutes";
+impl Unit { pub fn of(s: &str) -> Option<Unit> { Some(match s.trim().to_lowercase().trim_end_matches('s') { "minute" => Unit::Minutes, "hour" => Unit::Hours, "day" => Unit::Days, "week" => Unit::Weeks, "month" => Unit::Months, "quarter" => Unit::Quarters, "year" => Unit::Years, _ => return None }) } }
+/// `SUBTRACT_QUARTERS` is -3 months, `END_OF_YEAR` is about 12.
+pub fn months_in(f: &str) -> i64 { let f = f.trim_end_matches('S'); let k = if f.ends_with("MONTH") { 1 } else if f.ends_with("QUARTER") { 3 } else { 12 }; if f.starts_with("SUBTRACT") { -k } else { k } }
+/// Days since the week started.
+fn week_day(x: NaiveDate, start: i32) -> i64 { (x.weekday().number_from_monday() as i64 - start as i64).rem_euclid(7) }
+fn first_of(x: NaiveDate, f: &str) -> Option<NaiveDate> { let k = months_in(f) as u32; NaiveDate::from_ymd_opt(x.year(), x.month0() / k * k + 1, 1) }
+/// Whole months gone by: from 31 January to 28 February is none, to 1 March one.
+fn months_between(a: NaiveDate, z: NaiveDate) -> i64 { let m = (z.year() as i64 * 12 + z.month0() as i64) - (a.year() as i64 * 12 + a.month0() as i64); m - (m > 0 && z.day() < a.day()) as i64 + (m < 0 && z.day() > a.day()) as i64 }
 
 /// `YYYY-MM-DD`, `MMM D`, `dddd HH:mm`. Our own expansion: chrono's formatter panics on patterns it dislikes.
 pub fn format_date(x: NaiveDateTime, pat: &str) -> String {
@@ -369,7 +414,7 @@ pub fn format_num(x: Decimal, pat: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn env() -> Env { Env { now: NaiveDate::from_ymd_opt(2026, 3, 4).unwrap().and_hms_opt(9, 30, 0).unwrap(), calendar: Calendar::weekdays() } }
+    fn env() -> Env { Env { now: NaiveDate::from_ymd_opt(2026, 3, 4).unwrap().and_hms_opt(9, 30, 0).unwrap(), calendar: Calendar::weekdays(), week_start: 1 } }
     fn row(k: &str, part: &str) -> R<Val> {
         Ok(match (k, part) { ("Hours", _) => Val::Num("7.5".parse().unwrap()), ("Rate", _) => Val::Num(120.into()), ("Status", _) => Val::Str("Done".into()), ("Due", _) => Val::Date(NaiveDate::from_ymd_opt(2026, 3, 10).unwrap()), ("Plan", "days") => Val::Num(5.into()), ("Empty", _) => Val::Null, ("Tags", _) => Val::List(vec!["Red".into(), "Blue".into()]), _ => return Err(format!("Unknown column {k}")) })
     }
@@ -395,6 +440,17 @@ mod tests {
         assert!(Formula::parse(&vec!["1"; 3000].join("+")).is_err()); assert!(Formula::parse(&"9".repeat(500)).is_err());
         for src in ["REPT(\"ab\",99999999999)", "SUBSTITUTE(REPT(\"a\",50000),\"a\",REPT(\"b\",50000))", "POWER(99999,99999)", "9999999999999999999999999999*99999", "EXP(5000)", "ADD_DAYS(TODAY(),99999999999)", "ADD_DAYS(TODAY(),-99999999)", "ADD_YEARS(TODAY(),9999999)", "ADD_WORKDAYS(TODAY(),9999999999)", "ADD_WORKDAYS(TODAY(),3999999)", "DATE(999999,1,1)", "EOMONTH(\"9999-12-31\",0)", "LN(0)", "LOG(5,1)", "POWER(0,-1)", "\"a\"*2", "SUM(\"a\")"] { let r = ev(src); assert!(r.is_err(), "{src} → {r:?}"); }
         for src in ["LEFT(\"a\",-5)", "MID(\"abc\",-9,99999999999)", "MID(\"abc\",-9223372036854775808,1)", "REPLACE(\"abc\",99,99,\"x\")", "ROUND(1.5,9999)", "ROUND(5,-9999999)", "FORMAT_DATE(TODAY(),\"%Q%~é\")", "TEXT(5,\"é0é\")", "SEARCH(\"é\",\"aéb\",9)"] { let r = ev(src); assert!(r.is_ok(), "{src} → {r:?}"); }
+    }
+    #[test]
+    fn periods_and_conditions() {
+        for (src, want) in [("ADD_QUARTERS(\"2026-01-31\",1)", "2026-04-30"), ("SUBTRACT_YEARS(\"2024-02-29\",1)", "2023-02-28"), ("SUBTRACT_MONTHS(\"2026-03-31\",1)", "2026-02-28"), ("SUBTRACT_WEEKS(\"2026-03-10\",1)", "2026-03-03"), ("DATE_DIFF(\"2026-01-31\",\"2026-03-01\",\"months\")", "1"), ("DATE_DIFF(\"2026-03-01\",\"2026-01-31\",\"month\")", "-1"), ("DATE_DIFF(\"2020-05-02\",\"2026-05-01\",\"years\")", "5"), ("DATE_DIFF(\"2026-01-01\",\"2026-01-20\",\"weeks\")", "2"), ("DATE_DIFF(\"2026-01-01\",\"2026-01-20\",\"moons\")", "!`moons` isn't a unit. Use days, weeks, months, quarters, years, hours or minutes"),
+            ("END_OF_WEEK({Due})", "2026-03-15"), ("START_OF_QUARTER({Due})", "2026-01-01"), ("END_OF_QUARTER({Due})", "2026-03-31"), ("START_OF_YEAR({Due})", "2026-01-01"), ("END_OF_YEAR({Due})", "2026-12-31"), ("END_OF_MONTH(\"2024-02-03\")", "2024-02-29"), ("WEEK_IN_MONTH({Due})", "3"), ("DAY_NAME({Due})", "Tuesday"), ("MONTH_NAME({Due})", "March"),
+            ("COUNT_DISTINCT(1,2,2,{Empty})", "2"), ("SUMIF({Hours}>5,{Rate},{Hours}>9,1)", "120"), ("COUNTIF({Hours}>5,{Hours}>9)", "1"), ("SUMIF(TRUE,1,2)", "!SUMIF needs a condition and a number, in pairs")] { assert_eq!(t(src), want, "{src}"); }
+        let sunday = Env { week_start: 7, ..env() }; assert_eq!(Formula::parse("START_OF_WEEK({Due})").unwrap().eval(&row, &sunday).unwrap().text(), "2026-03-08");
+    }
+    #[test]
+    fn mistakes_say_where_they_are() {
+        for (src, from, to) in [("1 + ", 4, 4), ("  =SUM(1, foo)", 10, 13), ("LEFTY(1)", 0, 5), ("1 + ABS()", 4, 7), ("(1 + 2", 6, 6), ("\"a\" & \"b", 6, 8), ("1 2", 2, 3), ("{a} $ 1", 4, 5)] { let e = Formula::read(src).unwrap_err(); assert_eq!((e.at.from, e.at.to), (from, to), "{src}: {}", e.message); }
     }
     #[test]
     fn formulas_read_each_other_and_loops_are_reported() {

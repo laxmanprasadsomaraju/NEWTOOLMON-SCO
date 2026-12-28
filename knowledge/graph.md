@@ -42,6 +42,8 @@ graph LR
   time["Time entries, timers, timesheets"]
   my-week["My week: the plan beside the hours"]
   chase["To send and to chase"]
+  meetings["Meetings: series, guests, reminders, rooms and equipment"]
+  utilisation["Utilisation targets"]
   leave["Leave: allowance, balance and rules"]
   calendar["Calendar, connected calendars, what to log"]
   expenses["Expenses"]
@@ -53,6 +55,7 @@ graph LR
   saved-reports["Saved, shared and emailed reports"]
   drill["Records behind a figure"]
   query["Query engine"]
+  report-formulas["Formulas in reports, and formulas kept for a table"]
   record-layout["How the records behind a figure are laid out"]
   metrics["Certified metrics"]
   ontology["Ontology & links"]
@@ -72,10 +75,12 @@ graph LR
   chart-drawing["Charts and tables drawn without a browser"]
   exports["Dashboards and reports as PDF, Excel, CSV and pictures, and mailed on a schedule"]
   page-versions["History of dashboards and saved reports"]
+  shared-pages["What people outside see of a page after others changed it"]
   page-addresses["Readable addresses inside the app"]
   page-opens["Who opened which dashboard or report, and from where"]
   page-edits["One change to a dashboard or report at a time, copies, for tools"]
   dashboards["Dashboards: definition, figures, ready-made ones, access and kept filters"]
+  page-folders["Folders and lists of dashboards and reports, and access to reports"]
   goals["Goals & key results data"]
   personal["Favorites & tags"]
   demo["Demo data & browser journeys"]
@@ -276,6 +281,12 @@ graph LR
   my-week --> time
   my-week --> calendar
   chase --> documents
+  meetings --> calendar
+  meetings --> projects
+  meetings --> crm
+  utilisation --> time
+  utilisation --> people
+  utilisation --> planner
   leave --> planner
   leave --> people
   calendar --> time
@@ -307,6 +318,11 @@ graph LR
   drill --> reports
   query --> registry
   query --> filters
+  report-formulas --> query
+  report-formulas --> drill
+  report-formulas --> saved-reports
+  report-formulas --> dashboards
+  report-formulas --> formulas
   record-layout --> drill
   record-layout --> saved-reports
   record-layout --> dashboards
@@ -352,6 +368,10 @@ graph LR
   exports --> security-log
   page-versions --> dashboards
   page-versions --> saved-reports
+  shared-pages --> dashboards
+  shared-pages --> saved-reports
+  shared-pages --> page-versions
+  shared-pages --> exports
   page-addresses --> dashboards
   page-addresses --> saved-reports
   page-opens --> dashboards
@@ -366,6 +386,9 @@ graph LR
   dashboards --> drill
   dashboards --> saved-reports
   dashboards --> metrics
+  page-folders --> dashboards
+  page-folders --> saved-reports
+  page-folders --> page-versions
   goals --> registry
   personal --> registry
   demo --> boards
@@ -687,7 +710,7 @@ graph LR
 | **Rooms for clients** (`rooms`) | agreements, files | ui-rooms | `crates/server/src/agreements/rooms.rs` |
 | **Everything about one record** (`context`) | ontology, agreements | ui-everything | `crates/server/src/agreements/context.rs` |
 | **Column types & values** (`column_types`) | filters | formulas, boards, items, schedule, forms, own-objects, data-model, lookups | `crates/core/src/columns.rs`<br>`crates/core/src/value.rs`<br>`crates/core/src/matching.rs` |
-| **Formula engine** (`formulas`) | column_types | boards, items | `crates/core/src/formula.rs` |
+| **Formula engine** (`formulas`) | column_types | boards, items, report-formulas | `crates/core/src/formula.rs` |
 | **Boards, groups, columns, views & templates** (`boards`) | tenancy, events, registry, column_types, formulas | outside-people, items, schedule, agile, files, forms, search, calendar, own-objects, lookups, demo, client-portal, import, wire, bulk | `crates/server/src/boards/mod.rs`<br>`crates/server/src/boards/model.rs`<br>`crates/server/src/boards/board.rs`<br>`crates/server/src/boards/groups.rs`<br>`crates/server/src/boards/column.rs`<br>`crates/server/src/boards/views.rs`<br>`crates/server/src/boards/templates.rs` |
 | **People from outside on a board, and asking for access** (`outside-people`) | boards, items, organisation | — | `crates/server/src/boards/outside.rs`<br>`crates/server/migrations/0028_outside_people.sql` |
 | **Items, subitems, links & bulk edits** (`items`) | boards, column_types, formulas, events, filters, schedule | outside-people, agile, board_export, files, forms, search, handover | `crates/server/src/boards/items.rs`<br>`crates/server/src/boards/compute.rs`<br>`crates/server/src/boards/query.rs`<br>`crates/server/src/boards/links.rs`<br>`crates/server/src/boards/transfer.rs` |
@@ -698,9 +721,9 @@ graph LR
 | **Public forms** (`forms`) | items, boards, files, column_types | — | `crates/server/src/boards/forms.rs` |
 | **Search, my work & trash** (`search`) | items, boards, files, registry | calendar-feed | `crates/server/src/boards/search.rs` |
 | **Exact money maths & exchange rates** (`money`) | tenancy | crm, projects, rates, documents, expenses, ui-documents | `crates/core/src/money.rs`<br>`crates/server/src/business/util.rs`<br>`crates/server/migrations/0003_business.sql` |
-| **Companies, contacts, deals** (`crm`) | registry, money | agreements, projects, documents, metrics, duplicates, ui-crm | `crates/server/src/business/crm.rs` |
-| **Projects, phases, financials** (`projects`) | registry, crm, money | billing-plan, client-orders, quote-grid, caps, rates, project-kickoff, time, calendar, expenses, planner, reports, client-portal, ui-projects | `crates/server/src/business/crm.rs`<br>`crates/server/src/business/financials.rs` |
-| **People, roles, calendars** (`people`) | registry | rates, time, leave, calendar, planner, ui-settings | `crates/server/src/business/people.rs`<br>`crates/server/src/business/holidays.rs` |
+| **Companies, contacts, deals** (`crm`) | registry, money | agreements, projects, documents, meetings, metrics, duplicates, ui-crm | `crates/server/src/business/crm.rs` |
+| **Projects, phases, financials** (`projects`) | registry, crm, money | billing-plan, client-orders, quote-grid, caps, rates, project-kickoff, time, meetings, calendar, expenses, planner, reports, client-portal, ui-projects | `crates/server/src/business/crm.rs`<br>`crates/server/src/business/financials.rs` |
+| **People, roles, calendars** (`people`) | registry | rates, time, utilisation, leave, calendar, planner, ui-settings | `crates/server/src/business/people.rs`<br>`crates/server/src/business/holidays.rs` |
 | **A price paid in parts** (`billing-plan`) | work-billing, projects, documents | — | `crates/server/src/business/plan.rs` |
 | **Orders clients send, drawn down by invoices** (`client-orders`) | documents, projects | — | `crates/server/src/business/orders.rs` |
 | **Quotes worked out in hours** (`quote-grid`) | documents, projects | — | `crates/server/src/business/grid.rs` |
@@ -712,20 +735,23 @@ graph LR
 | **Payments, credit & overdue** (`payments`) | documents | conversions, reports, ui-documents | `crates/server/src/business/payments.rs`<br>`crates/server/src/business/jobs.rs` |
 | **Converting documents** (`conversions`) | documents, payments | ui-documents | `crates/server/src/business/convert.rs` |
 | **Quote to project** (`project-kickoff`) | documents, projects | — | `crates/server/src/business/kickoff.rs` |
-| **Time entries, timers, timesheets** (`time`) | rates, projects, people | my-week, calendar, work-billing, retainers, reports, metrics, demo, bulk, ui-from-work, ui-time | `crates/server/src/business/time.rs`<br>`crates/server/src/business/offers.rs`<br>`crates/server/src/business/timesheets.rs`<br>`crates/core/src/timesheet.rs`<br>`crates/server/src/business/checks.rs`<br>`crates/server/src/business/rules.rs`<br>`crates/server/src/business/reminders.rs`<br>`crates/server/src/business/figures.rs` |
+| **Time entries, timers, timesheets** (`time`) | rates, projects, people | my-week, utilisation, calendar, work-billing, retainers, reports, metrics, demo, bulk, ui-from-work, ui-time | `crates/server/src/business/time.rs`<br>`crates/server/src/business/offers.rs`<br>`crates/server/src/business/timesheets.rs`<br>`crates/core/src/timesheet.rs`<br>`crates/server/src/business/checks.rs`<br>`crates/server/src/business/rules.rs`<br>`crates/server/src/business/reminders.rs`<br>`crates/server/src/business/figures.rs` |
 | **My week: the plan beside the hours** (`my-week`) | time, calendar | — | `crates/server/src/business/my_week.rs` |
 | **To send and to chase** (`chase`) | documents | — | `crates/server/src/business/chase.rs` |
+| **Meetings: series, guests, reminders, rooms and equipment** (`meetings`) | calendar, projects, crm | — | `crates/server/src/business/meetings.rs` |
+| **Utilisation targets** (`utilisation`) | time, people, planner | — | `crates/server/src/business/utilisation.rs` |
 | **Leave: allowance, balance and rules** (`leave`) | planner, people | — | `crates/server/src/business/leave.rs` |
-| **Calendar, connected calendars, what to log** (`calendar`) | time, people, planner, projects, boards | my-week, ui-calendar | `crates/server/src/business/calendar.rs`<br>`crates/server/src/business/feeds.rs`<br>`crates/server/src/business/suggest.rs`<br>`crates/server/src/business/tasks.rs`<br>`crates/server/src/business/free.rs`<br>`crates/server/src/business/booking.rs`<br>`crates/core/src/slots.rs`<br>`crates/core/src/ical.rs` |
+| **Calendar, connected calendars, what to log** (`calendar`) | time, people, planner, projects, boards | my-week, meetings, ui-calendar | `crates/server/src/business/calendar.rs`<br>`crates/server/src/business/feeds.rs`<br>`crates/server/src/business/suggest.rs`<br>`crates/server/src/business/tasks.rs`<br>`crates/server/src/business/free.rs`<br>`crates/server/src/business/booking.rs`<br>`crates/core/src/slots.rs`<br>`crates/core/src/ical.rs` |
 | **Expenses** (`expenses`) | projects, money | work-billing, reports, demo, ui-from-work, ui-expenses | `crates/server/src/business/expenses.rs` |
 | **Invoicing tracked work** (`work-billing`) | time, expenses, documents | billing-plan, caps, ui-from-work | `crates/server/src/business/billing.rs`<br>`crates/server/src/business/fixed.rs`<br>`crates/server/src/business/ready.rs` |
-| **Planner, bookings, time off** (`planner`) | people, projects | leave, calendar, reports, ui-planner | `crates/server/src/business/planner.rs` |
+| **Planner, bookings, time off** (`planner`) | people, projects | utilisation, leave, calendar, reports, ui-planner | `crates/server/src/business/planner.rs` |
 | **Retainers** (`retainers`) | time, documents | reports, ui-retainers | `crates/server/src/business/retainers.rs`<br>`crates/server/src/business/jobs.rs` |
 | **Recurring rules** (`recurring`) | documents | ui-recurring | `crates/server/src/business/recurring.rs`<br>`crates/server/src/business/recur.rs`<br>`crates/server/src/business/jobs.rs` |
 | **Reports & targets** (`reports`) | time, expenses, payments, retainers, projects, planner | saved-reports, drill, charts, dashboards, alerts, ui-projects, ui-reports, ui-dashboards | `crates/server/src/business/reports/mod.rs`<br>`crates/server/src/business/reports/work.rs`<br>`crates/server/src/business/reports/money.rs`<br>`crates/server/src/business/reports/sales.rs`<br>`crates/server/src/business/reports/targets.rs` |
-| **Saved, shared and emailed reports** (`saved-reports`) | query, reports, email, registry | record-layout, charts, exports, page-versions, page-addresses, page-opens, page-edits, dashboards, ui-reports | `crates/server/src/insight/saved.rs`<br>`crates/server/migrations/0012_saved_reports.sql` |
-| **Records behind a figure** (`drill`) | query, reports | record-layout, charts, dashboards, ui-reports, ui-dashboards | `crates/server/src/insight/drill.rs`<br>`crates/server/src/business/reports/drill.rs` |
-| **Query engine** (`query`) | registry, filters | saved-reports, drill, metrics, ontology, charts, dashboards, ui-dashboards, ui-goals | `crates/server/src/insight/query.rs`<br>`crates/server/src/insight/fields.rs`<br>`crates/server/src/insight/late.rs`<br>`crates/server/src/insight/build.rs` |
+| **Saved, shared and emailed reports** (`saved-reports`) | query, reports, email, registry | report-formulas, record-layout, charts, exports, page-versions, shared-pages, page-addresses, page-opens, page-edits, dashboards, page-folders, ui-reports | `crates/server/src/insight/saved.rs`<br>`crates/server/migrations/0012_saved_reports.sql` |
+| **Records behind a figure** (`drill`) | query, reports | report-formulas, record-layout, charts, dashboards, ui-reports, ui-dashboards | `crates/server/src/insight/drill.rs`<br>`crates/server/src/business/reports/drill.rs` |
+| **Query engine** (`query`) | registry, filters | saved-reports, drill, report-formulas, metrics, ontology, charts, dashboards, ui-dashboards, ui-goals | `crates/server/src/insight/query.rs`<br>`crates/server/src/insight/fields.rs`<br>`crates/server/src/insight/late.rs`<br>`crates/server/src/insight/build.rs` |
+| **Formulas in reports, and formulas kept for a table** (`report-formulas`) | query, drill, saved-reports, dashboards, formulas | — | `crates/core/src/functions.rs`<br>`crates/server/src/insight/formulas/mod.rs`<br>`crates/server/src/insight/formulas/sql.rs`<br>`crates/server/src/insight/formulas/names.rs`<br>`crates/server/src/insight/formulas/check.rs`<br>`crates/server/src/insight/formulas/kept.rs`<br>`crates/server/src/insight/formulas/suggest.rs`<br>`crates/server/src/assistant/describe.rs`<br>`crates/cli/src/formulas.rs`<br>`apps/web/src/components/reports/formula.tsx`<br>`apps/web/src/lib/formula-box.ts` |
 | **How the records behind a figure are laid out** (`record-layout`) | drill, saved-reports, dashboards, page-versions | — | `crates/server/src/insight/records.rs`<br>`crates/server/src/insight/filters.rs` |
 | **Certified metrics** (`metrics`) | query, documents, crm, time | dashboards, ui-dashboards, ui-goals, ui-ontology | `crates/server/src/insight/metrics.rs` |
 | **Ontology & links** (`ontology`) | registry, query | context, own-objects, object-graph, context-catalogue, ui-ontology | `crates/server/src/insight/ontology.rs`<br>`crates/server/src/insight/links.rs` |
@@ -743,12 +769,14 @@ graph LR
 | **Sign-in & sessions** (`auth`) | tenancy | account, activity, security-policy, passkeys, wire, agents, assistant, mcp, content-cms | `crates/server/src/auth.rs` |
 | **Charts: how they look, which ones suit the data, and what stands out** (`charts`) | query, reports, drill, saved-reports, dashboards | — | `crates/server/src/insight/look.rs`<br>`crates/server/src/insight/suggest.rs`<br>`crates/server/src/insight/findings.rs`<br>`crates/cli/src/charts.rs` |
 | **Charts and tables drawn without a browser** (`chart-drawing`) | — | exports | `crates/charts/src/lib.rs`<br>`crates/charts/src/look.rs`<br>`crates/charts/src/figures.rs`<br>`crates/charts/src/svg.rs`<br>`crates/charts/src/plot.rs`<br>`crates/charts/src/draw.rs`<br>`crates/charts/src/page.rs`<br>`crates/charts/tests/rules.json`<br>`crates/paper/src/report.rs`<br>`crates/paper/src/picture.rs`<br>`docs/CHARTS.md`<br>`crates/charts/src/arrange.rs` |
-| **Dashboards and reports as PDF, Excel, CSV and pictures, and mailed on a schedule** (`exports`) | dashboards, saved-reports, chart-drawing, paper, email, security-log | — | `crates/server/src/insight/export/mod.rs`<br>`crates/server/src/insight/export/make.rs`<br>`crates/server/src/insight/schedules.rs`<br>`crates/server/migrations/0032_exports.sql` |
-| **History of dashboards and saved reports** (`page-versions`) | dashboards, saved-reports | record-layout, page-edits | `crates/server/src/insight/versions.rs`<br>`crates/server/src/ctx.rs` |
+| **Dashboards and reports as PDF, Excel, CSV and pictures, and mailed on a schedule** (`exports`) | dashboards, saved-reports, chart-drawing, paper, email, security-log | shared-pages | `crates/server/src/insight/export/mod.rs`<br>`crates/server/src/insight/export/make.rs`<br>`crates/server/src/insight/schedules.rs`<br>`crates/server/migrations/0032_exports.sql` |
+| **History of dashboards and saved reports** (`page-versions`) | dashboards, saved-reports | record-layout, shared-pages, page-edits, page-folders | `crates/server/src/insight/versions.rs`<br>`crates/server/src/ctx.rs` |
+| **What people outside see of a page after others changed it** (`shared-pages`) | dashboards, saved-reports, page-versions, exports | — | `crates/server/src/insight/stand.rs`<br>`apps/web/src/components/dashboards/waiting.tsx` |
 | **Readable addresses inside the app** (`page-addresses`) | dashboards, saved-reports | — | `crates/server/src/insight/addresses.rs` |
 | **Who opened which dashboard or report, and from where** (`page-opens`) | dashboards, saved-reports | — | `crates/server/src/insight/opens.rs` |
 | **One change to a dashboard or report at a time, copies, for tools** (`page-edits`) | dashboards, saved-reports, page-versions, mcp | — | `crates/server/src/insight/edits.rs` |
-| **Dashboards: definition, figures, ready-made ones, access and kept filters** (`dashboards`) | registry, query, reports, drill, saved-reports, metrics | record-layout, charts, exports, page-versions, page-addresses, page-opens, page-edits, assistant, ui-dashboards | `crates/server/src/insight/dashboards.rs`<br>`crates/server/src/insight/gallery.rs`<br>`crates/server/src/insight/gallery.json`<br>`crates/cli/src/dashboards.rs`<br>`crates/server/migrations/0022_dashboards.sql` |
+| **Dashboards: definition, figures, ready-made ones, access and kept filters** (`dashboards`) | registry, query, reports, drill, saved-reports, metrics | report-formulas, record-layout, charts, exports, page-versions, shared-pages, page-addresses, page-opens, page-edits, page-folders, assistant, ui-dashboards | `crates/server/src/insight/dashboards.rs`<br>`crates/server/src/insight/gallery.rs`<br>`crates/server/src/insight/gallery.json`<br>`crates/cli/src/dashboards.rs`<br>`crates/server/migrations/0022_dashboards.sql`<br>`crates/server/migrations/0037_dashboard_builder.sql`<br>`crates/server/src/insight/linked.rs`<br>`crates/server/src/insight/locks.rs`<br>`crates/server/src/insight/shelf.rs` |
+| **Folders and lists of dashboards and reports, and access to reports** (`page-folders`) | dashboards, saved-reports, page-versions | — | `crates/server/src/insight/folders.rs`<br>`crates/server/src/insight/access.rs`<br>`crates/cli/src/pages.rs` |
 | **Goals & key results data** (`goals`) | registry | — | `crates/core/src/registry.rs` |
 | **Favorites & tags** (`personal`) | registry | — | `crates/core/src/registry.rs` |
 | **Demo data & browser journeys** (`demo`) | boards, documents, time, expenses, share | — | `tools/demo.mjs` |

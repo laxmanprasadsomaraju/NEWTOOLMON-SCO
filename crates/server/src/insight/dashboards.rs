@@ -1,6 +1,6 @@
 //! Dashboards described as JSON: what one may contain, a check that explains itself, one call to make a whole one,
 //! what each widget shows, who may do what with it and who opened it. The web app, the API, MCP and the CLI all use this.
-use super::{query::Step, drill::{describe, fields_of, kind_of}, fields::{Field, Label, Source}, gallery, saved};
+use super::{formulas::{self, Def}, query::Step, drill::{describe, fields_of, kind_of}, fields::{Field, Label, Source}, gallery, linked, saved};
 use crate::{business::{reports, util::{Body, org, week_of}}, crud, ctx::{App, Ctx, Tx}, error::{Error, Result, bad, field, not_found}, platform, sqlfilter::Ty};
 use axum::{Json, Router, extract::{Path, Query}, http::StatusCode, routing::{delete, get, post}};
 use chrono::{Datelike, Duration, NaiveDate};
@@ -19,7 +19,7 @@ pub fn routes() -> Router<App> {
 // ── what a dashboard is made of ──
 
 /// What a widget has to be told.
-#[derive(Clone, Copy, PartialEq, Debug)] pub enum Shape { Measure, Records, Report, Goal, Board, MaybeBoard, Planner, Text, Url, Date }
+#[derive(Clone, Copy, PartialEq, Debug)] pub enum Shape { Measure, Records, Report, Goal, Board, MaybeBoard, Planner, Text, Url, Date, Picture }
 pub struct Kind { pub key: &'static str, pub label: &'static str, pub about: &'static str, pub shape: Shape, /** Fewest and most groupings. */ pub groups: (usize, usize), pub w: i64, pub h: i64 }
 const fn k(key: &'static str, label: &'static str, about: &'static str, shape: Shape, groups: (usize, usize), w: i64, h: i64) -> Kind { Kind { key, label, about, shape, groups, w, h } }
 use Shape::*;
@@ -39,7 +39,7 @@ pub const KINDS: &[Kind] = &[
     k("report", "Business report", "One of the built-in reports, as a chart or a table", Report, (0, 0), 8, 5),
     k("list", "Records", "Rows from a board or any kind of record", Records, (0, 0), 6, 4), k("calendar", "Calendar", "Dated records in a month", Records, (0, 0), 6, 5), k("gantt", "Timeline", "A board's schedule and critical path", Board, (0, 0), 8, 5),
     k("workload", "Workload", "Who has room and who has too much", Planner, (0, 0), 6, 4), k("goal", "Goal", "A goal and its key results", Goal, (0, 0), 4, 3), k("activity", "Activity", "What changed, as it happens", MaybeBoard, (0, 0), 4, 4),
-    k("text", "Text", "Notes and headings", Text, (0, 0), 4, 3), k("embed", "Embed", "Another web page", Url, (0, 0), 6, 5),
+    k("text", "Text", "Notes and headings", Text, (0, 0), 4, 3), k("embed", "Web page", "Another web page, closed off from this one", Url, (0, 0), 6, 5), k("image", "Picture", "A picture somebody uploaded, or one from the web", Shape::Picture, (0, 0), 4, 4),
 ];
 pub fn kind(key: &str) -> Option<&'static Kind> { KINDS.iter().find(|k| k.key == key) }
 /// (name, kind, what it does, which widgets take it).
@@ -53,10 +53,12 @@ const SETTINGS: &[(&str, &str, &str, &[Shape])] = &[
     ("report", "object", "{name, group_by, view: chart | table | number, column}. `number` shows the total of `column`. Names are under `reports`", &[Report]),
     ("source", "text", "Where the records come from", &[Records]), ("filter", "object", "Only these records", &[Records]), ("columns", "list", "Fields to show", &[Records]), ("sort", "text", "Field to sort by, `-` in front for largest first", &[Records]), ("limit", "number", "How many rows at most", &[Records, MaybeBoard]),
     ("date_field", "text", "Field that the dashboard's period applies to. Left out, the source's own date", &[Measure, Records]), ("person_field", "text", "Field that the dashboard's people apply to", &[Measure, Records]),
-    ("board_id", "text", "Id of a board", &[Board, MaybeBoard]), ("goal_id", "text", "Id of a goal", &[Goal]), ("text", "text", "Plain text, one paragraph per line; `# ` starts a heading", &[Text]), ("content", "object", "Rich text, instead of `text`", &[Text]), ("url", "text", "Address that starts with https://", &[Url]), ("date", "text", "YYYY-MM-DD", &[Date]), ("label", "text", "What happens on that day, or a caption", &[Date, Measure, Records]),
+    ("board_id", "text", "Id of a board", &[Board, MaybeBoard]), ("goal_id", "text", "Id of a goal", &[Goal]), ("text", "text", "Plain text, one paragraph per line; `# ` starts a heading", &[Text]), ("content", "object", "Rich text, instead of `text`", &[Text]), ("url", "text", "Address that starts with https://", &[Url, Shape::Picture]), ("file_id", "text", "Id of an uploaded picture, instead of `url`. Upload it with object_type `dashboard` and the dashboard's id, so whoever opens the dashboard sees it", &[Shape::Picture]), ("alt", "text", "What the picture shows, for people who can't see it", &[Shape::Picture]), ("fit", "text", "contain: all of it. cover: fills the widget, edges may be cut", &[Shape::Picture]), ("date", "text", "YYYY-MM-DD", &[Date]), ("label", "text", "What happens on that day, or a caption", &[Date, Measure, Records]),
     ("records", "object", "How the records behind a figure are laid out: {columns: [fields, also linked ones], sort: \"-due,name\", filter}. Left out, a new widget starts with the way you kept last for this table", &[Measure, Report, Records]),
     ("look", "object", "How it is drawn: colours, labels, axes, order, names of columns. Its settings are under `look` in this answer", &[Measure, Report, Records]), ("unit", "text", "A word after the figure", &[Measure]),
 ];
+/// Marks a formula worked out on totals among the fields.
+const TOTAL: &str = "totals";
 const AGGS: &[(&str, &str)] = &[("count", "How many there are"), ("sum", "Total of a number"), ("avg", "Average of a number"), ("median", "Middle value of a number"), ("min", "Lowest number or first date"), ("max", "Highest number or last date"), ("count_distinct", "How many different values")];
 pub const BUCKETS: &[&str] = &["day", "week", "month", "quarter", "year"];
 pub const PERIODS: &[&str] = &["this_week", "last_week", "this_month", "last_month", "this_quarter", "last_quarter", "this_year", "last_30", "last_90", "next_30", "custom"];
@@ -151,6 +153,8 @@ pub async fn check(tx: &mut Tx, spec: &Value) -> Result<Checked> {
             if !kinds.contains(&kind) { r.pick(format!("{at}.kind"), kind, "kind of filter", &kinds); }
             if key.is_empty() || !key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') { r.say(format!("{at}.key"), "Give each filter a short key of letters, digits and _"); } else if keys.iter().any(|k| k.0 == key) { r.say(format!("{at}.key"), format!("`{key}` is used twice")); }
             if kind == "record" { let of = f["of"].as_str().unwrap_or_default(); if registry::title_of(of).is_none() { r.pick(format!("{at}.of"), of, "kind of record", SOURCES); } }
+            if !(f["about"].is_null() || f["about"].as_str().is_some_and(|t| t.chars().count() <= 300)) { r.say(format!("{at}.about"), "Explain the filter in up to 300 characters"); }
+            if !(f["locked"].is_null() || f["locked"].is_boolean()) { r.say(format!("{at}.locked"), "true or false: readers see the value from start_with and can't change it"); }
             if kind == "choice" && f["field"].as_str().is_none_or(str::is_empty) { r.say(format!("{at}.field"), "Say which field the choices are of, such as status"); }
             keys.push((key.into(), kind.into()));
         }
@@ -171,7 +175,8 @@ pub async fn check(tx: &mut Tx, spec: &Value) -> Result<Checked> {
     if list.len() > 60 { r.say("widgets", "Use at most 60 widgets on one dashboard"); }
     let mut widgets = vec![]; let all: Vec<&str> = KINDS.iter().map(|k| k.key).collect();
     for (i, w) in list.iter().take(60).enumerate() {
-        let at = format!("widgets[{i}]"); const PARTS: &[&str] = &["type", "title", "settings", "filters", "x", "y", "w", "h", "id"];
+        let at = format!("widgets[{i}]"); if linked::is_link(&w["settings"]) { widgets.push(check_link(tx, &mut r, &at, w, &keys, spec.get("filters").filter(|f| f.is_array()).unwrap_or(&usual())).await?); continue; }
+        const PARTS: &[&str] = &["type", "title", "settings", "filters", "x", "y", "w", "h", "id"];
         for k in w.as_object().into_iter().flat_map(|m| m.keys()).filter(|k| !PARTS.contains(&k.as_str())) { r.pick(format!("{at}.{k}"), k, "part of a widget", PARTS); }
         let t = w["type"].as_str().unwrap_or_default(); let Some(kd) = kind(t) else { r.pick(format!("{at}.type"), t, "kind of widget", &all); continue };
         let mut s = w["settings"].as_object().cloned().unwrap_or_default(); let before = r.found.len(); spell_out(&mut s);
@@ -193,6 +198,19 @@ pub async fn check(tx: &mut Tx, spec: &Value) -> Result<Checked> {
     }
     place(&mut widgets); Ok(Checked { head, widgets, problems: r.found })
 }
+/// A saved report on the dashboard: it exists, may be opened and works here. One that was there before stays, also when this reader can't open it.
+async fn check_link(tx: &mut Tx, r: &mut Notes, at: &str, w: &Value, keys: &[(String, String)], controls: &Value) -> Result<Value> {
+    for k in w["settings"].as_object().into_iter().flat_map(|m| m.keys()).filter(|k| !matches!(k.as_str(), "report_id" | "reach")) { r.say(format!("{at}.settings.{k}"), "A linked report has no settings of its own here. Change the report, or add it as a copy"); }
+    let mut set = json!({"report_id": w["settings"]["report_id"]}); let reach = if w["filters"].is_object() { &w["filters"] } else { &w["settings"]["reach"] };
+    for (k, v) in reach.as_object().into_iter().flatten() { if !keys.iter().any(|x| x.0 == *k) { let known: Vec<&str> = keys.iter().map(|k| k.0.as_str()).collect(); r.pick(format!("{at}.filters.{k}"), k, "filter on this dashboard", &known); }
+        if !(v.is_string() || *v == json!(false)) { r.say(format!("{at}.filters.{k}"), "Name the field it applies to, or false to leave this widget out"); } } if reach.is_object() { set["reach"] = reach.clone(); }
+    let mut shown = json!({"type": w["type"], "title": w["title"], "settings": set}); linked::real(tx, &mut shown).await?; let k = kind(shown["type"].as_str().unwrap_or_default());
+    if linked::gone(&shown) { if w["id"].is_null() { r.say(format!("{at}.settings.report_id"), linked::GONE); } } else if let (Some(k), Some(s)) = (k, shown["settings"].as_object()) {
+        let mut s = s.clone(); spell_out(&mut s); sqlx::query("savepoint trying").execute(&mut *tx.c).await?;
+        if let Err(e) = answer(tx, k, &s, &json!({}), controls, true, &Value::Null).await { if e.parts().0.is_server_error() { return Err(e); } sqlx::query("rollback to savepoint trying").execute(&mut *tx.c).await?; r.say(format!("{at}.settings"), e.parts().2); }
+    }
+    let size = |n: &str, d: i64, hi: i64| w[n].as_i64().unwrap_or(d).clamp(1, hi); Ok(json!({"type": k.map_or("table", |k| k.key), "title": w["title"], "settings": set, "x": w["x"], "y": w["y"], "w": size("w", k.map_or(6, |k| k.w), 12), "h": size("h", k.map_or(4, |k| k.h), 40)}))
+}
 /// Widgets without a place go left to right, then down.
 pub fn place(widgets: &mut [Value]) {
     let n = |v: &Value| v.as_i64(); let mut top = widgets.iter().filter_map(|w| Some(n(&w["y"])? + n(&w["h"])?)).max().unwrap_or(0); let (mut x, mut row) = (0, 0);
@@ -212,10 +230,15 @@ async fn check_widget(tx: &mut Tx, r: &mut Notes, at: &str, k: &Kind, s: &Map<St
         Measure if s.contains_key("metric") => { let key = text("metric"); let all: Vec<String> = sqlx::query_scalar("select key from metrics where deleted_at is null order by key").fetch_all(&mut *tx.c).await?; if !all.iter().any(|x| x == key) { r.pick(format!("{at}.settings.metric"), key, "metric", &all.iter().map(String::as_str).collect::<Vec<_>>()); } else if k.groups.0 > 0 && text("metric_group").is_empty() { r.say(format!("{at}.settings.metric_group"), "This widget needs something to group by"); } }
         Measure => {
             let q = &s.get("query").cloned().unwrap_or_default(); let src = q["source"].as_str().unwrap_or_default(); let at = format!("{at}.settings.query");
-            let Some(fields) = source(tx, r, &format!("{at}.source"), src, &names_in(&json!(s))).await? else { return Ok(()) }; let names: Vec<&str> = fields.iter().map(|f| f.0.as_str()).collect(); let find = |n: &str| fields.iter().find(|f| f.0 == n).map(|f| &f.1);
+            let Some(fields) = source(tx, r, &format!("{at}.source"), src, &names_in(&json!(s)), &formulas::within(&json!(s))).await? else { return Ok(()) };
+            // Those that add up by themselves can be shown and nothing else.
+            let (totals, fields): (Vec<_>, Vec<_>) = fields.into_iter().partition(|f| f.1.format == Some(TOTAL)); let total = |n: &str| totals.iter().any(|f| f.0 == n);
+            if q["formulas"].is_array() { match serde_json::from_value::<Vec<Def>>(q["formulas"].clone()).map_err(|e| e.to_string()).and_then(|l| formulas::sound(&l).map(|_| l)) { Err(m) => r.say(format!("{at}.formulas"), m), Ok(l) => for (i, m) in formulas::check::wrong(tx, src, &l).await? { r.say(format!("{at}.formulas[{i}].formula"), format!("{}: {m}", l[i].called())); } } }
+            let names: Vec<&str> = fields.iter().map(|f| f.0.as_str()).collect(); let find = |n: &str| fields.iter().find(|f| f.0 == n).map(|f| &f.1);
             let several = q["measures"].as_array().filter(|l| !l.is_empty()); let many = several.map_or(1, Vec::len); let first: Vec<(String, &Value)> = several.map_or_else(|| vec![(format!("{at}.measure"), &q["measure"])], |l| l.iter().enumerate().map(|(i, m)| (format!("{at}.measures[{i}]"), m)).collect());
             if many > most(k.key) { r.say(format!("{at}.measures"), if most(k.key) == 1 { format!("A {} widget shows one figure, not {many}", k.key) } else { format!("A {} widget shows up to {} figures, not {many}", k.key, most(k.key)) }); }
             for (at, m) in first.into_iter().chain(["second", "third"].into_iter().filter_map(|k| s.get(k).map(|x| (format!("{}.{k}.measure", at.trim_end_matches(".query")), &x["measure"])))) {
+                if let Some(f) = m["field"].as_str().filter(|f| total(f)) { if !(m["agg"].is_null() || m["agg"] == "formula") { r.say(format!("{at}.agg"), format!("`{f}` is worked out on totals already. Leave `agg` out")); } continue; }
                 if several.is_some() && m["agg"].is_null() { let f = m["field"].as_str().unwrap_or_default(); if find(f).is_none() { r.pick(format!("{at}.field"), f, &format!("field of `{src}`"), &names); } continue; } let agg = m["agg"].as_str().unwrap_or_default(); let aggs: Vec<&str> = AGGS.iter().map(|a| a.0).collect(); if !aggs.contains(&agg) { r.pick(format!("{at}.agg"), agg, "way to measure", &aggs); continue; }
                 if agg == "count" && m["field"].is_null() { continue; } let f = m["field"].as_str().unwrap_or_default(); let numbers: Vec<&str> = fields.iter().filter(|(_, f)| match agg { "min" | "max" => matches!(f.target.ty, Ty::Num | Ty::Date | Ty::Datetime), "count_distinct" => f.target.ty != Ty::List, "count" => true, _ => f.target.ty == Ty::Num }).map(|f| f.0.as_str()).collect();
                 if find(f).is_none() { r.pick(format!("{at}.field"), f, &format!("field of `{src}`"), &numbers); } else if !numbers.contains(&f) { r.found.push(Problem { at: format!("{at}.field"), message: format!("`{f}` can't be measured with {agg}"), choices: numbers.iter().map(|s| s.to_string()).collect() }); }
@@ -227,17 +250,19 @@ async fn check_widget(tx: &mut Tx, r: &mut Notes, at: &str, k: &Kind, s: &Map<St
             if !side && groups.len() < k.groups.0 || groups.len() > k.groups.1 { r.say(format!("{at}.group_by"), match k.groups { (0, 0) => format!("A {} widget shows one figure and takes no grouping", k.key), (a, b) if a == b => format!("A {} widget needs {a} grouping{}, not {}", k.key, if a == 1 { "" } else { "s" }, groups.len()), (a, b) => format!("A {} widget needs {a} to {b} groupings, not {}", k.key, groups.len()) }); }
             for (i, g) in groups.iter().enumerate() {
                 let (at, n) = (format!("{at}.group_by[{i}]"), g["field"].as_str().unwrap_or_default());
-                match find(n) { None => r.pick(format!("{at}.field"), n, &format!("field of `{src}`"), &names), Some(f) => if let Some(b) = g["bucket"].as_str() { if !BUCKETS.contains(&b) { r.pick(format!("{at}.bucket"), b, "period", BUCKETS); } else if !matches!(f.target.ty, Ty::Date | Ty::Datetime) { r.say(format!("{at}.bucket"), format!("`{n}` isn't a date, so it can't be grouped by {b}")); } } }
+                match find(n) { None if total(n) => r.say(format!("{at}.field"), format!("`{n}` is worked out on totals, so nothing can be grouped by it")), None => r.pick(format!("{at}.field"), n, &format!("field of `{src}`"), &names), Some(f) => if let Some(b) = g["bucket"].as_str() { if !BUCKETS.contains(&b) { r.pick(format!("{at}.bucket"), b, "period", BUCKETS); } else if !matches!(f.target.ty, Ty::Date | Ty::Datetime) { r.say(format!("{at}.bucket"), format!("`{n}` isn't a date, so it can't be grouped by {b}")); } } }
             }
             if k.key == "scatter" && many < 2 && !s.contains_key("second") { r.say(format!("{}.second", at.trim_end_matches(".query")), "A scatter chart needs a second figure, in `measures` or as {\"measure\": \"sum:…\"}"); }
         }
-        Records => { if let Some(fields) = source(tx, r, &format!("{at}.settings.source"), text("source"), &names_in(&json!(s))).await? { let names: Vec<&str> = fields.iter().map(|f| f.0.as_str()).collect(); for (i, c) in s.get("columns").and_then(Value::as_array).into_iter().flatten().enumerate() { let c = c.as_str().unwrap_or_default(); if !names.contains(&c) { r.pick(format!("{at}.settings.columns[{i}]"), c, &format!("field of `{}`", text("source")), &names); } } } }
+        Records => { if let Some(fields) = source(tx, r, &format!("{at}.settings.source"), text("source"), &names_in(&json!(s)), &formulas::within(&json!(s))).await? { let names: Vec<&str> = fields.iter().map(|f| f.0.as_str()).collect(); for (i, c) in s.get("columns").and_then(Value::as_array).into_iter().flatten().enumerate() { let c = c.as_str().unwrap_or_default(); if !names.contains(&c) { r.pick(format!("{at}.settings.columns[{i}]"), c, &format!("field of `{}`", text("source")), &names); } } } }
         Report => { let d = s.get("report").cloned().unwrap_or_default(); let n = d["name"].as_str().unwrap_or_default(); let all = reports::readable(tx);
             match all.iter().find(|x| x.0 == n) { None => r.pick(format!("{at}.settings.report.name"), n, "report you can open", &all.iter().map(|x| x.0).collect::<Vec<_>>()), Some(x) => if let Some(g) = d["group_by"].as_str() && !x.2.contains(&g) { r.pick(format!("{at}.settings.report.group_by"), g, "grouping of this report", x.2); } }
             if let Some(v) = d["view"].as_str() && !["chart", "table", "number"].contains(&v) { r.pick(format!("{at}.settings.report.view"), v, "view", &["chart", "table", "number"]); }
             if d["view"] == "number" && !d["column"].is_string() { r.say(format!("{at}.settings.report.column"), "Say which column's total to show"); } }
         Goal | Board => { let (k, table) = if k.shape == Goal { ("goal_id", "goals") } else { ("board_id", "boards") }; let ok = match text(k).parse::<Uuid>() { Ok(id) => crud::check_ref(tx, table, id).await?, _ => false }; if !ok { r.say(format!("{at}.settings.{k}"), format!("Give the id of one of the {table} you can see")); } }
         Url => if !text("url").starts_with("https://") { r.say(format!("{at}.settings.url"), "Give an address that starts with https://"); },
+        Shape::Picture => { let file = text("file_id"); if !file.is_empty() { let ok = match file.parse() { Ok(i) => crate::boards::files::may_open(tx, i).await?, Err(_) => false }; if !ok { r.say(format!("{at}.settings.file_id"), "Give the id of a picture you may open"); } } else if !text("url").starts_with("https://") { r.say(format!("{at}.settings.url"), "Upload a picture and give its `file_id`, or an address that starts with https://"); }
+        if !matches!(text("fit"), "" | "contain" | "cover") { r.pick(format!("{at}.settings.fit"), text("fit"), "way to fit", &["contain", "cover"]); } }
         Date if text("date").parse::<NaiveDate>().is_err() => r.say(format!("{at}.settings.date"), "Give the date as YYYY-MM-DD"),
         _ => {}
     }
@@ -250,16 +275,16 @@ pub fn names_in(v: &Value) -> Vec<String> {
     match v { Value::String(s) => s.trim_start_matches('-').split(':').map(String::from).collect(), Value::Array(a) => a.iter().flat_map(names_in).collect(), Value::Object(m) => m.values().flat_map(names_in).collect(), _ => vec![] }
 }
 /// The source's fields, or a problem when it doesn't exist or isn't open to the reader.
-async fn source(tx: &mut Tx, r: &mut Notes, at: &str, name: &str, also: &[String]) -> Result<Option<Vec<(String, Field)>>> {
+async fn source(tx: &mut Tx, r: &mut Notes, at: &str, name: &str, also: &[String], own: &[Def]) -> Result<Option<Vec<(String, Field)>>> {
     if name.is_empty() || !(name.starts_with("board:") || name == "tasks" || registry::get(name).is_some()) { r.pick(at, name, "source", SOURCES); return Ok(None); }
-    match Source::whole(tx, name, also).await { Ok(s) => Ok(Some(fields_of(tx, &s).await?)), Err(e) if !e.parts().0.is_server_error() => { r.say(at, e.parts().2); Ok(None) } Err(e) => Err(e) }
+    match Source::whole_with(tx, name, also, own).await { Ok(s) => { let mut l = fields_of(tx, &s).await?; l.extend(s.worked.names.iter().filter(|k| s.worked.total(&format!("{}{}", formulas::WITHIN, k.0))).map(|(k, n)| (format!("{}{k}", formulas::WITHIN), Field { name: n.clone(), target: crate::sqlfilter::Target { expr: String::new(), ty: Ty::Num }, label: Label::None, format: Some(TOTAL) }))); Ok(Some(l)) }, Err(e) if !e.parts().0.is_server_error() => { r.say(at, e.parts().2); Ok(None) } Err(e) => Err(e) }
 }
 
 // ── filters: which field of a widget each one applies to ──
 
 /// The source's own business date, or when the record was made. `defaultDate` in the web app gives the same answer.
 pub fn date_of(fields: &[(String, Field)]) -> Option<&str> {
-    let dates: Vec<&str> = fields.iter().filter(|f| kind_of(&f.1) == "date").map(|f| f.0.as_str()).collect();
+    let dates: Vec<&str> = fields.iter().filter(|f| kind_of(&f.1) == "date" && !f.0.starts_with(formulas::WITHIN)).map(|f| f.0.as_str()).collect();
     ["date", "issue_date", "starts_at", "start_date", "due_date", "expected_close", "due", "timeline"].iter().find(|k| dates.contains(k)).copied().or_else(|| dates.iter().find(|k| !matches!(**k, "created_at" | "updated_at")).copied()).or_else(|| dates.iter().find(|k| **k == "created_at").copied())
 }
 pub fn person_of(fields: &[(String, Field)]) -> Option<&str> {
@@ -286,7 +311,7 @@ pub fn mine(f: &Value, me: Option<Uuid>) -> Value {
 }
 pub async fn answer(tx: &mut Tx, k: &Kind, s: &Map<String, Value>, f: &Value, controls: &Value, trying: bool, within: &Value) -> Result<Value> {
     let f = &if f.is_object() { mine(f, tx.who.user) } else { f.clone() };
-    if matches!(k.shape, Text | Url | Date | Planner | Board | MaybeBoard) { return Ok(json!({"data": null, "settings": s})); }
+    if matches!(k.shape, Text | Url | Shape::Picture | Date | Planner | Board | MaybeBoard) { return Ok(json!({"data": null, "settings": s})); }
     if k.shape == Goal { let id = s.get("goal_id").and_then(Value::as_str).and_then(|i| i.parse().ok()).ok_or_else(|| Error::Bad("Choose a goal".into()))?; let g = crud::fetch(tx, crud::resource("goals")?, id).await?; let kr: Vec<Value> = sqlx::query_scalar("select jsonb_build_object('name', name, 'kind', kind, 'start', start_value, 'target', target_value, 'current', current_value) from key_results where goal_id = $1 and deleted_at is null order by created_at").bind(id).fetch_all(&mut *tx.c).await?; return Ok(json!({"data": {"goal": g, "key_results": kr}})); }
     let o = org(tx).await?; let (mut with, mut used, mut left) = (vec![], vec![], vec![]); let (mut span, mut who) = (None, reports::Only::default());
     let reach = s.get("reach").cloned().unwrap_or_default(); let mut settings = Value::Object(s.clone());
@@ -294,7 +319,11 @@ pub async fn answer(tx: &mut Tx, k: &Kind, s: &Map<String, Value>, f: &Value, co
     let metric: Option<Value> = match s.get("metric").and_then(Value::as_str) { Some(m) => Some(sqlx::query_scalar("select to_jsonb(m) from metrics m where key = $1 and deleted_at is null").bind(m).fetch_optional(&mut *tx.c).await?.ok_or_else(|| not_found("Metric"))?), None => None };
     let src = metric.as_ref().and_then(|m| m["source"].as_str()).map_or(src, String::from);
     if let Some(m) = &metric { let g = s.get("metric_group").and_then(Value::as_str); settings["query"] = json!({"source": src, "measure": m["measure"], "filter": m["filter"], "group_by": g.into_iter().map(|g| { let (f, b) = g.split_once(':').unwrap_or((g, "")); if b.is_empty() { json!({"field": f}) } else { json!({"field": f, "bucket": b}) } }).collect::<Vec<_>>()}); }
-    let fields = if k.shape == Report { vec![] } else { let s = Source::open(tx, &src, &names_in(&settings), &[]).await?; fields_of(tx, &s).await? };
+    let fields = if k.shape == Report { vec![] } else { 
+        // A filter can go by a formula kept for the table that the widget itself doesn't use.
+        let mut asked = names_in(&settings); asked.extend(controls.as_array().into_iter().flatten().filter(|c| c["source"].as_str().is_none_or(|o| o == src)).filter_map(|c| c["field"].as_str().map(String::from)));
+        let s = Source::open_with(tx, &src, &asked, &[], &formulas::within(&settings)).await?; fields_of(tx, &s).await?
+    };
     for c in controls.as_array().into_iter().flatten() {
         let Some(v) = chosen(c, f) else { continue }; let key = c["key"].as_str().unwrap_or_default(); let ids: Vec<Value> = v.as_array().cloned().unwrap_or_else(|| vec![v.clone()]);
         if k.shape == Report {
@@ -357,9 +386,9 @@ pub async fn answer(tx: &mut Tx, k: &Kind, s: &Map<String, Value>, f: &Value, co
         out["trend"] = json!({"bucket": bucket, "points": points});
     }
     // The question as it was asked, filters included: send it to a drill to see what is behind any part of it.
-    out["ask"] = if let Some(r) = settings["report"]["name"].as_str() { json!({"report": r, "from": data["from"], "to": data["to"], "group_by": data["group_by"], "project_id": who.project, "company_id": who.company, "user_id": who.user}) } else { let mut q = settings["query"].clone(); q["filter"] = whole(&with, &q["filter"]);
+    out["ask"] = if let Some(r) = settings["report"]["name"].as_str() { json!({"report": r, "from": data["from"], "to": data["to"], "group_by": data["group_by"], "project_id": who.project, "company_id": who.company, "user_id": who.user}) } else { let mut q = settings["query"].clone(); q["filter"] = whole(&with, &q["filter"]); formulas::only_used(&mut q);
         // Said outright: whoever opens a figure leaves the groups out, and a field alone would then mean its rows.
-        if q["measures"].is_array() && let Ok(w) = serde_json::from_value::<super::query::Query>(q.clone()) && !w.plain() { let w = w.settled(tx).await?; for (m, x) in q["measures"].as_array_mut().into_iter().flatten().zip(&w.measures) { if let (Some(m), Some(a)) = (m.as_object_mut(), x.agg) { m.insert("agg".into(), json!(a.key())); } } }
+        if q["measures"].is_array() && let Ok(w) = serde_json::from_value::<super::query::Query>(q.clone()) { let w = w.ready(tx).await?; if !w.plain() { let w = w.settled(tx).await?; for (m, x) in q["measures"].as_array_mut().into_iter().flatten().zip(&w.measures) { if let (Some(m), Some(a)) = (m.as_object_mut(), x.agg) { m.insert("agg".into(), json!(a.key())); } } } }
         json!({"query": q}) };
     out["data"] = data; Ok(out)
 }
@@ -384,7 +413,7 @@ async fn catalog_h(ctx: Ctx, Query(w): Query<Which>) -> Result<Json<Value>> {
         "widget_types": KINDS.iter().map(|k| json!({"type": k.key, "label": k.label, "about": k.about, "groups": {"min": k.groups.0, "max": k.groups.1}, "size": {"w": k.w, "h": k.h}, "settings": SETTINGS.iter().filter(|s| s.3.contains(&k.shape)).map(|s| s.0).collect::<Vec<_>>()})).collect::<Vec<_>>(),
         "settings": SETTINGS.iter().map(|s| json!({"key": s.0, "kind": s.1, "about": s.2})).collect::<Vec<_>>(),
         "measures": AGGS.iter().map(|a| json!({"key": a.0, "about": a.1})).collect::<Vec<_>>(), "buckets": BUCKETS, "periods": PERIODS, "formats": FORMATS, "look": super::look::describe(), "brand_palettes": brands,
-        "filters": {"kinds": FILTERS.iter().map(|f| json!({"kind": f.0, "about": f.1, "choice": f.2})).collect::<Vec<_>>(), "shape": "{key, kind, label, of, source, field, links}. With links true it also finds its field through links: a client filter reaches hours by their project", "usual": usual(), "me": "In a filter for people, `me` stands for whoever opens the dashboard", "reach": "A widget's own `filters` say which field each filter applies to: {\"period\": \"due_date\", \"people\": false}. A name can follow links: {\"client\": \"project_id.company_id\"}. Left out, the obvious field is used; false leaves the widget out."},
+        "filters": {"kinds": FILTERS.iter().map(|f| json!({"kind": f.0, "about": f.1, "choice": f.2})).collect::<Vec<_>>(), "shape": "{key, kind, label, about, of, source, field, links, locked}. `about` explains it to readers. With locked true readers see its value from start_with and can't change it, wherever the dashboard is shown. With links true it also finds its field through links: a client filter reaches hours by their project", "usual": usual(), "me": "In a filter for people, `me` stands for whoever opens the dashboard", "reach": "A widget's own `filters` say which field each filter applies to: {\"period\": \"due_date\", \"people\": false}. A name can follow links: {\"client\": \"project_id.company_id\"}. Left out, the obvious field is used; false leaves the widget out."},
         "query_filter": "{\"field\", \"op\", \"value\"} or {\"and\": [...]}, {\"or\": [...]}, {\"not\": ...}. op: eq ne gt gte lt lte contains not_contains starts_with in not_in empty not_empty between within",
         "sources": sources, "reports": reports::readable(&tx).iter().map(|r| json!({"name": r.0, "label": r.1, "group_by": r.2, "how": r.3})).collect::<Vec<_>>(), "metrics": metrics, "example": example(),
     })))
@@ -449,13 +478,15 @@ pub fn by_key(filters: &mut Value, controls: &Value) {
     if let Some(m) = filters.as_object_mut() { let mut more = m.get("more").and_then(Value::as_object).cloned().unwrap_or_default(); for c in controls.as_array().into_iter().flatten().filter_map(|c| c["key"].as_str()) { if c != "period" && let Some(v) = m.remove(c) { match c { "people" => { m.insert("users".into(), v); } "project" => { m.insert("project_id".into(), if v.is_array() { v[0].clone() } else { v }); } _ => { more.insert(c.into(), v); } } } } if !more.is_empty() { m.insert("more".into(), more.into()); } }
 }
 #[derive(Deserialize, Default)] #[serde(default)] pub struct Figures { /** As kept in the address: {period, from, to, users, project_id, more: {key: [...]}}. */ pub filters: Value, /** Only these widgets. */ pub widgets: Vec<Uuid> }
+/// The filters a dashboard is shown with: what was sent, or what it starts with, with the locked ones held to their value.
+pub fn choices(d: &Value, sent: Value) -> (Value, Value) { let stored = &d["settings"]["filters"]; let controls = controls(d); let mut f = if sent.is_object() { sent } else { stored.clone() }; by_key(&mut f, &controls); super::locks::hold(&mut f, &controls, stored); (f, controls) }
 /// Every widget's figures at once, for people who read a dashboard without opening it.
 pub async fn figures(tx: &mut Tx, id: Uuid, b: Figures) -> Result<Value> {
-    let (d, widgets) = load(tx, id).await?; let mut filters = if b.filters.is_object() { b.filters } else { d["settings"]["filters"].clone() }; let controls = controls(&d); let mut out = vec![];
-    by_key(&mut filters, &controls);
-    for w in widgets { let wid = w["id"].as_str().and_then(|i| i.parse().ok()); if !b.widgets.is_empty() && !wid.is_some_and(|i| b.widgets.contains(&i)) { continue; }
+    let (d, widgets) = load(tx, id).await?; let (filters, controls) = choices(&d, b.filters); let mut out = vec![];
+    for mut w in widgets { let wid = w["id"].as_str().and_then(|i| i.parse().ok()); if !b.widgets.is_empty() && !wid.is_some_and(|i| b.widgets.contains(&i)) { continue; }
+        linked::real(tx, &mut w).await?; if linked::gone(&w) { out.push(json!({"id": w["id"], "type": w["type"], "title": w["title"], "linked": w["linked"], "error": linked::GONE})); continue; }
         let (Some(k), Some(s)) = (w["type"].as_str().and_then(kind), w["settings"].as_object()) else { continue }; let mut s = s.clone(); spell_out(&mut s);
-        sqlx::query("savepoint reading_widget").execute(&mut *tx.c).await?; let mut o = json!({"id": w["id"], "type": w["type"], "title": w["title"]});
+        sqlx::query("savepoint reading_widget").execute(&mut *tx.c).await?; let mut o = json!({"id": w["id"], "type": w["type"], "title": w["title"]}); if !w["linked"].is_null() { o["linked"] = w["linked"].clone(); o["settings"] = w["settings"].clone(); }
         match answer(tx, k, &s, &filters, &controls, false, &Value::Null).await { Ok(a) => for (k, v) in a.as_object().unwrap() { o[k] = v.clone(); }, Err(e) if e.parts().0.is_server_error() => return Err(e), Err(e) => { sqlx::query("rollback to savepoint reading_widget").execute(&mut *tx.c).await?; o["error"] = e.parts().2.into(); } }
         out.push(o);
     }
@@ -463,10 +494,20 @@ pub async fn figures(tx: &mut Tx, id: Uuid, b: Figures) -> Result<Value> {
 }
 async fn figures_h(ctx: Ctx, Path(id): Path<Uuid>, b: Option<Json<Figures>>) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; Ok(Json(figures(&mut tx, id, b.map(|b| b.0).unwrap_or_default()).await?)) }
 
-#[derive(Deserialize)] pub struct Preview { #[serde(rename = "type")] pub kind: String, #[serde(default)] pub settings: Value, #[serde(default)] pub filters: Value, /** The dashboard's filters; the usual ones when left out. */ #[serde(default)] pub controls: Value, /** One more filter over the widget's own source. */ #[serde(default)] pub within: Value }
+#[derive(Deserialize, Default)] pub struct Preview { #[serde(rename = "type")] pub kind: String, #[serde(default)] pub settings: Value, #[serde(default)] pub filters: Value, /** The dashboard's filters; the usual ones when left out. */ #[serde(default)] pub controls: Value, /** One more filter over the widget's own source. */ #[serde(default)] pub within: Value, /** The dashboard it is on: its filters and locks hold then. */ #[serde(default)] pub dashboard_id: Option<Uuid>, /** Which widget. Who may not change the dashboard sees it as it is kept. */ #[serde(default)] pub widget: Option<Uuid> }
 /// What one widget would show, without a dashboard. The web app draws every widget from this.
 async fn preview_h(ctx: Ctx, Json(b): Json<Preview>) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; Ok(Json(preview(&mut tx, b).await?)) }
-pub async fn preview(tx: &mut Tx, b: Preview) -> Result<Value> {
+pub async fn preview(tx: &mut Tx, mut b: Preview) -> Result<Value> {
+    if let Some(id) = b.dashboard_id {
+        let (d, all) = load(tx, id).await?; let level = level(tx, id).await?; let sent = b.filters.take(); let sent = if sent.is_object() { sent } else { json!({}) }; (b.filters, b.controls) = choices(&d, sent);
+        if !matches!(level.as_str(), "edit" | "share") || (b.settings.is_null() && b.widget.is_some()) {
+            let mut w = all.into_iter().find(|w| b.widget.is_some_and(|i| w["id"] == i.to_string().as_str())).ok_or_else(|| not_found("Widget"))?; linked::real(tx, &mut w).await?; if linked::gone(&w) { return Err(not_found("Report")); }
+            // How many rows fit is up to the screen, everything else to the dashboard.
+            if w["settings"].is_object() && let Some(n) = b.settings["limit"].as_i64() && kind(&b.kind).is_some_and(|k| k.shape == Records) { w["settings"]["limit"] = n.clamp(1, 500).into(); }
+            b.kind = w["type"].as_str().unwrap_or_default().into(); b.settings = w["settings"].take();
+        }
+    }
+    if linked::is_link(&b.settings) { let mut w = json!({"settings": b.settings.take()}); linked::real(tx, &mut w).await?; if linked::gone(&w) { return Err(not_found("Report")); } b.kind = w["type"].as_str().unwrap_or_default().into(); b.settings = w["settings"].take(); }
     let k = kind(&b.kind).ok_or_else(|| Error::Field { field: "type".into(), message: format!("There is no widget type `{}`", b.kind) })?; let controls = if b.controls.is_array() { b.controls } else { usual() };
     let mut s = b.settings.as_object().cloned().unwrap_or_default(); spell_out(&mut s); let mut f = if b.filters.is_object() { b.filters } else { json!({}) }; by_key(&mut f, &controls); answer(tx, k, &s, &f, &controls, false, &b.within).await
 }

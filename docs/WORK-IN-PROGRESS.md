@@ -21,6 +21,8 @@ The whole picture is in [STATUS.md](STATUS.md). Here: what is being built, on wh
 | `wip/formulas` (next) | The company's context: formulas, outside systems, links, guided start (migration 0039) | Done, tested | On `main` |
 | `wip/safety` | Leavers, emergency stop, erased stays erased, backups and updates (migrations 0040, 0042) | Done, tested | On `main` |
 | `wip/bank` | Bank statements, supplier payments, client statements, tax overview, mileage (migration 0041) | Done, tested | On `main` |
+| `wip/cover` | Cover for holidays: tasks and booked hours to one or several colleagues, and back. Migration 0043 | Being built | Merge when finished |
+| `wip/rates` | Rates per person: level, history, project, cost from salary, why a price applies. Migration 0044 | Being built | Merge after `wip/cover` |
 | `wip/security` | Security pass, first and second part | Done, tested | On `main`. [What is left](SECURITY-CHECKS.md) |
 | `wip/agents` | Agents with their own access, templates per role | Done, tested | On `main` |
 
@@ -30,6 +32,8 @@ What comes next, and in which order: [STATUS.md](STATUS.md).
 
 | What failed | Why | What to do |
 |---|---|---|
+| Automatic check of 0622d28, the backup in Docker | Since containers run with fewer rights, the backup could not read the key file. It said so and stopped | Fixed in d64c433, tried in a real Docker installation: backup, practice, restore, a damaged backup |
+| `safety.cjs`, somebody leaves | Ending access and failing calls to other systems waited for each other | Fixed in 58bbd9c, with a test that lets 12 people go in that moment |
 | `apps/web/e2e/agreements.cjs` | Two buttons with the same name since the block palette, and a loose text match. The walk was not part of the automatic checks | Fixed, all steps pass, now part of the automatic checks |
 | Automatic check of 5dff5f7, "a changed layout becomes a view of its own" | The test clicked while a menu was closing | Fixed in 24a4148, that step passed |
 | Automatic check of 24a4148, "open an item and comment" | The test typed before the text box was ready | Fixed, passes |

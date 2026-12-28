@@ -19,6 +19,7 @@ pub async fn run(app: App) {
         if let Err(e) = super::rates::upkeep(&app).await { tracing::error!(error = ?e, "prices of people failed"); }
         if let Err(e) = super::utilisation::upkeep(&app).await { tracing::error!(error = ?e, "targets failed"); }
         if let Err(e) = super::cover::run_due(&app).await { tracing::error!(error = ?e, "cover failed"); }
+        if let Err(e) = super::onboarding::run_due(&app).await { tracing::error!(error = ?e, "onboarding failed"); }
         if let Err(e) = super::feeds::run_due(&app).await { tracing::error!(error = ?e, "connected calendars failed"); }
         tokio::time::sleep(std::time::Duration::from_secs(60)).await;
     }

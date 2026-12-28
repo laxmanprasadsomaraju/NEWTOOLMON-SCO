@@ -30,6 +30,40 @@
   ]
  },
  {
+  "id": "onboard",
+  "group": "Getting started",
+  "title": "Bring somebody on board",
+  "who": "managers, and whoever looks after new people",
+  "needs": "onboarding",
+  "result": "Somebody new finds everything for their first weeks on one page, and you see where they are stuck.",
+  "minutes": 6,
+  "steps": [
+   {
+    "text": "Begin with a ready plan, or write one from scratch. A plan can be for everybody or for one role; people can get several, and what is in both is there once.",
+    "href": "/onboarding?tab=plans",
+    "shot": "onboard-1.webp"
+   },
+   {
+    "text": "Write a step and press Enter for the next. Open one to add pages, files, recordings or a few questions, and drag it to where it belongs.",
+    "shot": "onboard-2.webp"
+   },
+   {
+    "text": "Publish. People follow what you published; later changes reach those under way only when you say so.",
+    "shot": "onboard-3.webp"
+   },
+   {
+    "text": "Start somebody: who, from when, with whom as buddy. You see every step first, and what they can’t open yet.",
+    "href": "/onboarding",
+    "shot": "onboard-4.webp"
+   },
+   {
+    "text": "Watch how it goes. Late steps, somebody who is stuck and questions without an answer stand out. Reports show how long people take and where they stop.",
+    "href": "/onboarding",
+    "shot": "onboard-5.webp"
+   }
+  ]
+ },
+ {
   "id": "daily-work",
   "group": "Getting started",
   "title": "Get through your day",

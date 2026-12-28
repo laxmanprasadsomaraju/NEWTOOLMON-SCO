@@ -1405,5 +1405,68 @@
   "cases": [
    "dashboard-send"
   ]
+ },
+ "/onboarding": {
+  "title": "Onboarding",
+  "what": "Everybody who is new, changes role or leaves, with how far they are and who helps. The plans they follow are here too.",
+  "steps": [
+   {
+    "text": "Start somebody: choose the person, the plans and the first day. You see every step before anything happens.",
+    "at": "onboarding.start-somebody"
+   },
+   {
+    "text": "Open somebody to see their page the way they see it, with what is late and what waits for a yes.",
+    "at": "onboarding.people.open"
+   },
+   {
+    "text": "Under Plans, begin with a ready one and put your own pages and recordings into it.",
+    "at": "onboarding.tab"
+   }
+  ],
+  "cases": [
+   "onboard"
+  ]
+ },
+ "/onboarding/plans/[id]": {
+  "title": "Onboarding plan",
+  "what": "One plan in phases and steps. You work on a draft; people follow what is published.",
+  "steps": [
+   {
+    "text": "Write a step and press Enter for the next. Open one to add pages, files, recordings or questions.",
+    "at": "onboarding.plan.step-open"
+   },
+   {
+    "text": "Drag steps into order, or choose several and change them together.",
+    "at": "onboarding.plan.step-title"
+   },
+   {
+    "text": "Publish when it is ready. You then choose whether people under way come along.",
+    "at": "onboarding.plan.publish"
+   }
+  ],
+  "cases": [
+   "onboard"
+  ]
+ },
+ "/onboarding/journeys/[id]": {
+  "title": "First weeks",
+  "what": "One person’s way, step by step: what to do now, what comes later and who helps.",
+  "steps": [
+   {
+    "text": "The next step is open. Read, watch or do what it says, then finish it.",
+    "at": "onboarding.step.done"
+   },
+   {
+    "text": "Something unclear? Ask right there. Your buddy gets it, and good answers stay for whoever comes next.",
+    "at": "onboarding.step.ask"
+   },
+   {
+    "text": "Look into any phase to see what is coming.",
+    "at": "onboarding.journey.phase"
+   }
+  ],
+  "cases": [
+   "onboard"
+  ]
  }
 }

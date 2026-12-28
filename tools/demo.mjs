@@ -114,7 +114,19 @@ if (people && when) {
 }
 if (status) await owner.post('/automations', { name: 'Tell Ada when work is done', board_id: full.board.id, trigger: { type: 'status_changed', column: status.key }, actions: [{ type: 'notify', to: [{ id: ada.id, kind: 'user' }], message: '{item.name} changed status' }] })
 const goal = await owner.add('goals', { name: 'Grow recurring income', owner_id: me, start_date: day(-30), due_date: day(60) }); await owner.add('key_results', { goal_id: goal.id, name: 'Care plans sold', start_value: 0, target_value: 5, current_value: 1 })
-await owner.add('docs', { title: 'How we work', content: { type: 'doc', content: [{ type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'Every project' }] }, { type: 'paragraph', content: [{ type: 'text', text: 'Quote first, plan second, then log time as you go.' }] }] } })
+const handbook = await owner.add('docs', { title: 'How we work', content: { type: 'doc', content: [{ type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'Every project' }] }, { type: 'paragraph', content: [{ type: 'text', text: 'Quote first, plan second, then log time as you go.' }] }] } })
+// Kai is new as a project manager: what everybody needs plus what the role needs, Priya as buddy, Ada as manager, and the first days done.
+{
+  const plans = []
+  for (const [ready, name] of [['everybody', 'Everybody'], ['project-manager', 'Project managers']]) {
+    const plan = await owner.post('/onboarding/plans', { ready, name }), { phases } = plan.draft
+    if (ready === 'everybody') phases.find((p) => p.day === 0).steps.splice(1, 0, { id: crypto.randomUUID(), kind: 'read', title: 'Read how we work', text: 'Ten minutes that save you a week of asking around. Ask Priya about anything that sounds odd.', minutes: 10, required: true, who: { kind: 'newcomer' }, due: { n: 0, unit: 'workdays' }, materials: [{ id: crypto.randomUUID(), kind: 'doc', of: handbook.id, title: 'How we work' }] })
+    await owner.put(`/onboarding/plans/${plan.id}/draft`, { rev: plan.rev, content: { phases } }); await owner.post(`/onboarding/plans/${plan.id}/publish`, { note: 'First version' }); plans.push(plan.id)
+  }
+  const way = (await owner.post('/onboarding/journeys', { people: [{ user_id: kai.id }], plan_ids: plans, start_date: day(-3), buddy_id: priya.id, manager_id: ada.id })).data[0], seat = { newcomer: kai.who, manager: ada.who, buddy: priya.who }
+  for (const x of (await owner.get(`/onboarding/journeys/${way.id}`)).steps) if (!x.approver && ['read', 'do', 'watch', 'meet'].includes(x.kind) && seat[x.who] && x.phase_day <= 0) await seat[x.who].post(`/onboarding/steps/${x.id}/done`)
+  const next = (await owner.get(`/onboarding/journeys/${way.id}`)).steps.find((x) => x.status === 'open' && x.who === 'newcomer' && x.phase_day > 0); await kai.who.post(`/onboarding/steps/${next.id}/ask`, { text: 'Which of our projects should I look at first?', to: priya.id })
+}
 // Someone at the client, with their own login, and a bundle that keeps a colleague to their own work.
 await owner.patch(`/r/projects/${project.id}`, { board_id: full.board.id }); await owner.put(`/projects/${project.id}/portal`, { shares: ['tasks', 'messages', 'budget'] })
 const mina = `mina-${run}@example.com`, seat = await owner.post(`/companies/${project.company_id}/portal/people`, { email: mina, finance: true, decide: true }), client = new Person()

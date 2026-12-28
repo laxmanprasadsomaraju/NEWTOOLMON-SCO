@@ -139,6 +139,10 @@ pub async fn matching(tx: &mut Tx, auto: &Auto, ev: &Event, item: Option<&Value>
         if !hit || matches!(ev.verb.as_str(), "deleted") { return nothing; }
         return Ok(found(crud::fetch(tx, r, ev.object_id).await)?.map(|row| (Value::Null, row, String::new())).into_iter().collect());
     }
+    if let Some((ty, verb)) = match kind { "onboarding_started" => Some(("onboarding_journey", "started")), "onboarding_finished" => Some(("onboarding_journey", "finished")), "onboarding_step_done" => Some(("onboarding_step", "step_done")), "onboarding_step_late" => Some(("onboarding_step", "late")), _ => None } {
+        if ev.object_type != ty || ev.verb != verb { return nothing; } let Some(r) = platform::resource_for(ty) else { return nothing };
+        return Ok(found(crud::fetch(tx, r, ev.object_id).await)?.map(|mut row| { row["person"] = ev.data["person"].clone(); (Value::Null, row, String::new()) }).into_iter().collect());
+    }
     if matches!(kind, "cover_started" | "cover_ended") { return Ok(if ev.verb == kind && ev.object_type == "cover_plan" { let mut plan = ev.data.clone(); plan["id"] = json!(ev.object_id); plan["name"] = ev.data["person"].clone(); plan["object_type"] = json!("cover_plan"); vec![(Value::Null, plan, String::new())] } else { vec![] }); }
     let Some(item) = item else { return nothing };
     let Some(board) = auto.board_id else { return nothing };

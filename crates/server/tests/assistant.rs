@@ -237,3 +237,14 @@ async fn a_text_becomes_a_draft_of_the_context_and_nothing_more() {
     a.plan([say(&json!({"words": many}).to_string())]); let f = t.post("/context/start/text", b.clone()).await; let c: Value = serde_json::from_str(f["content"].as_str().unwrap()).unwrap(); assert_eq!(c["words"].as_array().unwrap().len(), 300); for x in ["no json", "{\"words\": \"x\"}"] { a.plan([say(x)]); assert_eq!(t.req(Method::POST, "/context/start/text", b.clone()).await.0, S::BAD_REQUEST); }
     let m = join(&t, "max@example.com", "member").await; a.clear(); assert_eq!(m.req(Method::POST, "/context/start/text", b).await.0, S::FORBIDDEN); assert!(a.sent().is_empty(), "nothing leaves for somebody who can't keep it");
 }
+
+#[tokio::test]
+async fn a_plan_for_new_people_is_written_as_a_draft_and_from_what_the_writer_may_see() {
+    let t = boot().await; let m = join(&t, "max@example.com", "member").await; assert_eq!(t.req(Method::POST, "/onboarding/plans/write", json!({"text": "A designer"})).await.0, S::CONFLICT, "nothing is connected yet"); let a = on(&t).await;
+    let d = t.post("/r/docs", json!({"title": "How we work", "content": {"type": "doc", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "Quote first."}]}]}})).await; let own = m.post("/r/docs", json!({"title": "Secret", "visibility": "private"})).await;
+    a.plan([say(&json!({"name": "Designers", "phases": [{"name": "First day", "day": 0, "until": 0, "steps": [{"title": "Read how we work", "kind": "read", "docs": [1], "links": ["https://invented.example.com"]}]}]}).to_string())]);
+    let v = t.post("/onboarding/plans/write", json!({"text": "A designer", "doc_ids": [d["id"]]})).await; assert_eq!((&v["name"], &v["status"], &v["version"]), (&json!("Designers"), &json!("draft"), &json!(0))); let s = &v["draft"]["phases"][0]["steps"][0]; assert_eq!((s["materials"].as_array().unwrap().len(), &s["materials"][0]["of"]), (1, &d["id"]), "a made-up link is left out");
+    assert!(a.sent().last().unwrap().to_string().contains("Quote first.")); assert_eq!(m.req(Method::POST, "/onboarding/plans/write", json!({"text": "x"})).await.0, S::FORBIDDEN);
+    assert_eq!(t.req(Method::POST, "/onboarding/plans/write", json!({"text": "x", "doc_ids": [own["id"]]})).await.1["error"]["field"], "doc_ids", "a private note stays private");
+    a.plan([say("I'd rather not.")]); assert_eq!(t.req(Method::POST, "/onboarding/plans/write", json!({"text": "x"})).await.0, S::BAD_REQUEST);
+}

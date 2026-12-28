@@ -2,10 +2,10 @@
 //! person's assistant agent may ([`crate::agents::run_tool`]), and shows where everything it says comes from.
 mod ask;
 mod chats;
-mod describe;
+pub(crate) mod describe;
 mod evidence;
-mod provider;
-mod settings;
+pub(crate) mod provider;
+pub(crate) mod settings;
 mod start;
 mod tools;
 

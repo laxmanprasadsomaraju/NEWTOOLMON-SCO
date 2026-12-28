@@ -127,5 +127,35 @@
   "calls": [
    "GET /tax-overview/file"
   ]
+ },
+ "onboarding.ask.send": {
+  "calls": [
+   "POST /onboarding/steps/{id}/ask"
+  ]
+ },
+ "onboarding.change-step.save": {
+  "calls": [
+   "PATCH /onboarding/steps/{id}"
+  ]
+ },
+ "onboarding.meet.save": {
+  "calls": [
+   "POST /onboarding/steps/{id}/meeting"
+  ]
+ },
+ "onboarding.step.prepare": {
+  "calls": [
+   "POST /onboarding/steps/{id}/agreement"
+  ]
+ },
+ "onboarding.step.undo": {
+  "calls": [
+   "POST /onboarding/steps/{id}/undo"
+  ]
+ },
+ "onboarding.step.yes": {
+  "calls": [
+   "POST /onboarding/steps/{id}/approve"
+  ]
  }
 }

@@ -56,6 +56,11 @@ pub async fn run(tx: &mut Tx, r: &mut Run<'_>, a: &Value) -> Result<String> {
             platform::become_who(tx, me).await?;
             Ok(format!("Updated the {}", res.singular.replace('_', " ")))
         }
+        "start_onboarding" => {
+            let who = r.text(tx, a["person"].as_str().filter(|p| !p.trim().is_empty()).unwrap_or("{record.user_id}")).await?; let who: Uuid = who.trim().parse().map_err(|_| Error::Bad("It isn't clear who this is about".into()))?;
+            let plans: Vec<Uuid> = a["plan_ids"].as_array().into_iter().flatten().filter_map(|p| p.as_str()?.parse().ok()).collect(); let me = as_author(tx, r).await?;
+            let said = crate::business::onboarding::by_rule(tx, who, plans, a["purpose"].as_str().unwrap_or("onboarding")).await?; platform::become_who(tx, me).await?; Ok(said)
+        }
         "remind_invoice" => {
             let id = match named(a) { Some(t) => r.text(tx, t).await?.trim().parse().ok(), None => current(r, "documents") };
             let id: Uuid = id.ok_or_else(|| Error::Bad("There is no invoice here".into()))?;

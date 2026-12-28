@@ -93,6 +93,8 @@ pub async fn access(tx: &mut Tx, ty: &str, id: Uuid, column: Option<&str>, write
             Box::pin(access(tx, &t, o, None, false)).await
         }
         "user" => { if write && Some(id) != tx.who.user { tx.who.admin()?; } Ok((None, titles(tx, "users", &[id]).await?.remove(&id).ok_or_else(gone)?)) }
+        "onboarding_plan" => { if write { crate::business::onboarding::may_attach(tx, ty, id).await?; } else { tx.who.need(keystead_core::caps::Module::Onboarding, Access::Read)?; if !crate::platform::visible(tx, ty, id).await? { return Err(gone()); } } Ok((None, crate::platform::title_of(tx, ty, id).await?)) }
+        "onboarding_step" | "onboarding_upload" => { if !crate::platform::visible(tx, ty, id).await? { return Err(gone()); } if write { crate::business::onboarding::may_attach(tx, ty, id).await?; } Ok((None, crate::platform::title_of(tx, "onboarding_step", id).await?)) }
         "agreement" if write => { let a = crate::agreements::access::edit(tx, id).await?; crate::agreements::access::need_draft(&a)?; Ok((None, a.title)) }
         "agreement" => { let a = crate::agreements::access::load(tx, id).await?; crate::agreements::freeze::need_money(tx, &a)?; Ok((None, a.title)) } // its files show the quote's prices
         _ => { let r = registry::REGISTRY.iter().find(|r| r.singular == ty || r.key == ty).ok_or_else(gone)?; let t = titles(tx, r.key, &[id]).await?.remove(&id).ok_or_else(gone)?; if write { tx.who.need_on(r, Access::Write)?; } Ok((None, t)) }
@@ -117,6 +119,7 @@ pub async fn bytes(tx: &mut Tx, app: &App, id: Uuid) -> Result<Vec<u8>> {
 async fn open(tx: &mut Tx, id: Uuid, write: bool) -> Result<(File, Option<Uuid>)> {
     let f: File = sqlx::query_as("select id, object_type, object_id, column_key, name, mime, storage_key, created_by from files where id = $1 and deleted_at is null").bind(id).fetch_optional(&mut *tx.c).await?.ok_or_else(|| not_found("file"))?;
     let board = match (&f.object_type, f.object_id) {
+        (Some(t), Some(_)) if t == "onboarding_plan" && !write => if crate::business::onboarding::shows_file(tx, id).await? { None } else { return Err(not_found("file")) },
         (Some(t), Some(o)) => access(tx, t, o, f.column_key.as_deref(), write).await.map_err(|e| if matches!(e, Error::NotFound(_) | Error::Field { .. }) { not_found("file") } else { e })?.0,
         _ => {
             let mine = tx.who.manages() || (f.created_by.is_some() && f.created_by == tx.who.user);

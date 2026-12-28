@@ -5,15 +5,16 @@ const d = JSON.parse(readFileSync(process.argv[2], 'utf8')), guides = JSON.parse
 ;(async () => {
   const b = await chromium.launch(), sign = async (who) => { const c = await b.newContext({ timezoneId: 'Europe/Berlin', viewport: { width: 1360, height: 860 }, reducedMotion: 'reduce' }), p = await c.newPage(); c.setDefaultTimeout(8000); await p.goto(`${d.url}/login`); await p.locator('[data-action="auth.parts.submit"]:enabled').waitFor(); await p.getByLabel(/email/i).fill(d[who]); await p.getByLabel(/password/i).first().fill(d.password); await p.keyboard.press('Enter'); await p.waitForURL(/home|portal/); return c }
   const own = await sign('owner'), first = async (c, path) => c.pages()[0].evaluate(async (u) => (await (await fetch(`/api/v1${u}`)).json()).data?.[0]?.id, path)
-  const id = { '/boards/[id]': d.ids.board, '/projects/[id]': d.ids.project, '/companies/[id]': d.ids.company, '/documents/[id]': d.ids.invoice, '/docs/[id]': await first(own, '/r/docs?limit=1'), '/dashboards/[id]': await first(own, '/r/dashboards?limit=1'), '/reports/[name]': 'profitability', '/settings/[section]': 'profile', '/reports/ready/[id]': 'pipeline-by-stage' }
+  const id = { '/boards/[id]': d.ids.board, '/projects/[id]': d.ids.project, '/companies/[id]': d.ids.company, '/documents/[id]': d.ids.invoice, '/docs/[id]': await first(own, '/r/docs?limit=1'), '/dashboards/[id]': await first(own, '/r/dashboards?limit=1'), '/reports/[name]': 'profitability', '/settings/[section]': 'profile', '/reports/ready/[id]': 'pipeline-by-stage', '/onboarding/journeys/[id]': await first(own, '/onboarding/journeys'),
+    '/onboarding/plans/[id]': await own.pages()[0].evaluate(async () => (await (await fetch('/api/v1/onboarding/plans', { method: 'POST', headers: { 'x-keystead': '1', 'content-type': 'application/json' }, body: JSON.stringify({ ready: 'sales' }) })).json()).id) }
   // A page that only means something with a figure to open.
   const at = { '/reports/drill': `/reports/drill?d=${encodeURIComponent(JSON.stringify({ ask: { report: 'time', group_by: 'project' }, title: 'Hours', path: [] }))}` }
   // A list that is always open has only its search and options on the page. Some controls only come with what is chosen before them: after the hint on the left, do as it says.
   const then = { 'reports.question.table': (p) => p.locator('[data-action="reports.question.table.option"][data-value=deals]').first().click(), 'reports.fields.add': (p) => p.locator('[data-action="reports.fields.add"]:visible').first().click() }
-  // The portal is for clients; the rest is checked as the owner.
-  const client = await sign('client'), todo = Object.entries(guides).filter(([p]) => !p.includes('[') || id[p] || p.startsWith('/portal')); let n = 0
+  // The portal is for clients, the first weeks for whoever is new; the rest is checked as the owner.
+  const client = await sign('client'), fresh = await sign('member'), todo = Object.entries(guides).filter(([p]) => !p.includes('[') || id[p] || p.startsWith('/portal')); let n = 0
   const visit = async ([page, g]) => {
-    const c = page.startsWith('/portal') ? client : own, p = await c.newPage()
+    const c = page.startsWith('/portal') ? client : page.startsWith('/onboarding/journeys') ? fresh : own, p = await c.newPage()
     try {
       await p.goto(d.url + (page.startsWith('/portal/projects') ? `/portal/projects/${d.ids.project}` : (at[page] ?? page.replace(/\[\w+\]/, id[page] ?? '')))); await p.locator('[data-action="shell.page-help"]').waitFor()
       for (const s of g.steps) if (s.at) { n++; await p.locator(`[data-action="${s.at}"]:visible, [data-action="${s.at}.search"]:visible`).first().waitFor({ timeout: 7000 }).catch(() => bad.push(`${page}: “${s.text}” points at ${s.at}, which is not on the page`)); await then[s.at]?.(p) }

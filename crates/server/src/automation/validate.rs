@@ -114,6 +114,7 @@ impl Check<'_> {
             "url" => { egress::check_url(self.app, s.unwrap_or("")).map_err(|e| Error::Field { field: at.into(), message: e.to_string() })?; }
             "json" | "value" => if x.to_string().len() > 50_000 { return wrong("is too long"); },
             "user" => { let ok = match id { Some(u) => crud::check_ref(self.tx, "users", u).await?, None => false }; if !ok { return wrong("must be a member"); } }
+            "plans" => { let l: Vec<Uuid> = x.as_array().into_iter().flatten().filter_map(|p| p.as_str()?.parse().ok()).collect(); let n: i64 = sqlx::query_scalar("select count(*) from onboarding_plans where id = any($1) and status = 'live' and deleted_at is null").bind(&l).fetch_one(&mut *self.tx.c).await?; if !x.is_array() || n as usize != l.len() || l.len() != x.as_array().map_or(0, Vec::len) { return wrong("must be published plans"); } }
             "users" => {
                 let list = match x { Value::Array(a) => a.clone(), o => vec![o.clone()] };
                 if list.is_empty() { return wrong("is required"); }

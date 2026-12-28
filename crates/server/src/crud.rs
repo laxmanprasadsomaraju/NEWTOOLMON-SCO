@@ -100,7 +100,9 @@ fn select_sql(r: &Resource, who: &Who) -> String {
     let hidden: String = r.fields.iter().filter(|f| hides(who, r, f.name)).map(|f| format!(" - '{}'", f.name)).collect();
     let computed: String = COMPUTED.iter().filter(|c| c.0 == r.key).flat_map(|c| c.1).map(|f| format!(" || jsonb_build_object('{f}', t.{f})")).collect();
     // Large, with costs in it, and read on its own.
-    let apart = if r.key == "documents" { " - 'grid'" } else { "" };
+    let apart = match r.key { "documents" => " - 'grid'",
+        // Right answers, drafts and what somebody wrote about a person are read under /onboarding, by those who may.
+        k if k.starts_with("onboarding_") => " - 'content' - 'draft' - 'note' - 'email' - 'confirmed' - 'why' - 'custom'", _ => "" };
     format!("(to_jsonb(t) - 'org_id'{apart}{hidden}{computed} || jsonb_build_object('_labels', jsonb_strip_nulls(jsonb_build_object({}))))", labels.join(","))
 }
 

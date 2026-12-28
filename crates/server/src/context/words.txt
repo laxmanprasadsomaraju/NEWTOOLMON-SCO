@@ -253,6 +253,55 @@ seats = How many people it is for
 [time_off] A request to be away | Holidays and sick days; planning counts the person as away once approved | leave, absence, vacation
 half_day = Whether it is only half a day
 status = Requested, approved or rejected
+[onboarding_plans] A plan for bringing people on board, usually one per role | People go through the published version of it; also for a new role, joining a project or leaving | onboarding template, checklist, induction plan, training plan
+name = What the plan is called
+description = What it is for
+purpose = Onboarding, a new role, joining a project, or leaving
+status = Draft, live or archived
+everybody = Whether it is suggested for every new person
+job_role_ids = Job roles it is suggested for
+job_level_ids = Levels it is suggested for
+owner_id = Who keeps it up to date
+version = Number of the newest published version; 0 before the first
+published_at = When the newest version was published
+steps_count = How many steps it has
+minutes = Minutes all steps take together
+[onboarding_journeys] One person going through one or several plans | Shows how far somebody is, what is late and who helps | onboarding, induction, new starter, new hire
+name = The person's name
+user_id = The person it is about; empty until somebody invited has joined
+purpose = Onboarding, a new role, joining a project, or leaving
+status = Waiting for the person to join, active, paused, done or ended early
+start_date = First day; the days of all steps count from it
+finished_on = Day the last needed step was done
+days < onboarding_journeys.start_date onboarding_journeys.finished_on = Days from the first day until everything was done
+on_time < onboarding_steps.due_on onboarding_journeys.finished_on = Whether everything was done by the last due day
+plan_id = The main plan, the one for the role
+plan_version = Version of the main plan the person follows
+plan_ids = All plans it was put together from
+job_role_id = Job role of the person at the start
+job_level_id = Level of the person at the start
+buddy_id = The colleague who helps them settle in
+manager_id = The person they report to
+steps_total = How many needed steps there are
+steps_done = How many needed steps are done or left out
+late_count < onboarding_steps.due_on = Open steps whose day has passed
+last_step_on = Last day a step was done
+[onboarding_steps] One step on somebody's way | Something to read, watch, do, confirm, answer, upload, meet about or sign | onboarding task, checklist item, training step
+title = What there is to do
+journey_id = Whose way it belongs to
+user_id = The new person it is about, not always who does it
+plan_id = The plan it came from; empty for one added for this person
+phase = The part of the plan, such as First week
+kind = Read, watch, do, confirm, questions, upload, meet or sign
+status = Open, waiting for a yes, done, left out, or no longer needed
+required = Whether it has to be done
+who = Who does it: the new person, buddy, manager, a named person, a job role or a team
+due_on < onboarding_journeys.start_date = Day it should be done
+done_on = Day it was done
+days_late < onboarding_steps.due_on onboarding_steps.done_on = Days it was done after its day; 0 when on time
+done_by = Who ticked it
+minutes = Minutes it should take
+tries = How often questions were answered
 [utilisation_targets] The share of available time to spend on billable work, from a day on | Utilisation is measured against it; a person's own counts before their role's, that before everybody's | utilisation goal, billable target, chargeability target
 user_id = The one person it is for
 job_role_id = The job role it is for; without a person or a role it is for everybody

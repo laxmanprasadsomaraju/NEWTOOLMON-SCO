@@ -251,7 +251,7 @@ async fn inviting_guests_to_a_meeting_is_writing_to_them() {
 #[tokio::test]
 async fn the_context_is_drafted_by_agents_and_agreed_by_people() {
     let t = boot().await; let (_, k) = rules(&t, json!({"areas": {"ontology": "change"}, "acts": {"bulk": "ask"}})).await;
-    let made = async |n: &str, a: Value| { let v = tool(&t, &k, n, a).await; assert_ne!(v["result"]["isError"], true, "{n}: {v}"); v["result"]["structuredContent"].clone() };
+    let made = async |n: &str, a: Value| { let v = tool(&t, &k, n, a).await; assert_eq!(v["isError"], false, "{n}: {v}"); v["structuredContent"].clone() };
     assert_eq!(made("context_questions", json!({})).await["begun"], false); let d = made("draft_context", json!({"does": "We plan energy supply", "names": {"companies": "Members"}, "words": [{"word": "Mandate", "means": "Work for one client"}]})).await; assert!(d["content"].as_str().unwrap().contains("Mandate"), "{d}");
     let x = made("draft_context_from_text", json!({"text": "Travel is never billed.\nHello"})).await; assert!(x["left"] == 1 && x["content"].as_str().unwrap().contains("Travel is never billed."), "{x}"); assert_eq!(t.get("/context/start").await["begun"], false, "a draft keeps nothing");
     // Its own model is there to read; the key of the organisation isn't spent by it.
@@ -267,6 +267,9 @@ async fn the_context_is_drafted_by_agents_and_agreed_by_people() {
     let (s, v) = post(&t, &k, "/context/many", json!({"changes": l})).await; assert_eq!((s, &v["approval"]["summary"]), (202, &json!("Change 11 descriptions and notes")), "{v}"); let id = v["approval"]["id"].as_str().unwrap().to_string(); assert_eq!(f("deals.value").await["meaning"], "Before tax");
     let seen = t.get("/agent-requests").await; assert!(keys.iter().all(|x| seen.to_string().contains(&format!("Text of {x}"))), "{seen}");
     let v = t.post(&format!("/agent-requests/{id}/decide"), json!({"decision": "approve"})).await; assert_eq!(f("deals.value").await["meaning"], "Text of value", "{v}"); assert_eq!(f("deals.value").await["meaning_from"], "agent");
+    // Systems kept elsewhere: described, not removed and not shown to more people.
+    made("add_outside_system", json!({"name": "Pay desk", "kind": "payroll", "restricted": true})).await; let r = made("add_outside_table", json!({"system": "pay_desk", "name": "Runs", "fields": [{"name": "Day", "type": "date"}]})).await["ref"].as_str().unwrap().to_string(); assert_eq!(made("list_outside_systems", json!({})).await["total"], 1);
+    for (m, p, b) in [(Method::PATCH, "/context/systems/pay_desk".to_string(), json!({"restricted": false})), (Method::DELETE, "/context/systems/pay_desk?anyway=true".into(), Value::Null), (Method::PATCH, format!("/context/outside/{r}"), json!({"remove_fields": ["day"]})), (Method::DELETE, format!("/context/outside/{r}"), Value::Null)] { let (s, v) = by(&t, &k, m, &p, b).await; assert_eq!(s, 403, "{p} {v}"); }
     // An agent that only reads, or can't see the area, neither drafts nor changes; nor does it hear of the tools.
     for r in [json!({"areas": {"ontology": "view"}}), json!({"areas": {"crm": "delete"}})] { let (_, k) = rules(&t, r).await; for (p, b) in [("/context/start", json!({"does": "x"})), ("/context/start/text", json!({"text": "A: b"})), ("/context/many", json!({"changes": [{"ref": "deals", "body": "x"}]}))] { assert_eq!(post(&t, &k, p, b).await.0, 403, "{p}"); } let v = mcp(&t, &k, "tools/list", json!({})).await.to_string(); assert!(!v.contains("\"draft_context\"") && !v.contains("\"change_context\"")); }
     // The person's own rights come first.

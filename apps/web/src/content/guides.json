@@ -540,7 +540,7 @@
   "steps": [
    {
     "text": "Add your account, then upload its statement. You see what is in it before anything is taken in.",
-    "at": "finance.bank-page.tabs"
+    "at": "finance.bank-page.tabs.accounts"
    },
    {
     "text": "Book every line where number and amount agree, in one go. You can undo each one."

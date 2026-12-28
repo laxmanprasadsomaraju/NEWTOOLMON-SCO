@@ -15,7 +15,7 @@ const MAX_DEPTH: i32 = 5;
 const BATCH: i64 = 500;
 
 pub async fn run_loop(app: App) {
-    for tick in 0u64.. {
+    for tick in 0..=u64::MAX {
         let r = if tick.is_multiple_of(20) { run_due(&app).await } else { settle(&app).await };
         if let Err(e) = r { tracing::error!(error = ?e, "automation worker"); }
         tokio::time::sleep(Duration::from_secs(1)).await;

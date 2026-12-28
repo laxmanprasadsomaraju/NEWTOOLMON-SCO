@@ -51,7 +51,7 @@ fn check(pdf: &Pdf, d: &Dict, r: &mut SealReport, end: &mut usize) -> Check<()> 
     // The one uncovered stretch must be exactly this signature in hex; anything else in it would be unsigned content.
     let gap = &pdf.data[a..b];
     let hex = gap.strip_prefix(b"<").and_then(|g| g.strip_suffix(b">")).filter(|g| g.len() % 2 == 0 && g.iter().all(u8::is_ascii_hexdigit)).ok_or(PLACE)?;
-    let raw: Vec<u8> = hex.chunks_exact(2).map(|p| { let v = |b: u8| (b as char).to_digit(16).unwrap_or(0) as u8; v(p[0]) << 4 | v(p[1]) }).collect();
+    let raw: Vec<u8> = hex.as_chunks::<2>().0.iter().map(|p| { let v = |b: u8| (b as char).to_digit(16).unwrap_or(0) as u8; v(p[0]) << 4 | v(p[1]) }).collect();
     if !matches!(d.get(b"Contents".as_slice()), Some(Obj::Str(s)) if *s == raw) { return Err(PLACE); }
     let sub = pdf.key(d, "SubFilter").map_err(|_| PLACE)?;
     if !sub.is_name("ETSI.CAdES.detached") && !sub.is_name("adbe.pkcs7.detached") { return Err("This kind of signature isn't supported."); }

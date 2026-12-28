@@ -159,7 +159,7 @@ impl<'a> Lexer<'a> {
 
 /// Text strings are UTF-16 with a mark, UTF-8 with a mark, or something close to Latin-1.
 pub(crate) fn text(b: &[u8]) -> String {
-    if let Some(r) = b.strip_prefix(&[0xfe, 0xff]) { return String::from_utf16_lossy(&r.chunks_exact(2).map(|c| u16::from_be_bytes([c[0], c[1]])).collect::<Vec<_>>()); }
+    if let Some(r) = b.strip_prefix(&[0xfe, 0xff]) { return String::from_utf16_lossy(&r.as_chunks::<2>().0.iter().map(|c| u16::from_be_bytes([c[0], c[1]])).collect::<Vec<_>>()); }
     if let Some(r) = b.strip_prefix(&[0xef, 0xbb, 0xbf]) { return String::from_utf8_lossy(r).into_owned(); }
     b.iter().map(|b| *b as char).collect()
 }

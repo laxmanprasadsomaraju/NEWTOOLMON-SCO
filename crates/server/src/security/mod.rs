@@ -20,7 +20,7 @@ pub fn routes() -> Router<App> {
 }
 pub fn spawn(app: &App) {
     let app = app.clone();
-    tokio::spawn(async move { for tick in 0u64.. {
+    tokio::spawn(async move { for tick in 0..=u64::MAX {
         // Clearing out can wait; the copy of the log shouldn't.
         let r = if tick.is_multiple_of(180) { run_due(&app).await } else { log::stream(&app).await };
         // Who was erased is written down outside the database within seconds, whichever way it happened.

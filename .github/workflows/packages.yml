@@ -14,5 +14,5 @@ jobs:
         with: { node-version: 22 }
       - run: npm audit --audit-level=high
         working-directory: apps/web
-      - run: rustup toolchain install 1.97 --profile minimal && rustup default 1.97 && cargo install cargo-audit --locked && cargo audit
+      - run: V=$(sed -n 's/^FROM rust:\([0-9.]*\)-.*/\1/p' deploy/server.Dockerfile) && rustup toolchain install $V --profile minimal && rustup default $V && cargo install cargo-audit --locked && cargo audit
         if: always()

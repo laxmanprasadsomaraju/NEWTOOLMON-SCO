@@ -82,7 +82,7 @@ After a change in `.env`, run `docker compose up -d`.
 
 ## Run it from the source, for developers
 
-You need Rust 1.97, Node 22 and PostgreSQL 16. Make the database once:
+You need Rust 1.100, Node 22 and PostgreSQL 16. Make the database once:
 
 ```bash
 sudo -u postgres psql -c "create role keystead login password 'keystead' createdb" -c "create database keystead owner keystead"

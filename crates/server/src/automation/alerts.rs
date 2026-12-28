@@ -150,7 +150,7 @@ fn plain(v: &Value) -> String { match v { Value::Null => String::new(), Value::S
 struct Reading { key: String, name: String, value: Decimal, object: Option<(String, Uuid)> }
 fn unit(m: &Value) -> &'static str { match m["type"].as_str().unwrap_or("") { "project_budget" | "retainer_used" | "utilisation" => "%", "deal_stuck" | "no_update" => " days", _ => "" } }
 fn figure(v: Decimal) -> String {
-    let s = v.round_dp(2).normalize().to_string(); let (sign, s) = s.strip_prefix('-').map_or(("", s.as_str()), |x| ("-", x)); let (a, b) = s.split_once('.').map_or((s, ""), |x| x);
+    let s = v.round_dp(2).normalize().to_string(); let (sign, s) = s.strip_prefix('-').map_or(("", s.as_str()), |x| ("-", x)); let (a, b) = s.split_once('.').unwrap_or((s, ""));
     let n = a.len(); let a: String = a.chars().enumerate().flat_map(|(i, c)| (i > 0 && (n - i) % 3 == 0).then_some(',').into_iter().chain([c])).collect();
     format!("{sign}{a}{}{b}", if b.is_empty() { "" } else { "." })
 }

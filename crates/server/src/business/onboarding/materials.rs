@@ -3,13 +3,12 @@ use super::{content::{Content, Material}, *};
 use crate::{crud, error::field};
 
 /// The type other modules know it by.
-fn object(kind: &str) -> &str { match kind { "folder" => "folder", k => k } }
 async fn there(tx: &mut Tx, m: &Material) -> Result<bool> {
     let Some(of) = m.of else { return Ok(true) }; let t = match m.kind.as_str() { "doc" => "docs", "file" => "files", "folder" => "folders", "board" => "boards", "item" => "items", "agreement_template" => "agreement_templates", _ => return Ok(false) };
     Ok(sqlx::query_scalar(&format!("select exists(select 1 from {t} where id = $1 and deleted_at is null)")).bind(of).fetch_one(&mut *tx.c).await?)
 }
 pub(super) async fn may_open(tx: &mut Tx, m: &Material) -> Result<bool> {
-    match (m.kind.as_str(), m.of) { (_, None) => Ok(true), ("file", Some(f)) => crate::boards::files::may_open(tx, f).await, (k, Some(o)) => platform::visible(tx, object(k), o).await }
+    match (m.kind.as_str(), m.of) { (_, None) => Ok(true), ("file", Some(f)) => crate::boards::files::may_open(tx, f).await, (k, Some(o)) => platform::visible(tx, k, o).await }
 }
 /// Can this person open it, with the rights they have now?
 async fn opens_for(tx: &mut Tx, user: Uuid, m: &Material) -> Result<bool> {
@@ -22,7 +21,7 @@ pub(super) async fn shown(tx: &mut Tx, l: &[Material]) -> Result<Vec<Value>> {
         let mut v = json!(m); if let Some(of) = m.of {
             let there = there(tx, m).await?; let open = there && may_open(tx, m).await?; v["there"] = json!(there); v["open"] = json!(open);
             if open {
-                let t = platform::title_of(tx, object(&m.kind), of).await?; v["name"] = json!(t); if m.title.is_empty() { v["title"] = json!(t); }
+                let t = platform::title_of(tx, &m.kind, of).await?; v["name"] = json!(t); if m.title.is_empty() { v["title"] = json!(t); }
                 if m.kind == "file" { let (mime, size, newer): (String, i64, Option<Uuid>) = sqlx::query_as("select mime, size, (select n.id from files n where n.replaces_id = f.id and n.deleted_at is null order by n.version desc limit 1) from files f where id = $1").bind(of).fetch_one(&mut *tx.c).await?; v["mime"] = json!(mime); v["size"] = json!(size); v["newer"] = json!(newer); }
                 if m.kind == "doc" { let (n, u): (i32, DateTime<Utc>) = sqlx::query_as("select version, updated_at from docs where id = $1").bind(of).fetch_one(&mut *tx.c).await?; v["now"] = json!(n); v["updated_at"] = json!(u); }
                 v["path"] = json!(match m.kind.as_str() { "doc" => format!("/docs/{of}"), "file" => format!("/api/v1/files/{of}/content"), "board" => format!("/boards/{of}"), "folder" => "/boards".to_string(), "item" => match platform::board_of(tx, "item", of).await? { Some(b) => format!("/boards/{b}?item={of}"), None => String::new() }, _ => String::new() });
@@ -47,7 +46,7 @@ pub(super) async fn worth_a_look(tx: &mut Tx, c: &Content) -> Result<Vec<Value>>
             "doc" => sqlx::query_as("select d.visibility = 'private', d.created_by from docs d left join workspaces w on w.id = d.workspace_id where d.id = $1 and (d.visibility = 'private' or w.visibility = 'closed')").bind(of).fetch_optional(&mut *tx.c).await?,
             "board" => sqlx::query_as("select b.visibility = 'private', null::uuid from boards b left join workspaces w on w.id = b.workspace_id where b.id = $1 and (b.visibility = 'private' or w.visibility = 'closed')").bind(of).fetch_optional(&mut *tx.c).await?,
             "file" => sqlx::query_as("select false, null::uuid from files f where f.id = $1 and f.object_id is null").bind(of).fetch_optional(&mut *tx.c).await?, _ => None };
-        let title = platform::title_of(tx, object(&m.kind), of).await?;
+        let title = platform::title_of(tx, &m.kind, of).await?;
         if let Some((private, by)) = closed { let mine = private && m.kind == "doc" && by.is_some() && by == tx.who.user; say("closed", if private { format!("“{title}” is private, so a new person can't open it") } else { format!("“{title}” is only open to some people here") }, mine.then_some("open")); }
         if let ("doc", Some(v)) = (m.kind.as_str(), m.version) { let now: i32 = sqlx::query_scalar("select version from docs where id = $1").bind(of).fetch_one(&mut *tx.c).await?; if now > v { say("changed", format!("“{title}” has changed since the plan was published"), (s.kind == "confirm").then_some("ask_again")); } }
         if m.kind == "file" { let newer: Option<Uuid> = sqlx::query_scalar("select id from files where replaces_id = $1 and deleted_at is null order by version desc limit 1").bind(of).fetch_optional(&mut *tx.c).await?; if newer.is_some() { say("changed", format!("There is a newer version of “{title}”"), Some("newer")); } }
@@ -55,7 +54,7 @@ pub(super) async fn worth_a_look(tx: &mut Tx, c: &Content) -> Result<Vec<Value>>
 }
 /// What this person couldn't open today. Asked before they start, so that nobody is stuck in front of a closed door.
 pub(super) async fn hidden_from(tx: &mut Tx, user: Uuid, l: &[&content::Step]) -> Result<Vec<Value>> {
-    let mut out = vec![]; for s in l.iter().filter(|s| s.who.kind == "newcomer") { for m in s.materials.iter().filter(|m| m.of.is_some() && m.kind != "agreement_template") { if there(tx, m).await? && !opens_for(tx, user, m).await? { let t = if may_open(tx, m).await? { platform::title_of(tx, object(&m.kind), m.of.unwrap_or_default()).await? } else { String::new() }; out.push(json!({"step": s.title, "kind": m.kind, "of": m.of, "title": t})); } } } Ok(out)
+    let mut out = vec![]; for s in l.iter().filter(|s| s.who.kind == "newcomer") { for m in s.materials.iter().filter(|m| m.of.is_some() && m.kind != "agreement_template") { if there(tx, m).await? && !opens_for(tx, user, m).await? { let t = if may_open(tx, m).await? { platform::title_of(tx, &m.kind, m.of.unwrap_or_default()).await? } else { String::new() }; out.push(json!({"step": s.title, "kind": m.kind, "of": m.of, "title": t})); } } } Ok(out)
 }
 /// Which version of each document is there right now. Kept with a published plan and with every confirmation.
 pub(super) async fn stamp(tx: &mut Tx, l: &mut [Material]) -> Result<()> { for m in l.iter_mut().filter(|m| m.kind == "doc") { m.version = sqlx::query_scalar("select version from docs where id = $1").bind(m.of).fetch_optional(&mut *tx.c).await?; } Ok(()) }

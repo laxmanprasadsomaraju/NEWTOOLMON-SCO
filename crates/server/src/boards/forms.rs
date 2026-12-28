@@ -88,8 +88,8 @@ pub async fn public_h(State(app): State<App>, Path(token): Path<String>, h: Head
 pub async fn submit_h(State(app): State<App>, Path(token): Path<String>, req: Request) -> Result<(StatusCode, Json<Value>)> {
     let ip = visitor(&app, req.headers()); limit(format!("post:{token}"), 120, Duration::from_secs(60))?; if let Some(ip) = ip { limit(format!("post:{token}:{ip}"), 10, Duration::from_secs(60))?; }
     let (mut tx, form) = find(&app, &token).await?; let asks = form.asks();
-    let mut uploads: Vec<(String, files::Staged)> = vec![]; let body: Value;
-    if req.headers().get(header::CONTENT_TYPE).and_then(|h| h.to_str().ok()).is_some_and(|t| t.starts_with("multipart/form-data")) {
+    let mut uploads: Vec<(String, files::Staged)> = vec![];
+    let body: Value = if req.headers().get(header::CONTENT_TYPE).and_then(|h| h.to_str().ok()).is_some_and(|t| t.starts_with("multipart/form-data")) {
         let mut m = Multipart::from_request(req, &()).await.map_err(|e| Error::Bad(e.body_text()))?; let mut parsed = json!({});
         while let Some(p) = m.next_field().await.map_err(|e| Error::Bad(e.body_text()))? {
             let k = p.name().unwrap_or("").to_string();
@@ -98,8 +98,8 @@ pub async fn submit_h(State(app): State<App>, Path(token): Path<String>, req: Re
                 uploads.push((k, files::stage(&app, p, MAX_FILE).await?));
             } else if k == "answers" { parsed = serde_json::from_str(&p.text().await.map_err(|e| Error::Bad(e.body_text()))?).map_err(|_| Error::Bad("`answers` must be JSON".into()))?; }
         }
-        body = json!({"answers": parsed});
-    } else { body = Json::<Value>::from_request(req, &()).await.map_err(|e| Error::Bad(e.body_text()))?.0; }
+        json!({"answers": parsed})
+    } else { Json::<Value>::from_request(req, &()).await.map_err(|e| Error::Bad(e.body_text()))?.0 };
     let answers = object(body.get("answers").cloned().unwrap_or(Value::Null))?;
     let done = json!({"ok": true, "message": form.settings["success_message"], "redirect_url": form.settings["redirect_url"]});
     // People can't see this field, so only scripts fill it in. They get the usual thanks.

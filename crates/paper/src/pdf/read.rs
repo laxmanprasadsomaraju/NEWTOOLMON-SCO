@@ -95,7 +95,7 @@ impl<'a> Pdf<'a> {
             let whole = [Obj::Int(0), Obj::Int((body.len() / size) as i64)];
             let index = d.get(b"Index".as_slice()).and_then(Obj::arr).unwrap_or(&whole);
             let mut rows = body.chunks_exact(size);
-            for pair in index.chunks_exact(2) {
+            for pair in index.as_chunks::<2>().0 {
                 let (Some(first), Some(count)) = (pair[0].int(), pair[1].int()) else { return Err(bad) };
                 for n in first..first.saturating_add(count) {
                     let Some(r) = rows.next() else { break };

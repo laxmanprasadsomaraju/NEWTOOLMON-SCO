@@ -438,3 +438,6 @@ Texts, steps, roles and questions live in a Payload global; the same words in `l
 
 ## [2026-12-28] automation | A reserved run waits for its lock
 Two workers looking for work at once could leave a workflow lying for the two minutes of its lease: one had reserved it, the other still held its row for a moment, and the first skipped what it had just reserved. Claiming may skip locked rows; whoever has claimed must wait. Found because GitHub's run of `nothing_happens_twice` failed once.
+
+## [2026-12-28] tooling | One place says which Rust
+GitHub's jobs read the Rust version from `deploy/server.Dockerfile`. Written down in several places, a proposal for a newer one was tested with the old.

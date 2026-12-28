@@ -32,7 +32,7 @@ pub struct Table { pub heads: Vec<String>, pub sample: Vec<Vec<String>>, pub col
 /// Bytes to text. Banks still write Windows-1252 and UTF-16.
 pub fn decode(b: &[u8]) -> String {
     if let Some(r) = b.strip_prefix(&[0xEF, 0xBB, 0xBF]) { return String::from_utf8_lossy(r).into_owned(); }
-    for (mark, big) in [([0xFF, 0xFE], false), ([0xFE, 0xFF], true)] { if let Some(r) = b.strip_prefix(&mark) { return char::decode_utf16(r.chunks_exact(2).map(|c| if big { u16::from_be_bytes([c[0], c[1]]) } else { u16::from_le_bytes([c[0], c[1]]) })).map(|c| c.unwrap_or('\u{fffd}')).collect(); } }
+    for (mark, big) in [([0xFF, 0xFE], false), ([0xFE, 0xFF], true)] { if let Some(r) = b.strip_prefix(&mark) { return char::decode_utf16(r.as_chunks::<2>().0.iter().map(|c| if big { u16::from_be_bytes([c[0], c[1]]) } else { u16::from_le_bytes([c[0], c[1]]) })).map(|c| c.unwrap_or('\u{fffd}')).collect(); } }
     // The few places where Windows-1252 differs from Latin-1.
     const HIGH: &str = "€\u{81}‚ƒ„…†‡ˆ‰Š‹Œ\u{8d}Ž\u{8f}\u{90}‘’“”•–—˜™š›œ\u{9d}žŸ";
     match std::str::from_utf8(b) { Ok(s) => s.into(), Err(_) => b.iter().map(|b| if (0x80..0xA0).contains(b) { HIGH.chars().nth(usize::from(b - 0x80)).unwrap_or('?') } else { char::from(*b) }).collect() }

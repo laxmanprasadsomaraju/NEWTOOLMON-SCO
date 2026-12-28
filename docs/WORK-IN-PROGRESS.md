@@ -2,7 +2,7 @@
 
 What is done and what is left: [STATUS.md](STATUS.md). There is one work branch, `wip/guide`; what passes every check goes from there to `main`.
 
-Being tested on `wip/guide`: the third part of the [security checks](SECURITY-CHECKS.md), one-click finishing for contractors, and faster automatic checks.
+Nothing is waiting on it at the moment. Open items are in [STATUS.md](STATUS.md) and [SECURITY-CHECKS.md](SECURITY-CHECKS.md).
 
 ## Failures, and what came of them
 
@@ -39,6 +39,8 @@ Being tested on `wip/guide`: the third part of the [security checks](SECURITY-CH
 | Supplier bills | An approved bill past its day never became overdue | Fixed, with a test |
 | Panel of a deal | Ran off the screen, so “Lost” could not be reached | Fixed; a walk now measures all side panels |
 | Payment runs | Whoever changed a run somebody else had prepared could approve it | Found in review, closed, with a test |
+| Engine check of d101d89, `nothing_happens_twice` | A real fault: with several workers, a workflow could lie idle for up to two minutes | Fixed in f02b2b9, with a test that failed every time before |
+| `tools/test.sh`, two programs crashed | The script started tests without the deeper stack the server has | Fixed in the script |
 
 ## For whoever runs the tests
 

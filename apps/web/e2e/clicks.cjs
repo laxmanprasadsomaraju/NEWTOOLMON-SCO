@@ -30,6 +30,21 @@ job('ask for a day off', 'member', 3, async (p) => { await menu(p, 'off'); await
 job('start a quote', 'manager', 5, async (p) => { await menu(p, 'quote'); await press(act(p, 'finance.new-document.supplier')); await p.keyboard.type('Harbour'); await p.waitForTimeout(700); await p.keyboard.press('Enter'); await act(p, 'finance.new-document.title').fill(`Offer ${T}`); await press(act(p, 'finance.new-document.create')); await p.waitForURL(/documents\//) })
 job('nobody is offered what they may not make', 'member', 1, async (p) => { await press(act(p, 'shell.new')); await act(p, 'palette.make', 'task').waitFor(); await shot(p, 'menu-member'); is((await act(p, 'palette.make', 'invoice').count()) + (await act(p, 'palette.make', 'project').count()) === 0, 'offered'); is((await act(p, 'palette.make').first().getAttribute('data-item')) === 'task', 'a task comes first'); await p.keyboard.press('Escape') })
 job('a deal by its name', 'manager', 1, async (p) => { await press(act(p, 'shell.new')); await act(p, 'palette.search').fill('deal'); await p.keyboard.press('Enter'); await p.getByRole('dialog', { name: /deal/i }).waitFor(); await p.keyboard.press('Escape') })
+// Finance, sales, and the client on the other side.
+const late = async (p) => (await api(p, 'GET', '/r/documents?limit=100')).data.find((x) => x.title === 'Workshop photography')
+job('a payment has arrived', 'owner', 4, async (p) => { const i = await late(p); await press(p.locator('aside a[href="/invoices"]')); await press(p.getByText(i.number).first()); await press(p.getByRole('button', { name: 'Record payment' })); const box = p.getByRole('dialog'); await box.waitFor(); await box.locator('input').first().waitFor(); await shot(p, 'payment'); await press(box.getByRole('button', { name: /record/i })); await box.waitFor({ state: 'detached' }); await p.waitForTimeout(600); is(Number((await late(p)).balance) === 0, 'not paid') })
+job('see who has to be reminded', 'owner', 2, async (p) => { await press(p.locator('aside a[href="/invoices"]')); await press(act(p, 'finance.invoices-page.tabs.chase')); await p.waitForTimeout(800); await shot(p, 'chase') })
+job('invoice what was worked', 'owner', 2, async (p) => { await press(p.locator('aside a[href="/invoices"]')); await press(act(p, 'finance.invoices-page.tabs.unbilled')); await p.waitForTimeout(800); await shot(p, 'unbilled') })
+job('look at a deal and note a call', 'manager', 5, async (p) => { await press(p.locator('aside a[href="/deals"]')); await press(act(p, 'crm.deal-board.open').first()); await p.waitForTimeout(1200); await shot(p, 'deal') })
+// A panel at the side never runs off the screen.
+job('side panels fit', 'owner', 0, async (p) => {
+  const one = async (r) => (await api(p, 'GET', `/r/${r}?limit=1`)).data[0]?.id
+  for (const [r, at] of [['deals', 'deals?deal'], ['contacts', 'contacts?contact'], ['retainers', 'retainers?retainer'], ['expenses', 'expenses?expense'], ['products', 'products?product'], ['goals', 'goals?goal']]) {
+    const x = await one(r); if (!x) continue; await p.goto(`${d.url}/${at}=${x}`); await p.waitForTimeout(1500); await shot(p, `panel-${r}`)
+    const over = await p.evaluate(() => [...document.querySelectorAll('main .overflow-y-auto, [role=dialog] .overflow-y-auto')].filter((e) => e.offsetParent && e.scrollWidth > e.clientWidth + 1).map((e) => `${e.scrollWidth} in ${e.clientWidth}`)); is(!over.length, `${r}: ${over}`)
+  }
+})
+job('a guessed address opens the record, a wrong one says so', 'manager', 0, async (p) => { await p.goto(`${d.url}/deals/${d.ids.deal}`); await p.waitForURL(/deals\?deal=/); await p.goto(`${d.url}/no/such/page`); await p.getByText('There is no page at this address').waitFor(); await act(p, 'shell.new').waitFor(); await shot(p, 'lost') })
 job('all of it on a phone', 'member', 9, async (p) => { await p.setViewportSize({ width: 390, height: 844 }); await menu(p, 'task'); await act(p, 'boards.new-task.name').waitFor(); await shot(p, 'phone'); is(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'scrolls sideways'); await p.keyboard.press('Escape'); await p.setViewportSize({ width: 1360, height: 860 }) })
 
 ;(async () => {

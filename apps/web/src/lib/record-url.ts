@@ -12,3 +12,6 @@ export function recordUrl(type: string, id: string, resources: Resource[] = []):
   const own = PAGES[singularOf(type, resources)]; if (own) return own(id)
   const r = resourceOf(type, resources); return r ? `/r/${r.key}/${id}` : null
 }
+const LISTS: Record<string, string> = { deals: 'deal', contacts: 'contact', retainers: 'retainer', goals: 'goal', invoices: 'document', quotes: 'document', purchasing: 'document', tasks: 'item' }
+/** `/deals/<id>`, as people and agents guess it, opens the record; null for what is no address at all. */
+export const lostAddress = ([list = '', id = '', ...rest]: string[]) => !rest.length && LISTS[list] && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) ? recordUrl(LISTS[list], id) : null

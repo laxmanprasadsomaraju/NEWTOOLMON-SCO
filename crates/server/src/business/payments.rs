@@ -79,7 +79,7 @@ pub async fn unapply_credit(tx: &mut Tx, note: &Doc) -> Result<()> {
 /// Marks unpaid documents past their due date. Returns how many changed.
 pub async fn mark_overdue(tx: &mut Tx) -> Result<usize> {
     let ids: Vec<Uuid> = sqlx::query_scalar("select id from documents where deleted_at is null and due_date < org_today() and balance > 0
-        and ((kind in ('invoice','prepayment_invoice') and status in ('sent','viewed','partially_paid')) or (kind = 'bill' and status in ('received','partially_paid'))) for update skip locked").fetch_all(&mut *tx.c).await?;
+        and ((kind in ('invoice','prepayment_invoice') and status in ('sent','viewed','partially_paid')) or (kind = 'bill' and status in ('approved','received','partially_paid'))) for update skip locked").fetch_all(&mut *tx.c).await?;
     for id in &ids {
         system_update(tx, "documents", *id, json!({"status": "overdue"})).await?;
         let d = load(tx, *id).await?;

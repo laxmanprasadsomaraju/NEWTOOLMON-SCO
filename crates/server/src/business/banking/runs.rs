@@ -81,10 +81,12 @@ pub async fn replace_h(ctx: Ctx, Path(run): Path<Uuid>, Json(b): Json<Make>) -> 
     if r.status == "waiting" { turn(&mut tx, &r, "draft").await?; } let r = hold(&mut tx, run).await?; emit(&mut tx, &r, "updated", json!({"changes": {"total": {"from": null, "to": r.total}}})).await?; if b.submit { ask(&mut tx, &r).await?; } let v = full(&mut tx, run).await?; tx.commit().await?; Ok(Json(v))
 }
 async fn fill(tx: &mut Tx, run: Uuid, number: &str, b: &Make, new: bool) -> Result<()> {
-    let o = org(tx).await?; if b.items.is_empty() { return field("items", "Choose at least one bill or expense"); } if b.items.len() > 500 { return field("items", "Up to 500 payments fit into one run"); }
+    let o = org(tx).await?; if b.items.is_empty() { return field("items", "Choose at least one bill or expense"); }
+    if b.items.len() > 500 { return field("items", "Up to 500 payments fit into one run"); }
     let acc: Option<(Uuid, String, Option<String>, String)> = sqlx::query_as("select id, currency, iban, name from bank_accounts where deleted_at is null and active and ($1::uuid is null or id = $1) order by is_default desc, created_at limit 1").bind(b.account_id).fetch_optional(&mut *tx.c).await?;
     let Some((account, cur, own, acc_name)) = acc else { return if b.account_id.is_some() { Err(not_found("bank account")) } else { field("account_id", "Add your bank account first") } }; if own.is_none() { return field("account_id", format!("{acc_name} has no IBAN yet. Add it to pay from this account.")); }
-    let day = b.pay_on.unwrap_or(o.today); if day < o.today { return field("pay_on", "Choose today or a later day"); } if day > o.today.checked_add_days(Days::new(366)).unwrap_or(o.today) { return field("pay_on", "Choose a day within a year"); }
+    let day = b.pay_on.unwrap_or(o.today); if day < o.today { return field("pay_on", "Choose today or a later day"); }
+    if day > o.today.checked_add_days(Days::new(366)).unwrap_or(o.today) { return field("pay_on", "Choose a day within a year"); }
     let mut ids: Vec<Uuid> = vec![]; for p in &b.items { match (p.bill_id, p.expense_id) { (Some(i), None) | (None, Some(i)) => ids.push(i), _ => return field("items", "Each entry names one bill or one expense") } } let n = ids.len(); let mut u = ids.clone(); u.sort(); u.dedup(); if u.len() < n { return field("items", "Something is in here twice"); }
     // Locked, so two runs prepared at the same moment can't both hold a bill.
     sqlx::query("select 1 from documents where id = any($1) order by id for update").bind(&u).execute(&mut *tx.c).await?; sqlx::query("select 1 from expenses where id = any($1) order by id for update").bind(&u).execute(&mut *tx.c).await?;
@@ -94,7 +96,8 @@ async fn fill(tx: &mut Tx, run: Uuid, number: &str, b: &Make, new: bool) -> Resu
     let mut total = Decimal::ZERO;
     for (i, p) in b.items.iter().enumerate() {
         let id = p.bill_id.or(p.expense_id).unwrap_or_default(); let Some(d) = rows.iter().find(|r| r.id == id && (r.kind == "bill") == p.bill_id.is_some()) else { return field("items", "One of these is not open any more, or not approved. Load the list again.") }; let who = d.party.clone().unwrap_or_default();
-        if d.held { return Err(Error::Conflict(format!("{} is in another payment run already", d.label))); } if d.currency != cur { return field("items", format!("{} is in {}, and this account pays in {cur}", d.label, d.currency)); }
+        if d.held { return Err(Error::Conflict(format!("{} is in another payment run already", d.label))); }
+        if d.currency != cur { return field("items", format!("{} is in {}, and this account pays in {cur}", d.label, d.currency)); }
         let (Some(iban), Some(hint), Some(hash)) = (&d.secret, &d.hint, &d.hash) else { return field("items", format!("There are no bank details for {}", if who.is_empty() { &d.label } else { &who })) };
         let amount = p.amount.map(money::round2).unwrap_or(d.amount); if amount <= Decimal::ZERO || amount > d.amount || d.kind == "expense" && amount != d.amount { return field("amount", format!("{} {} is open on {}", d.amount, d.currency, d.label)); }
         let text = if d.kind == "bill" { d.label.clone() } else { format!("Expense {}", d.label) }; total += amount;
@@ -162,7 +165,8 @@ pub async fn file_h(ctx: Ctx, Path(run): Path<Uuid>, Query(q): Query<FileQ>) -> 
 /// By hand, for when no statement is uploaded. A statement that comes later is tied to what is entered here.
 pub async fn paid_h(ctx: Ctx, Path(run): Path<Uuid>, crate::business::actions::Maybe(b): crate::business::actions::Maybe<Paid>) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?; writes(&tx)?; let r = hold(&mut tx, run).await?; at(&r, &["approved"], "marked as paid")?; let o = org(&mut tx).await?; let on = b.paid_on.unwrap_or(o.today); if on > o.today { return field("paid_on", "Choose today or an earlier day"); }
-    let rows: Vec<(Uuid, Option<Uuid>, Option<Uuid>, Decimal, String)> = sqlx::query_as("select id, document_id, expense_id, amount, code from payment_run_items where run_id = $1 and paid_on is null and deleted_at is null and ($2::uuid[] is null or id = any($2)) order by position").bind(run).bind(&b.item_ids).fetch_all(&mut *tx.c).await?; if rows.is_empty() { return Err(Error::Conflict("These are paid already".into())); }
+    type Item = (Uuid, Option<Uuid>, Option<Uuid>, Decimal, String);
+    let rows: Vec<Item> = sqlx::query_as("select id, document_id, expense_id, amount, code from payment_run_items where run_id = $1 and paid_on is null and deleted_at is null and ($2::uuid[] is null or id = any($2)) order by position").bind(run).bind(&b.item_ids).fetch_all(&mut *tx.c).await?; if rows.is_empty() { return Err(Error::Conflict("These are paid already".into())); }
     for (_, doc, exp, amount, code) in rows {
         if let Some(d) = doc { documents::load(&mut tx, d).await?; let p = crud::insert(&mut tx, crud::resource("payments")?, json!({"document_id": d, "date": on, "amount": amount.to_string(), "method": "bank", "reference": code})).await?; settled(&mut tx, Some(d), None, on, id(&p["id"])).await?; }
         if let Some(e) = exp { let st: Option<String> = sqlx::query_scalar("select status from expenses where id = $1 and deleted_at is null for update").bind(e).fetch_optional(&mut *tx.c).await?; if st.as_deref() == Some("approved") { system_update(&mut tx, "expenses", e, json!({"status": "reimbursed"})).await?; } settled(&mut tx, None, Some(e), on, None).await?; }

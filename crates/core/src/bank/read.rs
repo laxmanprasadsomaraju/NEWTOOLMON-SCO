@@ -92,7 +92,8 @@ fn camt(t: &str) -> Result<Statement, String> {
                 for p in [format!("RltdPties/{who}/Nm"), format!("RltdPties/{who}/Pty/Nm")] { if x.name.is_empty() { x.name = say(tx, &p); } }
                 x.iban = Some(say(tx, &format!("RltdPties/{acct}/Id/IBAN"))).filter(|i| !i.is_empty());
                 let mut words: Vec<String> = vec![]; if let Some(r) = at(tx, "RmtInf") { words.extend(all(r, "Ustrd").filter_map(|u| u.text()).map(str::to_string)); for z in all(r, "Strd") { words.push(say(z, "CdtrRefInf/Ref")); words.extend(all(z, "RfrdDocInf").map(|d| say(d, "Nb"))); words.extend(all(z, "AddtlRmtInf").filter_map(|u| u.text()).map(str::to_string)); } }
-                let end = say(tx, "Refs/EndToEndId"); if !end.is_empty() && end != "NOTPROVIDED" { words.push(end); } if words.iter().all(|w| w.is_empty()) { words.push(say(tx, "AddtlTxInf")); }
+                let end = say(tx, "Refs/EndToEndId"); if !end.is_empty() && end != "NOTPROVIDED" { words.push(end); }
+                if words.iter().all(|w| w.is_empty()) { words.push(say(tx, "AddtlTxInf")); }
                 words.retain(|w| !w.is_empty()); if !words.is_empty() { x.text = words.join(" "); }
                 let r = say(tx, "Refs/AcctSvcrRef"); if !r.is_empty() { x.reference = r; } x
             };
@@ -143,7 +144,7 @@ fn mt940(t: &str) -> Result<Statement, String> {
                 let Some(a) = amt(&r[..end]) else { continue }; let rest = r[end..].split('\n').next().unwrap_or_default(); let own = rest.split_once("//").map(|x| x.1.trim().to_string()).unwrap_or_default(); let client = rest.split("//").next().unwrap_or_default().chars().skip(4).collect::<String>();
                 s.entries.push(Entry { on: booked.unwrap_or(value), value_on: Some(value), amount: a * Decimal::from(sign), currency: s.currency.clone(), reference: own, text: if client.trim() == "NONREF" { String::new() } else { client.trim().into() }, ..Default::default() });
             }
-            "86" if !skipping => if let Some(e) = s.entries.last_mut() { if e.name.is_empty() && e.iban.is_none() { purpose(v, e); } },
+            "86" if !skipping => if let Some(e) = s.entries.last_mut() && e.name.is_empty() && e.iban.is_none() { purpose(v, e); },
             _ => {}
         }
         if s.entries.len() > MAX_LINES { break; }
@@ -165,7 +166,8 @@ fn purpose(v: &str, e: &mut Entry) {
     if keys.iter().any(|k| flat.contains(k)) {
         let cut = |k: &str| flat.split_once(k).map(|(_, r)| { let end = keys.iter().filter_map(|k| r.find(k)).min().unwrap_or(r.len()); r[..end].trim_matches('/').trim().to_string() }).filter(|x| !x.is_empty());
         if let Some(c) = cut("/CNTP/") { let p: Vec<&str> = c.split('/').collect(); e.iban = p.first().map(|x| x.to_string()); e.name = p.get(2).map(|x| x.to_string()).unwrap_or_default(); }
-        if let Some(n) = cut("/NAME/") { e.name = n; } if let Some(i) = cut("/IBAN/") { e.iban = Some(i); } let mut w: Vec<String> = ["/REMI/", "/USTD/", "/STRD/", "/EREF/"].iter().filter_map(|k| cut(k)).filter(|x| x != "NOTPROVIDED").collect(); if w.is_empty() { w.push(flat.clone()); } e.text = w.join(" "); return;
+        if let Some(n) = cut("/NAME/") { e.name = n; }
+        if let Some(i) = cut("/IBAN/") { e.iban = Some(i); } let mut w: Vec<String> = ["/REMI/", "/USTD/", "/STRD/", "/EREF/"].iter().filter_map(|k| cut(k)).filter(|x| x != "NOTPROVIDED").collect(); if w.is_empty() { w.push(flat.clone()); } e.text = w.join(" "); return;
     }
     e.text = format!("{} {}", v.replace('\n', " "), e.text).trim().to_string();
 }
@@ -210,7 +212,7 @@ fn csv(t: &str, given: Option<&Columns>) -> Result<Statement, String> {
     let head: String = t.lines().take(60).collect::<Vec<_>>().join("\n");
     // Excel writes the separator on a line of its own.
     let told = t.lines().next().and_then(|l| l.trim().strip_prefix("sep=")).and_then(|x| x.bytes().next()); let t = if told.is_some() { t.split_once('\n').map_or("", |x| x.1) } else { t };
-    let by = told.unwrap_or_else(|| *[b';', b'\t', b',', b'|'].iter().max_by_key(|d| { let r = rows(&head, **d); let mut n: Vec<usize> = r.iter().map(Vec::len).filter(|n| *n > 1).collect(); n.sort_unstable(); let common = n.iter().map(|x| (n.iter().filter(|y| *y == x).count(), *x)).max().unwrap_or((0, 0)); (common.0 * common.1.min(4), common.1) }).unwrap_or(&b','));
+    let by = told.unwrap_or_else(|| *b";\t,|".iter().max_by_key(|d| { let r = rows(&head, **d); let mut n: Vec<usize> = r.iter().map(Vec::len).filter(|n| *n > 1).collect(); n.sort_unstable(); let common = n.iter().map(|x| (n.iter().filter(|y| *y == x).count(), *x)).max().unwrap_or((0, 0)); (common.0 * common.1.min(4), common.1) }).unwrap_or(&b','));
     let all = rows(t, by); let given = given.cloned().unwrap_or_default();
     let score = |r: &Vec<String>| { let has = |k: &str| r.iter().any(|h| h.len() < 80 && fits(h, WORDS.iter().find(|w| w.0 == k).map_or(&[], |w| w.1)) > 0); usize::from(has("date")) * 3 + usize::from(has("amount") || has("money_in") || has("money_out")) * 3 + usize::from(has("text")) + usize::from(has("name")) };
     let header = given.header.or_else(|| all.iter().take(60).enumerate().map(|(i, r)| (score(r), std::cmp::Reverse(i))).max().filter(|b| b.0 >= 4).map(|b| b.1.0));
@@ -224,24 +226,31 @@ fn csv(t: &str, given: Option<&Columns>) -> Result<Statement, String> {
     let mut c = given.clone(); let mut used: Vec<usize> = [c.date, c.value_date, c.amount, c.money_in, c.money_out, c.direction, c.name, c.reference, c.iban, c.currency].into_iter().flatten().chain(c.text.iter().copied()).collect();
     let mut find = |k: &str, ok: &dyn Fn(usize) -> bool| -> Option<usize> { let w = WORDS.iter().find(|w| w.0 == k)?.1; let best = (0..width).filter(|i| !used.contains(i)).map(|i| (fits(&heads[i], w), std::cmp::Reverse(i))).filter(|(s, i)| *s > 0 && ok(i.0)).max()?.1.0; used.push(best); Some(best) };
     let any = |_: usize| true; let few = |i: usize| { let c = col(i); !c.is_empty() && c.iter().all(|v| v.len() <= 12 && !v.bytes().any(|b| b.is_ascii_digit())) }; let coin = |i: usize| col(i).iter().all(|v| v.len() == 3 && v.bytes().all(|b| b.is_ascii_alphabetic()));
-    if c.value_date.is_none() { c.value_date = find("value_date", &is_date); } if c.date.is_none() { c.date = find("date", &is_date); }
+    if c.value_date.is_none() { c.value_date = find("value_date", &is_date); }
+    if c.date.is_none() { c.date = find("date", &is_date); }
     if c.date.is_none() { c.date = c.value_date.or_else(|| (0..width).find(|i| is_date(*i))); }
     if c.direction.is_none() && c.money_in.is_none() { c.direction = find("direction", &few); } find("balance", &is_money);
     if c.amount.is_none() && c.money_in.is_none() && c.money_out.is_none() { c.amount = find("amount", &is_money); }
-    if c.amount.is_none() && c.money_in.is_none() { c.money_in = find("money_in", &is_money); } if c.amount.is_none() && c.money_out.is_none() { c.money_out = find("money_out", &is_money); }
+    if c.amount.is_none() && c.money_in.is_none() { c.money_in = find("money_in", &is_money); }
+    if c.amount.is_none() && c.money_out.is_none() { c.money_out = find("money_out", &is_money); }
     if c.amount.is_none() && c.money_in.is_none() && c.money_out.is_none() && header.is_none() { c.amount = (0..width).find(|i| Some(*i) != c.date && is_money(*i)); }
-    if c.currency.is_none() { c.currency = find("currency", &coin); } if c.iban.is_none() { c.iban = find("iban", &|i| col(i).iter().any(|v| super::iban::check(v).is_ok())); }
-    if c.reference.is_none() { c.reference = find("reference", &any); } if c.name.is_none() { c.name = find("name", &|i| !is_date(i) && !is_money(i)); }
+    if c.currency.is_none() { c.currency = find("currency", &coin); }
+    if c.iban.is_none() { c.iban = find("iban", &|i| col(i).iter().any(|v| super::iban::check(v).is_ok())); }
+    if c.reference.is_none() { c.reference = find("reference", &any); }
+    if c.name.is_none() { c.name = find("name", &|i| !is_date(i) && !is_money(i)); }
     if c.text.is_empty() { while let Some(i) = find("text", &any) { c.text.push(i); if c.text.len() == 4 { break; } } c.text.sort_unstable(); }
     if c.text.is_empty() && header.is_none() { c.text = (0..width).filter(|i| ![c.date, c.value_date, c.amount, c.name].contains(&Some(*i)) && !is_date(*i) && !is_money(*i)).take(4).collect(); }
     let mut unsure = vec![]; let mut missing = vec![];
-    if c.date.is_none() { missing.push("date"); } if c.amount.is_none() && c.money_in.is_none() && c.money_out.is_none() { missing.push("amount"); }
+    if c.date.is_none() { missing.push("date"); }
+    if c.amount.is_none() && c.money_in.is_none() && c.money_out.is_none() { missing.push("amount"); }
     // Day or month first: what the values prove, else the order in which the statement covers the shorter time.
     let month_first = c.month_first.unwrap_or_else(|| {
         let v = c.date.map(&col).unwrap_or_default(); let read = |m: bool| v.iter().map(|s| day(s, Format { month_first: m, decimal: None }).map(|d| d.0)).collect::<Vec<_>>(); let (d, m) = (read(false), read(true)); let (bad_d, bad_m) = (d.iter().filter(|x| x.is_none()).count(), m.iter().filter(|x| x.is_none()).count());
         if d == m || v.iter().all(|s| s.contains('.')) { return false; }
-        let proof = infer::infer("date", &v, false, &|_| false); let span = |x: &[Option<NaiveDate>]| x.iter().flatten().max().zip(x.iter().flatten().min()).map_or(0, |(a, b)| (*a - *b).num_days()); if proof.format.month_first { return true; } if v.iter().any(|s| s.split(['/', '-']).next().and_then(|x| x.parse::<u32>().ok()).is_some_and(|x| (13..=31).contains(&x))) { return false; }
-        if bad_d != bad_m { return bad_m < bad_d; } let (sd, sm) = (span(&d), span(&m)); if sd > sm.max(3) * 2 { return true; } if sm <= sd.max(3) * 2 { unsure.push("date_order"); } false
+        let proof = infer::infer("date", &v, false, &|_| false); let span = |x: &[Option<NaiveDate>]| x.iter().flatten().max().zip(x.iter().flatten().min()).map_or(0, |(a, b)| (*a - *b).num_days()); if proof.format.month_first { return true; }
+        if v.iter().any(|s| s.split(['/', '-']).next().and_then(|x| x.parse::<u32>().ok()).is_some_and(|x| (13..=31).contains(&x))) { return false; }
+        if bad_d != bad_m { return bad_m < bad_d; } let (sd, sm) = (span(&d), span(&m)); if sd > sm.max(3) * 2 { return true; }
+        if sm <= sd.max(3) * 2 { unsure.push("date_order"); } false
     });
     let decimal = c.decimal.or_else(|| [c.amount, c.money_in, c.money_out].into_iter().flatten().flat_map(&col).find_map(|v| { let v = v.trim_end_matches(|x: char| !x.is_ascii_digit()); let at = v.rfind(['.', ','])?; (v.len() - at - 1 < 3).then(|| v[at..].chars().next()).flatten() }));
     if decimal.is_none() && [c.amount, c.money_in, c.money_out].into_iter().flatten().flat_map(&col).any(|v| v.contains(['.', ','])) { unsure.push("decimal"); }

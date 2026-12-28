@@ -33,7 +33,8 @@ async fn take(ctx: &Ctx, tx: &mut Tx, account: Uuid, b: &Upload) -> Result<Read>
     let n = s.entries.len(); s.entries.retain(|e| e.currency.as_ref().is_none_or(|c| *c == currency)); if s.entries.len() < n { s.notes.push(format!("{} lines in another currency than {currency} were left out", n - s.entries.len())); }
     let (first, last) = (s.entries.iter().map(|e| e.on).min(), s.entries.iter().map(|e| e.on).max());
     let had: Vec<(NaiveDate, Decimal, String)> = sqlx::query_as("select booked_on, amount, print from bank_lines where account_id = $1 and deleted_at is null and booked_on between $2 and $3").bind(account).bind(first).bind(last).fetch_all(&mut *tx.c).await?;
-    let (mut same, mut like): (HashMap<&str, i32>, HashMap<(NaiveDate, Decimal), i32>) = Default::default(); for (on, a, p) in &had { *same.entry(p).or_default() += 1; *like.entry((*on, *a)).or_default() += 1; }
+    type ByDay = HashMap<(NaiveDate, Decimal), i32>;
+    let (mut same, mut like): (HashMap<&str, i32>, ByDay) = Default::default(); for (on, a, p) in &had { *same.entry(p).or_default() += 1; *like.entry((*on, *a)).or_default() += 1; }
     let prints: Vec<String> = s.entries.iter().map(|e| hex::encode(&Sha256::digest(read::fingerprint(e, &currency).as_bytes())[..16])).collect();
     // The n-th line that says the same is known when that many are here already.
     let mut seen: HashMap<&str, i32> = HashMap::new(); let prints: Vec<(String, i32)> = prints.iter().map(|p| { let n = seen.entry(p).or_default(); *n += 1; (p.clone(), *n) }).collect();
@@ -137,7 +138,8 @@ fn said(l: &Line, i: &Idea, s: &Shelf, twice: bool) -> Value {
 
 #[derive(Deserialize)] pub struct ListQ { #[serde(default)] account_id: Option<Uuid>, #[serde(default)] import_id: Option<Uuid>, #[serde(default)] status: Option<String>, #[serde(default)] level: Option<String>, #[serde(default)] q: Option<String>, #[serde(default)] limit: Option<i64>, #[serde(default)] offset: Option<i64> }
 pub async fn list_h(ctx: Ctx, Query(q): Query<ListQ>) -> Result<Json<Value>> {
-    let mut tx = ctx.tx().await?; reads(&tx)?; let status = q.status.as_deref().unwrap_or("open"); if !matches!(status, "open" | "matched" | "ignored" | "all") { return field("status", "Use open, matched, ignored or all"); } if q.level.as_deref().is_some_and(|l| !matches!(l, "certain" | "likely" | "possible" | "rule" | "none")) { return field("level", "Use certain, likely, possible, rule or none"); }
+    let mut tx = ctx.tx().await?; reads(&tx)?; let status = q.status.as_deref().unwrap_or("open"); if !matches!(status, "open" | "matched" | "ignored" | "all") { return field("status", "Use open, matched, ignored or all"); }
+    if q.level.as_deref().is_some_and(|l| !matches!(l, "certain" | "likely" | "possible" | "rule" | "none")) { return field("level", "Use certain, likely, possible, rule or none"); }
     let (limit, offset) = (q.limit.unwrap_or(100).clamp(1, 500), q.offset.unwrap_or(0).max(0));
     // Every open line is looked at, whatever page is asked for: two lines can claim one invoice, and the number of certain ones is for all.
     let open: Vec<Line> = sqlx::query_as(&format!("{LINE} and l.status = 'open' and ($1::uuid is null or l.account_id = $1) order by l.booked_on desc, l.created_at, l.id limit {OPEN}")).bind(q.account_id).fetch_all(&mut *tx.c).await?;
@@ -187,7 +189,8 @@ async fn tie(tx: &mut Tx, line: Uuid, payment: Option<Uuid>, expense: Option<Uui
     sqlx::query("insert into bank_matches (line_id, kind, payment_id, expense_id, amount, made, was) values ($1, $2, $3, $4, $5, $6, $7)").bind(line).bind(if payment.is_some() { "payment" } else { "expense" }).bind(payment).bind(expense).bind(amount).bind(made).bind(was).execute(&mut *tx.c).await?; Ok(())
 }
 async fn book(tx: &mut Tx, l: &Line, parts: &[Part], difference: Option<&Difference>) -> Result<()> {
-    if parts.is_empty() { return field("parts", "Say what this line pays for"); } if parts.len() > 100 { return field("parts", "Up to 100 at a time"); }
+    if parts.is_empty() { return field("parts", "Say what this line pays for"); }
+    if parts.len() > 100 { return field("parts", "Up to 100 at a time"); }
     let left = l.amount - l.settled; let income = left > Decimal::ZERO; let mut sum = Decimal::ZERO; let on = json!(l.booked_on);
     let says: String = { let t = if l.text.is_empty() { &l.name } else { &l.text }; t.chars().take(140).collect() };
     for p in parts {
@@ -259,7 +262,8 @@ pub async fn confirm_many_h(ctx: Ctx, Json(b): Json<Many>) -> Result<Json<Value>
 #[derive(Deserialize)] #[serde(deny_unknown_fields)] pub struct Spend { name: String, #[serde(default)] category: Option<String>, #[serde(default)] supplier_id: Option<Uuid>, #[serde(default)] project_id: Option<Uuid>, #[serde(default)] billable: Option<bool>, #[serde(default)] tax_amount: Option<Decimal>, #[serde(default)] ledger_account_id: Option<Uuid>, #[serde(default)] note: Option<String>, #[serde(default)] amount: Option<Decimal> }
 pub async fn expense_h(ctx: Ctx, Path(line): Path<Uuid>, Json(b): Json<Spend>) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?; writes(&tx)?; let l = hold(&mut tx, line).await?; let left = l.amount - l.settled; if left > Decimal::ZERO { return Err(Error::Conflict("Only money that went out can become an expense".into())); }
-    let amount = b.amount.map(money::round2).unwrap_or(-left); if amount <= Decimal::ZERO || amount > -left { return field("amount", format!("The line has {} left", -left)); } if b.tax_amount.is_some_and(|t| t < Decimal::ZERO || t > amount) { return field("tax_amount", "The tax is part of the amount"); }
+    let amount = b.amount.map(money::round2).unwrap_or(-left); if amount <= Decimal::ZERO || amount > -left { return field("amount", format!("The line has {} left", -left)); }
+    if b.tax_amount.is_some_and(|t| t < Decimal::ZERO || t > amount) { return field("tax_amount", "The tax is part of the amount"); }
     let e = spend(&mut tx, &l, json!({"name": b.name, "category": b.category, "supplier_id": b.supplier_id, "project_id": b.project_id, "billable": b.billable, "tax_amount": b.tax_amount.map(|t| t.to_string()), "ledger_account_id": b.ledger_account_id, "note": b.note, "amount": amount.to_string()})).await?;
     tie(&mut tx, l.id, None, Some(e), -amount, true, None).await?;
     sqlx::query("update bank_lines set settled = settled - $2, status = case when settled - $2 = amount then 'matched' else 'open' end, done_by = cur_user(), done_at = now() where id = $1").bind(l.id).bind(amount).execute(&mut *tx.c).await?;
@@ -275,7 +279,8 @@ pub async fn ignore_h(ctx: Ctx, Path(line): Path<Uuid>, Json(b): Json<Why>) -> R
 pub async fn undo_h(ctx: Ctx, Path(line): Path<Uuid>) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?; writes(&tx)?; let l: Line = sqlx::query_as(&format!("{LINE} and l.id = $1 for update")).bind(line).fetch_optional(&mut *tx.c).await?.ok_or_else(|| not_found("line"))?;
     if l.status == "open" && l.settled.is_zero() { return Err(Error::Conflict("Nothing was done with this line yet".into())); }
-    let done: Vec<(Uuid, Option<Uuid>, Option<Uuid>, bool, Option<String>)> = sqlx::query_as("select id, payment_id, expense_id, made, was from bank_matches where line_id = $1 and deleted_at is null order by created_at desc, id").bind(line).fetch_all(&mut *tx.c).await?;
+    type Done = (Uuid, Option<Uuid>, Option<Uuid>, bool, Option<String>);
+    let done: Vec<Done> = sqlx::query_as("select id, payment_id, expense_id, made, was from bank_matches where line_id = $1 and deleted_at is null order by created_at desc, id").bind(line).fetch_all(&mut *tx.c).await?;
     for (m, pay, exp, made, was) in done {
         sqlx::query("update bank_matches set deleted_at = now() where id = $1").bind(m).execute(&mut *tx.c).await?;
         if let Some(p) = pay && made { super::runs::unsettled(&mut tx, Some(p), None).await?; payments::take_back(&mut tx, p).await?; }

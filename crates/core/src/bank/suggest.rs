@@ -65,7 +65,8 @@ impl<'a> Book<'a> {
             if named.iter().any(|i| self.open[*i].currency != l.currency) { let o = &self.open[named[0]]; if named.len() > 1 { return None; } return out(Level::Likely, vec![Part { at: named[0], amount, own: o.left }], vec![format!("Names {label}"), format!("Pays {} {} with {amount} {}", o.left, o.currency, l.currency)]); }
             let sum: Decimal = named.iter().map(|i| self.open[*i].left).sum(); let one = named.iter().map(|i| self.open[*i].party).collect::<std::collections::BTreeSet<_>>(); let theirs = one.len() == 1;
             let other = l.party.is_some_and(|p| !one.contains(&Some(p)));
-            if sum == amount { let sure = strong && theirs && !other || theirs && one.iter().flatten().any(&says); let mut why = vec![format!("Names {label}"), "The amount fits".to_string()]; if self.open[named[0]].entered { why.push("Already entered as paid".into()); } if other { why.push(format!("But {} belongs to somebody else", l.because)); } return out(if sure { Level::Certain } else { Level::Likely }, named.iter().map(full).collect(), why); }
+            if sum == amount { let sure = strong && theirs && !other || theirs && one.iter().flatten().any(&says); let mut why = vec![format!("Names {label}"), "The amount fits".to_string()]; if self.open[named[0]].entered { why.push("Already entered as paid".into()); }
+            if other { why.push(format!("But {} belongs to somebody else", l.because)); } return out(if sure { Level::Certain } else { Level::Likely }, named.iter().map(full).collect(), why); }
             if sum > amount { let mut left = amount; let parts = named.iter().filter_map(|i| { let a = self.open[*i].left.min(left); left -= a; (a > Decimal::ZERO).then_some(Part { at: *i, amount: a, own: a }) }).collect(); return out(if theirs { Level::Likely } else { Level::Possible }, parts, vec![format!("Names {label}"), format!("Pays {amount} of {sum}")]); }
             return out(if theirs { Level::Likely } else { Level::Possible }, named.iter().map(full).collect(), vec![format!("Names {label}"), format!("{} more than is open", amount - sum)]);
         }
@@ -101,7 +102,8 @@ fn holds(hay: &[char], key: &[char]) -> bool {
 fn together(v: &[Decimal], want: Decimal) -> Option<Vec<usize>> {
     let v: Vec<i64> = v.iter().take(14).map(|d| (d * Decimal::ONE_HUNDRED).to_i64()).collect::<Option<_>>()?; let want = (want * Decimal::ONE_HUNDRED).to_i64()?; if v.len() < 2 { return None; }
     let all = (1u32 << v.len()) - 1; let mut found = None;
-    for m in 1..=all { let sum = v.iter().enumerate().filter(|(i, _)| m >> i & 1 == 1).try_fold(0i64, |s, (_, x)| s.checked_add(*x)); if sum == Some(want) { if m == all && v.len() > 1 { return Some((0..v.len()).collect()); } if found.is_some() { found = Some(0); break; } found = Some(m); } }
+    for m in 1..=all { let sum = v.iter().enumerate().filter(|(i, _)| m >> i & 1 == 1).try_fold(0i64, |s, (_, x)| s.checked_add(*x)); if sum == Some(want) { if m == all && v.len() > 1 { return Some((0..v.len()).collect()); }
+    if found.is_some() { found = Some(0); break; } found = Some(m); } }
     // Everything they owe at once is the plain answer even when another set comes to the same.
     if v.iter().sum::<i64>() == want { return Some((0..v.len()).collect()); }
     found.filter(|m| m.count_ones() > 1).map(|m| (0..v.len()).filter(|i| m >> i & 1 == 1).collect())

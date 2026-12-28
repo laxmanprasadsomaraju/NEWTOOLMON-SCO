@@ -47,7 +47,8 @@ async fn place(tx: &mut Tx, source: &str, key: &str) -> Result<Place> {
 }
 enum Holds { Records(&'static Resource, /** Its own fields: key and type. */ HashMap<String, String>), Items(Box<Board>), Tasks }
 async fn holds(tx: &mut Tx, table: &str) -> Result<Holds> {
-    if table == "tasks" { return Ok(Holds::Tasks); } if let Some(b) = table.strip_prefix("board:") { return Ok(Holds::Items(Box::new(Board::load(tx, b.parse().map_err(|_| not_found("Board"))?).await?))); }
+    if table == "tasks" { return Ok(Holds::Tasks); }
+    if let Some(b) = table.strip_prefix("board:") { return Ok(Holds::Items(Box::new(Board::load(tx, b.parse().map_err(|_| not_found("Board"))?).await?))); }
     let r = crud::resource(table)?; crud::may_read(&tx.who, r)?; let own = sqlx::query_as("select key, type from custom_fields where resource = $1 and deleted_at is null").bind(table).fetch_all(&mut *tx.c).await?.into_iter().collect(); Ok(Holds::Records(r, own))
 }
 /// Why nobody, or not this person, can change a field anywhere. What depends on the record is said when it is tried.
@@ -58,10 +59,12 @@ fn why(who: &Who, h: &Holds, name: &str) -> Option<String> {
         Holds::Records(r, own) => {
             if !who.can_on(r, Access::Write) { return Some(format!("You can look at {} but not change them", r.label.to_lowercase())); }
             if let Some(k) = name.strip_prefix("custom.") { return match own.get(k).map(String::as_str) { None | Some("lookup") => worked(), _ => None }; }
-            match r.field(name) { None if OURS.contains(&name) => ours(), None => worked(), Some(_) if crud::hides(who, r, name) => Some("You don't have access to this field".into()), Some(f) if f.readonly => if OURS.contains(&name) { ours() } else { worked() }, Some(f) if matches!(f.kind, Kind::Json | Kind::Uuid) => Some("Open the record to change this".into()), _ => None }
+            match r.field(name) { None if OURS.contains(&name) => ours(), None => worked(), Some(_) if crud::hides(who, r, name) => Some("You don't have access to this field".into()), Some(f) if f.readonly || name == "position" => if OURS.contains(&name) { ours() } else { worked() }, Some(f) if matches!(f.kind, Kind::Json | Kind::Uuid) => Some("Open the record to change this".into()), _ => None }
         }
         Holds::Items(b) => {
-            if b.need_items().is_err() { return Some(if b.archived { "This board is archived" } else { "You can look at this board but not change it" }.into()); } if matches!(name, "name" | "group_id") { return None; } if OURS.contains(&name) { return ours(); }
+            if b.need_items().is_err() { return Some(if b.archived { "This board is archived" } else { "You can look at this board but not change it" }.into()); }
+            if matches!(name, "name" | "group_id") { return None; }
+            if OURS.contains(&name) { return ours(); }
             match b.seen(false).chain(b.seen(true)).find(|c| c.key == name) { None => worked(), Some(c) if c.ty.readonly() => worked(), Some(c) if c.locked && b.level != Level::Owner => Some(format!("{} is locked. Only the board's owners can change it", c.name)), Some(c) if matches!(c.ty, keystead_core::columns::ColumnType::File | keystead_core::columns::ColumnType::Button) => Some("Open the item to change this".into()), _ => None }
         }
     }
@@ -96,7 +99,8 @@ fn same(a: &Value, b: &Value) -> bool {
 #[derive(Deserialize)] #[serde(deny_unknown_fields)] struct Look { source: String, /** Fields as the report names them, also through links. */ fields: Vec<String>, /** Rows of the report. */ #[serde(default)] ids: Vec<Uuid>, #[serde(default, rename = "in")] within: In }
 /// Which fields can be changed and why others can't, and for these rows which record holds each value and what it is now.
 async fn look_h(ctx: Ctx, Json(b): Json<Look>) -> Result<Json<Value>> {
-    if b.fields.len() > 60 { return field("fields", "Name at most 60 fields"); } if b.ids.len() > MOST { return field("ids", format!("Ask for at most {MOST} records at once")); }
+    if b.fields.len() > 60 { return field("fields", "Name at most 60 fields"); }
+    if b.ids.len() > MOST { return field("ids", format!("Ask for at most {MOST} records at once")); }
     let mut tx = ctx.tx().await?; let tx = &mut tx; let (page, shut) = match page(tx, &b.within).await { Ok(p) => (p, None), Err(Error::Forbidden(m)) => (None, Some(m)), Err(e) => return Err(e) };
     let mut tables: HashMap<String, Holds> = HashMap::new(); let mut fields = Map::new(); let mut rows: BTreeMap<Uuid, Map<String, Value>> = b.ids.iter().map(|i| (*i, Map::new())).collect(); let mut known: HashMap<(String, Uuid), Value> = HashMap::new();
     let roles: Vec<Value> = if b.source == "tasks" { serde_json::from_value(boards::roles(tx).await?).unwrap_or_default() } else { vec![] };
@@ -120,7 +124,8 @@ async fn look_h(ctx: Ctx, Json(b): Json<Look>) -> Result<Json<Value>> {
             continue;
         }
         read_in(tx, &mut tables, &mut known, &table, &at).await?;
-        for (row, id) in at { if let Some(v) = known.get(&(table.clone(), id)) { let h = &tables[&table]; let mut one = json!({"id": id, "value": held(h, v, &p.name)}); if !p.via.is_empty() { one["of"] = match h { Holds::Records(r, _) => v[r.title].clone(), _ => v["name"].clone() }; } if let Some(l) = v["_labels"].get(&p.name).filter(|l| !l.is_null()) { one["label"] = l.clone(); } rows.get_mut(&row).unwrap().insert(key.clone(), one); } }
+        for (row, id) in at { if let Some(v) = known.get(&(table.clone(), id)) { let h = &tables[&table]; let mut one = json!({"id": id, "value": held(h, v, &p.name)}); if !p.via.is_empty() { one["of"] = match h { Holds::Records(r, _) => v[r.title].clone(), _ => v["name"].clone() }; }
+        if let Some(l) = v["_labels"].get(&p.name).filter(|l| !l.is_null()) { one["label"] = l.clone(); } rows.get_mut(&row).unwrap().insert(key.clone(), one); } }
     }
     Ok(Json(json!({"source": b.source, "on": shut.is_none(), "why": shut, "fields": fields, "rows": rows})))
 }
@@ -133,7 +138,8 @@ async fn read_in(tx: &mut Tx, tables: &mut HashMap<String, Holds>, known: &mut H
 /// `{update: [{id, field: value}], was: [{id, field: value}], in, dry_run}`: each record on its own. `was` is what was seen: a value that is another one now stays, and the answer says what it is.
 #[derive(Deserialize)] #[serde(deny_unknown_fields)] pub struct Put { update: Vec<Map<String, Value>>, #[serde(default)] was: Vec<Map<String, Value>>, #[serde(default, rename = "in")] within: In, #[serde(default)] dry_run: bool }
 async fn put(tx: &mut Tx, table: &str, mut to: To, b: &Put) -> Result<Value> {
-    if b.update.is_empty() { return field("update", "Say what to change: [{id, field: value}]"); } if b.update.len() > MOST { return field("update", format!("Change at most {MOST} records at once")); }
+    if b.update.is_empty() { return field("update", "Say what to change: [{id, field: value}]"); }
+    if b.update.len() > MOST { return field("update", format!("Change at most {MOST} records at once")); }
     let h = holds(tx, table).await?; let page = page(tx, &b.within).await?;
     let only: Option<HashSet<String>> = match &page { Some(Page { only: Some(l), source, .. }) => { let mut out = HashSet::new(); for k in l { let Ok(p) = place(tx, source, k).await else { continue }; if p.table == table { out.insert(p.name); } else if p.table == "tasks" && table.starts_with("board:") { let part = match p.name.as_str() { "assignee" => "people", "due" => "date", n => n }.to_string(); if part == "name" { out.insert(part); } else { let r = boards::roles(tx).await?; if let Some(k) = r.as_array().into_iter().flatten().find(|r| r["board"].as_str() == table.strip_prefix("board:")).and_then(|r| r[&part].as_str()) { out.insert(k.into()); } } } } Some(out) } _ => None };
     let id_of = |m: &Map<String, Value>| m.get("id").and_then(uid); let mut was: HashMap<Uuid, &Map<String, Value>> = HashMap::new(); for m in &b.was { was.insert(id_of(m).ok_or_else(|| Error::Field { field: "was".into(), message: "Each of `was` needs an id".into() })?, m); }
@@ -156,7 +162,8 @@ async fn put(tx: &mut Tx, table: &str, mut to: To, b: &Put) -> Result<Value> {
 }
 enum One { Same, Other(Map<String, Value>), Done { old: Map<String, Value>, new: Map<String, Value> } }
 async fn one(tx: &mut Tx, to: &mut To, h: &Holds, id: Uuid, l: &Map<String, Value>, was: Option<&Map<String, Value>>, only: Option<&HashSet<String>>) -> Result<One> {
-    for k in l.keys() { if only.is_some_and(|o| !o.contains(k)) { return Err(Error::Field { field: k.clone(), message: "Whoever made this report keeps this field as it is".into() }); } if let Some(m) = why(&tx.who, h, k) { return Err(Error::Field { field: k.clone(), message: m }); } }
+    for k in l.keys() { if only.is_some_and(|o| !o.contains(k)) { return Err(Error::Field { field: k.clone(), message: "Whoever made this report keeps this field as it is".into() }); }
+    if let Some(m) = why(&tx.who, h, k) { return Err(Error::Field { field: k.clone(), message: m }); } }
     // Held from here on, so nobody changes it between looking and writing.
     let table = match h { Holds::Records(r, _) => r.key, _ => "items" }; sqlx::query(&format!("select 1 from {table} where id = $1 for update")).bind(id).execute(&mut *tx.c).await?;
     let gone = || not_found("Record"); let v = kept(tx, h, &[id]).await?.remove(&id).ok_or_else(gone)?; let now = |v: &Value| l.keys().map(|k| (k.clone(), held(h, v, k))).collect::<Map<_, _>>(); let old = now(&v);

@@ -575,7 +575,7 @@ mod tests {
             assert!(seen.insert(t.name), "duplicate {}", t.name); assert!(t.description.len() > 25, "{}", t.name);
             for seg in t.path.split('/').filter_map(|s| s.strip_prefix('{')) { let n = seg.trim_end_matches('}'); assert!(t.params.iter().any(|p| p.name == n && p.required), "{} path {n}", t.name); }
             if let Body::Arg(a) = t.body { assert!(t.params.iter().any(|p| p.name == a && p.required), "{} body {a}", t.name); }
-            assert_eq!(t.effect == Effect::Read, t.method == "GET" || matches!(t.name, "read_statement" | "query_items" | "query_data" | "find_person" | "preview_erase" | "check_duplicates" | "preview_merge" | "preview_column" | "preview_model" | "drill_report" | "drill_data" | "check_query" | "check_formula" | "match_dashboard_filters" | "check_dashboard" | "read_dashboard" | "preview_chart" | "suggest_charts" | "chart_findings" | "check_agent_limits" | "export_file" | "changeable_fields" | "draft_context" | "draft_context_from_text"), "{}", t.name);
+            assert_eq!(t.effect == Effect::Read, t.method == "GET" || matches!(t.name, "read_statement" | "work_out_cost" | "plan_price_change" | "plan_new_prices_on_time" | "query_items" | "query_data" | "find_person" | "preview_erase" | "check_duplicates" | "preview_merge" | "preview_column" | "preview_model" | "drill_report" | "drill_data" | "check_query" | "check_formula" | "match_dashboard_filters" | "check_dashboard" | "read_dashboard" | "preview_chart" | "suggest_charts" | "chart_findings" | "check_agent_limits" | "export_file" | "changeable_fields" | "draft_context" | "draft_context_from_text"), "{}", t.name);
             assert!(t.params.iter().all(|p| !p.help.starts_with('$')), "{}", t.name);
         }
         assert!(TOOLS.len() >= 45);

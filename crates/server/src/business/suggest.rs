@@ -109,7 +109,8 @@ async fn matching(tx: &mut Tx, user: Uuid, found: &mut [Found]) -> Result<bool> 
         if let Some((_, skip, project, item, kind, billable, note, name)) = hit {
             if *skip { f.skipped = true; any = true; continue; }
             // Your own rule can still say more, never something else.
-            if f.why.is_none() { (f.project_id, f.item_id, f.work_type_id, f.billable) = (*project, *item, f.work_type_id.or(*kind), f.billable.or(*billable)); } if note.as_ref().is_some_and(|n| !n.is_empty()) { f.note.clone_from(note); }
+            if f.why.is_none() { (f.project_id, f.item_id, f.work_type_id, f.billable) = (*project, *item, f.work_type_id.or(*kind), f.billable.or(*billable)); }
+            if note.as_ref().is_some_and(|n| !n.is_empty()) { f.note.clone_from(note); }
             if f.why.is_some() { continue; } f.why = Some(if name.is_empty() { "Your own rule".into() } else { format!("Your rule “{name}”") }); if project.is_some() || item.is_some() { continue; }
         }
         if f.project_id.is_some() || f.item_id.is_some() { continue; }

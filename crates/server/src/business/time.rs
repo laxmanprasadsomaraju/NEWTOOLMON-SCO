@@ -59,9 +59,7 @@ pub async fn check(tx: &mut Tx, b: &mut Body, old: Option<&Value>) -> Result<Opt
     let (Some(user), Some(on)) = (id(after(b, old, "user_id")), date(after(b, old, "date"))) else { return field("date", "A person and a date are required") };
     if old.is_none() || changes(b, old, "user_id") || changes(b, old, "date") { memo::once(|| format!("open:{user}:{on}"), open_period(tx, user, on)).await?; }
 
-    if changes(b, old, "item_id") && !changes(b, old, "project_id") && let Some(i) = b.get("item_id").and_then(id) {
-        if let Some(p) = project_of(tx, i).await? { b.insert("project_id".into(), json!(p)); }
-    }
+    if changes(b, old, "item_id") && !changes(b, old, "project_id") && let Some(i) = b.get("item_id").and_then(id) && let Some(p) = project_of(tx, i).await? { b.insert("project_id".into(), json!(p)); }
     let project = id(after(b, old, "project_id"));
     let mut priced = old.is_none() || ["user_id", "project_id", "company_id", "work_type_id", "date"].iter().any(|k| changes(b, old, k));
     if let Some(p) = project && priced {

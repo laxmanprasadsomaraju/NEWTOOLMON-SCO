@@ -21,8 +21,8 @@ The whole picture is in [STATUS.md](STATUS.md). Here: what is being built, on wh
 | `wip/formulas` (next) | The company's context: formulas, outside systems, links, guided start (migration 0039) | Done, tested | On `main` |
 | `wip/safety` | Leavers, emergency stop, erased stays erased, backups and updates (migrations 0040, 0042) | Done, tested | On `main` |
 | `wip/bank` | Bank statements, supplier payments, client statements, tax overview, mileage (migration 0041) | Done, tested | On `main` |
-| `wip/cover` | Cover for holidays: tasks and booked hours to one or several colleagues, and back. Migration 0043 | Done | In `wip/guide`, last checks run |
-| `wip/rates` | Rates per person: level, history, project, cost from salary, why a price applies. Migration 0044 | Done | In `wip/guide`, last checks run |
+| `wip/cover` | Cover for holidays: tasks and booked hours to one or several colleagues, and back. Migration 0043 | Done, tested | On `main` |
+| `wip/rates` | Rates per person: level, history, project, cost from salary, why a price applies. Migration 0044 | Done, tested | On `main` |
 | `wip/onboarding` | Bringing people on board: plans per role, numbered steps with documents and videos, questions, versions, progress, reports. Migration 0045 | Being built | Review, merge when finished |
 | `wip/security` | Security pass, first and second part | Done, tested | On `main`. [What is left](SECURITY-CHECKS.md) |
 | `wip/agents` | Agents with their own access, templates per role | Done, tested | On `main` |

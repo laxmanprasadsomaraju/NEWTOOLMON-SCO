@@ -942,7 +942,7 @@
 {"id":"boards.item-panel.show-to-client","kind":"option","label":"Show to client","pages":["/boards/[id]","/items/[id]","/my-work"],"calls":["GET /items/{id}","GET /items/{id}/portal","PUT /items/{id}/portal"]},
 {"id":"boards.item-panel.stop-timer","kind":"button","label":"Stop timer","pages":["/boards/[id]","/items/[id]","/my-work"],"calls":["GET /auth/me","GET /items/{id}","GET /time/current","POST /items/{id}/timer/{stop}"]},
 {"id":"boards.item-panel.tab","kind":"option","label":"Open in a new tab","pages":["/boards/[id]","/items/[id]","/my-work"],"saved_by":["boards.item-panel.put-back","boards.item-panel.group","boards.item-panel.stop-timer","boards.item-panel.duplicate"]},
-{"id":"boards.item-panel.tabs","kind":"tabs","label":"","pages":["/boards/[id]","/items/[id]","/my-work"],"options":["updates","files","links","graph","time","activity"],"screen_only":true},
+{"id":"boards.item-panel.tabs","kind":"tabs","label":"","pages":["/boards/[id]","/items/[id]","/my-work"],"screen_only":true},
 {"id":"boards.item-panel.this-item","kind":"choice","label":"This item","pages":["/boards/[id]","/items/[id]","/my-work"],"saved_by":["boards.item-panel.add-link.add-link-2"]},
 {"id":"boards.item-panel.time-spent","kind":"field","label":"Time spent","pages":["/boards/[id]","/items/[id]","/my-work"],"saved_by":["boards.item-panel.log-time","boards.item-panel.delete-entry"]},
 {"id":"boards.item-panel.unlink","kind":"button","label":"Unlink","pages":["/boards/[id]","/items/[id]","/my-work"],"calls":["DELETE /r/links/{id}"]},

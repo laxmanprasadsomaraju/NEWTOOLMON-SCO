@@ -56,6 +56,11 @@ pub async fn run(tx: &mut Tx, r: &mut Run<'_>, a: &Value) -> Result<String> {
             platform::become_who(tx, me).await?;
             Ok(format!("Updated the {}", res.singular.replace('_', " ")))
         }
+        "start_onboarding" => {
+            let who = r.text(tx, a["person"].as_str().filter(|p| !p.trim().is_empty()).unwrap_or("{record.user_id}")).await?; let who: Uuid = who.trim().parse().map_err(|_| Error::Bad("It isn't clear who this is about".into()))?;
+            let plans: Vec<Uuid> = a["plan_ids"].as_array().into_iter().flatten().filter_map(|p| p.as_str()?.parse().ok()).collect(); let me = as_author(tx, r).await?;
+            let said = crate::business::onboarding::by_rule(tx, who, plans, a["purpose"].as_str().unwrap_or("onboarding")).await?; platform::become_who(tx, me).await?; Ok(said)
+        }
         "remind_invoice" => {
             let id = match named(a) { Some(t) => r.text(tx, t).await?.trim().parse().ok(), None => current(r, "documents") };
             let id: Uuid = id.ok_or_else(|| Error::Bad("There is no invoice here".into()))?;
@@ -97,6 +102,7 @@ pub fn subject(r: &Run<'_>) -> Option<(String, Uuid)> {
     if let Some(id) = id_in(&r.item, "id") { return Some(("item".into(), id)); }
     if let (Some(res), Some(id)) = (r.resource, id_in(&r.record, "id")) { return Some((res.singular.into(), id)); }
     if r.created_item && let Some(id) = id_in(&r.created, "id") { return Some(("item".into(), id)); }
+    if let (None, Some("cover_plan"), Some(id)) = (r.resource, r.record["object_type"].as_str(), id_in(&r.record, "id")) { return Some(("cover_plan".into(), id)); }
     r.auto.board_id.map(|b| ("board".into(), b))
 }
 /// The triggering item without columns its author can't see.

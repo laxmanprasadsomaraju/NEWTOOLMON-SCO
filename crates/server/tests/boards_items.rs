@@ -2,6 +2,7 @@
 mod common;
 use axum::http::{Method, StatusCode};
 use common::{T, boot, enc};
+use common::Leaks as _;
 use serde_json::{Value, json};
 
 async fn status(t: &T, m: Method, p: &str, b: Value) -> (u16, Value) { let (s, v) = t.req(m, p, b).await; (s.as_u16(), v) }
@@ -126,10 +127,10 @@ async fn restricted_columns_never_leak() {
     let t = boot().await; let (b, _) = board(&t).await; let c = col(&t, &b, json!({"name": "Salary", "type": "number", "view_restricted_to": [t.user]})).await; col(&t, &b, json!({"name": "Secret note", "type": "text", "view_restricted_to": [t.user]})).await; col(&t, &b, json!({"name": "Raise", "type": "formula", "settings": {"expression": "{Salary} * 2"}})).await;
     let i = item(&t, &b, "Kim", json!({"salary": 98765, "secret_note": "zebra"})).await; let p = format!("/items/{}", s(&i["id"])); assert_eq!(i["cells"]["salary"], 98765); t.patch(&p, json!({"cells": {"salary": 98766}})).await;
     let m = join(&t, "m@example.com", "member").await;
-    for path in [format!("/boards/{b}"), p.clone(), format!("/boards/{b}/summary"), "/search?q=zebra".into(), format!("/boards/{b}/export?format=json")] { let v = m.get(&path).await.to_string(); assert!(!v.contains("9876") && !v.contains("zebra") && !v.contains("alary\""), "{path}: {v}"); assert!(!v.contains("19753"), "{path} leaks through a formula"); }
-    assert!(!query(&m, &b, json!({})).await.to_string().contains("9876")); for q in [json!({"filter": {"field": "salary", "op": "gt", "value": 1}}), json!({"sort": [{"field": "salary"}]})] { assert_eq!(status(&m, Method::POST, &format!("/boards/{b}/items/query"), q).await.0, 400); }
+    for path in [format!("/boards/{b}"), p.clone(), format!("/boards/{b}/summary"), "/search?q=zebra".into(), format!("/boards/{b}/export?format=json")] { let v = m.get(&path).await.to_string(); assert!(!v.leaks("9876") && !v.contains("zebra") && !v.contains("alary\""), "{path}: {v}"); assert!(!v.leaks("19753"), "{path} leaks through a formula"); }
+    assert!(!query(&m, &b, json!({})).await.to_string().leaks("9876")); for q in [json!({"filter": {"field": "salary", "op": "gt", "value": 1}}), json!({"sort": [{"field": "salary"}]})] { assert_eq!(status(&m, Method::POST, &format!("/boards/{b}/items/query"), q).await.0, 400); }
     assert_eq!(status(&m, Method::PATCH, &p, json!({"cells": {"salary": 1}})).await.0, 422); assert_eq!(status(&m, Method::PATCH, &format!("/columns/{}", s(&c["id"])), json!({"view_restricted_to": []})).await.0, 404);
-    let mut x = keystead_server::ctx::Tx::all_orgs(&t.app.pool).await.unwrap(); let e: Vec<Value> = sqlx::query_scalar("select data from events").fetch_all(&mut *x).await.unwrap(); let e = json!(e).to_string(); assert!(!e.contains("9876") && !e.contains("zebra")); assert!(e.contains("\"cells.salary\":{\"restricted\":true}"));
+    let mut x = keystead_server::ctx::Tx::all_orgs(&t.app.pool).await.unwrap(); let e: Vec<Value> = sqlx::query_scalar("select data from events").fetch_all(&mut *x).await.unwrap(); let e = json!(e).to_string(); assert!(!e.leaks("9876") && !e.contains("zebra")); assert!(e.contains("\"cells.salary\":{\"restricted\":true}"));
 }
 #[tokio::test]
 async fn permissions_by_role_and_mode() {

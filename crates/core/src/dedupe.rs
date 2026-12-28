@@ -114,6 +114,9 @@ fn name(s: &str, person: bool) -> Option<Name> {
     Some(Name { tokens, joined })
 }
 
+/// The words of a company's name without its legal form.
+pub fn name_words(s: &str) -> Vec<String> { name(s, false).map(|n| n.tokens).unwrap_or_default() }
+
 /// `get` returns a field's value as text; the company of a contact, deal or project as its name.
 pub fn print(kind: Kind, rules: &[Rule], get: impl Fn(&str) -> Option<String>) -> Print {
     let value = |f: &str| get(f).filter(|v| !v.trim().is_empty());

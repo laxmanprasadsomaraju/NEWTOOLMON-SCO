@@ -1,11 +1,13 @@
 //! Pure domain logic. No IO: everything here is a function of its inputs and unit-testable.
 pub mod agents;
+pub mod bank;
 pub mod caps;
 pub mod columns;
 pub mod dedupe;
 pub mod filter;
 pub mod filter_eval;
 pub mod formula;
+pub mod functions;
 pub mod ical;
 pub mod infer;
 pub mod matching;

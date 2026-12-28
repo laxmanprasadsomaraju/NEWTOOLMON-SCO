@@ -74,7 +74,7 @@ pub async fn run_due(app: &App) -> Result<usize> {
         let mut c = Tx::all_orgs(&app.pool).await?;
         // A workflow that is switched off holds its runs; one that was deleted ends them.
         sqlx::query("update automation_runs r set status = 'cancelled', wake_at = null, finished_at = now(), error = 'The workflow was deleted' from automations a where a.id = r.automation_id and a.deleted_at is not null and r.status in ('running','waiting') and a.kind = 'workflow'").execute(&mut *c).await?;
-        let row: Option<(i64, Uuid, i32)> = sqlx::query_as(&format!("update automation_runs set lease_until = now() + {LEASE}, attempts = attempts + 1 where id = (select r.id from automation_runs r join automations a on a.id = r.automation_id where r.status in ('running','waiting') and r.wake_at <= now() and (r.lease_until is null or r.lease_until < now()) and a.enabled and a.deleted_at is null and a.kind = 'workflow' order by r.wake_at limit 1 for update of r skip locked) returning id, org_id, attempts")).fetch_optional(&mut *c).await?;
+        let row: Option<(i64, Uuid, i32)> = sqlx::query_as(&format!("update automation_runs set lease_until = now() + {LEASE}, attempts = attempts + 1 where id = (select r.id from automation_runs r join automations a on a.id = r.automation_id where r.status in ('running','waiting') and r.wake_at <= now() and (r.lease_until is null or r.lease_until < now()) and a.enabled and a.deleted_at is null and a.kind = 'workflow' and not org_held(a.org_id, a.board_id) order by r.wake_at limit 1 for update of r skip locked) returning id, org_id, attempts")).fetch_optional(&mut *c).await?;
         c.commit().await?;
         let Some((id, org, attempts)) = row else { return Ok(n) };
         n += 1;
@@ -93,6 +93,8 @@ async fn advance(app: &App, org: Uuid, id: i64) -> Result<()> {
     loop {
         let mut tx = Tx::begin(&app.pool, Who::system(org, "automation")).await?;
         let Some(mut open) = Open::load(app, &mut tx, id).await? else { return Ok(()) };
+        // Switched off between two steps: it goes on from here once it is back on.
+        if crate::security::stops::held(&mut tx, open.run.auto.board_id).await? { sqlx::query("update automation_runs set lease_until = null, attempts = 0 where id = $1").bind(id).execute(&mut *tx.c).await?; return tx.commit().await; }
         let on = open.step(&mut tx).await?;
         tx.commit().await?;
         if !on { return Ok(()); }

@@ -2,6 +2,7 @@
 mod common; mod kit;
 use axum::{body::Body, http::{Method, Request, StatusCode as S}};
 use common::{T, boot};
+use common::Leaks as _;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
@@ -209,7 +210,7 @@ async fn an_export_holds_what_its_reader_may_see() {
     let private = kit::board(&t, "private").await; let text = |r: (S, Vec<u8>)| { assert_eq!(r.0, S::OK); String::from_utf8(r.1).unwrap() };
     for f in ["csv", "json", "ndjson", "xml"] {
         let get = async |w: &T, r: &str| text(call(w, Method::GET, &format!("/r/{r}/export?format={f}"), "", "").await);
-        let all = get(&t, "projects").await; assert!(all.contains("987654321") && all.contains("budget_amount")); let s = get(&m, "projects").await; assert!(s.contains("Site") && !s.contains("987654321") && !s.contains("budget_amount"), "{f} {s}");
+        let all = get(&t, "projects").await; assert!(all.contains("987654321") && all.contains("budget_amount")); let s = get(&m, "projects").await; assert!(s.contains("Site") && !s.leaks("987654321") && !s.contains("budget_amount"), "{f} {s}");
         let s = get(&m, "time_entries").await; assert!(s.contains("my own hours") && !s.contains("not for others"), "{f} {s}"); assert!(!get(&boot().await, "projects").await.contains("Site"));
     }
     for w in [&m, &boot().await] { assert_eq!(call(w, Method::GET, &format!("/boards/{}/export?format=csv", private.id), "", "").await.0, S::NOT_FOUND); }

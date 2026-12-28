@@ -24,11 +24,26 @@ let made; const dashboard = async (p) => `/dashboards/${made ??= (await post(p, 
   { type: 'number', title: 'Hours this quarter', settings: q(te, sum, [], { trend: true }), w: 3, h: 2 }, { type: 'number', title: 'Pipeline', settings: q('deals', 'sum:value', []), w: 3, h: 2 }, { type: 'gauge', title: 'Pipeline against target', settings: q('deals', 'sum:value', [], { target: 100000 }), w: 3, h: 2 }, { type: 'number', title: 'Open tasks', settings: q('tasks', 'count', []), w: 3, h: 2 },
   { type: 'stacked_bar', title: 'Hours by project', settings: q(te, sum, ['date:week', 'project_id']), w: 8, h: 4 }, { type: 'donut', title: 'Tasks by status', settings: q('tasks', 'count', ['status']), w: 4, h: 4 },
   { type: 'hbar', title: 'Deals by client', settings: q('deals', 'sum:value', ['company_id']), w: 6, h: 4 }, { type: 'sankey', title: 'Who works on what', settings: q(te, sum, ['user_id', 'project_id']), w: 6, h: 4 }] })).id}`
+// A statement that pays the demo invoice, with the usual rest.
+const bank = async (p) => {
+  const a = await post(p, '/r/bank_accounts', { name: 'Main account', iban: 'DE89370400440532013000', currency: 'EUR', is_default: true, active: true, holder: 'Northlight Studio' }), c = (await get(p, '/r/companies?limit=20')).data[0], day = (n) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10)
+  const open = (await get(p, `/r/documents?limit=100`)).data.filter((x) => x.kind === 'invoice' && x.number && Number(x.balance) > 0).slice(0, 2)
+  const rows = [...open.map((x, i) => [day(1 + i), Number(x.balance).toFixed(2), x._labels?.company_id ?? c.name, `${x.number}`]), [day(2), '-48.00', 'Cloudbox', 'Monthly plan'], [day(3), '-126.40', 'City Print', 'Posters'], [day(4), '-19.90', 'Railway', 'Ticket to a client']]
+  const r = await post(p, `/bank/accounts/${a.id}/import`, { name: 'statement.csv', text: ['Date;Amount;Name;Text', ...rows.map((x) => x.join(';'))].join('\n') }); if (r.error) throw new Error(JSON.stringify(r.error)); return '/bank'
+}
+const act = (p, id, v) => p.locator(`[data-action="${id}"]${v ? `[data-value="${v}"]` : ''}:visible`).first()
 // name, who, where, how the screen looks, and what to do before the picture
 const LIST = [
   ['home', 'owner', '/home'], ['board', 'owner', `/boards/${ids.board}`], ['board-dark', 'owner', `/boards/${ids.board}`, { dark: true }], ['dashboard', 'owner', dashboard], ['dashboard-dark', 'owner', dashboard, { dark: true }],
   ['project', 'owner', `/projects/${ids.project}`], ['planner', 'owner', '/planner'], ['calendar', 'owner', '/calendar'], ['my-week', 'member', '/my-week'], ['time', 'member', '/time'], ['deals', 'owner', '/deals'], ['company', 'owner', `/companies/${ids.company}`],
   ['quote', 'owner', `/documents/${ids.quote}`], ['invoice', 'owner', `/documents/${ids.invoice}`], ['agreements', 'owner', '/agreements/templates'], ['reports', 'owner', '/reports'], ['graph', 'owner', '/graph'], ['ontology', 'owner', '/ontology'], ['agents', 'owner', '/settings/agents'], ['security', 'owner', '/settings/security'], ['portal', 'client', '/portal'],
+  ['bank', 'owner', bank], ['context', 'owner', '/context'], ['report-builder', 'owner', '/reports/new', { then: async (p) => { await p.locator('[data-action="reports.question.table.option"][data-value=time_entries]').first().click(); await p.waitForTimeout(3000) } }], ['emergency-stop', 'owner', '/settings/emergency'],
+  ['new-task', 'owner', '/home', { then: async (p) => { await act(p, 'shell.new').click(); await act(p, 'palette.search').fill('Call the printer'); await act(p, 'palette.quick-task').waitFor() } }],
+  ['prices', 'owner', '/people-prices'], ['why-this-price', 'owner', `/projects/${ids.project}?tab=people`, { then: async (p) => { await act(p, 'prices.why.open').click(); await p.getByText('The first one counts').waitFor() } }],
+  ['cover', 'owner', async (p) => { const n = (await get(p, '/cover/needs?days=60')).data[0]; return `/cover?user=${n.user_id}&time_off=${n.time_off_id}` }, { then: async (p) => { await act(p, 'cover.suggest').click(); await p.waitForTimeout(2500) } }],
+  ['onboarding', 'member', async (p) => `/onboarding/journeys/${(await get(p, '/onboarding/mine')).journeys[0].id}`], ['onboarding-plan', 'owner', async (p) => `/onboarding/plans/${(await get(p, '/onboarding/plans')).data.find((x) => x.steps_count > 9).id}`, { then: async (p) => { await p.locator('[data-action="onboarding.plan.step-open"]').nth(3).click(); await p.waitForTimeout(1200) } }],
+  ['company-details', 'owner', '/settings/company'],
+  ['leaving', 'owner', '/settings/members', { then: async (p) => { await act(p, 'settings.members.options-for').click(); await act(p, 'settings.members.deactivate').click(); await p.getByRole('dialog').waitFor() } }],
   ['phone-home', 'owner', '/home', { phone: true }], ['phone-board', 'owner', `/boards/${ids.board}`, { phone: true }], ['phone-dashboard', 'owner', dashboard, { phone: true, dark: true }],
 ]
 void (async () => {
@@ -38,6 +53,6 @@ void (async () => {
     await p.goto(`${d.url}/login`); await p.locator('[data-action="auth.parts.submit"]:enabled').waitFor(); await p.getByLabel(/email/i).fill(d[who]); await p.getByLabel(/password/i).first().fill(d.password); await p.keyboard.press('Enter'); await p.waitForURL(/home|portal/); return (open[k] = p) }
   let bad = 0; if (!process.env.SEEDED) await seed(await page('owner', {})); const quiet = new Set()
   for (const [name, who, at, o = {}] of LIST) { if (only && !only.includes(name)) continue
-    try { const p = await page(who, o); await p.goto(d.url + (typeof at === 'string' ? at : await at(p))); await p.waitForLoadState('networkidle').catch(() => {}); await p.locator('main .animate-pulse').first().waitFor({ state: 'detached' }).catch(() => {}); await p.waitForTimeout(1200); if (!quiet.has(who)) { quiet.add(who); await p.locator('[data-action="shell.tip.no-more-tips"]').click({ timeout: 3000 }).catch(() => {}); await p.waitForTimeout(800) } await p.mouse.move(1, 1); await p.screenshot({ path: `${out}/${name}.png` }); console.log('ok  ', name) } catch (e) { bad++; console.log('FAIL', name, e.message.split('\n')[0]) } }
+    try { const p = await page(who, o); await p.goto(d.url + (typeof at === 'string' ? at : await at(p))); await p.waitForLoadState('networkidle').catch(() => {}); await p.locator('main .animate-pulse').first().waitFor({ state: 'detached' }).catch(() => {}); await p.waitForTimeout(1200); if (!quiet.has(who)) { quiet.add(who); await p.locator('[data-action="shell.tip.no-more-tips"]').click({ timeout: 3000 }).catch(() => {}); await p.waitForTimeout(800) } await p.mouse.move(1, 1); if (o.then) { await o.then(p); await p.waitForTimeout(900) } await p.screenshot({ path: `${out}/${name}.png` }); console.log('ok  ', name) } catch (e) { bad++; console.log('FAIL', name, e.message.split('\n')[0]) } }
   await b.close(); process.exit(bad ? 1 : 0)
 })()

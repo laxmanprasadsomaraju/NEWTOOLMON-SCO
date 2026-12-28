@@ -124,6 +124,7 @@ async fn complete(d: &mut Door) -> Result<()> {
     evidence::append(&mut d.tx, d.a.id, evidence::Entry { kind: "completed", data: json!({"content_hash": d.a.content_hash, "version": d.a.version}), ..Default::default() }).await?;
     sqlx::query("insert into agreement_jobs (agreement_id, kind) values ($1, 'finalise')").bind(d.a.id).execute(&mut *d.tx.c).await?;
     if d.a.kickoff["create_project"] == true && d.a.document_id.is_some() { sqlx::query("insert into agreement_jobs (agreement_id, kind) values ($1, 'kickoff')").bind(d.a.id).execute(&mut *d.tx.c).await?; }
+    as_signing(&mut d.tx, async |tx| crate::business::onboarding::signed(tx, d.a.id).await).await?;
     access::announce(&mut d.tx, &d.a, "signed", json!({})).await?;
     access::tell_owner(&mut d.tx, &d.a, &format!("Everyone signed {}", d.a.name()), None).await
 }

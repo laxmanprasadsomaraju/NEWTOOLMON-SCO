@@ -1,5 +1,5 @@
 //! Reports: each is one SQL query plus a description of its columns. All money is in the organisation's currency.
-mod drill; mod money; pub use money::TO_COME; mod sales; pub mod targets; mod work;
+mod ahead; mod drill; mod money; pub use money::TO_COME; mod sales; pub mod targets; mod work;
 use super::util::*;
 use crate::{context::evidence, ctx::{App, Ctx, Tx}, error::{Error, Result, bad, field, not_found}};
 use axum::{Json, Router, extract::{Path, Query}, http::header, response::{IntoResponse, Response}, routing::{get, post}};
@@ -13,14 +13,17 @@ use uuid::Uuid;
 pub fn routes() -> Router<App> { Router::new().route("/reports", get(index_h)).route("/reports/{name}", get(report_h)).route("/reports/{name}/drill", post(drill::drill_h)) }
 
 #[derive(Clone, Copy, PartialEq)] enum Need { /** Finance readers and managers. */ Money, /** Anyone in sales. */ Sales, /** Everyone, but only managers see others. */ Own }
-#[derive(Clone, Copy)] enum Span { Month, Year, Around, Ahead, Any }
+#[derive(Clone, Copy)] enum Span { Month, Year, Around, Ahead, /** From today. */ Next, Any }
 struct Def { name: &'static str, title: &'static str, /** How the figure is worked out, for whoever reads it. */ how: &'static str, need: Need, span: Span, groups: &'static [&'static str] }
 
 const DEFS: &[Def] = &[
-    Def { name: "utilization", title: "Utilisation", how: "Hours logged ÷ hours available. Available hours are working hours less holidays and time off; planned time doesn't count. Your organisation can measure against agreed hours instead.", need: Need::Own, span: Span::Month, groups: &["user", "team", "role", "week", "month"] },
-    Def { name: "team-performance", title: "Team performance", how: "Value is billable hours × the billing rate, cost is all hours × the cost rate. Margin is value less cost.", need: Need::Money, span: Span::Month, groups: &["team", "user", "role", "month"] },
-    Def { name: "time", title: "Time", how: "All time logged in the period, without planned time. Value is billable hours × the billing rate.", need: Need::Own, span: Span::Month, groups: &["user", "project", "company", "work_type", "item", "date", "week", "month"] },
-    Def { name: "billable", title: "Billable time", how: "Billable hours ÷ all hours logged. Value is billable hours × the billing rate, and counts as invoiced once it is on an issued invoice.", need: Need::Money, span: Span::Month, groups: &["user", "project", "company", "work_type", "month"] },
+    Def { name: "utilization", title: "Utilisation", how: "Hours logged ÷ hours available. Available hours are working hours less holidays and time off; planned time doesn't count. Your organisation can measure against agreed hours instead. Target hours are available hours × the target of each day; days without a target count neither for nor against it.", need: Need::Own, span: Span::Month, groups: &["user", "team", "role", "week", "month", "user_week", "role_week", "level"] },
+    Def { name: "team-performance", title: "Team performance", how: "Value is billable hours × the billing rate, cost is all hours × the cost rate. Margin is value less cost.", need: Need::Money, span: Span::Month, groups: &["team", "user", "role", "month", "level"] },
+    Def { name: "time", title: "Time", how: "All time logged in the period, without planned time. Value is billable hours × the billing rate.", need: Need::Own, span: Span::Month, groups: &["user", "project", "company", "work_type", "item", "date", "week", "month", "level"] },
+    Def { name: "billable", title: "Billable time", how: "Billable hours ÷ all hours logged. Value is billable hours × the billing rate, and counts as invoiced once it is on an issued invoice.", need: Need::Money, span: Span::Month, groups: &["user", "project", "company", "work_type", "month", "level"] },
+    Def { name: "availability", title: "Hours free ahead", how: "Available hours are working hours less holidays and time off. Free is available less booked, so it falls below zero where more is booked than there is. Bookings that aren't certain yet stand beside them and don't count.", need: Need::Own, span: Span::Next, groups: &["week", "month", "user", "role", "team", "user_week", "role_week", "level"] },
+    Def { name: "planned-vs-actual", title: "Planned vs actual hours", how: "Booked hours of each day, without days off and without bookings that aren't certain, beside the hours logged. Time people planned in their own calendar is shown by itself, as it often lies inside a booking. Bookings have no type of work.", need: Need::Own, span: Span::Month, groups: &["project", "user", "work_type", "company", "role", "week", "month", "level"] },
+    Def { name: "time-away", title: "Time off", how: "Working days and hours people were or will be away with approval. Weekends, holidays and days somebody doesn't work aren't counted, and a half day counts as half.", need: Need::Own, span: Span::Year, groups: &["user", "type", "role", "team", "month"] },
     Def { name: "profitability", title: "Profitability", how: "Revenue less labour, expenses and bills. Revenue is the value of the work when billed by time, price × progress when the price is fixed, and what was invoiced otherwise.", need: Need::Money, span: Span::Year, groups: &["project", "company", "manager", "billing"] },
     Def { name: "wip", title: "Work in progress", how: "Revenue earned so far less what has been invoiced, for each project. Fixed prices are earned in step with the hours used.", need: Need::Money, span: Span::Any, groups: &["project", "company"] },
     Def { name: "quoted-vs-actual", title: "Quoted vs actual", how: "Hours logged ÷ hours quoted. Without quoted hours the project's own hour budget is used.", need: Need::Money, span: Span::Any, groups: &["project", "phase"] },
@@ -51,7 +54,7 @@ pub struct Report {
 }
 fn chart(kind: &str, x: &str, series: &[(&str, &str)]) -> Value { json!({"type": kind, "x": x, "series": series.iter().map(|(k, l)| json!({"key": k, "label": l})).collect::<Vec<_>>()}) }
 /// Heading of the grouping column.
-fn heading(g: &str) -> &'static str { match g { "user" => "Person", "owner" => "Owner", "manager" => "Manager", "team" => "Team", "role" => "Role", "project" => "Project", "company" => "Client", "supplier" => "Supplier", "work_type" => "Work type", "item" => "Item", "date" => "Date", "week" => "Week", "month" => "Month", "stage" => "Stage", "source" => "Source", "phase" => "Phase", "document" => "Document", "account" => "Account", "type" => "Type", "billing" => "Billing", _ => "Name" } }
+fn heading(g: &str) -> &'static str { match g { "user" => "Person", "owner" => "Owner", "manager" => "Manager", "team" => "Team", "role" => "Role", "level" => "Level", "project" => "Project", "company" => "Client", "supplier" => "Supplier", "work_type" => "Work type", "item" => "Item", "date" => "Date", "week" => "Week", "user_week" => "Person and week", "role_week" => "Role and week", "month" => "Month", "stage" => "Stage", "source" => "Source", "phase" => "Phase", "document" => "Document", "account" => "Account", "type" => "Type", "billing" => "Billing", _ => "Name" } }
 
 fn may(tx: &Tx, n: Need) -> bool {
     let money = tx.who.money() || tx.who.can(Module::Finance, Access::Analytics);
@@ -94,7 +97,7 @@ async fn params(tx: &mut Tx, name: &str, q: Q) -> Result<(&'static Def, Params, 
     let ahead = |m: u32| month.checked_add_months(Months::new(m)).and_then(|d| d.pred_opt());
     let (from, to) = match d.span {
         Span::Month => (Some(month), Some(o.today)), Span::Year => (month.with_month(1), Some(o.today)), Span::Any => (None, None),
-        Span::Around => (month.checked_sub_months(Months::new(2)), ahead(6)), Span::Ahead => (Some(month), ahead(6)),
+        Span::Around => (month.checked_sub_months(Months::new(2)), ahead(6)), Span::Ahead => (Some(month), ahead(6)), Span::Next => (Some(o.today), ahead(3)),
     };
     let (from, to) = (q.from.or(from.filter(|f| q.to.is_none_or(|t| t >= *f))), q.to.or(to.filter(|t| q.from.is_none_or(|f| *t >= f))));
     // A start after the default end (or the reverse) leaves the other side open; close it at a year.
@@ -107,6 +110,7 @@ async fn params(tx: &mut Tx, name: &str, q: Q) -> Result<(&'static Def, Params, 
 }
 async fn compute(tx: &mut Tx, name: &str, p: &Params) -> Result<Report> {
     let mut r = match name {
+        "availability" => ahead::availability(tx, p).await, "planned-vs-actual" => ahead::planned(tx, p).await, "time-away" => ahead::time_off(tx, p).await,
         "utilization" => work::utilization(tx, p).await, "team-performance" => work::team(tx, p).await, "time" => work::time(tx, p).await, "billable" => work::billable(tx, p).await,
         "profitability" => money::profitability(tx, p).await, "wip" => money::wip(tx, p).await, "expected" => money::expected(tx, p).await, "quoted-vs-actual" => money::quoted(tx, p).await, "revenue-recognition" => money::recognition(tx, p).await,
         "revenue-forecast" => money::forecast(tx, p).await, "receivables-aging" => money::aging(tx, p).await, "cash-flow" => money::cash(tx, p).await, "supplier-costs" => money::suppliers(tx, p).await, "detailed-financial" => money::detailed(tx, p).await,

@@ -26,18 +26,18 @@ pub const AREAS: &[(&str, &str, &str)] = &[
     ("work", "Boards and docs", "Boards, items, comments, files, docs, goals and sprints"), ("crm", "Clients and deals", "Companies, contacts, deals and activities"),
     ("projects", "Projects", "Projects, phases, members and the risk log"), ("resourcing", "Planning", "Who is booked on what, capacity and holidays"),
     ("time", "Time and expenses", "Time entries, timesheets, time off and expenses"), ("finance", "Quotes, invoices and money", "Quotes, invoices, bills, payments, rates and retainers"),
-    ("agreements", "Agreements", "Contracts, proposals, signing and deal rooms"), ("reports", "Reports and dashboards", "Reports, dashboards, metrics and totals"),
+    ("agreements", "Agreements", "Contracts, proposals, signing and deal rooms"), ("onboarding", "Bringing people on board", "Plans for new people, who is under way, and how long it takes"), ("reports", "Reports and dashboards", "Reports, dashboards, metrics and totals"),
     ("ontology", "Business vocabulary", "Object types, how things link, and definitions"), ("automation", "Automations", "Automations, workflows, alerts, webhooks and recurring items"),
     ("settings", "Settings", "Organisation settings, custom fields and signing setup"), ("access", "People and access", "Members, invitations, bundles, agents and the security log"),
     ("privacy", "Privacy", "Requests, retention and what is held about people"),
 ];
 /// Where records people work with live. A call on "any" area is about one of these, and the engine finds out which.
-const RECORDS: &[&str] = &["work", "crm", "projects", "resourcing", "time", "finance", "agreements", "reports", "ontology"];
+const RECORDS: &[&str] = &["work", "crm", "projects", "resourcing", "time", "finance", "agreements", "onboarding", "reports", "ontology"];
 /// (key, name, what it covers)
 pub const ACTS: &[(&str, &str, &str)] = &[
     ("send", "Contact people outside", "Email quotes, invoices, reminders and agreements, or write to clients"), ("share", "Share outside", "Public links, pages embedded in other websites, client portal access, public forms and webhooks"),
     ("export", "Export", "Download boards, reports or logs as files"), ("delete", "Delete", "Move things to the trash, remove them, or put an old version in place of what is there"),
-    ("money", "Move money", "Issue, accept or void documents and record payments"), ("approve", "Approve in your name", "Answer approvals, and approve timesheets, expenses and time off"),
+    ("money", "Move money", "Issue, accept or void documents, record payments, and set what people cost and are sold for"), ("approve", "Approve in your name", "Answer approvals, and approve timesheets, expenses and time off"),
     ("bulk", "Change many at once", "One call that touches more than a handful of records, and imports"), ("automation", "Switch on automations", "Let something run by itself from now on"),
     ("settings", "Change settings", "How the organisation is set up"), ("access", "Change access", "Who may see or do what"),
 ];
@@ -145,6 +145,18 @@ GET /search free
 GET /context ontology:view
 GET /context/export ontology:view !export
 GET /context/table ontology:view
+GET /context/start ontology:view
+GET /context/systems ontology:view
+POST /context/systems ontology:create
+PATCH /context/systems/* ontology:change
+DELETE /context/systems/* ontology:delete !delete
+POST /context/outside ontology:create
+PATCH /context/outside/* ontology:change
+DELETE /context/outside/* ontology:delete !delete
+POST /context/links ontology:create
+PATCH /context/links/* ontology:change
+DELETE /context/links/* ontology:delete !delete
+POST /context/start ontology:create
 GET /context/find ontology:view
 GET /context/gaps ontology:view
 GET /context/history ontology:view
@@ -260,6 +272,12 @@ GET /org/outbox settings:view
 GET /org/notification-settings settings:view
 PUT /org/notification-settings settings:change !settings
 GET /org/security access:view
+GET /org/stops access:view
+GET /org/server access:view
+PATCH /org/server never
+POST /org/server/look never
+POST /org/stops never
+POST /org/stops/end never
 PATCH /org/security never
 GET /org/sessions access:view
 DELETE /org/sessions/* access:change !access
@@ -290,6 +308,7 @@ GET /calendar-feed free
 POST /calendar-feed any:view !share
 DELETE /calendar-feed any:change
 GET /portal free
+GET /portal/statement free
 GET /portal/*/* free
 * /portal/* never
 * /portal/*/* never
@@ -360,6 +379,8 @@ POST /sprints/*/* work:change
 PUT /sprints/*/items work:change
 GET /sprints/*/report work:view
 GET /my-work work:view
+POST /tasks work:create
+GET /tasks/places work:view
 GET /docs/*/versions work:view
 GET /docs/*/versions/* work:view
 POST /docs/*/versions/*/restore work:change
@@ -374,6 +395,7 @@ DELETE /updates/* any:delete !delete
 PUT /updates/*/reactions/* any:create
 POST /updates/*/* any:change
 GET /share-links any:view
+POST /query/changeable reports:view
 POST /share-links any:view !share
 DELETE /share-links/* any:change
 GET /share-links/*/waiting reports:view
@@ -431,6 +453,51 @@ GET /documents/*/letter finance:view
 POST /document-designs/preview finance:view
 GET /document-designs/words finance:view
 GET /invoices/chase finance:view
+GET /companies/*/statement finance:view
+GET /companies/*/statement/file finance:view !export
+POST /companies/*/statement/send finance:change !send
+GET /tax-overview finance:view
+GET /tax-overview/file finance:view !export
+GET /rates/people finance:view
+GET /rates/people/* finance:view
+PUT /rates/people/* finance:change !money
+GET /rates/explain finance:view
+GET /rates/settings finance:view
+PUT /rates/settings settings:change !settings
+POST /rates/cost finance:view
+* /rates/salaries/* never
+POST /rates/changes/preview finance:view
+POST /rates/changes finance:change !money !bulk
+PUT /rates/changes/*/undo finance:change !money !bulk
+POST /rates/reprice/preview finance:view time:view
+POST /rates/reprice finance:change time:change !money !bulk
+GET /bank/accounts finance:view
+GET /bank/settings finance:view
+PUT /bank/settings never
+POST /bank/accounts/*/preview finance:view
+POST /bank/accounts/*/import finance:create
+GET /bank/imports finance:view
+DELETE /bank/imports/* finance:delete !delete
+GET /bank/lines finance:view
+GET /bank/lines/*/candidates finance:view
+POST /bank/confirm finance:create !money !bulk
+POST /bank/lines/*/confirm finance:create !money
+POST /bank/lines/*/expense finance:create time:create !money
+POST /bank/lines/*/ignore finance:change
+POST /bank/lines/*/undo finance:change !money
+GET /bank-details never
+* /bank-details/*/* never
+GET /payment-runs finance:view
+POST /payment-runs finance:create
+GET /payment-runs/due finance:view
+GET /payment-runs/* finance:view
+PUT /payment-runs/* finance:change
+POST /payment-runs/*/submit finance:change
+POST /payment-runs/*/approve never
+POST /payment-runs/*/send-back finance:change
+POST /payment-runs/*/cancel finance:change
+GET /payment-runs/*/file never
+PUT /payment-runs/*/paid finance:change !money
 GET /invoices/ready finance:view projects:view
 POST /invoices/ready finance:create !bulk
 GET /projects/*/cap projects:view
@@ -447,6 +514,72 @@ GET /projects/*/financials projects:view
 GET /projects/*/expected projects:view
 POST /time/start time:create
 POST /time/stop time:create
+PATCH /calendar/meetings/* crm:change
+DELETE /calendar/meetings/* crm:delete !delete
+GET /calendar/resources resourcing:view
+GET /bookings/preview resourcing:view
+POST /bookings/*/split resourcing:change
+GET /onboarding/plans onboarding:view
+GET /onboarding/ready onboarding:view
+GET /onboarding/choices onboarding:view
+GET /onboarding/plans/* onboarding:view
+GET /onboarding/plans/*/versions onboarding:view
+GET /onboarding/plans/*/versions/* onboarding:view
+GET /onboarding/plans/*/compare onboarding:view
+GET /onboarding/plans/*/along onboarding:view
+GET /onboarding/plans/*/export onboarding:view !export
+POST /onboarding/plans onboarding:create
+POST /onboarding/plans/import onboarding:create
+POST /onboarding/plans/write never
+PATCH /onboarding/plans/* onboarding:change
+DELETE /onboarding/plans/* onboarding:delete !delete
+POST /onboarding/plans/*/bring-back onboarding:change
+PUT /onboarding/plans/*/draft onboarding:change
+POST /onboarding/plans/*/edit onboarding:change
+POST /onboarding/plans/*/steps-from-table onboarding:change
+POST /onboarding/plans/*/open onboarding:change !access
+POST /onboarding/plans/*/publish onboarding:change !approve
+POST /onboarding/plans/*/versions/*/restore onboarding:change !delete
+POST /onboarding/plans/*/along onboarding:change !bulk
+POST /onboarding/plans/*/ask-again onboarding:change !bulk
+GET /onboarding/suggest onboarding:view
+POST /onboarding/preview onboarding:view
+POST /onboarding/journeys onboarding:change !automation
+GET /onboarding/reports onboarding:view
+GET /onboarding/questions work:view
+POST /onboarding/questions work:change
+PATCH /onboarding/questions/* work:change
+DELETE /onboarding/questions/* work:delete !delete
+GET /onboarding/journeys work:view
+GET /onboarding/mine work:view
+GET /onboarding/journeys/* work:view
+PATCH /onboarding/journeys/* work:change
+POST /onboarding/journeys/*/end work:change !delete
+POST /onboarding/journeys/*/reopen work:change
+POST /onboarding/journeys/*/steps work:change
+GET /onboarding/steps/* work:view
+PATCH /onboarding/steps/* work:change
+POST /onboarding/steps/*/done work:change
+POST /onboarding/steps/*/undo work:change
+POST /onboarding/steps/*/skip work:change
+POST /onboarding/steps/*/approve work:change !approve
+POST /onboarding/steps/*/meeting work:change
+POST /onboarding/steps/*/agreement agreements:change
+POST /onboarding/steps/*/ask work:change
+GET /cover resourcing:view
+GET /cover/work work:view resourcing:view
+GET /cover/needs work:view resourcing:view
+GET /cover/mine work:view resourcing:view
+GET /cover/* work:view resourcing:view
+POST /cover/candidates work:view resourcing:view
+POST /cover/suggest work:view resourcing:view
+POST /cover/preview work:view resourcing:view
+POST /cover work:change resourcing:change !bulk
+POST /cover/*/accept work:change resourcing:change !approve !bulk
+POST /cover/*/decline resourcing:change !approve
+POST /cover/*/end work:change resourcing:change !bulk
+POST /cover/*/extend work:change resourcing:change !bulk
+POST /cover/*/undo work:change resourcing:change !bulk
 GET /time/* time:view
 POST /time/log time:create
 POST /time/skip time:change
@@ -456,6 +589,7 @@ PATCH /time/rules/* time:change
 DELETE /time/rules/* time:delete !delete
 POST /time/tasks/*/plan time:create work:view
 PUT /time/tasks/*/due work:change
+POST /time/tasks/*/done work:change
 GET /leave time:view
 GET /leave/* time:view
 GET /calendar time:view
@@ -492,6 +626,16 @@ GET /query/sources reports:view
 GET /query/fields reports:view
 POST /query/check reports:view
 GET /query/records reports:view
+GET /formulas reports:view
+POST /formulas reports:create
+GET /formulas/* reports:view
+PATCH /formulas/* reports:change
+DELETE /formulas/* reports:delete
+GET /formulas/*/uses reports:view
+GET /formulas/functions reports:view
+GET /formulas/suggestions reports:view
+POST /formulas/check reports:view
+POST /formulas/describe never
 PUT /query/records reports:create
 PUT /query/records/default settings:change !settings
 POST /dashboards/*/records reports:change
@@ -572,6 +716,8 @@ PUT /rooms/*/share agreements:change !share
 DELETE /rooms/*/share agreements:change
 GET /rooms/*/activity agreements:view
 POST /rooms/*/comments agreements:create !send
+GET /org/members/*/leave access:view
+POST /org/members/*/leave access:delete !access !delete !bulk
 GET /org/members/*/open-work access:view
 POST /org/members/*/hand-over access:change !access !bulk
 POST /privacy/find privacy:view
@@ -641,6 +787,7 @@ pub fn needs(method: &str, path: &str, query: &str, body: &Value) -> Option<Need
                 ("GET", ["export"]) => { let mut n = one(a, Level::View); n.acts.push("export"); n } ("GET", ["external", _, _]) => one(a, Level::View), ("PUT", ["external", _, _]) => one(a, Level::Change), ("DELETE", ["external", _, _]) => { let mut n = one(a, Level::Delete); n.acts.push("delete"); n }
                 ("GET", [] | [_]) => one(if own || matches!(*r, "teams" | "custom_fields") { "free" } else { a }, Level::View), ("POST", []) => one(a, Level::Create), ("PATCH", [_]) => one(a, Level::Change),
                 ("DELETE", [_]) => { let mut n = one(a, Level::Delete); n.acts.push("delete"); n } ("POST", [_, "restore"]) => one(a, Level::Change),
+                ("POST", ["values"]) => many(one(a, Level::Change), count(body, &["update"])),
                 ("POST", ["bulk"]) => { let gone = count(body, &["delete"]) > 0; let l = if gone { Level::Delete } else if count(body, &["update", "upsert"]) > 0 { Level::Change } else { Level::Create };
                     let mut n = one(a, l); if gone { n.acts.push("delete"); } many(n, count(body, &["create", "update", "upsert", "delete"])) }
                 _ => return None,
@@ -649,6 +796,9 @@ pub fn needs(method: &str, path: &str, query: &str, body: &Value) -> Option<Need
             if method != "GET" {
                 let all: Vec<&Value> = std::iter::once(body).chain(["create", "update", "upsert"].iter().flat_map(|k| body[*k].as_array().into_iter().flatten())).collect();
                 if *r == "payments" || *r == "documents" && all.iter().any(|b| !matches!(b["status"].as_str(), None | Some("draft"))) || *r == "recurring_rules" && all.iter().any(|b| b["template"]["issue"] == true) || *r == "retainers" && all.iter().any(|b| b["auto_invoice"] == true) { n.acts.push("money"); }
+                // The same as PUT /rates/people, by the longer way.
+                let priced = |keys: &[&str]| all.iter().any(|b| keys.iter().any(|k| !b[*k].is_null()));
+                if matches!(*r, "person_rates" | "job_levels") || matches!(*r, "people_profiles" | "project_members") && priced(&["cost_rate", "bill_rate", "discount_pct"]) { n.acts.push("money"); }
                 // Letting a document past a limit is an approval, whichever field says so.
                 if *r == "documents" && all.iter().any(|b| b["status"] == "approved" || b["allow_over"] == true) { n.acts.push("approve"); }
                 if *r == "approval_rules" { n.acts.push("settings"); }
@@ -659,6 +809,7 @@ pub fn needs(method: &str, path: &str, query: &str, body: &Value) -> Option<Need
             n
         }
         ("POST", ["items", "batch"]) => { let mut n = one("work", match body["action"].as_str() { Some("delete") => Level::Delete, Some("duplicate") => Level::Create, _ => Level::Change }); if body["action"] == "delete" { n.acts.push("delete"); } many(n, count(body, &["ids"])) }
+        ("POST", ["boards", _, "items", "values"]) => many(one("work", Level::Change), count(body, &["update"])),
         ("POST", ["boards", _, "items", "bulk"]) => { let gone = count(body, &["delete"]) > 0; let mut n = one("work", if gone { Level::Delete } else if count(body, &["update", "upsert"]) > 0 { Level::Change } else { Level::Create }); if gone { n.acts.push("delete"); } many(n, count(body, &["create", "update", "upsert", "delete"])) }
         // A file is loaded in the background; running it is what asks. Sent along with the job, it runs at once.
         ("POST", ["bulk", w @ ("jobs" | "import")]) => {
@@ -670,6 +821,14 @@ pub fn needs(method: &str, path: &str, query: &str, body: &Value) -> Option<Need
         ("POST", ["import", "bundle"]) => if dry { one("any", Level::View) } else { many(one("any", Level::Create), count(body, &["records"])) },
         ("POST", ["duplicates", w @ ("merge" | "merge-certain")]) => { let mut n = one(area(body["resource"].as_str().unwrap_or("{resource}"))?, Level::Delete); n.acts.push("delete"); if *w == "merge-certain" { n.acts.push("bulk"); } n }
         ("POST", ["agreement-templates", _, "bulk-send"]) => { let mut n = one("agreements", Level::Create); if dry { n } else { n.acts.push("send"); many(n, count(body, &["rows"])) } }
+        // Descriptions: many at once weigh what each of them does. Agreeing is for people, and so is asking another model to read.
+        ("POST", ["context", "many"]) => { let l = body["changes"].as_array().map_or(&[][..], Vec::as_slice); let gone = l.iter().any(|c| c["remove"] == true); let mut n = one("ontology", if gone { Level::Delete } else { Level::Change });
+            if gone { n.acts.push("delete"); }
+            if l.iter().any(|c| c["certified"] == false) { n.acts.push("approve"); } n.never = l.iter().any(|c| c["certified"] == true); many(n, l.len()) }
+        // Showing a system to more people is about access, and taking fields away is removing.
+        ("PATCH", ["context", "systems", _]) if body["restricted"] == false => { let mut n = one("ontology", Level::Change); n.acts.push("access"); n }
+        ("PATCH", ["context", "outside", _]) if count(body, &["remove_fields"]) > 0 => { let mut n = one("ontology", Level::Delete); n.acts.push("delete"); n }
+        ("POST", ["context", "start", "text"]) => { let mut n = one("ontology", Level::Create); n.never = body["assistant"] == true; n }
         // A draft does nothing until it is published; everything else starts running.
         ("POST", ["automations"]) => { let mut n = one("automation", Level::Create); if body["kind"] != "workflow" && body["enabled"] != false { n.acts.push("automation"); } n }
         ("PATCH", ["automations", _]) => { let mut n = one("automation", Level::Change); let quiet = body.as_object().is_none_or(|m| m.iter().all(|(k, v)| matches!(k.as_str(), "draft" | "name" | "description" | "folder") || k == "enabled" && v == false)); if !quiet { n.acts.push("automation"); } n }
@@ -696,7 +855,7 @@ pub fn event_needs(verb: &str, object_type: &str) -> Option<(&'static str, Level
     let level = match verb { "created" | "file_added" | "commented" => Level::Create, "updated" | "archived" | "unarchived" | "restored" | "reordered" | "lines_changed" | "merged" | "unmerged" | "moved" => Level::Change, "deleted" | "file_removed" | "erased" => Level::Delete, _ => return None };
     let area = match object_type {
         "board" | "item" | "group" | "column" | "view" | "form" | "baseline" | "sprint" => "work", "automation" | "webhook" | "alert" => "automation", "member" | "invite" | "bundle" | "team" | "api_token" | "domain" | "directory_group" | "sso_connection" | "scim_token" | "agent" => "access",
-        "org" | "security_policy" | "signing_provider" => "settings", "person" | "restriction" => "privacy", "update" | "file" | "favorite" => "any", t => area_of(t)?,
+        "org" | "security_policy" | "signing_provider" => "settings", "person" | "restriction" => "privacy", "update" | "file" | "favorite" => "any", "bank_line" | "bank_import" | "payment_run" => "finance", t => area_of(t)?,
     };
     // Files and comments change what they hang on, which the engine has checked.
     Some((if matches!(verb, "file_added" | "file_removed" | "commented") { "any" } else { area }, level))
@@ -751,7 +910,7 @@ pub const BUNDLES: &[(&str, &str, &str, &str, &str, &str)] = &[
     ("finance-viewer", "Finance, look only", "Sees invoices and money without changing anything.", "accountant external review", "finance:read crm:read projects:read time:read", "all"),
     ("analyst", "Analyst", "Opens reports on sales, time and money without opening the records behind them.", "analytics numbers reports dashboards", "crm:analytics finance:analytics time:analytics projects:read work:read ontology:read", "all"),
     ("legal", "Legal", "Writes and manages agreements, clauses and rooms.", "contracts", "agreements:write crm:read finance:read work:write", "all"),
-    ("people-lead", "People lead", "Time off, planning and capacity.", "hr staff hiring", "time:write resourcing:write work:write projects:read", "all"),
+    ("people-lead", "People lead", "New people, time off, planning and capacity.", "hr staff hiring onboarding", "onboarding:write time:write resourcing:write work:write projects:read", "all"),
     ("support", "Support", "Works on boards and looks up clients.", "helpdesk service", "work:write crm:read projects:read agreements:read", "all"),
     ("observer", "Observer", "Follows the work without changing it.", "stakeholder sponsor viewer read only", "work:read projects:read crm:read", "team"),
     ("freelancer", "Freelancer", "Only their own projects, tasks and hours.", "contractor external", "work:edit projects:read time:edit", "assigned"),
@@ -769,6 +928,10 @@ mod tests {
         assert_eq!(need("PATCH", "/r/documents/x", json!({"status": "sent"})).acts, ["money"]); assert!(need("PATCH", "/r/documents/x", json!({"title": "x"})).acts.is_empty());
         assert_eq!(need("POST", "/items/batch", json!({"action": "delete", "ids": vec!["x"; 11]})).acts, ["delete", "bulk"]);
         assert!(need("POST", "/automations", json!({"kind": "workflow"})).acts.is_empty()); assert_eq!(need("PATCH", "/automations/1", json!({"enabled": true})).acts, ["automation"]);
+        let many = |l: Value| need("POST", "/context/many", json!({"changes": l})); let a = many(json!([{"ref": "deals", "body": "x"}])); assert_eq!((a.areas, a.acts.len(), a.never), (vec![("ontology", Level::Change)], 0, false)); let a = many(json!([{"id": "x", "remove": true}])); assert_eq!((a.areas, a.acts), (vec![("ontology", Level::Delete)], vec!["delete"]));
+        assert!(many(json!([{"ref": "deals", "body": "x"}, {"ref": "deals.value", "certified": true}])).never); assert_eq!(many(json!([{"ref": "deals", "certified": false}])).acts, ["approve"]); assert_eq!(many(json!(vec![json!({"ref": "deals"}); 11])).acts, ["bulk"]); assert!(many(json!("x")).acts.is_empty());
+        assert_eq!(need("PATCH", "/context/systems/hr", json!({"restricted": false})).acts, ["access"]); assert!(need("PATCH", "/context/systems/hr", json!({"name": "HR"})).acts.is_empty()); assert_eq!(need("PATCH", "/context/outside/x", json!({"remove_fields": ["a"]})).areas, [("ontology", Level::Delete)]);
+        assert!(need("POST", "/context/start/text", json!({"assistant": true})).never && !need("POST", "/context/start/text", json!({"text": "x"})).never);
         assert!(needs("GET", "/nowhere", "", &Value::Null).is_none()); assert!(needs("DELETE", "/r/nothing/1", "", &Value::Null).is_none());
         assert_eq!(needs("GET", "/reports/time", "format=csv", &Value::Null).unwrap().acts, ["export"]);
     }

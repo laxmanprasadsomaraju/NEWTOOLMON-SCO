@@ -15,7 +15,7 @@ export const previewModel = (a: ModelAsk) => api.post<Outcome>('/model/preview',
 /** Writes to the model and refreshes whatever shows it. */
 export function useModelWrite() {
   const qc = useQueryClient()
-  return useMutation({ meta: { quiet: true }, mutationFn: (a: ModelAsk) => api.post<Outcome>('/model', a), onSuccess: () => Promise.all(['ontology', 'object_types', 'link_types', 'custom_fields', 'board', 'boards', 'folders', 'model-history'].map((k) => qc.invalidateQueries({ queryKey: [k] }))) })
+  return useMutation({ meta: { quiet: true }, mutationFn: (a: ModelAsk) => api.post<Outcome>('/model', a), onSuccess: () => Promise.all(['ontology', 'object_types', 'link_types', 'custom_fields', 'board', 'boards', 'folders', 'model-history', 'context'].map((k) => qc.invalidateQueries({ queryKey: [k] }))) })
 }
 
 const n = (x: number, one: string, more: string) => `${x} ${x === 1 ? one : more}`

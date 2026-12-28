@@ -183,6 +183,7 @@ async fn click(ctx: Ctx, Path((id, column)): Path<(Uuid, String)>) -> Result<Jso
     let item = items::fetch(&mut tx, id).await?;
     let Some(board) = platform::board_of(&mut tx, "item", id).await? else { return Err(not_found("Item")) };
     platform::need_board_editor(&mut tx, board).await?;
+    if crate::security::stops::held(&mut tx, Some(board)).await? { return Err(crate::security::stops::closed("sending")); }
     if !validate::columns(&mut tx, board).await?.iter().any(|c| c.key == column && c.ty == "button") { return Err(not_found("Button")); }
     let event = events::emit(&mut tx, Ev { verb: "button_clicked", object_type: "item", object_id: id, board_id: Some(board), title: item["name"].as_str(), data: json!({"column": column}) }).await?;
     tx.commit().await?;
@@ -198,6 +199,8 @@ async fn receive(State(app): State<App>, client: Client, Path(token): Path<Strin
     app.limits.take("hook", &id.to_string(), 120, 60)?;
     let payload: Value = if body.is_empty() { json!({}) } else { serde_json::from_slice(&body).map_err(|_| Error::Bad("Send JSON".into()))? };
     let mut tx = Tx::begin(&app.pool, Who::system(org, "api")).await?;
+    // Whoever calls is told, so they can call again: nothing would come of it now.
+    if crate::security::stops::held(&mut tx, board).await? { return Err(crate::security::stops::closed("outside")); }
     log(&mut tx, "webhook_received", id, board, &name, json!({"payload": payload})).await?;
     tx.commit().await?;
     Ok(StatusCode::ACCEPTED)

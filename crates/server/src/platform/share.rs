@@ -15,7 +15,7 @@ pub fn routes() -> Router<App> {
 }
 fn url(app: &App, token: &str) -> String { format!("{}/s/{token}", app.cfg.public_url.trim_end_matches('/')) }
 
-async fn decides(tx: &mut Tx, kind: &str, id: Uuid) -> Result<()> { match kind { "dashboard" => crate::insight::dashboards::need(tx, id, "share").await, "saved_report" => crate::insight::access::need(tx, crate::insight::access::Of::Report, id, "share").await, _ => Ok(()) } }
+pub(super) async fn decides(tx: &mut Tx, kind: &str, id: Uuid) -> Result<()> { match kind { "dashboard" => crate::insight::dashboards::need(tx, id, "share").await, "saved_report" => crate::insight::access::need(tx, crate::insight::access::Of::Report, id, "share").await, _ => Ok(()) } }
 #[derive(Deserialize)] struct ListQ { object_type: String, object_id: Uuid }
 async fn list(ctx: Ctx, Query(q): Query<ListQ>) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?;
@@ -107,7 +107,7 @@ async fn resolve(app: &App, client: &Client, token: &str, password: Option<Strin
 #[derive(Deserialize, Default)] struct Open { #[serde(default)] password: Option<String>, /** Shown inside another website. */ #[serde(default)] embedded: bool }
 /// Which websites may show this link's page. The web app puts them in that page's header; no link and no website look the same.
 async fn frame_h(State(app): State<App>, Path(token): Path<String>) -> Result<Json<Value>> {
-    let mut c = Tx::all_orgs(&app.pool).await?; let l: Option<Vec<String>> = sqlx::query_scalar("select embed from share_links where token = $1 and deleted_at is null and object_type in ('dashboard', 'saved_report') and org_gate(org_id, null)->>'links' <> 'nobody' and (expires_at is null or expires_at > now())").bind(token).fetch_optional(&mut *c).await?;
+    let mut c = Tx::all_orgs(&app.pool).await?; let l: Option<Vec<String>> = sqlx::query_scalar("select embed from share_links where token = $1 and deleted_at is null and object_type in ('dashboard', 'saved_report') and org_gate(org_id, null)->>'links' <> 'nobody' and not org_gate(org_id, null)->'stops' ? 'outside' and (expires_at is null or expires_at > now())").bind(token).fetch_optional(&mut *c).await?;
     Ok(Json(json!({"sites": l.unwrap_or_default()})))
 }
 async fn open(State(app): State<App>, client: Client, Path(token): Path<String>, body: Option<Json<Open>>) -> Result<Json<Value>> {
@@ -185,8 +185,8 @@ async fn colours_and_views(tx: &mut Tx, out: &mut Value) -> Result<()> {
     }
     Ok(())
 }
-/// What a figure is narrowed to stays inside: it can name clients and people a visitor never sees.
-fn without_filters(v: &mut Value) { match v { Value::Object(m) => { for k in ["filter", "filters", "reach", "controls", "second_filter", "having", "names", "records", "report_id"] { m.remove(k); } m.iter_mut().filter(|(k, _)| *k != "look").for_each(|(_, x)| without_filters(x)); } Value::Array(l) => l.iter_mut().for_each(without_filters), _ => {} } }
+/// What a figure is narrowed to stays inside: it can name clients and people a visitor never sees. So does how it is worked out.
+fn without_filters(v: &mut Value) { match v { Value::Object(m) => { for k in ["filter", "filters", "reach", "controls", "second_filter", "having", "names", "records", "formulas", "report_id"] { m.remove(k); } m.iter_mut().filter(|(k, _)| *k != "look").for_each(|(_, x)| without_filters(x)); } Value::Array(l) => l.iter_mut().for_each(without_filters), _ => {} } }
 /// Every text in the figures a visitor gets.
 fn texts(v: &Value, out: &mut std::collections::HashSet<String>) {
     match v {
@@ -201,6 +201,7 @@ fn texts(v: &Value, out: &mut std::collections::HashSet<String>) {
 fn only_shown(out: &mut Value) {
     let mut all = std::collections::HashSet::new();
     for w in out["widgets"].as_array_mut().into_iter().flatten() {
+        if let Some(s) = w["settings"].as_object_mut() { s.remove("change"); }
         without_filters(&mut w["settings"]); let mut seen = std::collections::HashSet::new(); for k in ["data", "before", "trend"] { texts(&w[k], &mut seen); }
         for (i, v) in w["slots"].as_array_mut().into_iter().flatten().enumerate() { let known = match &*v { Value::Null => true, Value::String(s) => seen.contains(s), o => seen.contains(&o.to_string()) }; if !known { *v = Value::String(format!("hidden {i}")); } }
         for k in ["values", "series"] { if let Some(m) = w.pointer_mut(&format!("/settings/look/{k}")).and_then(Value::as_object_mut) { m.retain(|k, _| seen.contains(k)); } }

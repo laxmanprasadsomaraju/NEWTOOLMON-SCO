@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 #[derive(Debug, Serialize)] pub struct Goes { pub what: &'static str, pub how: &'static str, pub count: u64 }
 #[derive(Debug, Serialize)] pub struct Stays { pub what: String, pub count: usize, pub why: String, pub until: Option<chrono::NaiveDate> }
-#[derive(Debug, Default, Serialize)] pub struct Report { pub goes: Vec<Goes>, pub stays: Vec<Stays>, pub notes: Vec<String>, #[serde(skip)] pub touched: Vec<Uuid> }
+#[derive(Debug, Default, Serialize)] pub struct Report { pub goes: Vec<Goes>, pub stays: Vec<Stays>, pub notes: Vec<String>, #[serde(skip)] pub touched: Vec<Uuid>, #[serde(skip)] pub noted: Option<Uuid> }
 
 /// Columns that tie a row to a protected record. `$8` is protected by a rule, `$9` by a hold.
 fn guard(cat: &Catalog, t: &str) -> (String, String) {
@@ -26,8 +26,10 @@ impl Pass<'_> {
     }
 }
 
-/// Call inside a transaction; nothing is final until it commits.
-pub async fn erase(tx: &mut Tx, p: &Person) -> Result<Report> {
+/// Call inside a transaction; nothing is final until it commits. After that, [`again::flush`](super::again::flush) writes down outside the database that it happened.
+pub async fn erase(tx: &mut Tx, p: &Person) -> Result<Report> { let mut r = carry(tx, p).await?; r.noted = Some(super::again::note(tx, p).await?); Ok(r) }
+/// The erasing itself.
+pub async fn carry(tx: &mut Tx, p: &Person) -> Result<Report> {
     let cat = Catalog::load(tx).await?;
     if p.member { return Err(Error::Conflict("This person still has an account here. Remove them under Settings → Members first.".into())); }
     let held = keep::held(tx, &cat).await?;

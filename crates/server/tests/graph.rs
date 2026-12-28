@@ -4,6 +4,7 @@ mod common;
 use axum::http::Method;
 use biz::*;
 use common::{T, boot};
+use common::Leaks as _;
 use serde_json::{Value, json};
 
 fn ids(g: &Value) -> Vec<String> { g["nodes"].as_array().unwrap().iter().map(|n| n["id"].as_str().unwrap().to_string()).collect() }
@@ -32,7 +33,7 @@ async fn a_client_and_everything_around_it() {
     assert_eq!(edge(&g, &w.project, &w.deal, "project.deal_id")["name"], "Deal", "neighbours are joined up among themselves");
     let e = g["edges"].as_array().unwrap().iter().find(|e| e["from"] == w.seen.as_str() && e["to"] == w.client.as_str()).unwrap(); assert_eq!(e["source"], json!({"type": "item", "id": w.seen, "field": "client"}));
     let p = g["nodes"].as_array().unwrap().iter().find(|x| x["id"] == w.project.as_str()).unwrap(); assert_eq!((&p["type"], &p["title"], &p["url"]), (&json!("project"), &json!("Website"), &json!(format!("/projects/{}", w.project)))); assert!(p["updated_at"].is_string() && p["detail"].is_string() && g["web"].is_string() && g["at"].is_string());
-    assert!(!g.to_string().contains("987654"), "prices stay in the documents");
+    assert!(!g.to_string().leaks("987654"), "prices stay in the documents");
     // Two steps: the project's board, and the person on the item.
     let g = around(&t, "company", &w.client, "?depth=2").await; assert!(ids(&g).contains(&w.open)); edge(&g, &w.project, &w.open, "project.board_id"); edge(&g, &w.seen, &t.user, "item.who");
     // Only the kinds asked for, and a clear no to a made-up one.

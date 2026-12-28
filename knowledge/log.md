@@ -1,5 +1,28 @@
 # Log
 
+## [2026-12-28] rates | What a person costs and is sold for has a first day
+A price is a row that counts from its day until the next one, so nothing logged, billed or approved has to be protected from a change. The profile keeps showing today's cost and price and can still be written; writing it sets a price from today. Whoever never had a price gets one for all time with the first, as before.
+
+## [2026-12-28] rates | One ladder, and a story that must agree with it
+Agreed on the project, the client's card, the default card, the person, their role, their level. On a card person, role, level, type of work, in that order. One percentage comes off, never several, and nothing comes off an agreed price. The price is found by one SQL function for speed; why it applies is told by another. A test throws four hundred made-up cases at both, because they could drift apart.
+
+## [2026-12-28] rates | A salary is forgotten unless somebody ticks the box
+Working a cost out needs a salary for a minute. It is only stored when asked for, sealed, for owners, admins and people given all of finance by name. Managers may work a cost out but not read a kept salary, agents never can, and each look is in the security log.
+
+## [2026-12-28] context | Agents draft the context, people agree to it
+Tools and commands exist for the guided start and for many changes at once. A call that certifies, alone or among others, is refused as something only people do, before any of it runs. An agent reads a text with its own model, so it can't ask for the organisation's; drafting needs create rights although it keeps nothing, because a draft is only of use to somebody who may write. More than ten changes wait for a yes that lists every one.
+
+## [2026-12-28] context | A guided start writes a file, not the context
+The answers of the guided start, and a text read with or without the assistant, become an ordinary context file. It goes through the same preview, choice and history as every import, so there is one way in, nothing is kept by asking, and all of it stays unconfirmed until a person certifies it. The provider sees the text and the names of tables; its answer is taken apart field by field, never used as it is.
+
+## [2026-12-28] context | One picture, two kinds of links
+The map under Context draws our tables and those of other systems. A link between two of our kinds of things is a link type and goes through the data model with its preview; one that ends outside is a described link. A link from a field or a board column is only shown, because it changes where that field is.
+## [2026-12-27] time | The timesheet asks twice who may see a row
+Work without hours is looked up as the person whose timesheet it is, and again as whoever reads it; a row needs both. So a manager doesn't learn of a private board through somebody's timesheet, and nobody is offered a task they couldn't open. Hiding a row is a setting of the person and never applies to others looking at the same week.
+
+## [2026-12-27] time | One answer to whether time is billable
+`time::billable` decides from the project first, then the type of work, and says why. Creating an entry and `GET /time/defaults` both use it, so the screen can't promise something else than what is saved. The dialogs send `billable` only once somebody ticked it.
+
 ## [2026-12-25] history | An old version is read with today's rights
 Whoever may change a page may not have been there when it showed something else. So a version that names a record or board they may not open comes without its content, and restoring it is refused: the restored page would tell them. Names typed as text (colour keys, titles) can't be checked, so people limited to certain clients find only their own changes and the state right before them.
 
@@ -321,6 +344,40 @@ Approval rules, agreed maximums, billing plans and clients' orders are checked a
 
 The organisation's full export leaves out conversations with the assistant and the connections to model providers.
 
+## [2026-12-27] time | 75 % was never anybody's target
+`people_profiles.billable_target` had 75 as its default, so nobody can tell an entered 75 from an untouched one. 0038 takes a 75 that was never changed as no personal target and any other number as one for all time. The column stays and shows the target that counts today. No target is not 0 %: hours on days without one count neither for nor against it.
+## [2026-12-27] time | Targets look at the role somebody had then
+`job_role_history` starts from what the event log still knows. Where it doesn't, the answer says so (`role_known`) instead of using today's role silently.
+## [2026-12-27] planner | A booking keeps what was meant
+Half of each day, or 40 hours in all, is stored as that, and `booking_days` works out each day when asked. Anything that adds up booked hours has to go through that function; `hours_per_day` is an average and only right for the simplest kind.
+## [2026-12-27] calendar | A series is ordinary meetings
+Repeated meetings are rows of their own with a shared `series_id`, not a rule that is unfolded when read. So each can be moved, logged, cancelled and found like any other, and rooms are taken for each date. The price is an end: two years or 200 meetings.
+## [2026-12-27] calendar | Rooms are kept by the database
+A trigger copies the times of a meeting into `resource_uses` whichever way it changes, and an exclusion constraint makes an overlap impossible. The friendly message before it is only that. Cascades, restores and merges are covered by the same trigger.
+## [2026-12-27] calendar | Private means private from owners too
+A restrictive policy hides private meetings from everybody not in them. `private_meetings` gives their times, and nothing else, to the calendar and the search for a free time.
+## [2026-12-27] reports | Rows from the same facts as the records behind them
+Hours free ahead, planned against actual and time off sum the facts that a figure opens to (`reports/ahead.rs`), so there is no second query that could disagree.
+## [2026-12-27] time | A sheet is never empty when there is something to offer
+Without assigned tasks, bookings or a project of one's own, the timesheet offers what somebody worked on in the last four weeks (`why: recent`), as long as it is open and they may see it. Whether somebody was given work is asked of all of it, also of rows with hours, so logging on the first row doesn't take the others away. With nothing at all, the one thing to do is a button in the middle.
+## [2026-12-27] time | The week goes by the day of whoever looks
+Every screen asks for its week by date. When it is another day at the organisation, around midnight or in another part of the world, the sheet says so.
+## [2026-12-27] reports | Billable work on a day off is above target
+A row without available hours showed nothing while the total and the records counted those hours. Now all three say the same.
+## [2026-12-27] reports | Formulas are one language with two ways to work them out
+Boards evaluate the tree, reports turn it into SQL. `boards_and_reports_give_the_same_answers` runs the same 160 formulas both ways; what differs on purpose (a missing date, a division by zero) stands there. Texts of a formula are bound as one array and read by number, so the SQL holds no piece of what was typed. Whole numbers are cast to numeric first: integer division gave 0 for every share.
+
+## [2026-12-27] reports | A formula out of sight doesn't exist
+When a reader may not see one of its fields, the formula is left out before the question is read, so every message is the one for an unknown field. That keeps totals, filters, order and errors from telling anything, without a check in each of them.
+
+## [2026-12-27] reports | A formula is told only to who may know it
+Two places told more than the figure: a widget's drill-down question (`ask`) carried all of its own formulas, and a public dashboard link carried the widget's settings with them. `ask` now holds only formulas it uses, a public link none. A circle names another formula only if the reader may see it. One bad record gives an empty value, never a failed report, and all formula SQL of one question together has a limit.
+
+## [2026-12-27] context | Another system is described, never connected
+`context_systems`, `context_tables` and `context_links` (0039) hold what a company keeps elsewhere. They join the same catalogue as boards and formulas, so rights, search, notes, certificates, history and exports needed no second way. There is no row, no connection and no secret, and every answer for an assistant says so, because a described table looks as if it could be asked. Restricted systems are left out while loading, before anything is worked out from them.
+
+## [2026-12-27] context | Unknown tables of a file are made before the rest is planned
+An import first makes outside systems, tables and links inside a savepoint, then plans everything else against that catalogue, also for the preview. Rules and words about an outside table therefore find it. When some are left out the savepoint is rolled back and made again without them.
 ## [2026-12-26] dashboards | A linked report is looked up for whoever reads
 A widget that shows a saved report keeps only the report's id. Its kind, question and name are read each time under the reader's own rights, so a shared dashboard can't pass on a private report, and a deleted and a closed one sound the same. The report's own period and people stay behind: on a dashboard its filters decide. Public links read under whoever made the link.
 
@@ -332,3 +389,49 @@ Access to a folder comes from its topmost folder and decides who finds and arran
 
 ## [2026-12-27] dashboards | Shared pages show changes once their maker confirms
 A public link and a mail to people outside work with the rights of whoever set them up, so that person answers for what they show. `insight/stand.rs` keeps which version of the page, and of each report on it, they stand by; making the link, changing the page oneself and confirming all count. `report_authors` holds who changed a page apart from its versions, because those are thinned out. Any new way to show a page to people outside goes through `stand` too.
+
+## [2026-12-27] reports | Whoever shares a page stands by its formulas too
+A kept formula changes figures without touching the page, so links and mails to people outside look at `formula_authors` the way they look at `report_authors`. Formulas are found through the widget, the report it follows, its metric, the page's filters, other formulas and links between tables, and with the engine's own eyes, because a maker who can't open a formula still has to hear that others changed it. Versions of formulas stand beside those of pages in `stood` and `held`, under the formula's id.
+
+## [2026-12-28] banking | A proposal is only booked as it was shown
+Two lines can claim one invoice, and one booked in between changes what the other would do. Every proposal has a `key` over the line, its parts and what is open on them. Confirming with a key that no longer fits is a 409, and the bulk confirm leaves such a line alone and says why.
+
+## [2026-12-28] banking | The same line, and one that only looks the same
+A line is known by a fingerprint of day, amount and words, counted within a day so that two equal ones both stay. Files of one bank word a line differently by format, so a line of the same day and amount with other words is `alike`: left out unless somebody ticks it.
+
+## [2026-12-28] banking | Bank details never travel
+They are sealed in a column called `secret`, which every export leaves out. The hash that finds changes is keyed, since account numbers are few enough to try them all. Statements keep only a masked number of the other side.
+## [2026-12-28] safety | Access ends in one place
+`platform/leave.rs::cut` ends everything that lets somebody in or acts in their name, whether they were removed in the dialog, by an older call, or by the company's directory. What it knows is one table, `KINDS`: a new thing that works in a person's name gets a line there. Links whose address the leaver knows are only handed on when somebody says so. Access ends and is saved before open work moves, so a failure there never brings it back.
+
+## [2026-12-28] safety | A stop is a layer of its own
+`org_stops` says what is off; nothing that is paused one by one is touched, so it stays as it was afterwards. `Who::enter` reads it with every change of identity, which is why it counts at once on every server. A project is hidden by restrictive row policies called `stopped…`; a new table with `project_id` or `board_id` needs one (`tests/stops.rs` says so). Workers leave out what is held when they claim it: something that is claimed and then hidden from the worker comes up for ever.
+
+## [2026-12-28] safety | Who was erased is known outside the database
+The erasure and its line in `erasures` are one transaction; the line is appended to `ERASED_LIST` right after and then emptied in the database. An erasure whose id is in the restored database was made before that backup, so it isn't repeated: somebody who came back later keeps their new record. `deploy/restore.sh` refuses to call itself done when the list can't be gone through.
+
+## [2026-12-28] deploy | The scripts write down what they did
+`server_runs` holds backups, practice restores, updates and looks for updates. The app shows only that. `deploy/update.sh` is one function, because it replaces itself while it runs, and starts the engine before the pages so that nobody writes into a version that may be taken back.
+## [2026-12-28] work | A task needs a name and nothing else
+`POST /tasks` finds the board, the people column and the date column by itself, for people, agents and scripts alike; it falls back on the place the person used last and asks when there is none, never guesses. The New menu opens with what people make every day, typed text becomes a task with Enter, and lists of own work finish a task in one click with undo. `e2e/clicks.cjs` does the daily jobs of each role and fails when one takes more clicks than it says. Dropdowns without a search box answer to arrows and typing.
+
+## [2026-12-28] security | Attacked from inside, and in the same moment
+`attack_inside` asks every route as each role, as somebody limited to one client and with keys that only look; `attack_moment` sends the same request many times at once. The screens now give payments, sending and converting an `Idempotency-Key` that stays the same until an answer came (`once` in `lib/api.ts`), since a lost answer and a second click would have booked a payment twice.
+
+## [2026-12-28] security | Odd input, files, links, page rules
+`attack_input` sends 10,000 odd values to every route and tries disguised files, huge archives, guessed links and text that carries code. A route that panics now answers 500 (`CatchPanicLayer`) instead of dropping the connection. Every statement ends after two minutes (`LONGEST` in `lib.rs`); updates run on a connection of their own without that limit. Pages get a nonce per view from `src/proxy.ts`, so the root layout is dynamic; `page-rules.cjs` opens every page and plants a script. A script tag of our own needs the nonce from the `x-nonce` header. Locks that only keep others from writing use `for no key update`: `for update` on `orgs` or `users` waits for everybody who refers to them.
+
+## [2026-12-28] work | Cover keeps what was there before and what it left behind
+One plan (`cover_plans`, `cover_pieces`) serves an absence and somebody who leaves; the older one-colleague hand-over stays. Every piece stores `before` and `after`: on the way back only what still equals `after` is touched, so a colleague's own changes and later reassignments win. A booking is never edited in place: `lay` cuts it anew from `before` for the current days, which makes extending, shortening and undoing the same step. Shares are kept as fractions of the hours needed (`cover_hours`, as if nobody were away). Bookings, meetings, new dates and who approves move when the plan is applied, because they carry dates; tasks and repeating rules move on the first day (`cover::run_due`). Changing or refusing time off takes its cover along through the hook on `time_off`. Prices are worked out in the preview only and never stored.
+
+## [2026-12-28] onboarding | The plan is a document, the way of a person is rows
+`onboarding_plans.draft` and `onboarding_versions.content` hold whole plans, so undo, compare and restore are cheap. Starting somebody copies the published steps into `onboarding_steps`; publishing changes nothing for people under way until somebody chooses to bring them along, after a look at what would change for each. Finished steps are never touched by that.
+
+## [2026-12-28] onboarding | A plan never opens a door
+Linking a private page into a step doesn't share it. The editor is told who can't open it and may offer it properly, with the rights of whoever does so; the newcomer sees that the page exists only as "ask your buddy". Buddies and helpers see the steps that concern them and the progress. Answers to a quiz or a survey are for the person, their manager and whoever runs onboarding, and every average needs three people.
+
+## [2026-12-28] onboarding | Whoever is expected but not there yet
+A journey may wait for an email address. It begins when that person accepts their invitation, with the dates of the day they really start. Somebody whose access ends has their journeys ended with it; a buddy or manager who is away or gone is named on the journey instead of leaving steps with nobody.
+
+## [2026-12-28] website | Explains itself, and belongs to whoever runs it
+Texts, steps, roles and questions live in a Payload global; the same words in `lib/website.ts` are its defaults and what shows when the content database is away. A changed default is a changed column, so it needs a Payload migration. `/` stays the way in for people who work there unless the owner puts the website in front.

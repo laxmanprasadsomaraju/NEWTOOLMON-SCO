@@ -58,6 +58,12 @@ await owner.put(`/documents/${draft.id}/lines`, [{ name: 'Brand workshop', quant
 const order = await owner.add('client_orders', { company_id: harbour.id, number: 'PO-4711', title: 'Website and support 2026', amount: 20000, currency: 'EUR', start_date: day(-40), end_date: day(21), project_ids: [], owner_id: ada.id })
 // What people cost and are sold for by role, and a quote worked out in hours.
 const roles = {}; for (const [name, bill_rate, cost_rate] of [['Project lead', 140, 70], ['Designer', 120, 58], ['Developer', 130, 64]]) roles[name] = await owner.add('job_roles', { name, bill_rate, cost_rate })
+// Levels, a price that is set for later, one agreed for a project and a type of work that costs more.
+const levels = {}; for (const [i, [name, bill_rate, cost_rate, color]] of [['Junior', 85, 42, '#5a8f1f'], ['Consultant', 110, 55, '#2f7de1'], ['Senior', 140, 68, '#8a4fd0'], ['Partner', 190, 95, '#c2571a']].entries()) levels[name] = await owner.add('job_levels', { name, bill_rate, cost_rate, color, position: i + 1 })
+for (const [who, level, role] of [[ada, 'Partner', 'Project lead'], [kai, 'Consultant', 'Developer'], [priya, 'Senior', 'Designer']]) { await owner.put(`/rates/people/${who.id}`, { job_level_id: levels[level].id }); const p = (await owner.all('people_profiles')).find((x) => x.user_id === who.id); await owner.patch(`/r/people_profiles/${p.id}`, { job_role_id: roles[role].id }) }
+await owner.put(`/rates/people/${kai.id}`, { starts_on: day(45), bill_rate: 125, cost_rate: 62, job_level_id: levels.Senior.id, note: 'Promotion' })
+for (const m of [{ user_id: kai.id, job_level_id: levels.Senior.id, bill_rate: 1000, bill_per: 'day', note: 'Agreed with Mina' }, { user_id: priya.id, discount_pct: 10 }]) { const at = (await owner.all('project_members')).find((x) => x.project_id === project.id && x.user_id === m.user_id); await (at ? owner.patch(`/r/project_members/${at.id}`, m) : owner.add('project_members', { project_id: project.id, ...m })) }
+await owner.add('work_types', { name: 'Weekend work', billable: true, surcharge_pct: 50 })
 const shop = await owner.add('documents', { kind: 'quote', title: 'Online shop', company_id: fennel.id, contact_id: contacts[1].id, currency: 'EUR' })
 await owner.put(`/documents/${shop.id}/grid`, { unit: 'week', start_date: monday(3), weeks: 6, rows: [['Project lead', [8, 4, 4, 4, 4, 8]], ['Designer', [24, 32, 16, 8, 0, 0]], ['Developer', [0, 8, 32, 40, 40, 24]]].map(([name, h]) => ({ job_role_id: roles[name].id, hours: Object.fromEntries(h.map((x, i) => [i + 1, x]).filter((x) => x[1])) })) })
 for (const { who, id } of [kai, priya]) for (const n of [-9, -8, -7, -2, -1]) await who.add('time_entries', { user_id: id, project_id: project.id, date: day(n), minutes: 240 + (n % 3) * 30, note: 'Harbour website', work_type_id: delivery.id })
@@ -73,6 +79,7 @@ const menu = await owner.add('projects', { name: 'Menu redesign', company_id: fe
 for (const [name, budget_amount, status] of [['Concept', 2700, 'completed'], ['Production', 4500, 'planned']]) await owner.add('project_phases', { project_id: menu.id, name, budget_amount, status })
 // Billed by time up to a maximum, and a fixed price paid in three parts.
 const support = await owner.add('projects', { name: 'Shop support', company_id: harbour.id, billing: 'time_materials', currency: 'EUR', manager_id: ada.id }); await owner.put(`/projects/${support.id}/cap`, { amount: 4800, then: 'approval', levels: [75, 90] })
+await owner.add('bookings', { user_id: priya.id, project_id: support.id, start_date: day(35), end_date: day(48), hours_per_day: 4 })
 for (const n of [-26, -25, -20, -19, -15, -14, -13]) await kai.who.add('time_entries', { user_id: kai.id, project_id: support.id, date: day(n), minutes: 300, note: 'Support', work_type_id: delivery.id })
 const loyalty = await owner.add('projects', { name: 'Loyalty app', company_id: harbour.id, billing: 'fixed', budget_amount: 24000, currency: 'EUR', manager_id: ada.id }), phases = []
 for (const [name, status] of [['Design', 'completed'], ['Build', 'planned']]) phases.push(await owner.add('project_phases', { project_id: loyalty.id, name, status }))
@@ -81,6 +88,8 @@ await owner.add('approval_rules', { name: 'Big discounts', kinds: ['quote'], dis
 await owner.patch(`/r/documents/${late.id}`, { promised_on: day(-2) }); await owner.post('/updates', { object_type: 'document', object_id: late.id, body_text: 'Jonas said it would be paid this week.' })
 const year = new Date().getFullYear(); await owner.add('leave_policies', { kind: 'vacation', from_year: year, days: 28, carry_max: 5, carry_until: '03-31' })
 await owner.add('time_off', { user_id: kai.id, kind: 'vacation', start_date: day(20), end_date: day(24), status: 'approved' })
+// Kai's holiday falls into work that nobody has yet; Priya's is covered already, once the board is there.
+await owner.add('bookings', { user_id: kai.id, project_id: support.id, start_date: day(16), end_date: day(29), hours_per_day: 5 }); const priyaOff = await owner.add('time_off', { user_id: priya.id, kind: 'vacation', start_date: day(33), end_date: day(37), status: 'approved' })
 await owner.add('retainers', { name: 'Fennel care plan', company_id: fennel.id, amount: 1500, hours: 12, currency: 'EUR', period: 'month', start_date: day(-60) })
 await owner.add('products', { name: 'Hosting', price: 49, unit: 'month' })
 
@@ -98,9 +107,26 @@ for (const [i, name] of names.entries()) {
   if (i < 2) for (const sub of ['First draft', 'Review']) await owner.post(`/boards/${full.board.id}/items`, { name: sub, parent_id: item.id })
   if (!i) await ada.who.post('/updates', { object_type: 'item', object_id: item.id, body_text: 'Draft is in the shared folder. Please check the tone.' })
 }
+if (people && when) {
+  const on = (n) => ({ [when.key]: when.type === 'date' ? { date: day(n) } : { start: day(n - 1), end: day(n) } }), task = (name, who, n) => owner.post(`/boards/${full.board.id}/items`, { name, group_id: full.groups[0].id, cells: { [people.key]: [{ id: who.id, kind: 'user' }], ...on(n) } })
+  await task('Update the support handbook', kai, 21); await task('Answer open support questions', kai, 23); const guide = await task('Send the style guide', priya, 35)
+  await owner.post('/cover', { time_off_id: priyaOff.id, note: 'The files are in the shared folder.', pieces: [{ key: `task:${guide.id}`, choice: 'give', to: [{ user_id: ada.id }] }] })
+}
 if (status) await owner.post('/automations', { name: 'Tell Ada when work is done', board_id: full.board.id, trigger: { type: 'status_changed', column: status.key }, actions: [{ type: 'notify', to: [{ id: ada.id, kind: 'user' }], message: '{item.name} changed status' }] })
 const goal = await owner.add('goals', { name: 'Grow recurring income', owner_id: me, start_date: day(-30), due_date: day(60) }); await owner.add('key_results', { goal_id: goal.id, name: 'Care plans sold', start_value: 0, target_value: 5, current_value: 1 })
-await owner.add('docs', { title: 'How we work', content: { type: 'doc', content: [{ type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'Every project' }] }, { type: 'paragraph', content: [{ type: 'text', text: 'Quote first, plan second, then log time as you go.' }] }] } })
+const handbook = await owner.add('docs', { title: 'How we work', content: { type: 'doc', content: [{ type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'Every project' }] }, { type: 'paragraph', content: [{ type: 'text', text: 'Quote first, plan second, then log time as you go.' }] }] } })
+// Kai is new as a project manager: what everybody needs plus what the role needs, Priya as buddy, Ada as manager, and the first days done.
+{
+  const plans = []
+  for (const [ready, name] of [['everybody', 'Everybody'], ['project-manager', 'Project managers']]) {
+    const plan = await owner.post('/onboarding/plans', { ready, name }), { phases } = plan.draft
+    if (ready === 'everybody') phases.find((p) => p.day === 0).steps.splice(1, 0, { id: crypto.randomUUID(), kind: 'read', title: 'Read how we work', text: 'Ten minutes that save you a week of asking around. Ask Priya about anything that sounds odd.', minutes: 10, required: true, who: { kind: 'newcomer' }, due: { n: 0, unit: 'workdays' }, materials: [{ id: crypto.randomUUID(), kind: 'doc', of: handbook.id, title: 'How we work' }] })
+    await owner.put(`/onboarding/plans/${plan.id}/draft`, { rev: plan.rev, content: { phases } }); await owner.post(`/onboarding/plans/${plan.id}/publish`, { note: 'First version' }); plans.push(plan.id)
+  }
+  const way = (await owner.post('/onboarding/journeys', { people: [{ user_id: kai.id }], plan_ids: plans, start_date: day(-3), buddy_id: priya.id, manager_id: ada.id })).data[0], seat = { newcomer: kai.who, manager: ada.who, buddy: priya.who }
+  for (const x of (await owner.get(`/onboarding/journeys/${way.id}`)).steps) if (!x.approver && ['read', 'do', 'watch', 'meet'].includes(x.kind) && seat[x.who] && x.phase_day <= 0) await seat[x.who].post(`/onboarding/steps/${x.id}/done`)
+  const next = (await owner.get(`/onboarding/journeys/${way.id}`)).steps.find((x) => x.status === 'open' && x.who === 'newcomer' && x.phase_day > 0); await kai.who.post(`/onboarding/steps/${next.id}/ask`, { text: 'Which of our projects should I look at first?', to: priya.id })
+}
 // Someone at the client, with their own login, and a bundle that keeps a colleague to their own work.
 await owner.patch(`/r/projects/${project.id}`, { board_id: full.board.id }); await owner.put(`/projects/${project.id}/portal`, { shares: ['tasks', 'messages', 'budget'] })
 const mina = `mina-${run}@example.com`, seat = await owner.post(`/companies/${project.company_id}/portal/people`, { email: mina, finance: true, decide: true }), client = new Person()

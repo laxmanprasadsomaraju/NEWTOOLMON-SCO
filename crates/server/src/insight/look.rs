@@ -82,7 +82,7 @@ fn view(at: &str, v: &Value, out: &mut Vec<Wrong>) {
     for (k, v) in m { let here = format!("{at}.{k}"); if v.is_null() { continue; } match k.as_str() {
         "q" => if v.as_str().is_none_or(|s| s.chars().count() > 200) { say(here, "Send text of up to 200 characters"); }, "group" => if !v.is_string() { say(here, "Name one column by its key"); }, "pin" => if v.as_u64().is_none_or(|n| n > 5) { say(here, "Send a whole number from 0 to 5"); },
         "sort" => if !words(v) { say(here, "Send a list of columns, with - in front for largest first"); }, "hide" => if !words(v) { say(here, "Send a list of columns"); },
-        "filters" => match v.as_object().filter(|m| m.len() <= 50) { None => say(here, "Send {column: {any: [values]}} or {column: {from, to}}"), Some(f) => for (c, f) in f { let plain = |v: &Value| v.is_null() || v.is_string() || v.is_number(); if !f.is_object() || !(f["any"].is_null() || f["any"].as_array().is_some_and(|l| l.len() <= 500 && l.iter().all(plain))) || !plain(&f["from"]) || !plain(&f["to"]) || f.as_object().is_some_and(|m| m.keys().any(|k| !matches!(k.as_str(), "any" | "from" | "to"))) { say(format!("{here}.{c}"), "Send {any: [values]}, or {from, to} for numbers and dates"); } } },
+        "filters" => match v.as_object().filter(|m| m.len() <= 50) { None => say(here, "Send {column: {any: [values]}} or {column: {from, to}}"), Some(f) => for (c, f) in f { let plain = |v: &Value| v.is_null() || v.is_string() || v.is_number(); if !f.is_object() || !(f["any"].is_null() || f["any"].as_array().is_some_and(|l| l.len() <= 500 && l.iter().all(plain))) || !plain(&f["from"]) || !plain(&f["to"]) || ["has", "not"].iter().any(|k| !(f[*k].is_null() || f[*k].as_str().is_some_and(|w| w.len() <= 500))) || f.as_object().is_some_and(|m| m.keys().any(|k| !matches!(k.as_str(), "any" | "from" | "to" | "has" | "not"))) { say(format!("{here}.{c}"), "Send {any: [values]}, {has: words}, {not: words}, or {from, to} for numbers and dates"); } } },
         _ => odd.push(k.clone()) } }
     for k in odd { out.push(Wrong { at: format!("{at}.{k}"), message: String::new(), from: VIEW.to_vec(), got: Some(k) }); }
 }
@@ -121,7 +121,7 @@ pub fn describe() -> Value {
 
 // ── the parts that change the figures ──
 
-pub fn adds(q: &Value) -> bool { let one = |m: &Value| matches!(m["agg"].as_str(), None | Some("count" | "sum")); one(&q["measure"]) && q["measures"].as_array().is_none_or(|l| l.iter().all(one)) }
+pub fn adds(q: &Value) -> bool { let one = |m: &Value| matches!(m["agg"].as_str(), None | Some("count" | "sum")) && !(m["agg"].is_null() && m["field"].as_str().is_some_and(|f| f.starts_with(super::formulas::WITHIN))); one(&q["measure"]) && q["measures"].as_array().is_none_or(|l| l.iter().all(one)) }
 /// The figures a row of an answer holds: `value`, `value_2` and on.
 fn figures(r: &Value) -> Vec<String> { r.as_object().into_iter().flat_map(|m| m.keys()).filter(|k| *k == "value" || k.strip_prefix("value_").is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()))).cloned().collect() }
 pub fn num(v: &Value) -> f64 { v.as_f64().or_else(|| v.as_str().and_then(|s| s.parse().ok())).unwrap_or(0.0) }

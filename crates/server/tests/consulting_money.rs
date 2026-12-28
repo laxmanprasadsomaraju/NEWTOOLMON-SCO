@@ -5,6 +5,7 @@ use axum::http::Method;
 use biz::id;
 use chrono::{Datelike, Days, NaiveDate};
 use common::{T, boot};
+use common::Leaks as _;
 use kit::{PASSWORD, raw, session};
 use serde_json::{Value, json};
 
@@ -244,7 +245,7 @@ async fn steps_all_or_any_and_never_your_own() {
     // A rule made later also counts, and only for what isn't signed.
     rule(&t, json!({"name": "Everything", "kinds": ["quote"], "steps": [{"approver_ids": [bob.user]}]})).await; says(&cat.refuse(&own, "send", silent(), 409).await, "Everything"); cat.act(&own, "request-approval", json!({})).await; boss.refuse(&own, "approve", json!({}), 403).await; bob.act(&own, "approve", json!({})).await; cat.act(&own, "send", silent()).await;
     // What people read never says how low the margin is.
-    for w in [&ann, &bob, &cat] { let n = w.get("/notifications?limit=50").await.to_string(); assert!(!n.contains("5000") && !n.contains("16.6"), "{n}"); }
+    for w in [&ann, &bob, &cat] { let n = w.get("/notifications?limit=50").await.to_string(); assert!(!n.leaks("5000") && !n.contains("16.6"), "{n}"); }
     let alone = boot().await; let co = alone.company("Solo").await; rule(&alone, json!({"name": "All"})).await; let q = quote(&alone, &co, 1.0, 0.0, 0.0).await; says(&alone.refuse(&q, "request-approval", json!({}), 409).await, "Nobody else");
 }
 
@@ -346,7 +347,7 @@ async fn limits_hold_for_whoever_sends_it_and_say_nothing_of_what_they_may_not_s
         let q = t.post("/r/documents", json!({"kind": "quote", "company_id": b["id"], "project_id": seen["id"], "title": "Offer"})).await; t.put(&format!("/documents/{}/lines", id(&q)), json!([{"name": "Work", "quantity": 1, "unit_price": 50}])).await;
         let (s, v) = send(&q).await; assert_eq!(s, 409, "{by} {v}"); says(&v, "Zebrarule"); let (s, v) = call(Method::GET, format!("/documents/{}/full", id(&q)), Value::Null).await; assert_eq!((s, &v["approval"]["needed"]), (200, &json!(true)), "{v}"); assert!(!v["approval"].to_string().contains("total_over"));
         // The same for a client's order and for the maximum of a project out of sight, without their figures.
-        let i = bill(&t, &b, Some(&seen), 500.0, json!({"client_order_id": order["id"]})).await; let (s, v) = send(&i).await; assert_eq!(s, 422, "{by} {v}"); says(&v, "order"); assert!(!v.to_string().contains("Zebra") && !v.to_string().contains("423"), "{v}");
+        let i = bill(&t, &b, Some(&seen), 500.0, json!({"client_order_id": order["id"]})).await; let (s, v) = send(&i).await; assert_eq!(s, 422, "{by} {v}"); says(&v, "order"); assert!(!v.to_string().contains("Zebra") && !v.to_string().leaks("423"), "{v}");
         let i = bill(&t, &a, None, 500.0, json!({})).await; t.sql(&format!("update document_lines set project_id = '{}' where document_id = '{}'", id(&unseen), id(&i))).await; t.patch(&format!("/r/documents/{}", id(&i)), json!({"client_order_id": null})).await;
         let (s, v) = send(&i).await; assert_eq!(s, 422, "{by} {v}"); says(&v, "maximum of a project"); let (_, v) = call(Method::GET, format!("/documents/{}/full", id(&i)), Value::Null).await; says(&v["checks"], "over_cap"); assert!(!v["checks"].to_string().contains(id(&unseen)) && !v["checks"].to_string().contains("Zebrawork"), "{v}");
     }

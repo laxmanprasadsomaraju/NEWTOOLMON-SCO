@@ -15,6 +15,11 @@ pub async fn run(app: App) {
         if let Err(e) = super::approval::run_due(&app).await { tracing::error!(error = ?e, "approvals failed"); }
         if let Err(e) = super::orders::warn_due(&app).await { tracing::error!(error = ?e, "checking clients' orders failed"); }
         if let Err(e) = super::holidays::upkeep(&app).await { tracing::error!(error = ?e, "holiday calendars failed"); }
+        if let Err(e) = super::meetings::remind_due(&app).await { tracing::error!(error = ?e, "reminders for meetings failed"); }
+        if let Err(e) = super::rates::upkeep(&app).await { tracing::error!(error = ?e, "prices of people failed"); }
+        if let Err(e) = super::utilisation::upkeep(&app).await { tracing::error!(error = ?e, "targets failed"); }
+        if let Err(e) = super::cover::run_due(&app).await { tracing::error!(error = ?e, "cover failed"); }
+        if let Err(e) = super::onboarding::run_due(&app).await { tracing::error!(error = ?e, "onboarding failed"); }
         if let Err(e) = super::feeds::run_due(&app).await { tracing::error!(error = ?e, "connected calendars failed"); }
         tokio::time::sleep(std::time::Duration::from_secs(60)).await;
     }
@@ -27,7 +32,7 @@ pub async fn run_due(app: &App) -> Result<Done> {
     let mut all = Tx::all_orgs(&app.pool).await?;
     let orgs: Vec<Uuid> = sqlx::query_scalar("select distinct org_id from documents where deleted_at is null and balance > 0 and due_date <= current_date + 1 and status in ('sent','viewed','partially_paid','received')").fetch_all(&mut *all).await?;
     let retainers: Vec<(Uuid, Uuid)> = sqlx::query_as("select org_id, id from retainers where active and deleted_at is null and start_date <= current_date + 1").fetch_all(&mut *all).await?;
-    let rules: Vec<(Uuid, Uuid)> = sqlx::query_as("select org_id, id from recurring_rules where kind = 'document' and active and deleted_at is null and next_run <= current_date + 1 order by next_run").fetch_all(&mut *all).await?;
+    let rules: Vec<(Uuid, Uuid)> = sqlx::query_as("select org_id, id from recurring_rules where kind = 'document' and active and deleted_at is null and next_run <= current_date + 1 and not org_held(org_id) order by next_run").fetch_all(&mut *all).await?;
     drop(all);
     let begin = async |org: Uuid| Tx::begin(&app.pool, Who::system(org, "system")).await;
     for org in orgs {

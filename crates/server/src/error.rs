@@ -11,6 +11,8 @@ pub enum Error {
     #[error("{message}")] Agent { code: &'static str, status: u16, message: String },
     /// An agent may do this only after a person said yes to this act.
     #[error("This agent has to ask before it does that: {}", keystead_core::agents::act_label(.0))] Ask(&'static str),
+    /// An owner switched this off for now: what, and what to say about it.
+    #[error("{1}")] Stopped(&'static str, &'static str),
     #[error("{0} not found")] NotFound(String),
     #[error("{0}")] Conflict(String),
     /// Time that can't be submitted until these are settled.
@@ -40,6 +42,8 @@ impl Error {
             Error::Forbidden(m) => (S::FORBIDDEN, "forbidden", m.clone(), None),
             Error::Agent { code, status, message } => (S::from_u16(*status).unwrap_or(S::FORBIDDEN), code, message.clone(), None),
             Error::Ask(act) => (S::FORBIDDEN, "needs_approval", self.to_string(), Some((*act).into())),
+            // Whoever comes from outside, a calendar program for one, should try again rather than give the address up.
+            Error::Stopped(k, _) => (if *k == "outside" { S::SERVICE_UNAVAILABLE } else { S::FORBIDDEN }, "stopped", self.to_string(), Some((*k).into())),
             Error::NotFound(_) => (S::NOT_FOUND, "not_found", self.to_string(), None),
             Error::Conflict(m) => (S::CONFLICT, "conflict", m.clone(), None),
             Error::Unsettled(_) => (S::CONFLICT, "unsettled", self.to_string(), None),
@@ -50,12 +54,14 @@ impl Error {
             Error::Db(sqlx::Error::RowNotFound) => (S::NOT_FOUND, "not_found", "Not found".into(), None),
             Error::Db(sqlx::Error::Database(d)) => match d.code().as_deref() {
                 Some("23505") => (S::CONFLICT, "conflict", "That already exists".into(), d.constraint().map(Into::into)),
+                Some("23P01") => (S::CONFLICT, "conflict", "That is already taken at that time".into(), None),
                 Some("23503") => (S::CONFLICT, "in_use", "This record is linked to others, or a linked record is missing".into(), None),
                 Some("23514") => (S::UNPROCESSABLE_ENTITY, "invalid_field", "A value is outside what is allowed".into(), d.constraint().map(Into::into)),
                 Some("23502") => (S::UNPROCESSABLE_ENTITY, "invalid_field", "A required value is missing".into(), None),
                 Some("42501") => (S::FORBIDDEN, "forbidden", "That would be outside what you have access to".into(), None),
                 Some("KS001") => (S::CONFLICT, "restricted", "This person asked for their data to be left as it is, so it can't be changed. An admin can lift this under Settings → Privacy.".into(), None),
                 Some("40P01" | "40001") => (S::CONFLICT, "conflict", "Someone else changed this at the same moment. Try again.".into(), None),
+                Some("57014") => (S::BAD_REQUEST, "too_slow", "This took too long. Ask for less at a time, such as a shorter period.".into(), None),
                 Some(c) if c.starts_with("22") => (S::BAD_REQUEST, "bad_request", d.message().to_string(), None),
                 _ => (S::INTERNAL_SERVER_ERROR, "internal", "Something went wrong on our side".into(), None),
             },

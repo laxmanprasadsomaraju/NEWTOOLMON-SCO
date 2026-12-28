@@ -1,6 +1,6 @@
 //! Privacy: requests from people, finding, exporting and erasing what is held about them, restriction, retention,
 //! holds, the processing register and the breach log. Admins only, apart from the public request page.
-pub mod erase; pub mod export; pub mod files; pub mod keep; pub mod map; pub mod person; pub mod places; pub mod public; pub mod requests; pub mod restrict; pub mod retention; mod mirror; mod signers;
+pub mod again; pub mod erase; pub mod export; pub mod files; pub mod keep; pub mod map; pub mod person; pub mod places; pub mod public; pub mod requests; pub mod restrict; pub mod retention; mod mirror; mod signers;
 
 use crate::{ctx::{App, Ctx, Tx}, error::{Result, field}, platform};
 use axum::{Json, Router, extract::Path, http::{StatusCode, header}, response::{IntoResponse, Response}, routing::{delete, get, post}};
@@ -78,12 +78,14 @@ async fn erase_h(ctx: Ctx, Json(b): Json<Subject>) -> Result<Json<Value>> {
     let p = b.person(&mut tx).await?;
     let r = erase::erase(&mut tx, &p).await?;
     platform::audit(&mut tx, "erased", "person", Uuid::new_v4(), "", json!({"goes": r.goes, "stays": r.stays})).await?;
-    tx.commit().await?;
+    tx.commit().await?; written(&ctx.app).await;
     Ok(Json(json!(r)))
 }
 
 #[derive(Deserialize)] struct CarryOut { #[serde(default)] confirm: bool, #[serde(default)] note: Option<String> }
-async fn carry_out(ctx: Ctx, Path(id): Path<Uuid>, Json(b): Json<CarryOut>) -> Result<Json<Value>> { let mut tx = system(&ctx).await?; let r = requests::carry_out(&mut tx, id, b.confirm, b.note.as_deref()).await?; tx.commit().await?; Ok(Json(r)) }
+async fn carry_out(ctx: Ctx, Path(id): Path<Uuid>, Json(b): Json<CarryOut>) -> Result<Json<Value>> { let mut tx = system(&ctx).await?; let r = requests::carry_out(&mut tx, id, b.confirm, b.note.as_deref()).await?; tx.commit().await?; written(&ctx.app).await; Ok(Json(r)) }
+/// Right away rather than with the next round. If it can't be, the round tries again and the owners see that something waits.
+async fn written(app: &App) { if let Err(e) = again::flush(app).await { tracing::error!(error = ?e, "the list of erased people can't be written"); } }
 #[derive(Deserialize)] struct Refuse { reason: String }
 async fn refuse(ctx: Ctx, Path(id): Path<Uuid>, Json(b): Json<Refuse>) -> Result<StatusCode> { let mut tx = system(&ctx).await?; requests::refuse(&mut tx, id, &b.reason).await?; tx.commit().await?; Ok(StatusCode::NO_CONTENT) }
 

@@ -104,7 +104,7 @@ async fn post_to(tx: &mut Tx, s: &Row, r: &Ready, to: &[String], outside: Option
 }
 /// What goes out now. Each schedule moves its date first, so it goes once however many servers run.
 pub async fn run_due(app: &App) -> Result<usize> {
-    let mut all = Tx::all_orgs(&app.pool).await?; let due: Vec<(Uuid, Uuid)> = sqlx::query_as("select org_id, id from dashboard_schedules where enabled and deleted_at is null and next_at <= now() order by next_at limit 200").fetch_all(&mut *all).await?; drop(all); let mut n = 0;
+    let mut all = Tx::all_orgs(&app.pool).await?; let due: Vec<(Uuid, Uuid)> = sqlx::query_as("select org_id, id from dashboard_schedules where enabled and deleted_at is null and next_at <= now() and not org_held(org_id) order by next_at limit 200").fetch_all(&mut *all).await?; drop(all); let mut n = 0;
     for (o, id) in due { match one(app, o, id).await { Ok(x) => n += x, Err(e) => { tracing::error!(org = %o, schedule = %id, error = ?e, "sending a dashboard failed");
         // Tried again tomorrow at the earliest, so one that can't be made doesn't hold up the others all day.
         let mut c = Tx::all_orgs(&app.pool).await?; sqlx::query("update dashboard_schedules set next_at = now() + interval '1 day', last_result = 'It couldn’t be made. It is tried again tomorrow.' where id = $1").bind(id).execute(&mut *c).await?; c.commit().await?; } } }

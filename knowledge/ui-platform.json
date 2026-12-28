@@ -27,6 +27,24 @@
       ]
     },
     {
+      "id": "website",
+      "name": "Public website at /welcome, edited in Payload",
+      "depends_on": [
+        "content-cms"
+      ],
+      "code": [
+        "apps/web/src/payload/website.ts",
+        "apps/web/src/lib/website.ts",
+        "apps/web/src/components/website",
+        "apps/web/src/app/(app)/welcome/page.tsx"
+      ],
+      "routes": [],
+      "tables": [],
+      "tests": [
+        "apps/web/e2e/website.cjs"
+      ]
+    },
+    {
       "id": "content-cms",
       "name": "Content admin: help articles, announcements, branding, media",
       "depends_on": [
@@ -364,6 +382,7 @@
         "apps/web/src/components/shell/workspace-tree.tsx",
         "apps/web/src/components/ui/lifted.tsx",
         "apps/web/src/components/shell/full.tsx",
+        "apps/web/src/components/shell/make.tsx",
         "apps/web/src/components/shell/go.ts"
       ],
       "routes": [],

@@ -87,7 +87,9 @@ async fn overdue_is_found_by_the_worker() {
     let t = boot().await; let c = t.company("Globex").await;
     let i = t.doc("invoice", &c, &[("Work", 1.0, 100.0, 0.0)]).await;
     t.patch(&format!("/r/documents/{}", id(&i)), json!({"issue_date": "2025-01-01", "due_date": "2025-01-15"})).await; t.act(&i, "send", Value::Null).await;
-    assert_eq!(keystead_server::business::jobs::run_due(&t.app).await.unwrap().overdue, 1);
+    // A supplier's bill waits for us from the moment it is approved.
+    let b = t.doc("bill", &c, &[("Print", 1.0, 40.0, 0.0)]).await; t.patch(&format!("/r/documents/{}", id(&b)), json!({"issue_date": "2025-01-01", "due_date": "2025-01-15"})).await; t.patch(&format!("/r/documents/{}", id(&b)), json!({"status": "approved"})).await;
+    assert_eq!(keystead_server::business::jobs::run_due(&t.app).await.unwrap().overdue, 2); assert_eq!(t.reload("documents", &b).await["status"], "overdue");
     assert_eq!(keystead_server::business::jobs::run_due(&t.app).await.unwrap().overdue, 0);
     assert_eq!(t.reload("documents", &i).await["status"], "overdue");
     assert_eq!(t.act(&i, "remind", Value::Null).await["emailed_to"], "pay@client.example");

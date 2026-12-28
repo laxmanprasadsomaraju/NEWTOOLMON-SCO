@@ -30,6 +30,40 @@
   ]
  },
  {
+  "id": "onboard",
+  "group": "Getting started",
+  "title": "Bring somebody on board",
+  "who": "managers, and whoever looks after new people",
+  "needs": "onboarding",
+  "result": "Somebody new finds everything for their first weeks on one page, and you see where they are stuck.",
+  "minutes": 6,
+  "steps": [
+   {
+    "text": "Begin with a ready plan, or write one from scratch. A plan can be for everybody or for one role; people can get several, and what is in both is there once.",
+    "href": "/onboarding?tab=plans",
+    "shot": "onboard-1.webp"
+   },
+   {
+    "text": "Write a step and press Enter for the next. Open one to add pages, files, recordings or a few questions, and drag it to where it belongs.",
+    "shot": "onboard-2.webp"
+   },
+   {
+    "text": "Publish. People follow what you published; later changes reach those under way only when you say so.",
+    "shot": "onboard-3.webp"
+   },
+   {
+    "text": "Start somebody: who, from when, with whom as buddy. You see every step first, and what they can’t open yet.",
+    "href": "/onboarding",
+    "shot": "onboard-4.webp"
+   },
+   {
+    "text": "Watch how it goes. Late steps, somebody who is stuck and questions without an answer stand out. Reports show how long people take and where they stop.",
+    "href": "/onboarding",
+    "shot": "onboard-5.webp"
+   }
+  ]
+ },
+ {
   "id": "daily-work",
   "group": "Getting started",
   "title": "Get through your day",
@@ -404,6 +438,34 @@
   ]
  },
  {
+  "id": "cover",
+  "group": "Delivering",
+  "title": "Cover for somebody who is away or leaves",
+  "who": "managers, and everybody who goes on holiday",
+  "needs": "work",
+  "result": "Work goes on while somebody is away, and what isn’t finished is back with them afterwards.",
+  "minutes": 3,
+  "steps": [
+   {
+    "text": "Cover shows who is away soon and what nobody has taken yet. Home and the planner lead here too.",
+    "href": "/cover",
+    "shot": "cover-1.webp"
+   },
+   {
+    "text": "You see every task and booked hour in these days. Suggest for all gives them to people who are free then, know the project and may open it.",
+    "shot": "cover-2.webp"
+   },
+   {
+    "text": "Change what you like. Hours can be shared between several people, and a task can wait until they are back.",
+    "shot": "cover-3.webp"
+   },
+   {
+    "text": "Put it in place. Everybody hears once what they take. After the last day the unfinished rest goes back by itself.",
+    "shot": "cover-4.webp"
+   }
+  ]
+ },
+ {
   "id": "log-time",
   "group": "Delivering",
   "title": "Track time without thinking about it",
@@ -664,6 +726,42 @@
    {
     "text": "A new invoice picks the matching order by itself. Choose another on the invoice if you need to.",
     "shot": "client-orders-3.webp"
+   }
+  ]
+ },
+ {
+  "id": "price-people",
+  "group": "Money",
+  "title": "Price people by experience, and raise prices once a year",
+  "who": "owners, admins and finance",
+  "result": "Everybody has a cost and a price with a first day, projects can differ, and old work keeps its price.",
+  "minutes": 6,
+  "steps": [
+   {
+    "text": "Open People & prices. Each person has a level, a cost, a price and a margin. What is missing shows as a gap.",
+    "href": "/people-prices",
+    "shot": "price-people-1.webp"
+   },
+   {
+    "text": "Don’t know the cost? Type a yearly salary. Employer costs, days away and hours that can’t be billed are taken in, step by step. The salary is forgotten when you close it.",
+    "shot": "price-people-2.webp"
+   },
+   {
+    "text": "Open a person and set a price from a day on, for a promotion say. Earlier work keeps the price it had.",
+    "shot": "price-people-3.webp"
+   },
+   {
+    "text": "On one project somebody can have another role, level or price, by the hour or the day. The question mark says why a price applies.",
+    "shot": "price-people-4.webp"
+   },
+   {
+    "text": "Once a year, change many at once. Choose who, how much and from when.",
+    "href": "/people-prices",
+    "shot": "price-people-5.webp"
+   },
+   {
+    "text": "Look at the new prices and what they do to planned work before you set them. Until the first day you can undo it under Changes.",
+    "shot": "price-people-6.webp"
    }
   ]
  },

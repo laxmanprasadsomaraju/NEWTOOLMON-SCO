@@ -86,7 +86,7 @@ fn projection(r: &Resource, who: &Who, fields: Option<&str>) -> Result<String> {
 pub fn label_sql(who: &Who, to: &str, id: &str) -> Option<String> {
     let title = registry::title_of(to)?;
     let module = registry::get(to).map_or(Module::Work, |r| r.module);
-    if !matches!(to, "job_roles" | "users" | "teams") && !who.can(module, Access::Read) { return None; }
+    if !matches!(to, "job_roles" | "job_levels" | "users" | "teams") && !who.can(module, Access::Read) { return None; }
     let seen = match to { "boards" => " and board_access(x.id) <> 'none'", "items" => " and board_access(x.board_id) <> 'none'", "dashboards" => " and dashboard_access(x.id) <> 'none'", "docs" => " and (x.visibility <> 'private' or x.created_by = cur_user()) and sees_workspace(x.workspace_id)", "saved_reports" => " and report_access(x.id) <> 'none'", "folders" => " and sees_workspace(x.workspace_id)", "workspaces" => " and sees_workspace(x.id)", _ => "" };
     Some(format!("(select x.{title}::text from {to} x where x.id = {id}{seen})"))
 }
@@ -100,7 +100,9 @@ fn select_sql(r: &Resource, who: &Who) -> String {
     let hidden: String = r.fields.iter().filter(|f| hides(who, r, f.name)).map(|f| format!(" - '{}'", f.name)).collect();
     let computed: String = COMPUTED.iter().filter(|c| c.0 == r.key).flat_map(|c| c.1).map(|f| format!(" || jsonb_build_object('{f}', t.{f})")).collect();
     // Large, with costs in it, and read on its own.
-    let apart = if r.key == "documents" { " - 'grid'" } else { "" };
+    let apart = match r.key { "documents" => " - 'grid'",
+        // Right answers, drafts and what somebody wrote about a person are read under /onboarding, by those who may.
+        k if k.starts_with("onboarding_") => " - 'content' - 'draft' - 'note' - 'email' - 'confirmed' - 'why' - 'custom'", _ => "" };
     format!("(to_jsonb(t) - 'org_id'{apart}{hidden}{computed} || jsonb_build_object('_labels', jsonb_strip_nulls(jsonb_build_object({}))))", labels.join(","))
 }
 
@@ -122,9 +124,9 @@ pub(crate) fn push_visible(q: &mut QueryBuilder<'_, Postgres>, tx: &Tx, r: &Reso
 fn push_allowed(q: &mut QueryBuilder<'_, Postgres>, tx: &Tx, r: &Resource) {
     if tx.who.system { return; }
     let finance = tx.who.can(Module::Finance, Access::Read);
-    if let (Some(o), true) = (r.owner, r.private_rows) && (r.key == "favorites" || !(tx.who.manages() || matches!(r.key, "time_entries" | "expenses") && finance)) {
+    if let (Some(o), true) = (r.owner, r.private_rows) && (r.key == "favorites" || !(tx.who.manages() || matches!(r.key, "time_entries" | "expenses" | "utilisation_targets") && finance)) {
         // Whoever is asked to approve a sheet can read it.
-        q.push(if r.key == "timesheets" { " and (t.user_id = cur_user() or exists (select 1 from timesheet_steps s where s.timesheet_id = t.id and s.reviewer_id = cur_user()))".to_string() } else { format!(" and t.{o} = cur_user()") });
+        q.push(if r.key == "utilisation_targets" { " and (t.user_id = cur_user() or t.user_id is null and (t.job_role_id is null or t.job_role_id = (select p.job_role_id from people_profiles p where p.user_id = cur_user() and p.deleted_at is null)))".to_string() } else if r.key == "timesheets" { " and (t.user_id = cur_user() or exists (select 1 from timesheet_steps s where s.timesheet_id = t.id and s.reviewer_id = cur_user()))".to_string() } else { format!(" and t.{o} = cur_user()") });
     }
     // Who sees a private agreement is wider (managers, collaborators, people asked to sign): its `readers` policy decides.
     if r.key == "dashboards" { q.push(" and dashboard_access(t.id) <> 'none'"); }
@@ -256,6 +258,12 @@ pub async fn fetch(tx: &mut Tx, r: &Resource, id: Uuid) -> Result<Value> {
     q.build_query_scalar().fetch_optional(&mut *tx.c).await?.ok_or_else(|| not_found(r.singular))
 }
 
+/// Many of them at once; what the caller may not open is left out.
+pub async fn fetch_all(tx: &mut Tx, r: &Resource, ids: &[Uuid]) -> Result<Vec<Value>> {
+    may_read(&tx.who, r)?; let mut q = QueryBuilder::new(format!("select {} from {} t where t.deleted_at is null and t.id = any(", select_sql(r, &tx.who), r.key));
+    q.push_bind(ids).push(")"); push_visible(&mut q, tx, r); Ok(q.build_query_scalar().fetch_all(&mut *tx.c).await?)
+}
+
 /// Checks that a referenced row exists *in this organisation* (foreign keys alone ignore tenancy).
 pub async fn check_ref(tx: &mut Tx, to: &str, id: Uuid) -> Result<bool> {
     if to == "files" { return crate::boards::files::may_open(tx, id).await; } // naming a file on a record shows it to everyone who sees the record
@@ -302,7 +310,7 @@ pub(crate) async fn validate(tx: &mut Tx, r: &Resource, body: &mut Map<String, V
                 let id = v.as_str().and_then(|s| Uuid::parse_str(s).ok());
                 match id { Some(id) if check_ref(tx, to, id).await? => { if let Some(now) = merged(tx, to, id).await? { body.insert(k, now.to_string().into()); } }, _ => return field(&k, format!("`{k}` doesn't match an existing record")) }
             }
-            Kind::Text | Kind::Long => match v { Value::String(s) if f.required && s.trim().is_empty() => return field(&k, format!("`{k}` can't be empty")), Value::String(_) => {}, _ => return field(&k, format!("`{k}` must be text")) },
+            Kind::Text | Kind::Long => match v { Value::String(s) if f.required && s.trim().is_empty() => return field(&k, format!("`{k}` can't be empty")), Value::String(s) if f.name == "website" && !opens_a_page(s) => return field(&k, format!("`{k}` must be a web address")), Value::String(_) => {}, _ => return field(&k, format!("`{k}` must be text")) },
             Kind::Bool => if !v.is_boolean() { return field(&k, format!("`{k}` must be true or false")); },
             Kind::Int | Kind::Num | Kind::Money | Kind::Pct => {
                 let ok = v.is_number() || v.as_str().is_some_and(|s| s.parse::<rust_decimal::Decimal>().is_ok());
@@ -437,4 +445,16 @@ async fn guard(tx: &mut Tx, r: &Resource, id: Uuid, h: &axum::http::HeaderMap) -
 pub async fn schema_h(ctx: Ctx) -> Json<Value> {
     let rs: Vec<Value> = REGISTRY.iter().filter(|r| may_read(&ctx.who, r).is_ok()).map(|r| { let mut v = serde_json::to_value(r).unwrap(); if let Some(f) = v["fields"].as_array_mut() { f.retain(|f| !hides(&ctx.who, r, f["name"].as_str().unwrap_or_default())); } v["can_write"] = may_write(&ctx.who, r).is_ok().into(); v["can_delete"] = ctx.who.can_on(r, Access::Full).into(); v }).collect();
     Json(json!({"resources": rs, "modules": Module::ALL.iter().map(|m| json!({"key": m.key(), "read": ctx.who.can(*m, Access::Read), "write": ctx.who.can(*m, Access::Write), "delete": ctx.who.can(*m, Access::Full), "analytics": ctx.who.can(*m, Access::Analytics)})).collect::<Vec<_>>()}))
+}
+
+/// A website may be written without https://, but may not be an address that runs something or opens another program.
+fn opens_a_page(s: &str) -> bool {
+    let s: String = s.chars().filter(|c| !c.is_control() && !c.is_whitespace()).collect::<String>().to_lowercase();
+    let Some((scheme, rest)) = s.split_once(':') else { return true };
+    matches!(scheme, "http" | "https") || (scheme.contains('.') && rest.starts_with(|c: char| c.is_ascii_digit())) || scheme.contains('/')
+}
+#[cfg(test)]
+mod website {
+    #[test]
+    fn only_pages() { for (u, ok) in [("acme.com", true), ("https://acme.com", true), ("acme.com:8080/a", true), ("acme.com/a:b", true), ("", true), ("javascript:alert(1)", false), ("java\tScript:x", false), ("data:text/html,x", false), ("file:///etc", false), ("x.y:alert", false)] { assert_eq!(super::opens_a_page(u), ok, "{u}"); } }
 }

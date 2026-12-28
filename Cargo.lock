@@ -2029,6 +2029,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "h2"
+version = "0.4.19"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ef8e5e5a340588f4452631496976cf8636d4a7ecf600239fdc27615d2530bc16"
+dependencies = [
+ "atomic-waker",
+ "bytes",
+ "fnv",
+ "futures-core",
+ "futures-sink",
+ "http",
+ "indexmap 2.15.0",
+ "slab",
+ "tokio",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
 name = "half"
 version = "2.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2415,7 +2434,9 @@ checksum = "0b4103e2402359816f712c8d94e2258d6a1af36030e67bdec27448b22526eb0c"
 dependencies = [
  "atomic-waker",
  "bytes",
+ "futures-channel",
  "futures-core",
+ "h2",
  "http",
  "http-body",
  "httparse",
@@ -3080,7 +3101,9 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "chrono-tz",
+ "csv",
  "regex",
+ "roxmltree",
  "rust_decimal",
  "serde",
  "serde_json",
@@ -3135,6 +3158,8 @@ dependencies = [
  "hex",
  "hickory-resolver",
  "hmac 0.12.1",
+ "hyper",
+ "hyper-util",
  "ipnet",
  "jsonwebtoken",
  "keystead-charts",
@@ -5971,6 +5996,7 @@ dependencies = [
  "bytes",
  "futures-core",
  "futures-sink",
+ "libc",
  "pin-project-lite",
  "tokio",
 ]

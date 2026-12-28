@@ -32,13 +32,15 @@ pub struct Found {
 /// The two moments a run of days begins and ends for somebody.
 pub fn window(tz: Tz, from: NaiveDate, to: NaiveDate) -> (DateTime<Utc>, DateTime<Utc>) { (ical::local(tz, from.and_time(NaiveTime::MIN)), ical::local(tz, (to + Days::new(1)).and_time(NaiveTime::MIN))) }
 
-type Meet = (String, String, String, DateTime<Utc>, DateTime<Utc>, Option<Uuid>, Value, Option<Uuid>, bool, Option<String>);
+type Meet = (String, String, String, DateTime<Utc>, DateTime<Utc>, Option<Uuid>, Value, Option<Uuid>, bool, Option<String>, Option<Value>);
+/// What the organiser said a meeting is about.
+#[derive(Deserialize)] struct About { project: Option<Uuid>, item: Option<Uuid>, kind: Option<Uuid>, billable: Option<bool> }
 /// The meetings and calls somebody accepted, from here and from their connected calendars, whether logged or not.
 pub async fn meetings(tx: &mut Tx, user: Uuid, from: NaiveDate, to: NaiveDate) -> Result<Vec<Found>> {
     let tz = rules::zone(tx, user).await?; let (a, z) = window(tz, from, to);
-    let rows: Vec<Meet> = sqlx::query_as("select 'activity:' || a.id, 'meeting', a.subject, a.starts_at, a.ends_at, a.company_id, coalesce((select jsonb_agg(lower(c.email)) from contacts c where c.id = a.contact_id and c.email is not null), '[]'), null::uuid, false, a.body
-            from activities a where a.kind in ('call','meeting') and a.deleted_at is null and (a.owner_id = $1 or $1 = any(a.attendee_ids)) and a.starts_at >= $2 and a.starts_at < $3 and a.ends_at > a.starts_at
-        union all select 'event:' || e.key, 'event', e.title, e.starts_at, e.ends_at, null, (select coalesce(jsonb_agg(x->>'email'), '[]') from jsonb_array_elements(e.attendees || jsonb_build_array(jsonb_build_object('email', e.organizer))) x), e.source_id, e.private or s.share = 'busy', e.location
+    let rows: Vec<Meet> = sqlx::query_as("select 'activity:' || a.id, 'meeting', a.subject, a.starts_at, a.ends_at, a.company_id, coalesce((select jsonb_agg(lower(c.email)) from contacts c where c.id = a.contact_id and c.email is not null), '[]'), null::uuid, a.private, a.body, case when a.project_id is not null or a.item_id is not null or a.work_type_id is not null or a.billable is not null then jsonb_build_object('project', (select p.id from projects p where p.id = a.project_id and p.deleted_at is null), 'item', (select i.id from items i where i.id = a.item_id and i.deleted_at is null and board_access(i.board_id) <> 'none'), 'kind', a.work_type_id, 'billable', a.billable) end
+            from activities a where not a.all_day and a.shows_as = 'busy' and a.kind in ('call','meeting') and a.deleted_at is null and (a.owner_id = $1 or $1 = any(a.attendee_ids)) and a.starts_at >= $2 and a.starts_at < $3 and a.ends_at > a.starts_at
+        union all select 'event:' || e.key, 'event', e.title, e.starts_at, e.ends_at, null, (select coalesce(jsonb_agg(x->>'email'), '[]') from jsonb_array_elements(e.attendees || jsonb_build_array(jsonb_build_object('email', e.organizer))) x), e.source_id, e.private or s.share = 'busy', e.location, null
             from calendar_events e join calendar_sources s on s.id = e.source_id and s.enabled and s.deleted_at is null where e.user_id = $1 and e.starts_at >= $2 and e.starts_at < $3 and e.answer = 'accepted' and not e.free and not e.all_day and e.ends_at > e.starts_at and e.ends_at <= e.starts_at + interval '14 hours'
         order by 4, 2 desc, 1").bind(user).bind(a).bind(z).fetch_all(&mut *tx.c).await?;
     let origins: Vec<&str> = rows.iter().map(|r| r.0.as_str()).collect();
@@ -46,12 +48,13 @@ pub async fn meetings(tx: &mut Tx, user: Uuid, from: NaiveDate, to: NaiveDate) -
     let skipped = skipped(tx, user, from, to).await?;
     // The same meeting often sits in two calendars.
     let mut seen: HashMap<(DateTime<Utc>, DateTime<Utc>, String), usize> = HashMap::new(); let mut out: Vec<Found> = vec![];
-    for (origin, kind, title, start, end, company_id, people, source, private, place) in rows {
+    for (origin, kind, title, start, end, company_id, people, source, private, place, about) in rows {
+        let about: Option<About> = about.and_then(|a| serde_json::from_value(a).ok());
         let done = logged.contains(&origin);
         if let Some(i) = seen.get(&(start, end, title.trim().to_lowercase())) { out[*i].logged |= done; out[*i].skipped |= skipped.contains(&origin); continue; }
         seen.insert((start, end, title.trim().to_lowercase()), out.len());
         out.push(Found { kind: if kind == "event" { "event" } else { "meeting" }, date: start.with_timezone(&tz).date_naive(), minutes: (end - start).num_minutes(), logged: done, skipped: skipped.contains(&origin), text: format!("{title} {}", place.unwrap_or_default()).to_lowercase(), note: Some(title.clone()).filter(|t| !t.is_empty()), title: if title.is_empty() { "Meeting".into() } else { title },
-            origin, start: Some(start), end: Some(end), project_id: None, item_id: None, company_id, work_type_id: None, billable: None, why: None, private, people: people.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_lowercase).collect(), source });
+            origin, start: Some(start), end: Some(end), project_id: about.as_ref().and_then(|a| a.project), item_id: about.as_ref().and_then(|a| a.item), company_id, work_type_id: about.as_ref().and_then(|a| a.kind), billable: about.as_ref().and_then(|a| a.billable), why: about.as_ref().filter(|a| a.project.is_some() || a.item.is_some()).map(|_| "Set on the meeting".into()), private, people: people.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_lowercase).collect(), source });
     }
     Ok(out)
 }
@@ -68,8 +71,8 @@ pub async fn suggestions(tx: &mut Tx, user: Uuid, from: NaiveDate, to: NaiveDate
     for (id, title, date, start, end, minutes, project_id, item_id, company_id, work_type_id, billable, note) in plans { out.push(Found { origin: format!("planned:{id}"), kind: "planned", title, date, start, end, minutes: minutes.into(), project_id, item_id, company_id, work_type_id, billable: Some(billable), note, why: Some("You planned this".into()), logged: false, skipped: false, private: false, people: vec![], source: None, text: String::new() }); }
     // A booking fills what isn't logged on its project yet, on the days somebody works.
     type Book = (Uuid, String, NaiveDate, i64, Uuid, Option<Uuid>, i64, Option<String>);
-    let books: Vec<Book> = sqlx::query_as("select b.id, p.name, d.day, round(least(b.hours_per_day, d.capacity) * 60)::bigint, p.id, b.item_id, coalesce((select sum(t.minutes) from time_entries t where t.user_id = $1 and t.project_id = p.id and t.date = d.day and t.deleted_at is null), 0)::bigint, b.note
-        from bookings b join projects p on p.id = b.project_id and p.deleted_at is null join people_days($2, $3) d on d.user_id = $1 and d.day between b.start_date and b.end_date and d.capacity > 0 where b.user_id = $1 and not b.tentative and b.deleted_at is null and b.start_date <= $3 and b.end_date >= $2
+    let books: Vec<Book> = sqlx::query_as("select b.id, p.name, d.day, round(least(b.hours, d.capacity) * 60)::bigint, p.id, b.item_id, coalesce((select sum(t.minutes) from time_entries t where t.user_id = $1 and t.project_id = p.id and t.date = d.day and t.deleted_at is null), 0)::bigint, (select k.note from bookings k where k.id = b.id)
+        from booking_days($2, $3) b join projects p on p.id = b.project_id and p.deleted_at is null join people_days($2, $3) d on d.user_id = $1 and d.day = b.day and d.capacity > 0 where b.user_id = $1 and not b.tentative
           and not exists (select 1 from time_entries t where t.user_id = $1 and t.origin = 'booking:' || b.id || ':' || d.day and t.deleted_at is null) order by d.day, p.name, b.id").bind(user).bind(from).bind(to).fetch_all(&mut *tx.c).await?;
     let mut taken: HashMap<(NaiveDate, Uuid), i64> = HashMap::new(); for f in &out { if let Some(p) = f.project_id && f.kind != "planned" { *taken.entry((f.date, p)).or_default() += f.minutes; } }
     for (id, title, date, minutes, project, item_id, logged, note) in books {
@@ -105,9 +108,12 @@ async fn matching(tx: &mut Tx, user: Uuid, found: &mut [Found]) -> Result<bool> 
             (w || p || c) && (!w || m.words.iter().any(|x| f.text.contains(&x.to_lowercase()))) && (!p || m.people.iter().any(|x| { let x = x.trim().trim_start_matches('@').to_lowercase(); f.people.iter().any(|e| *e == x || e.split_once('@').is_some_and(|e| e.1 == x)) })) && (!c || f.source.is_some_and(|s| m.calendars.contains(&s))) });
         if let Some((_, skip, project, item, kind, billable, note, name)) = hit {
             if *skip { f.skipped = true; any = true; continue; }
-            (f.project_id, f.item_id, f.work_type_id, f.billable) = (*project, *item, *kind, *billable); if note.as_ref().is_some_and(|n| !n.is_empty()) { f.note.clone_from(note); }
-            f.why = Some(if name.is_empty() { "Your own rule".into() } else { format!("Your rule “{name}”") }); if project.is_some() || item.is_some() { continue; }
+            // Your own rule can still say more, never something else.
+            if f.why.is_none() { (f.project_id, f.item_id, f.work_type_id, f.billable) = (*project, *item, f.work_type_id.or(*kind), f.billable.or(*billable)); }
+            if note.as_ref().is_some_and(|n| !n.is_empty()) { f.note.clone_from(note); }
+            if f.why.is_some() { continue; } f.why = Some(if name.is_empty() { "Your own rule".into() } else { format!("Your rule “{name}”") }); if project.is_some() || item.is_some() { continue; }
         }
+        if f.project_id.is_some() || f.item_id.is_some() { continue; }
         if let Some((_, project, item, kind, billable)) = last.get(&f.title.to_lowercase()) && project.is_some_and(|p| names.contains_key(&p)) { (f.project_id, f.item_id, f.work_type_id, f.billable) = (*project, *item, f.work_type_id.or(*kind), f.billable.or(Some(*billable))); f.why = Some("As you logged it last time".into()); continue; }
         if let Some(p) = projects.iter().filter(|p| p.1.chars().count() > 3 && f.text.contains(&p.1.to_lowercase())).max_by_key(|p| (p.3, p.1.len())) { f.project_id = Some(p.0); f.why = Some("The title names the project".into()); continue; }
         let who = f.company_id.map(|c| (c, None)).or_else(|| f.people.iter().find_map(|e| client.get(e).or_else(|| client.get(e.split_once('@')?.1)).map(|c| (c.0, Some(c.1.clone())))));

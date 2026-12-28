@@ -12,6 +12,10 @@ Taken from the running app with a made-up company. `tools/pictures.cjs` takes th
 
 ![My week: what was planned beside what you logged](pictures/my-week.webp)
 
+**New: type what has to be done and press Enter**
+
+![New: type what has to be done and press Enter](pictures/new-task.webp)
+
 **Calendar: meetings, tasks and logged hours together**
 
 ![Calendar: meetings, tasks and logged hours together](pictures/calendar.webp)
@@ -56,6 +60,10 @@ Taken from the running app with a made-up company. `tools/pictures.cjs` takes th
 
 ![An invoice made from tracked hours](pictures/invoice.webp)
 
+**Bank: each line of a statement finds its invoice, and you confirm**
+
+![Bank: each line of a statement finds its invoice, and you confirm](pictures/bank.webp)
+
 **Agreement templates, ready to send for signing**
 
 ![Agreement templates, ready to send for signing](pictures/agreements.webp)
@@ -78,6 +86,10 @@ Taken from the running app with a made-up company. `tools/pictures.cjs` takes th
 
 ![Ready-made reports](pictures/reports.webp)
 
+**Report builder: choose a table and take a chart drawn from your own figures**
+
+![Report builder: choose a table and take a chart drawn from your own figures](pictures/report-builder.webp)
+
 **Connections: how clients, projects, people and papers belong together**
 
 ![Connections: how clients, projects, people and papers belong together](pictures/graph.webp)
@@ -88,9 +100,45 @@ Taken from the running app with a made-up company. `tools/pictures.cjs` takes th
 
 ![Ontology: record types, your own tables and how they link](pictures/ontology.webp)
 
+**Context: what every table and figure means, for people and agents**
+
+![Context: what every table and figure means, for people and agents](pictures/context.webp)
+
 **Agents with their own access, which you can switch off**
 
 ![Agents with their own access, which you can switch off](pictures/agents.webp)
+
+**People and prices: what everybody costs and is sold for, from when**
+
+![People and prices: what everybody costs and is sold for, from when](pictures/prices.webp)
+
+**A different role and price in each project, and why a price applies**
+
+![A different role and price in each project, and why a price applies](pictures/why-this-price.webp)
+
+**Somebody is away: tasks and booked hours go to colleagues, and come back**
+
+![Somebody is away: tasks and booked hours go to colleagues, and come back](pictures/cover.webp)
+
+**Somebody is new: one page with what to do now, what comes later and who helps**
+
+![Somebody is new: one page with what to do now, what comes later and who helps](pictures/onboarding.webp)
+
+**A plan per role: numbered steps with documents, recordings and questions, in versions**
+
+![A plan per role: numbered steps with documents, recordings and questions, in versions](pictures/onboarding-plan.webp)
+
+**Your company on its papers: logo, address, tax number and how clients pay**
+
+![Your company on its papers: logo, address, tax number and how clients pay](pictures/company-details.webp)
+
+**Somebody leaves: everything they could open ends in one step**
+
+![Somebody leaves: everything they could open ends in one step](pictures/leaving.webp)
+
+**Emergency stop: switch off what is outside, agents, automations or everybody**
+
+![Emergency stop: switch off what is outside, agents, automations or everybody](pictures/emergency-stop.webp)
 
 **Two-factor sign-in, passkeys and open sessions**
 

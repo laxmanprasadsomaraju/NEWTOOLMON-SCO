@@ -7,7 +7,7 @@ import { days, type Block, type Calendar, type Suggestion } from '@/lib/calendar
 import { dragSpan } from '@/lib/planner'
 
 /** What a change to anybody's time can touch. */
-export const TOUCHED = ['calendar', 'time_entries', 'timesheets', 'activities', 'bookings', 'planner', 'time_off', 'time_blocks', 'reports', 'projects', 'suggestions', 'my-tasks']
+export const TOUCHED = ['calendar', 'time_entries', 'timesheets', 'activities', 'bookings', 'planner', 'time_off', 'time_blocks', 'reports', 'projects', 'suggestions', 'my-tasks', 'bookable_resources']
 export const useCalendar = (p: { from: string; to: string; user_ids?: string; team_id?: string; layers?: string; team_time_off?: boolean }, enabled = true) => useQuery({ queryKey: ['calendar', p], enabled, placeholderData: keepPreviousData, refetchInterval: 120_000, queryFn: () => api.get<Calendar>(`/calendar${qs(p)}`) })
 export const useSuggestions = (from: string, to: string, enabled = true) => useQuery({ queryKey: ['suggestions', from, to], enabled, queryFn: () => api.get<{ data: Suggestion[] }>(`/time/suggestions${qs({ from, to })}`).then((r) => r.data) })
 /** An open task of mine; `planned_*` is time ahead. */
@@ -26,7 +26,7 @@ export const useSearch = (q: string) => useQuery({ queryKey: ['calendar', 'searc
 export function useNow() { const [now, set] = useState(() => new Date()); useEffect(() => { const i = setInterval(() => set(new Date()), 30_000); return () => clearInterval(i) }, []); return now }
 
 /** Whether it can be dragged. Items on boards are changed where they live. */
-export const movable = (b: Block) => !!b.editable && ((b.kind === 'time' || b.kind === 'planned') && !b.untimed || b.kind === 'meeting' || b.kind === 'task' && !!b.activity_kind)
+export const movable = (b: Block) => !!b.editable && ((b.kind === 'time' || b.kind === 'planned') && !b.untimed || b.kind === 'meeting' && !b.all_day || b.kind === 'task' && !!b.activity_kind)
 export const stretchable = (b: Block) => !!b.editable && !!b.all_day && (b.kind === 'booking' || b.kind === 'block')
 export function useMove() {
   return useAction(async ({ b, start, end, by, how }: { b: Block; start?: Date; end?: Date; by?: number; how?: 'move' | 'start' | 'end' }): Promise<Row> => {

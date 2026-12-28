@@ -534,6 +534,49 @@
    "invoice-design"
   ]
  },
+ "/bank": {
+  "title": "Bank",
+  "what": "What came in and went out, matched to your invoices, bills and expenses. Nothing here talks to a bank: you bring the statement and take the payment file yourself.",
+  "steps": [
+   {
+    "text": "Add your account, then upload its statement. You see what is in it before anything is taken in.",
+    "at": "finance.bank-page.tabs.accounts"
+   },
+   {
+    "text": "Book every line where number and amount agree, in one go. You can undo each one."
+   },
+   {
+    "text": "For the others, choose what the line pays for, make an expense, or leave it out."
+   },
+   {
+    "text": "Under To pay, choose bills and expenses, and have a second person approve them. Then take the file to your bank."
+   }
+  ],
+  "cases": [
+   "get-paid",
+   "supplier-costs"
+  ]
+ },
+ "/tax-overview": {
+  "title": "Tax overview",
+  "what": "Tax collected and paid by rate for a period, with the documents behind each figure. An overview to hand to your accountant.",
+  "steps": [
+   {
+    "text": "Choose the period, and whether the date of the invoice or of the payment counts.",
+    "at": "finance.tax-overview.basis"
+   },
+   {
+    "text": "Open a rate to see what is behind it."
+   },
+   {
+    "text": "Download it for your accountant.",
+    "at": "finance.tax-overview.excel"
+   }
+  ],
+  "cases": [
+   "get-paid"
+  ]
+ },
  "/purchasing": {
   "title": "Purchasing",
   "what": "Orders to suppliers and the bills they send you.",
@@ -556,12 +599,45 @@
     "at": "records.new"
    },
    {
+    "text": "Drove to a client or were away for a day? Start a new expense, choose Drive or Daily allowance and enter the distance or the days.",
+    "at": "records.new"
+   },
+   {
     "text": "Show only yours.",
     "at": "finance.expenses-page.only-mine"
    }
   ],
   "cases": [
    "expense-approval"
+  ]
+ },
+ "/people-prices": {
+  "title": "People & prices",
+  "what": "What everybody costs and is sold for, from when, and why.",
+  "steps": [
+   {
+    "text": "Change a level, cost or price where it stands. It counts from today.",
+    "at": "prices.page.price"
+   },
+   {
+    "text": "Open a person to set a price from another day and see every earlier one.",
+    "at": "prices.page.open"
+   },
+   {
+    "text": "Work a cost and a price out from a salary.",
+    "at": "prices.page.calculator"
+   },
+   {
+    "text": "Raise prices for many, and see first what it does to running projects.",
+    "at": "prices.page.raise"
+   },
+   {
+    "text": "Under Changes, undo a raise that hasn't begun.",
+    "at": "prices.page.tabs.changes"
+   }
+  ],
+  "cases": [
+   "price-people"
   ]
  },
  "/products": {
@@ -616,6 +692,10 @@
     "text": "Under Budget, agree a maximum, or split a fixed price into parts you invoice when they are reached."
    },
    {
+    "text": "Under People, give somebody another role, level or price on this project.",
+    "at": "projects.project-page.number-completed.people"
+   },
+   {
     "text": "Choose what the client sees.",
     "at": "projects.project-page.number-completed.client"
    }
@@ -626,7 +706,8 @@
    "bill-work",
    "capped-contract",
    "milestone-billing",
-   "client-orders"
+   "client-orders",
+   "price-people"
   ]
  },
  "/planner": {
@@ -634,7 +715,7 @@
   "what": "Who works on what, and who still has time.",
   "steps": [
    {
-    "text": "Book someone on a project.",
+    "text": "Book someone on a project, in hours a day, a share of the day or hours in all.",
     "at": "planner.planner-page.new-booking"
    },
    {
@@ -699,7 +780,7 @@
     "at": "calendar.calendar-page.tasks"
    },
    {
-    "text": "Drag over an empty stretch to log or plan time, or start here.",
+    "text": "Drag over an empty stretch to log or plan time, or start here. Meetings can repeat, invite guests, reserve a room and know their project.",
     "at": "calendar.calendar-page.new"
    },
    {
@@ -725,10 +806,10 @@
  },
  "/time": {
   "title": "Time",
-  "what": "Log hours by week or by day, or let a timer count.",
+  "what": "Your tasks, bookings and projects are there already: click a day, say how long, done.",
   "steps": [
    {
-    "text": "Add a row for a task or project, then type hours such as 1:30.",
+    "text": "Click a day to log with a note, or type hours such as 1:30 right into it. For anything that isn’t listed, add a row.",
     "at": "time.week-grid.add-row"
    },
    {
@@ -755,10 +836,36 @@
    {
     "text": "Managers set how many days a year gives, and see what everybody has left, under Allowances.",
     "at": "time.time-off-page.tabs.leave"
+   },
+   {
+    "text": "Give tasks and booked hours of somebody who is away to colleagues.",
+    "at": "time.time-off-page.tabs.requests"
    }
   ],
   "cases": [
-   "staffing"
+   "staffing",
+   "cover"
+  ]
+ },
+ "/cover": {
+  "title": "Cover",
+  "what": "Colleagues take the tasks and booked hours of somebody who is away or leaves. After an absence, everything unfinished goes back by itself.",
+  "steps": [
+   {
+    "text": "Say who is away and when, or that it is for good.",
+    "at": "cover.new"
+   },
+   {
+    "text": "People who are away soon and whose work nobody has yet are listed first.",
+    "at": "cover.plan-for"
+   },
+   {
+    "text": "Open a plan to see who has what, to end it early or to change the last day.",
+    "at": "cover.open"
+   }
+  ],
+  "cases": [
+   "cover"
   ]
  },
  "/reports": {
@@ -1297,6 +1404,69 @@
   "steps": [],
   "cases": [
    "dashboard-send"
+  ]
+ },
+ "/onboarding": {
+  "title": "Onboarding",
+  "what": "Everybody who is new, changes role or leaves, with how far they are and who helps. The plans they follow are here too.",
+  "steps": [
+   {
+    "text": "Start somebody: choose the person, the plans and the first day. You see every step before anything happens.",
+    "at": "onboarding.start-somebody"
+   },
+   {
+    "text": "Open somebody to see their page the way they see it, with what is late and what waits for a yes.",
+    "at": "onboarding.people.open"
+   },
+   {
+    "text": "Under Plans, begin with a ready one and put your own pages and recordings into it.",
+    "at": "onboarding.tab"
+   }
+  ],
+  "cases": [
+   "onboard"
+  ]
+ },
+ "/onboarding/plans/[id]": {
+  "title": "Onboarding plan",
+  "what": "One plan in phases and steps. You work on a draft; people follow what is published.",
+  "steps": [
+   {
+    "text": "Write a step and press Enter for the next. Open one to add pages, files, recordings or questions.",
+    "at": "onboarding.plan.step-open"
+   },
+   {
+    "text": "Drag steps into order, or choose several and change them together.",
+    "at": "onboarding.plan.step-title"
+   },
+   {
+    "text": "Publish when it is ready. You then choose whether people under way come along.",
+    "at": "onboarding.plan.publish"
+   }
+  ],
+  "cases": [
+   "onboard"
+  ]
+ },
+ "/onboarding/journeys/[id]": {
+  "title": "First weeks",
+  "what": "One person’s way, step by step: what to do now, what comes later and who helps.",
+  "steps": [
+   {
+    "text": "The next step is open. Read, watch or do what it says, then finish it.",
+    "at": "onboarding.step.done"
+   },
+   {
+    "text": "Something unclear? Ask right there. Your buddy gets it, and good answers stay for whoever comes next.",
+    "at": "onboarding.step.ask"
+   },
+   {
+    "text": "Look into any phase to see what is coming.",
+    "at": "onboarding.journey.phase"
+   }
+  ],
+  "cases": [
+   "onboard"
   ]
  }
 }

@@ -83,7 +83,7 @@ pub async fn run_due(app: &App) -> Result<usize> {
     let mut sent = 0;
     loop {
         // Claiming moves the next attempt forward, so a crash mid-send leads to a retry rather than a lost mail.
-        type Row = (Uuid, String, String, String, Option<String>, i32, bool, Option<String>, Vec<String>, Vec<String>, Vec<Uuid>);
+        type Row = (Uuid, String, String, String, Option<String>, i32, bool, Option<String>, Vec<String>, Vec<String>, Vec<Uuid>, Uuid, bool);
         let mut c = Tx::all_orgs(&app.pool).await?;
         // A notification nobody could be sent for a week is noise, not news.
         sqlx::query("update email_outbox set status = 'expired' where status = 'queued' and created_at < now() - interval '7 days'").execute(&mut *c).await?;
@@ -91,11 +91,13 @@ pub async fn run_due(app: &App) -> Result<usize> {
         // Someone may have objected since the message was queued.
         sqlx::query("update email_outbox set status = 'suppressed', body_text = '', body_html = null, error = mail_blocked(to_email, purpose, org_id) where status = 'queued' and next_attempt_at <= now() and mail_blocked(to_email, purpose, org_id) is not null").execute(&mut *c).await?;
         let batch: Vec<Row> = sqlx::query_as("update email_outbox set attempts = attempts + 1, next_attempt_at = now() + interval '2 minutes' where id in
-            (select id from email_outbox where status = 'queued' and next_attempt_at <= now() order by next_attempt_at limit 20 for update skip locked) returning id, to_email, subject, body_text, body_html, attempts, sensitive, unsubscribe,
-            array(select x from unnest(cc) x where mail_blocked(x, purpose, org_id) is null), array(select x from unnest(bcc) x where mail_blocked(x, purpose, org_id) is null), file_ids").fetch_all(&mut *c).await?;
+            (select id from email_outbox where status = 'queued' and next_attempt_at <= now() and (purpose = 'essential' or not org_held(org_id)) order by next_attempt_at limit 20 for update skip locked) returning id, to_email, subject, body_text, body_html, attempts, sensitive, unsubscribe,
+            array(select x from unnest(cc) x where mail_blocked(x, purpose, org_id) is null), array(select x from unnest(bcc) x where mail_blocked(x, purpose, org_id) is null), file_ids, org_id, purpose = 'essential'").fetch_all(&mut *c).await?;
         c.commit().await?;
         if batch.is_empty() { return Ok(sent); }
-        for (id, to, subject, body, body_html, attempts, sensitive, stop, cc, bcc, files) in batch {
+        for (id, to, subject, body, body_html, attempts, sensitive, stop, cc, bcc, files, org, essential) in batch {
+            // Switched off since this was claimed: it goes back and waits.
+            if !essential && !crate::security::stops::sends(app, org).await? { let mut c = Tx::all_orgs(&app.pool).await?; sqlx::query("update email_outbox set attempts = attempts - 1, next_attempt_at = now() where id = $1").bind(id).execute(&mut *c).await?; c.commit().await?; continue; }
             let result = match async { build(&app.cfg.mail_from, &to, &cc, &bcc, subject, body, body_html, stop, load(app, &files).await?) }.await { Ok(m) => smtp.send(m).await.map(|_| ()).map_err(|e| (e.is_permanent(), e.to_string())), Err(e) => Err((true, e.to_string())) };
             let mut c = Tx::all_orgs(&app.pool).await?;
             match result {

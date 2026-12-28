@@ -1,4 +1,4 @@
-use keystead_server::{config::Config, connect, router, spawn_workers};
+use keystead_server::{config::Config, connect, door, router, spawn_workers};
 
 /// Room for each thread. A workflow that sets off others goes deep, and builds without optimisation need about 1 MB of it. Tests get the same in `.cargo/config.toml`.
 const STACK: usize = 8 << 20;
@@ -15,13 +15,16 @@ async fn serve() -> anyhow::Result<()> {
     let mut args = std::env::args().skip(1);
     match (args.next().as_deref(), args.next()) {
         (Some("unlock"), org) => { let org = org.unwrap_or_default(); println!("{}", keystead_server::security::unlock(&app, &org).await?); return Ok(()); }
-        (None, _) => {}
-        _ => anyhow::bail!("Usage: keystead-server [unlock <short name of the organisation>]"),
+        // What `deploy/restore.sh` ends with. On failure nothing is to be started.
+        (Some("erase-again"), None) => { println!("{}", keystead_server::privacy::again::run(&app).await?); return Ok(()); }
+        // A database can come back in other ways than with our script, so every start goes through the list as well.
+        (None, _) => match keystead_server::privacy::again::run(&app).await { Ok(s) => tracing::info!("{s}"), Err(e) => tracing::error!(error = ?e, "people who were erased may be back: run `keystead-server erase-again`") },
+        _ => anyhow::bail!("Usage: keystead-server [unlock <short name of the organisation> | erase-again]"),
     }
     spawn_workers(&app);
     let l = tokio::net::TcpListener::bind(&bind).await?;
     tracing::info!("listening on http://{bind}");
-    axum::serve(l, router(app).into_make_service_with_connect_info::<std::net::SocketAddr>()).with_graceful_shutdown(asked_to_stop()).await?;
+    door::serve(l, router(app), door::Patience::default(), asked_to_stop()).await;
     Ok(())
 }
 

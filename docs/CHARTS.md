@@ -39,5 +39,66 @@ A saved report added to a dashboard stays linked unless "Keep it linked" is off:
 A locked filter keeps the value stored with the dashboard for everybody, editors included. The server puts it back over whatever a page, address, link, email, file, drill or API call sends. It is a setting and not a right: who may open a record is decided by the record.
 "See it as a reader does" hides the means to build. The figures stay those of the person looking.
 
+## Every option, for people and agents
+`crates/server/tests/options.rs` reads this table. It fails when a control, a call or a tool in it is gone, and when a button on dashboards, reports, folders or charts makes a call that no tool can make. Commands start with `keystead`; `call <tool>` takes the tool's arguments as JSON.
+
+| Option | Screen | API | MCP tool | CLI |
+|---|---|---|---|---|
+| Add a saved report, linked or as a copy | `dashboards.add-panel.item` | `POST /dashboards/{id}/reports` | `add_report_to_dashboard` | `dashboards add-report` |
+| Turn a linked report into a copy | `dashboards.tile.unlink` | `POST /dashboards/{id}/widgets/{widget}/unlink` | `unlink_report` | `dashboards unlink` |
+| Ready-made widgets | `dashboards.add-panel.tabs` | `GET /dashboards/ready-widgets` | `ready_widgets` | `dashboards widgets` |
+| Add, change, move or take away widgets | `dashboards.config.add-to-dashboard` | `PATCH /dashboards/{id}/parts` | `edit_dashboard` | `dashboards replace` |
+| Set up filters, lock them | `dashboards.filter-setup.save` | `PUT /dashboards/{id}/definition` | `update_dashboard` | `dashboards replace` |
+| Which widgets a filter reaches | `dashboards.filter-setup.save` | `POST /dashboards/{id}/filters/match` | `match_dashboard_filters` | `call match_dashboard_filters` |
+| Keep filters under a name | `dashboards.filter-sets.save` | `POST /dashboards/{id}/filter-sets` | `keep_filter_set` | `call keep_filter_set` |
+| Who may open a dashboard | `dashboards.access.add` | `PUT /dashboards/{id}/access` | `share_dashboard` | `dashboards access` |
+| Who may open a report | `dashboards.access.add` | `PUT /saved_reports/{id}/access` | `share_report` | `pages report-access` |
+| Who may look into a folder | `dashboards.access.add` | `PUT /report-folders/{id}/access` | `share_report_folder` | `pages folder-access` |
+| Make a folder | `pages.folders.new` | `POST /report-folders` | `create_report_folder` | `pages new-folder` |
+| Move, delete or restore several at once | `pages.list.move` | `POST /pages/batch` | `arrange_pages` | `pages move` |
+| Lists with search and folders | `pages.list.search` | `GET /pages` | `find_pages` | `pages list` |
+| What waits before people outside see it | `dashboards.waiting.show` | `GET /share-links/{id}/waiting` | `waiting_on_public_link` | `dashboards waiting` |
+| Show it to them as it is now | `dashboards.waiting.show` | `POST /share-links/{id}/confirm` | `confirm_public_link` | `dashboards confirm` |
+| Who can change values in a report | `reports.change-setting.who` | `PATCH /saved_reports/{id}` | `edit_report` | `call edit_report` |
+| Which fields can be changed, and why not | `reports.change-setting.field` | `POST /query/changeable` | `changeable_fields` | `values fields` |
+| Change one value or many, paste, fill down | `reports.change.edit` | `POST /r/{resource}/values` | `change_values` | `values set` |
+| The same on a board | `reports.change.edit` | `POST /boards/{id}/items/values` | `change_item_values` | `values set` |
+| Undo and redo | `reports.change.undo` | `POST /r/{resource}/values` | `change_values` | `values undo` |
+| Figures of a dashboard | `dashboards.refresh-figures` | `POST /dashboards/{id}/figures` | `read_dashboard` | `dashboards read` |
+| As a file | `export.make` | `POST /exports` | `export_file` | `dashboards save` |
+| By email, regularly | `dashboards.schedules.save` | `POST /dashboards/{id}/schedules` | `schedule_dashboard` | `call schedule_dashboard` |
+| Earlier versions | `dashboards.history.go-back` | `POST /history/{kind}/{id}/{version}/restore` | `restore_version` | `call restore_version` |
+
+"Live figures" and "See it as a reader does" change only what one person's screen shows, so there is nothing to ask the server for.
+
+## Changing values in a report
+Anywhere a line is one record: the builder, a saved report, a widget, the records behind a figure. The person's own rights decide, record by record, in the ordinary way; the report's setting can only take away. Without a setting, only those who may change the report can change values in it. Links for people outside, their emails and files never offer it. A line that adds up several records isn't changed; the records behind it are.
+
 ## In a file
 Every kind is drawn except tables, lists, calendars and goals, which are tables, and timelines, workload, activity and other web pages, which are named with where to see them. A kind that has no drawing yet falls back to its table and says "Shown as a table". Files use light colours unless dark is asked for, and nothing in them loads or runs anything.
+
+## Formulas
+A formula is a field somebody writes: `(SUM({value}) - SUM({cost})) / SUM({value})`. One language serves board columns and reports (`crates/core/src/formula.rs`, the functions in `functions.rs`). A report translates the parsed tree to SQL (`crates/server/src/insight/formulas/sql.rs`); nothing typed ever becomes SQL, and every value is bound.
+
+- **Two levels, found by themselves.** Without a total it is worked out for each record and can be shown, grouped, filtered, sorted and added up. With one (`SUM`, `AVG`, `COUNT`, `COUNT_DISTINCT`, `COUNT_RECORDS`, `MIN`, `MAX`, `MEDIAN`, `SUMIF`, `COUNTIF`, `AVGIF`) it is worked out on totals, once for each group and again for each subtotal, so a share stays right. With several values the same names work on one record: `MAX({a}, {b})`. Mixing both levels, and adding up percentages, is refused with the way to write it.
+- **Empty.** Dividing by zero, a date that isn't there and what can't be worked out leave an empty answer in a report. So does a product or quotient that grows past what a board can hold (28 digits before the point), so one odd record never fails a report. A board keeps its message for such a cell, and counts from a missing date as from zero.
+- **Where it lives.** In the question itself (`formulas`), so in the report or widget; or kept for a table for every report on it, also through links as `project_id.formula.days_late`. A report's own formula wins over a kept one with the same key.
+- **Who sees it.** Someone without the right to one of its fields is told what they would be told about a formula that doesn't exist: in values, totals, filters, order, lists and mistakes. A kept formula in use is changed or deleted only after its uses were shown; uses out of sight are counted, not named. A circle names only the formulas the reader may open.
+- **Versions.** Every change to the formula, its name or kind, and its deletion, gets the next number and its author (`formula_authors`). `formulas/kept.rs` `behind` names every kept formula a page stands on, through other formulas and links too.
+- **Limits.** 4,000 characters, 40 fields, 20 formulas in a report, 200 for a table, twelve formulas deep, 60,000 characters of SQL, 30 seconds (8 while it is written). All SQL of one question together: 500,000 characters, so many long formulas in one report are refused.
+
+| Option | Screen | API | MCP | CLI |
+|---|---|---|---|---|
+| Functions and examples | `reports.formula.option` | `GET /formulas/functions` | `list_formula_functions` | `formula functions` |
+| Check one, with examples: `source` `formula` `name` `kind` `key` `formulas` `filter` `examples` | `reports.formula.text` | `POST /formulas/check` | `check_formula` | `formula check` |
+| Ideas for a table | `reports.formula.suggestion` | `GET /formulas/suggestions` | `suggest_formulas` | `formula suggest` |
+| From a sentence | `reports.formula.describe` | `POST /formulas/describe` | an agent writes it itself | `formula describe` |
+| In one report: `key` `name` `formula` `kind` | `reports.formula.save` | `POST /query` | `query_data` | `query --formula` |
+| Kept ones | `reports.formula.edit` | `GET /formulas` | `list_formulas` | `formula list` |
+| One of them | `reports.formula.edit` | `GET /formulas/{id}` | `get_formula` | `formula show` |
+| Where it is used | `reports.formula.use` | `GET /formulas/{id}/uses` | `list_formula_uses` | `formula show` |
+| Keep for a table: `source` `name` `formula` `kind` `key` `description` `editors` | `reports.formula.keep` | `POST /formulas` | `keep_formula` | `formula keep` |
+| Change: `name` `formula` `kind` `description` `editors` `anyway` | `reports.formula.save` | `PATCH /formulas/{id}` | `change_formula` | `formula change` |
+| Delete: `anyway` | `reports.formula.remove` | `DELETE /formulas/{id}` | `delete_formula` | `formula delete` |
+
+`every_option_of_a_formula_has_its_way` in `crates/server/tests/formulas.rs` reads this table and compares it with the engine, so an option without an agent tool fails.

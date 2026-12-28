@@ -74,10 +74,29 @@ locked = Whether it is protected from changes
 # ── people ──
 [teams] A group of people who work together | Used to share work, dashboards and access with several people at once | departments, squads
 [job_roles] A role with its usual hourly prices, such as Designer | Sets what an hour of someone's work costs and what clients pay for it | positions, roles
+[job_levels] A step in a career, such as Junior or Senior, with its usual prices | Prices people by experience where nothing nearer is set | grades, seniority, bands
+cost_rate = What an hour costs at this level when nothing nearer says
+bill_rate = What an hour is sold for at this level when nothing nearer says
+[person_rates] What a person costs and is sold for from a day on | Each price counts until the next one begins, so old work keeps its price | rate history, raises, hourly cost
+user_id = The person it is for
+starts_on = First day it counts; always if empty
+job_level_id = Their level from then on
+cost_rate = What an hour of them costs from then on; 0 leaves it to their role or level
+bill_rate = What an hour of them is sold for from then on; 0 leaves it to their role or level
+change_id = The price change for many that set it
+[rate_changes] One change of prices for many people at once | Shows what was raised, from when, and can be undone until it begins | price increase, raise
+kind = New prices for people, or new prices on time already logged
+starts_on = First day the new prices count
+settings = What was asked for
+result = What it changed, and what stood there before
+undone_at = When it was taken back
+undone_by = Who took it back
 [people_profiles] What is planned for one member: role, hours, rates and skills | Feeds capacity planning and the cost of tracked time | employees, staff, team members
+employment = Employed here, or a freelancer who charges for days
+job_level_id < person_rates.job_level_id = How far along they are today, such as Senior
 end_date = Last day here; empty while they work here
 weekly_hours = Hours a week the person normally works
-billable_target = Share of their time that should be billable, in percent
+billable_target < utilisation_targets.pct = The person's own utilisation target today, in percent; empty when their role's or everybody's counts
 skills = What the person is good at
 department = Department the person works in
 location = Where the person works
@@ -117,9 +136,9 @@ source = Where the current number is read from, if it isn't typed in
 weight = How much it counts within its goal
 [docs] A written page: notes, a brief, a wiki page or a canvas | Knowledge and notes, often attached to a project or item | documents, pages, notes, wiki
 cover = Picture at the top
-[dashboards] A page of charts and figures | Shows figures and work side by side for a group of readers | reports, overviews
+[dashboards] A page of charts and figures | Shows figures and work side by side for a group of readers. A widget can follow a saved report, and folders keep pages and reports together | reports, overviews
 everyone = What people who can open it may do with it: look, change, or change and share
-[saved_reports] A report someone kept, with its question and filters | Answers the same question again with today's data, and can be mailed on a schedule | reports
+[saved_reports] A report someone kept, with its question and filters | Answers the same question again with today's data, can be mailed on a schedule, can stand on dashboards that follow it, and lets people change values in its lines when its maker allows that | reports, linked reports, editable reports
 type = How it is drawn
 everyone = What people who can open it may do with it: look, change, or change and share
 every = How often it is mailed
@@ -135,6 +154,7 @@ last_run_at = When it last made one
 runs = How many it has made
 # ── crm ──
 [companies] An organisation you deal with: a client, supplier, partner or lead | The centre of everything about a client: people, deals, projects, invoices and agreements point here | clients, customers, accounts, suppliers, vendors, organisations
+rate_discount_pct = Percent off the usual hourly prices for this client
 kind = What it is to you: client, supplier, partner, lead, or part of your own group
 website = Its website
 vat_number = Its tax number for sales tax or VAT
@@ -175,7 +195,20 @@ starts_at = When it starts
 ends_at = When it ends
 done = Whether it has been done
 # ── projects ──
+phase_id = The part of the project it is about
+billable = Whether the time in it is billable; worked out from the project and the kind of work if empty
+place = Where it is
+video_url = Where to join online
+all_day = Whether it takes whole days
+private = Whether only those in it know what it is about; others see a time that is taken
+shows_as = Whether the time counts as taken
+repeats = How often it takes place again, and until when
+series_id = The first meeting of the series it belongs to
+reminders = Minutes before the start when everybody in it is reminded
+guests = People from outside who are asked by email
+resource_ids = Rooms and equipment it uses; nothing can be used twice at the same time
 [projects] A piece of work with a start, an end and a budget | Ties together its board, team, time, money and client | jobs, engagements, matters, cases
+rate_discount_pct = Percent off the usual hourly prices on this project; it counts instead of the client's
 board_id = The board its tasks are on
 status = Planned, active, on hold, completed or cancelled
 status_id = The status in the organisation's own words; each one counts as one of the five fixed ones
@@ -194,6 +227,13 @@ budget_hours = The hours planned for it
 budget_amount = The money planned for it
 cap_amount = The most that may be billed for the time in this phase
 [project_members] A person on a project | Who works on it, in which role and at which price | project team
+job_level_id = The level they work at on this project; their own if empty
+bill_per = Whether that price is for an hour or a day
+day_hours = How many hours a day at a day rate has; the organisation's usual day if empty
+discount_pct = Percent off this person's usual price on this project
+cost_rate = What an hour of this person costs on this project, in the organisation's own currency; their usual cost if empty
+starts_on = First day this role, level and price count
+ends_on = Last day this role, level and price count
 bill_rate = What the client pays for an hour of this person on this project; their usual price if empty
 [risks] A risk, issue, assumption, dependency, decision or change request | What could go wrong or was decided, and who deals with it | issues, RAID log, decisions, change requests
 severity = How bad it would be; higher is worse
@@ -201,13 +241,75 @@ likelihood = How likely it is; higher is likelier
 mitigation = What is done about it
 cost_impact = What it could cost
 # ── resourcing & time ──
-[bookings] A stretch of days someone is planned on a project | Shows who is busy with what, before the work is done | allocations, assignments, resource plan
-hours_per_day = Planned hours a day
+[bookings] A stretch of days someone is planned on a project | Shows who is busy with what, before the work is done | allocations, assignments, resource plan, free hours, hours free ahead, availability, utilisation ahead
+measure = Whether hours a day, a share of the day, or hours in all were booked
+hours_per_day = Planned hours a day; for a share or hours in all the average when it was saved
+share = Share of each working day, in percent
+total_hours = Hours in all, spread over the working days without holidays and time off
 tentative = Whether it is not certain yet
+[bookable_resources] A room, car or piece of equipment people share | Reserved with a meeting, so it is never used twice at the same time | meeting rooms, assets, facilities
+place = Where to find it
+seats = How many people it is for
 [time_off] A request to be away | Holidays and sick days; planning counts the person as away once approved | leave, absence, vacation
 half_day = Whether it is only half a day
 status = Requested, approved or rejected
+[onboarding_plans] A plan for bringing people on board, usually one per role | People go through the published version of it; also for a new role, joining a project or leaving | onboarding template, checklist, induction plan, training plan
+name = What the plan is called
+description = What it is for
+purpose = Onboarding, a new role, joining a project, or leaving
+status = Draft, live or archived
+everybody = Whether it is suggested for every new person
+job_role_ids = Job roles it is suggested for
+job_level_ids = Levels it is suggested for
+owner_id = Who keeps it up to date
+version = Number of the newest published version; 0 before the first
+published_at = When the newest version was published
+steps_count = How many steps it has
+minutes = Minutes all steps take together
+[onboarding_journeys] One person going through one or several plans | Shows how far somebody is, what is late and who helps | onboarding, induction, new starter, new hire
+name = The person's name
+user_id = The person it is about; empty until somebody invited has joined
+purpose = Onboarding, a new role, joining a project, or leaving
+status = Waiting for the person to join, active, paused, done or ended early
+start_date = First day; the days of all steps count from it
+finished_on = Day the last needed step was done
+days < onboarding_journeys.start_date onboarding_journeys.finished_on = Days from the first day until everything was done
+on_time < onboarding_steps.due_on onboarding_journeys.finished_on = Whether everything was done by the last due day
+plan_id = The main plan, the one for the role
+plan_version = Version of the main plan the person follows
+plan_ids = All plans it was put together from
+job_role_id = Job role of the person at the start
+job_level_id = Level of the person at the start
+buddy_id = The colleague who helps them settle in
+manager_id = The person they report to
+steps_total = How many needed steps there are
+steps_done = How many needed steps are done or left out
+late_count < onboarding_steps.due_on = Open steps whose day has passed
+last_step_on = Last day a step was done
+[onboarding_steps] One step on somebody's way | Something to read, watch, do, confirm, answer, upload, meet about or sign | onboarding task, checklist item, training step
+title = What there is to do
+journey_id = Whose way it belongs to
+user_id = The new person it is about, not always who does it
+plan_id = The plan it came from; empty for one added for this person
+phase = The part of the plan, such as First week
+kind = Read, watch, do, confirm, questions, upload, meet or sign
+status = Open, waiting for a yes, done, left out, or no longer needed
+required = Whether it has to be done
+who = Who does it: the new person, buddy, manager, a named person, a job role or a team
+due_on < onboarding_journeys.start_date = Day it should be done
+done_on = Day it was done
+days_late < onboarding_steps.due_on onboarding_steps.done_on = Days it was done after its day; 0 when on time
+done_by = Who ticked it
+minutes = Minutes it should take
+tries = How often questions were answered
+[utilisation_targets] The share of available time to spend on billable work, from a day on | Utilisation is measured against it; a person's own counts before their role's, that before everybody's | utilisation goal, billable target, chargeability target
+user_id = The one person it is for
+job_role_id = The job role it is for; without a person or a role it is for everybody
+kind = A share, no target at all, or back to the wider one
+pct = Billable hours as a share of available hours, in percent
+starts_on = The first day it counts; always if empty
 [work_types] A kind of work, such as design or meetings | Splits tracked time and says whether it is normally billable | activity types
+surcharge_pct = Percent on top of the usual price for this kind of work, such as weekends
 billable = Whether clients normally pay for it
 [time_entries] Time one person spent on one thing on one day | The record behind timesheets, invoices for hours, cost and utilisation | hours, timesheets, tracked time, logged time, worklogs
 origin = What it was logged from, such as a meeting; empty when typed in
@@ -279,12 +381,32 @@ reference = What the bank statement says
 credit_note_id = The credit note it was settled with
 [expenses] Money someone spent on work | What people paid, what is paid back to them and what is billed on | costs, spend, receipts, claims
 supplier_id = Where it was bought
-amount = How much, before tax, in its own currency
-tax_amount = Tax on it
-amount_base < expenses.amount expenses.fx_rate = How much before tax in the organisation's currency; use this one to add up
+amount = What was paid, tax included, in its own currency
+tax_amount = The tax in it
+amount_base < expenses.amount expenses.tax_amount expenses.fx_rate = How much before tax in the organisation's currency; use this one to add up
 markup_pct = What is added when it is billed on, in percent
 status = Draft, submitted, approved, rejected or paid back
 document_line_id = The invoice line it was billed on; empty until billed
+kind = A receipt, a drive, or days away at a daily rate
+rate_id = The mileage or daily rate it was claimed with; empty for a receipt
+quantity = Kilometres, miles or days claimed
+unit_rate < expense_rates.rate = The rate of that day, kept as it was
+route = From where to where, or where someone was
+paid_by = Whether a person paid and is owed it, or the organisation paid it itself
+[expense_rates] What a kilometre, mile or day away is worth | Turns a drive or days away into an expense; an admin enters the figures | mileage, per diem, daily allowance, kilometre rate
+kind = For driving, or for days away
+unit = Kilometre, mile or day
+rate = What one is worth
+starts_on = First day it counts
+ends_on = Last day it counts; empty while it goes on
+[bank_accounts] A bank account of the organisation | Statements are taken in for it and suppliers are paid from it | IBAN, bank, current account
+iban = Its international account number
+bic = The code of its bank
+holder = In whose name it is
+[bank_rules] What a text on a bank statement means | Proposes a client or a category for lines with that text; a person still confirms | matching rules, saved texts
+contains = The words a line has to contain
+direction = Whether it holds for money coming in, going out or both
+name = What the expense made from such a line is called
 [products] Something you sell or buy | The price list that quotes and invoices draw from | services, price list, catalogue, rate items
 code = Its code
 kind = Service, product or expense
@@ -302,9 +424,11 @@ kind = Income, direct cost or overhead
 currency = The other currency
 rate = What one unit of it is worth in the organisation's currency
 [rate_cards] A price list for people's time | Agreed hourly prices for everyone or for one client | price list, tariffs
+change_id = The price change for many that made this list
 valid_from = First day its prices count
 valid_to = Last day its prices count; empty means until further notice
 [rates] One price on a rate card | The hourly price for a role, person or kind of work | hourly rates
+job_level_id = The level it is for, alone or together with a role
 rate_card_id = The rate card it is on
 hourly = Price of an hour
 [approval_rules] When a quote, invoice or other document has to be approved, and by whom | Keeps documents in until the right people agreed, however they are sent | sign-off, authorisation limits

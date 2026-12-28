@@ -20,7 +20,7 @@ pub fn routes() -> Router<App> { Router::new().route("/documents/{id}/grid", get
 #[derive(Debug, Clone, Default, Serialize, Deserialize)] #[serde(default)]
 pub struct Column { pub key: String, pub name: String, pub start_date: Option<NaiveDate>, pub end_date: Option<NaiveDate>, pub phase_id: Option<Uuid> }
 #[derive(Debug, Clone, Default, Serialize, Deserialize)] #[serde(default)]
-pub struct Row { pub key: String, pub job_role_id: Option<Uuid>, pub user_id: Option<Uuid>, pub work_type_id: Option<Uuid>, /** What the client reads. */ pub label: Option<String>, /** Agreed price of an hour, whatever the rates say. */ pub price: Option<Decimal>,
+pub struct Row { pub key: String, pub job_role_id: Option<Uuid>, pub user_id: Option<Uuid>, /** The level asked for beside a role, or alone, while nobody is chosen. */ #[serde(skip_serializing_if = "Option::is_none")] pub job_level_id: Option<Uuid>, pub work_type_id: Option<Uuid>, /** What the client reads. */ pub label: Option<String>, /** Agreed price of an hour, whatever the rates say. */ pub price: Option<Decimal>,
     pub hours: BTreeMap<String, Decimal>, /** Price and cost of an hour per column, as last saved. */ pub rates: BTreeMap<String, (Decimal, Decimal)> }
 #[derive(Debug, Clone, Default, Serialize, Deserialize)] #[serde(default)]
 pub struct Grid { pub unit: Unit, pub start_date: Option<NaiveDate>, pub weeks: u32, pub columns: Vec<Column>, pub rows: Vec<Row> }
@@ -56,8 +56,8 @@ async fn check(tx: &mut Tx, d: &Doc, g: &mut Grid) -> Result<()> {
         let at = |k: &str| format!("rows.{i}.{k}");
         if r.key.is_empty() || r.key.len() > 40 || r.key.contains('|') { r.key = Uuid::new_v4().simple().to_string()[..8].into(); }
         if !seen.insert(r.key.clone()) { return field(&at("key"), "Two rows have the same key"); }
-        if r.user_id.is_some() == r.job_role_id.is_some() { return field(&at("job_role_id"), "Choose a role or a person"); }
-        for (id, sql, k) in [(r.user_id, "select exists (select 1 from memberships where user_id = $1 and org_id = cur_org())", "user_id"), (r.job_role_id, "select exists (select 1 from job_roles where id = $1 and deleted_at is null)", "job_role_id"), (r.work_type_id, "select exists (select 1 from work_types where id = $1 and deleted_at is null)", "work_type_id")] {
+        if r.user_id.is_some() == (r.job_role_id.is_some() || r.job_level_id.is_some()) { return field(&at("job_role_id"), "Choose a role or a person"); }
+        for (id, sql, k) in [(r.user_id, "select exists (select 1 from memberships where user_id = $1 and org_id = cur_org())", "user_id"), (r.job_role_id, "select exists (select 1 from job_roles where id = $1 and deleted_at is null)", "job_role_id"), (r.job_level_id, "select exists (select 1 from job_levels where id = $1 and deleted_at is null)", "job_level_id"), (r.work_type_id, "select exists (select 1 from work_types where id = $1 and deleted_at is null)", "work_type_id")] {
             if let Some(id) = id && !sqlx::query_scalar::<_, bool>(sql).bind(id).fetch_one(&mut *tx.c).await? { return field(&at(k), "This isn't there any more"); }
         }
         r.label = r.label.take().map(|l| l.trim().chars().take(200).collect::<String>()).filter(|l| !l.is_empty()); if let Some(p) = &mut r.price { if *p < Decimal::ZERO || *p > Decimal::from(100_000_000) { return field(&at("price"), "Enter a price from 0"); } *p = money::round2(*p); }
@@ -68,9 +68,9 @@ async fn check(tx: &mut Tx, d: &Doc, g: &mut Grid) -> Result<()> {
 }
 /// Price and cost per hour of every cell in the document's currency, by today's rates.
 async fn price(tx: &mut Tx, d: &Doc, g: &mut Grid) -> Result<()> {
-    let today = org(tx).await?.today; let mut asks = vec![]; let mut cells = vec![];
-    for (i, r) in g.rows.iter().enumerate() { for c in &g.columns { asks.push(Work { user: r.user_id, role: r.job_role_id, project: d.project_id, company: d.company_id, work_type: r.work_type_id, on: c.start_date.unwrap_or(today) }); cells.push((i, c.key.clone())); } }
-    for r in &mut g.rows { r.rates.clear(); } let got = rates::resolve_many(tx, &asks).await?;
+    let today = org(tx).await?.today; let mut asks = vec![]; let mut levels = vec![]; let mut cells = vec![];
+    for (i, r) in g.rows.iter().enumerate() { for c in &g.columns { asks.push(Work { user: r.user_id, role: r.job_role_id, project: d.project_id, company: d.company_id, work_type: r.work_type_id, on: c.start_date.unwrap_or(today) }); levels.push(r.job_level_id); cells.push((i, c.key.clone())); } }
+    for r in &mut g.rows { r.rates.clear(); } let got = rates::resolve_levels(tx, &asks, &levels).await?;
     for ((i, k), (bill, cost)) in cells.into_iter().zip(got) { let r = &mut g.rows[i]; let p = r.price.unwrap_or_else(|| money::round2(bill / d.fx_rate)); r.rates.insert(k, (p, money::round2(cost / d.fx_rate))); }
     Ok(())
 }
@@ -95,11 +95,11 @@ fn out(g: &Grid) -> Vec<Out<'_>> {
 }
 
 async fn names(tx: &mut Tx, g: &Grid) -> Result<HashMap<Uuid, (String, Option<String>)>> {
-    let users: Vec<Uuid> = g.rows.iter().filter_map(|r| r.user_id).collect(); let roles: Vec<Uuid> = g.rows.iter().filter_map(|r| r.job_role_id).collect();
-    let got: Vec<(Uuid, String, Option<String>)> = sqlx::query_as("select u.id, u.name, r.name from users u left join people_profiles p on p.user_id = u.id and p.deleted_at is null left join job_roles r on r.id = p.job_role_id and r.deleted_at is null where u.id = any($1) union all select id, name, name from job_roles where id = any($2)").bind(users).bind(roles).fetch_all(&mut *tx.c).await?;
+    let users: Vec<Uuid> = g.rows.iter().filter_map(|r| r.user_id).collect(); let roles: Vec<Uuid> = g.rows.iter().flat_map(|r| [r.job_role_id, r.job_level_id]).flatten().collect();
+    let got: Vec<(Uuid, String, Option<String>)> = sqlx::query_as("select u.id, u.name, r.name from users u left join people_profiles p on p.user_id = u.id and p.deleted_at is null left join job_roles r on r.id = p.job_role_id and r.deleted_at is null where u.id = any($1) union all select id, name, name from job_roles where id = any($2) union all select id, name, name from job_levels where id = any($2)").bind(users).bind(roles).fetch_all(&mut *tx.c).await?;
     Ok(got.into_iter().map(|(i, n, r)| (i, (n, r))).collect())
 }
-fn who(r: &Row) -> Uuid { r.user_id.or(r.job_role_id).unwrap_or_default() }
+fn who(r: &Row) -> Uuid { r.user_id.or(r.job_role_id).or(r.job_level_id).unwrap_or_default() }
 
 async fn show(tx: &mut Tx, doc: Uuid) -> Result<Value> {
     let d = super::documents::peek(tx, doc).await?; let draft = d.status == "draft"; let version = lines::version(tx, doc).await?;
@@ -112,7 +112,7 @@ async fn show(tx: &mut Tx, doc: Uuid) -> Result<Value> {
         let names = names(tx, &g).await?; let ls = out(&g); let mut total = Sum::default(); let mut rows = vec![];
         for r in &g.rows {
             let mut s = Sum::default(); for l in ls.iter().filter(|l| l.row.key == r.key) { s.add(l.sum); } total.add(s); let n = names.get(&who(r));
-            let mut j = json!({"key": r.key, "job_role_id": r.job_role_id, "user_id": r.user_id, "work_type_id": r.work_type_id, "label": r.label, "price": r.price.map(num), "name": n.map(|n| &n.0), "says": said(r, n), "hours": r.hours.iter().map(|(k, h)| (k.clone(), num(*h))).collect::<serde_json::Map<_, _>>(),
+            let mut j = json!({"key": r.key, "job_role_id": r.job_role_id, "job_level_id": r.job_level_id, "user_id": r.user_id, "work_type_id": r.work_type_id, "label": r.label, "price": r.price.map(num), "name": n.map(|n| &n.0), "says": said(r, n, &names), "level": level(r, &names), "hours": r.hours.iter().map(|(k, h)| (k.clone(), num(*h))).collect::<serde_json::Map<_, _>>(),
                 "rates": r.rates.iter().map(|(k, (p, c))| (k.clone(), json!({"price": num(*p), "cost": num(*c)}))).collect::<serde_json::Map<_, _>>(), "no_price": r.hours.keys().any(|k| r.rates.get(k).is_none_or(|x| x.0.is_zero())), "no_cost": r.hours.keys().any(|k| r.rates.get(k).is_none_or(|x| x.1.is_zero()))});
             j["total"] = s.json(); rows.push(j);
         }
@@ -126,7 +126,12 @@ async fn show(tx: &mut Tx, doc: Uuid) -> Result<Value> {
     if let (Some(o), Value::Object(b)) = (v.as_object_mut(), base) { o.extend(b); } Ok(v)
 }
 /// What the client reads: the name given, else the role, else the person.
-fn said(r: &Row, n: Option<&(String, Option<String>)>) -> String { r.label.clone().or_else(|| n.map(|n| n.1.clone().unwrap_or_else(|| n.0.clone()))).unwrap_or_else(|| "Hours".into()) }
+fn level<'a>(r: &Row, names: &'a HashMap<Uuid, (String, Option<String>)>) -> Option<&'a String> { r.job_level_id.and_then(|l| names.get(&l)).map(|n| &n.0) }
+fn said(r: &Row, n: Option<&(String, Option<String>)>, names: &HashMap<Uuid, (String, Option<String>)>) -> String {
+    // "Senior Developer" beside "Junior Developer": without the level two lines would read the same.
+    if let (None, Some(_), Some(l), Some(n)) = (&r.label, r.job_role_id, level(r, names), n) { return format!("{l} {}", n.0); }
+    r.label.clone().or_else(|| n.map(|n| n.1.clone().unwrap_or_else(|| n.0.clone()))).unwrap_or_else(|| "Hours".into())
+}
 
 async fn show_h(ctx: Ctx, Path(doc): Path<Uuid>) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; tx.who.need(Module::Finance, Access::Read)?; Ok(Json(show(&mut tx, doc).await?)) }
 #[derive(Deserialize)] struct Put { #[serde(flatten)] grid: Grid, lines_version: Option<String> }
@@ -140,7 +145,7 @@ async fn put_h(ctx: Ctx, Path(doc): Path<Uuid>, Json(b): Json<Put>) -> Result<Js
     let first = have.iter().position(|h| h.1.is_some()).unwrap_or(have.len());
     let mut rows: Vec<Value> = have[..first].iter().map(|h| json!({"id": h.0})).collect(); let from = rows.len();
     for l in &ls {
-        let mut v = json!({"name": said(l.row, names.get(&who(l.row))), "quantity": l.sum.hours.to_string(), "unit": "h", "hours": l.sum.hours.to_string(), "unit_price": l.price.to_string(), "unit_cost": l.unit_cost.to_string(), "job_role_id": l.row.job_role_id});
+        let mut v = json!({"name": said(l.row, names.get(&who(l.row)), &names), "quantity": l.sum.hours.to_string(), "unit": "h", "hours": l.sum.hours.to_string(), "unit_price": l.price.to_string(), "unit_cost": l.unit_cost.to_string(), "job_role_id": l.row.job_role_id});
         if let Some(c) = l.col { v["section"] = json!(c.name); if d.project_id.is_some() { v["phase_id"] = json!(c.phase_id); } }
         // Text, tax and discount somebody gave this line stay.
         if let Some(h) = have.iter().find(|h| h.1.as_deref() == Some(&l.key)) { v["id"] = json!(h.0); }

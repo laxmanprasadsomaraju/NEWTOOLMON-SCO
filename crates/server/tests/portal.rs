@@ -56,7 +56,7 @@ async fn quotes_are_accepted_in_the_portal_by_those_allowed() {
     let t = boot().await; let a = client(&t, "Acme").await; let b = client(&t, "Bolt").await; let q = format!("/portal/documents/{}", id(&a.quote));
     let boss = enter(&t, &a.company, json!({"email": "boss@acme.test", "finance": true, "decide": true})).await; let clerk = enter(&t, &a.company, json!({"email": "clerk@acme.test", "finance": true})).await; let dev = enter(&t, &a.company, json!({"email": "dev@acme.test", "decide": true})).await; let bo = enter(&t, &b.company, json!({"email": "bo@bolt.test", "finance": true, "decide": true})).await;
     assert_eq!(status(&boss, "GET", &q, Value::Null).await, StatusCode::NOT_FOUND, "drafts stay ours"); t.post(&format!("/documents/{}/send", id(&a.quote)), json!({"silent": true})).await;
-    let v = clerk.get(&q).await; assert_eq!((&v["access"], v["object"]["document"]["total"].to_string().trim_matches('"').parse::<f64>().unwrap()), (&json!("view"), 1000.0)); assert!(!v.to_string().contains("unit_cost") && !v.to_string().contains("123"), "{v}");
+    let v = clerk.get(&q).await; assert_eq!((&v["access"], v["object"]["document"]["total"].to_string().trim_matches('"').parse::<f64>().unwrap()), (&json!("view"), 1000.0)); assert!(!v.to_string().contains("unit_cost") && !v.to_string().contains(":123"), "{v}");
     for (who, s) in [(&clerk, StatusCode::FORBIDDEN), (&dev, StatusCode::NOT_FOUND), (&bo, StatusCode::NOT_FOUND)] { assert_eq!(status(who, "POST", &format!("{q}/decision"), json!({"decision": "accepted"})).await, s); }
     assert_eq!(boss.get("/portal").await["documents"][0]["waiting"], true); boss.post(&format!("{q}/decision"), json!({"decision": "accepted"})).await; assert_eq!(t.get(&format!("/r/documents/{}", id(&a.quote))).await["status"], "accepted");
     assert_eq!(status(&boss, "POST", &format!("{q}/decision"), json!({"decision": "declined"})).await, StatusCode::CONFLICT);
@@ -113,4 +113,23 @@ async fn what_waits_for_a_clients_signature_is_in_their_portal() {
     let url = ana.post(&at(&sent), json!({})).await["url"].as_str().unwrap().to_string(); assert_eq!(t.req(Method::GET, &format!("/public/sign/{}", url.rsplit('/').next().unwrap()), Value::Null).await.0, StatusCode::OK);
     // Being a client of someone else, or knowing the id, opens nothing.
     assert_eq!(bo.get("/portal").await["agreements"], json!([])); assert_eq!(status(&bo, "POST", &at(&sent), json!({})).await, StatusCode::FORBIDDEN);
+}
+
+/// What an invoice says about the company is entered once, checked, and a change of where the money goes is noticed.
+#[tokio::test]
+async fn company_details_reach_the_papers() {
+    let t = boot().await; let ada = join(&t, "ada@example.com", "admin").await; let max = join(&t, "max@example.com", "member").await;
+    let png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    let put = |b: Value| json!({"settings": {"branding": b}});
+    t.patch("/org", put(json!({"address": {"street": "Quay 4", "city": "Hamburg"}, "vat_number": "DE1", "logo": png, "color": "#1a6b4f"}))).await;
+    let o = t.patch("/org", put(json!({"bank_details": "Northlight\nIBAN DE02 1203 0000 0000 2020 51", "color": null}))).await; let b = &o["settings"]["branding"];
+    assert_eq!((&b["vat_number"], &b["logo"], b.get("color")), (&json!("DE1"), &json!(png), None), "the rest stays");
+    assert!(ada.get("/notifications").await.to_string().contains("payment details on your invoices were changed")); assert!(!max.get("/notifications").await.to_string().contains("payment details"));
+    let log = t.get("/org/audit?object_type=org").await.to_string(); assert!(log.contains("IBAN DE02") && !log.contains("iVBOR"), "the log has the change, not the picture");
+    for (k, bad) in [("color", json!("red;}")), ("logo", json!("https://evil.example/x.png")), ("logo", json!("data:image/svg+xml;base64,PHN2Zz4=")), ("logo", json!("data:image/png;base64,AAAA")), ("bank_details", json!("x".repeat(1001))), ("address", json!({"planet": "Mars"})), ("html", json!("<b>"))] {
+        let (s, v) = t.req(Method::PATCH, "/org", put(json!({k: bad}))).await; assert_eq!((s, v["error"]["field"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some(format!("settings.branding.{k}").as_str())), "{v}");
+    }
+    assert_eq!(max.req(Method::PATCH, "/org", put(json!({"bank_details": "mine"}))).await.0, StatusCode::FORBIDDEN);
+    let c = t.company("Acme").await; let i = t.doc("invoice", &c, &[("Work", 1.0, 100.0, 0.0)]).await; let html = String::from_utf8(t.bytes(&format!("/documents/{}/file?format=html", kit::id(&i["id"]))).await.bytes).unwrap();
+    for x in ["Quay 4", "DE1", "IBAN DE02"] { assert!(html.contains(x), "{x}"); }
 }

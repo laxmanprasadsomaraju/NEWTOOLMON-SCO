@@ -50,7 +50,7 @@ pub async fn describe(app: &App, tx: &mut Tx, method: &str, path: &str, body: &V
     if let ["r", key, rest @ ..] = &seg[..] && let Some(r) = platform::resource_for(key) {
         let id = rest.first().and_then(|s| s.parse::<Uuid>().ok());
         let title = match (method, id, rest) {
-            ("POST", _, ["bulk"]) => {
+            ("POST", _, ["bulk" | "values"]) => {
                 let (c, u, d) = (body["create"].as_array().map_or(0, Vec::len), uuids(&body["update"]), uuids(&body["delete"])); let both = body["upsert"].as_array().map_or(0, Vec::len);
                 if both > 0 { let l: Vec<String> = body["upsert"].as_array().into_iter().flatten().take(FIRST).map(|x| plain(&x[r.title])).collect(); rows.push(json!({"label": "Add, or change if it is there", "value": format!("{}: {}{}", count(both, r.singular, r.label), l.join(", "), if both > FIRST { ", …" } else { "" })})); }
                 if c > 0 { let l: Vec<String> = body["create"].as_array().into_iter().flatten().take(FIRST).map(|x| plain(&x[r.title])).collect(); rows.push(json!({"label": "Add", "value": format!("{}: {}{}", count(c, r.singular, r.label), l.join(", "), if c > FIRST { ", …" } else { "" })})); }
@@ -71,7 +71,7 @@ pub async fn describe(app: &App, tx: &mut Tx, method: &str, path: &str, body: &V
         rows.push(json!({"label": "Items", "value": names(tx, "item", &ids).await?})); if let Some(p) = body["patch"].as_object() { rows.extend(fields(tx, None, p, None).await?); }
         return Ok((format!("{} {}", words(act), count(ids.len(), "item", "items")), rows.into()));
     }
-    if let ["boards", b, "items", "bulk"] = seg[..] && let Ok(b) = b.parse::<Uuid>() {
+    if let ["boards", b, "items", "bulk" | "values"] = seg[..] && let Ok(b) = b.parse::<Uuid>() {
         let n = |k: &str| body[k].as_array().map_or(0, Vec::len); let parts: Vec<String> = [("add", n("create")), ("change", n("update")), ("add or change", n("upsert")), ("delete", n("delete"))].iter().filter(|p| p.1 > 0).map(|p| format!("{} {}", p.0, p.1)).collect();
         for (k, l) in [("create", "Add"), ("upsert", "Add, or change if it is there")] { if n(k) > 0 { rows.push(json!({"label": l, "value": short(&body[k].as_array().into_iter().flatten().take(FIRST).map(|x| plain(&x["name"])).collect::<Vec<_>>().join(", "))})); } }
         for (k, l) in [("update", "Change"), ("delete", "Delete")] { let ids = uuids(&body[k]); if !ids.is_empty() { rows.push(json!({"label": l, "value": names(tx, "item", &ids).await?})); } }
@@ -85,6 +85,16 @@ pub async fn describe(app: &App, tx: &mut Tx, method: &str, path: &str, body: &V
         rows.push(json!({"label": "Does", "value": match operation.as_str() { "create" => "Adds every row", "update" => "Changes what is there", _ => "Adds rows, or changes what is there" }})); rows.push(json!({"label": "Size", "value": format!("{} KB", (bytes + 1023) / 1024)}));
         if let Ok(f) = tokio::fs::File::open(crate::bulk::path(app, id)).await { use tokio::io::AsyncReadExt; let mut b = vec![]; f.take(1200).read_to_end(&mut b).await.map_err(anyhow::Error::from)?; let head = String::from_utf8_lossy(&b).lines().take(4).map(short).collect::<Vec<_>>().join("\n"); if !b.contains(&0) && !b.starts_with(b"PK") { rows.push(json!({"label": "Begins with", "value": head})); } }
         return Ok((format!("Load “{}” into {into}", name.unwrap_or_else(|| "a file".into())), rows.into()));
+    }
+    if seg == ["context", "many"] {
+        let c = crate::context::catalogue::Catalogue::load(tx).await?; let l: Vec<&Value> = body["changes"].as_array().into_iter().flatten().take(200).collect();
+        for x in &l {
+            let (about, was) = match x["id"].as_str().and_then(|s| s.parse::<Uuid>().ok()) { Some(id) => sqlx::query_as::<_, (String, Option<String>, Option<String>)>("select about, title, body from context_notes where id = $1 and deleted_at is null").bind(id).fetch_optional(&mut *tx.c).await?.map_or((String::new(), String::new()), |n| (n.0, n.1.or(n.2).unwrap_or_default())), None => (x["ref"].as_str().unwrap_or_default().to_string(), String::new()) };
+            let on = c.name(&about); let label = match &on { Some(n) if was.is_empty() => n.clone(), Some(n) => format!("{n}: {}", short(&was)), None => "Something it can't open".into() };
+            let says: Vec<String> = [("title", "word"), ("body", "text"), ("synonyms", "other names"), ("owner_id", "looked after by")].iter().filter(|k| x.get(k.0).is_some()).map(|k| (k.0, k.1)).fold(vec![], |mut v, (k, w)| { v.push(if k == "body" { plain(&x[k]) } else { format!("{w}: {}", if k == "owner_id" && !x[k].is_null() { "someone else".into() } else { plain(&x[k]) }) }); v });
+            rows.push(json!({"label": label, "value": if x["remove"] == true { "Remove".into() } else if x["certified"] == false { "No longer confirmed".to_string() } else { says.join("; ") }}));
+        }
+        return Ok((format!("Change {}", count(l.len(), "description or note", "descriptions and notes")), rows.into()));
     }
     if let ["history", kind, id, n, "restore"] = seg[..] && let (Ok(id), Ok(n)) = (id.parse::<Uuid>(), n.parse::<i32>()) {
         let does = crate::insight::versions::would(tx, kind, id, n).await?; let on = name(tx, &platform::updates::canonical(kind), id).await?.unwrap_or_default();

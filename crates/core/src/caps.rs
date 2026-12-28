@@ -3,14 +3,14 @@ use serde::Serialize;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Module { Work, Crm, Projects, Resourcing, Time, Finance, Agreements, Ontology, Admin, Privacy }
+pub enum Module { Work, Crm, Projects, Resourcing, Time, Finance, Agreements, Ontology, Onboarding, Admin, Privacy }
 
 impl Module {
-    pub const ALL: [Module; 10] = [Module::Work, Module::Crm, Module::Projects, Module::Resourcing, Module::Time, Module::Finance, Module::Agreements, Module::Ontology, Module::Admin, Module::Privacy];
+    pub const ALL: [Module; 11] = [Module::Work, Module::Crm, Module::Projects, Module::Resourcing, Module::Time, Module::Finance, Module::Agreements, Module::Ontology, Module::Onboarding, Module::Admin, Module::Privacy];
     pub fn key(self) -> &'static str {
         match self {
             Module::Work => "work", Module::Crm => "crm", Module::Projects => "projects", Module::Resourcing => "resourcing",
-            Module::Time => "time", Module::Finance => "finance", Module::Agreements => "agreements", Module::Ontology => "ontology", Module::Admin => "admin", Module::Privacy => "privacy",
+            Module::Time => "time", Module::Finance => "finance", Module::Agreements => "agreements", Module::Ontology => "ontology", Module::Onboarding => "onboarding", Module::Admin => "admin", Module::Privacy => "privacy",
         }
     }
 }
@@ -33,6 +33,8 @@ pub fn access(role: &str, grants: &[String], module: Module) -> Access {
         // Reaches everything about a person across every other module, so no grant opens it.
         (_, Privacy) => return None,
         ("manager", Admin) => Read,
+        // Managers make plans and bring people on board; whoever has `Full` runs it for everybody and sees every journey.
+        ("manager", Onboarding) => Write,
         ("manager", _) => Full,
         ("member", Work | Crm | Time | Agreements) => Full,
         ("member", Projects | Resourcing | Ontology) => Read,

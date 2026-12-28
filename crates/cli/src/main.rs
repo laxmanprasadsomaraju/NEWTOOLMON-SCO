@@ -1,5 +1,5 @@
 //! `keystead`: the API from a terminal, a script or an agent.
-mod agents; mod agreements; mod assistant; mod automate; mod catalogue; mod charts; mod client; mod dashboards; mod pages; mod duplicates; mod graph; mod import; mod mcp; mod show;
+mod agents; mod agreements; mod assistant; mod automate; mod banking; mod catalogue; mod charts; mod client; mod dashboards; mod pages; mod duplicates; mod formulas; mod graph; mod import; mod leave; mod mcp; mod show; mod values;
 use clap::{Args, CommandFactory, Parser, Subcommand};
 use client::{Client, Fail, Res, Saved, usage};
 use keystead_core::tools::{self, Effect, TOOLS, encode};
@@ -54,6 +54,16 @@ enum Cmd {
     Catalogue { #[command(subcommand)] cmd: catalogue::Catalogue },
     /// Records and what connects them
     Graph { #[command(subcommand)] cmd: graph::Graph },
+    /// Bank statements: take them in and book what their lines pay for
+    Bank { #[command(subcommand)] cmd: banking::Bank },
+    /// Pay suppliers and staff: prepare a run, have it approved, take the file to the bank
+    Payments { #[command(subcommand)] cmd: banking::Payments },
+    /// A client's statement of account
+    Statement(banking::Statement),
+    /// Tax collected and paid by rate, to hand to an accountant
+    Tax(banking::Tax),
+    /// Claim a drive, or days away
+    Mileage(banking::Mileage),
     /// Track time
     Time { #[command(subcommand)] cmd: Time },
     /// Find anything by name or content
@@ -61,6 +71,8 @@ enum Cmd {
         #[arg(long)] types: Option<String> },
     /// What is assigned to you, by when it is due
     MyWork,
+    /// Add a task: keystead task "Send the draft" --due 2026-03-01
+    Task { name: String, /** Id of the project it belongs to. */ #[arg(long)] project: Option<String>, /** Id of a board, instead of a project. */ #[arg(long)] board: Option<String>, /** The day it is due, YYYY-MM-DD. */ #[arg(long)] due: Option<String>, /** User ids of who does it; you when left out. */ #[arg(long = "for", value_name = "USER")] people: Vec<String> },
     /// Ask about your data in your own words: `keystead ask which invoices are overdue`
     Ask { #[arg(required = true)] question: Vec<String>, /// Go on with a conversation
         #[arg(long)] chat: Option<String> },
@@ -68,10 +80,23 @@ enum Cmd {
     Assistant { #[command(subcommand)] cmd: assistant::Assistant },
     /// Agents: helpers with limits of their own, what they did and what they ask
     Agents { #[command(subcommand)] cmd: agents::Agents },
+    /// What is switched off for now in an emergency. An owner switches it in the app
+    Stops,
+    /// The running version, backups, practice restores and updates. For owners
+    Server,
+    /// Somebody leaves: what they have here, and with --yes the end of all of it at once
+    #[command(after_help = "keystead leave ann@example.com\nkeystead leave ann@example.com --to bob@example.com --yes")]
+    Leave { /// Name, address or id
+        who: String, /// The colleague who takes over open work, scheduled mails and automations
+        #[arg(long)] to: Option<String>, /// Also take them off the member list
+        #[arg(long)] remove: bool, /// Do it. Without this nothing changes
+        #[arg(long)] yes: bool },
     /// Charts: which ones suit some data, what stands out in it, how they can look
     Charts { #[command(subcommand)] cmd: charts::Charts },
     /// Dashboards and reports in one list, their folders and who may open them
     Pages { #[command(subcommand)] cmd: pages::Pages },
+    /// Values in the lines of a report: which can be changed, changing one or many, taking it back
+    Values { #[command(subcommand)] cmd: values::Values },
     /// Dashboards: read, make from a template or a definition, share
     Dashboards { #[command(subcommand)] cmd: dashboards::Dashboards },
     /// Run a report: `keystead report profitability --from 2026-01-01 --group-by project`
@@ -82,13 +107,16 @@ enum Cmd {
     Fields { /// Record type, or board:<id>; all tables if left out
         source: Option<String>, /// A link to follow, such as project_id.company_id
         #[arg(long)] via: Option<String> },
+    /// Formulas for reports: try one, keep one for a table, see where it is used
+    Formula { #[command(subcommand)] cmd: formulas::Formulas },
     /// Figures or records: `keystead query time_entries --show sum:minutes --show count --by project_id.company_id`
     Query { /// Record type, or board:<id>
         source: String, /// A figure or field, such as sum:minutes, count or name. Repeat for several; without --by, plain fields list the records
         #[arg(long)] show: Vec<String>, #[arg(long, default_value = "count")] agg: String, #[arg(long)] field: Option<String>, /// field, or field:month (day, week, month, quarter, year)
         #[arg(long)] by: Vec<String>, #[arg(long)] filter: Option<String>, /// Filter on the figures, JSON or @file
         #[arg(long)] having: Option<String>, /// Field or figure, - for largest first. Repeat
-        #[arg(long, allow_hyphen_values = true)] sort: Vec<String>, #[arg(long)] subtotals: bool, #[arg(long)] limit: Option<u32> },
+        #[arg(long, allow_hyphen_values = true)] sort: Vec<String>, #[arg(long)] subtotals: bool, #[arg(long)] limit: Option<u32>, /// A formula of this question, key[:kind]=formula, used as formula.key. Repeat
+        #[arg(long)] formula: Vec<String> },
     /// Bring data in from a file or another tool
     #[command(args_conflicts_with_subcommands = true, arg_required_else_help = true, after_help = import::EXAMPLES)]
     Import { #[command(subcommand)] cmd: Option<import::Import>, #[command(flatten)] load: import::Load },
@@ -287,11 +315,17 @@ async fn run(cli: Cli) -> Res<()> {
         },
         Cmd::Ask { question, chat } => assistant::ask(&c, question.join(" "), chat, cli.json).await?,
         Cmd::Assistant { cmd } => assistant::run(&c, cmd, cli.json).await?,
+        Cmd::Stops => { let v = c.get("/org/stops").await?; if cli.json { show::json(&v) } else if list(&v["on"]).is_empty() { show::out("Nothing is switched off.") } else { show::any(&v["on"], &["kind", "project", "started_by", "started_at", "note"].map(String::from)) } }
+        Cmd::Server => { let v = c.get("/org/server").await?; if cli.json { show::json(&v) } else { let at = |r: &serde_json::Value| if r.is_null() { "never".to_string() } else { format!("{}{}", show::cell(&r["finished_at"]), if r["ok"] == true { "" } else { ", failed" }) };
+            show::record(&json!({"version": v["version"], "newest": v["look"]["newest"], "last_backup": at(&v["backup"]["last"]), "last_good_backup": at(&v["backup"]["good"]), "backup_is_late": v["backup"]["late"], "practice_restore": at(&v["practice"]), "last_update": at(&v["update"])})) } }
+        Cmd::Leave { who, to, remove, yes } => leave::run(&c, &who, to.as_deref(), remove, yes, cli.json).await?,
         Cmd::Agents { cmd } => agents::run(&c, cmd, cli.json).await?,
         Cmd::Charts { cmd } => charts::run(&c, cmd, cli.json).await?,
         Cmd::Catalogue { cmd } => catalogue::run(&c, cmd, cli.json).await?,
         Cmd::Graph { cmd } => graph::run(&c, cmd, cli.json).await?,
+        Cmd::Bank { cmd } => banking::bank(&c, cmd, cli.json).await?, Cmd::Payments { cmd } => banking::payments(&c, cmd, cli.json).await?, Cmd::Statement(s) => banking::statement(&c, s, cli.json).await?, Cmd::Tax(t) => banking::tax(&c, t, cli.json).await?, Cmd::Mileage(m) => banking::mileage(&c, m, cli.json).await?,
         Cmd::Pages { cmd } => pages::run(&c, cmd, cli.json).await?,
+        Cmd::Values { cmd } => values::run(&c, cmd, cli.json).await?,
         Cmd::Dashboards { cmd } => dashboards::run(&c, cmd, cli.json).await?,
         Cmd::Duplicates { cmd } => duplicates::run(&c, cmd, cli.json).await?,
         Cmd::Agreements { cmd } => agreements::run(&c, cmd, cli.json).await?,
@@ -308,6 +342,7 @@ async fn run(cli: Cli) -> Res<()> {
             }; print(&v, &[]);
         }
         Cmd::Search { words, types } => print(&c.get(&format!("/search{}", query(&[("q", Some(words.join(" "))), ("types", types)]))).await?, &[]),
+        Cmd::Task { name, project, board, due, people } => { let mut b = json!({"name": name}); for (k, v) in [("project_id", project), ("board_id", board), ("due", due)] { if let Some(v) = v { b[k] = json!(v); } } if !people.is_empty() { b["people"] = json!(people); } let v = c.post("/tasks", &b).await?; if cli.json { show::json(&v); } else { show::out(&format!("Added {} to {}", v["name"].as_str().unwrap_or_default(), v["board_name"].as_str().unwrap_or_default())); } }
         Cmd::MyWork => { let v = c.get("/my-work").await?; if cli.json { show::json(&v); return Ok(()); } let mut any = false; for (k, rows) in v["buckets"].as_object().into_iter().flatten() { if let Some(a) = rows.as_array().filter(|a| !a.is_empty()) { any = true; show::out(&format!("{} ({})", k.replace('_', " ").to_uppercase(), a.len())); for i in a { show::out(&format!("  {}  {}", show::cell(&i["id"]), show::cell(i.get("name").unwrap_or(&i["title"])))); } } } if !any { show::out("Nothing is assigned to you."); } }
         Cmd::Report { name, from, to, group_by, project, company, user, behind, open } if behind.is_some() || !open.is_empty() => {
             let mut path = vec![]; for o in &open { let (f, v) = split(o)?; let (f, b) = f.split_once(':').map_or((f, None), |(f, b)| (f, Some(b))); path.push(json!({"field": f, "bucket": b, "value": if v.is_empty() { Value::Null } else { json!(v) }})); }
@@ -319,12 +354,14 @@ async fn run(cli: Cli) -> Res<()> {
         Cmd::Report { name, from, to, group_by, project, company, user, .. } => print(&c.get(&format!("/reports/{}{}", encode(&name), query(&[("from", from), ("to", to), ("group_by", group_by), ("project_id", project), ("company_id", company), ("user_id", user)]))).await?, &[]),
         Cmd::Fields { source: None, .. } => { let v = c.get("/query/sources").await?; if cli.json { show::json(&v); } else { print(&v["sources"], &["key".into(), "label".into(), "kind".into()]); } }
         Cmd::Fields { source, via } => { let v = c.get(&format!("/query/fields{}", query(&[("source", source), ("via", via)]))).await?; if cli.json { show::json(&v); } else { print(&v["fields"], &["key".into(), "label".into(), "kind".into()]); } }
-        Cmd::Query { source, show, agg, field, by, filter, having, sort, subtotals, limit } => {
+        Cmd::Formula { cmd } => formulas::run(&c, cmd, cli.json).await?,
+        Cmd::Query { source, show, agg, field, by, filter, having, sort, subtotals, limit, formula } => {
             if show.is_empty() && agg != "count" && field.is_none() { return usage(format!("--agg {agg} needs --field")); }
             let mut b = json!({"source": source, "measure": {"agg": agg}, "group_by": by.iter().map(|g| match g.split_once(':') { Some((f, k)) => json!({"field": f, "bucket": k}), None => json!({"field": g}) }).collect::<Vec<_>>()}); if let Some(f) = field { b["measure"]["field"] = f.into(); }
             if !show.is_empty() { b["measures"] = json!(show); }
             if let Some(h) = having { b["having"] = json_arg(&h)?; }
             if !sort.is_empty() { b["sort"] = json!(sort); }
+            if !formula.is_empty() { b["formulas"] = formula.iter().map(|f| formulas::def(f)).collect::<Res<Vec<_>>>()?.into(); }
             if subtotals { b["subtotals"] = true.into(); }
             if let Some(f) = filter { b["filter"] = json_arg(&f)?; }
             if let Some(l) = limit { b["limit"] = l.into(); }

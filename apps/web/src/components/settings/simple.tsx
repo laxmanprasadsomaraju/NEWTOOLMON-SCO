@@ -9,6 +9,7 @@ import { Button, Pill } from '@/components/ui'
 import { Panel, Setting } from './parts'
 export const Tags = () => <Panel title="Tags" body="One shared list for deals, companies, projects and everything else that can be tagged. Renaming a tag here renames it in this list only; records keep the text they were given."><RecordTable resource="tags" sort="name" columns={['name', { key: 'color', render: (r) => <Pill color={r.color ?? undefined}>{r.name}</Pill>, label: 'Looks like', sortable: false }]} empty={{ title: 'No tags yet' }} /></Panel>
 export const Holidays = () => <Panel title="Holidays" body="Days nobody is expected to work. The planner and capacity reports leave them out."><RecordTable resource="holidays" sort="date" columns={['date', 'name', 'region']} empty={{ title: 'No holidays yet', body: 'Add public holidays and company closures.' }} /></Panel>
+export const Rooms = () => <Panel title="Rooms and equipment" body="What people share: meeting rooms, cars, cameras. Whoever plans a meeting can reserve them, and nothing is ever given out twice for the same time."><RecordTable resource="bookable_resources" sort="name" columns={['name', 'kind', 'place', 'seats', 'active']} empty={{ title: 'Nothing to share yet', body: 'Add a room or a piece of equipment.' }} /></Panel>
 export function Export() {
   const me = useMe().data, owner = me?.role === 'owner', [busy, setBusy] = useState(false)
   // Fetched rather than linked, so a refusal is explained here instead of replacing the page.

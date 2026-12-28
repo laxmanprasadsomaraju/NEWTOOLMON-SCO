@@ -1,6 +1,6 @@
 # Security: checked, and still to check
 
-Last updated: 27 December 2026. How the protection works is in [SECURITY.md](../SECURITY.md). No software can be promised to be impossible to break into; this page says what was tried and what wasn't.
+Last updated: 28 December 2026. How the protection works is in [SECURITY.md](../SECURITY.md). No software can be promised to be impossible to break into; this page says what was tried and what wasn't.
 
 ## Checked, with tests that run on every change to `main`
 
@@ -26,6 +26,10 @@ Last updated: 27 December 2026. How the protection works is in [SECURITY.md](../
 | Every route without signing in (560 asked) | All closed, except eight that are open on purpose: steps of signing in, health checks and a chart guide. Most of them were described wrongly in the API description; corrected. Passed |
 | Another company tries nearly every route with real ids (about 16,000 tries) | Passed: nothing leaked, nothing changed, no crash. 937 of the tries in the first run were stopped by the limits on how often |
 | A guest invited to nothing tries to read, change and delete | Passed |
+| Every role inside a company: member, viewer and manager ask every route with real ids | Passed: no money for people without that right, nothing private for anybody else, no change to rights or to money. A counter-check makes sure the search would notice a leak |
+| Somebody limited to one client looks for another | Passed on every route: no name, number or note of the other client, no change to it |
+| Keys that may only read, and agents that only look | Passed: thousands of attempts to change something, nothing changed |
+| The same moment: six requests at once for one invoice number, payment, acceptance, project, invitation, timer and week, and two owners who demote each other | Passed. One gap on the screens: a payment whose answer got lost could be booked twice with a second click. Closed: payments, sending and converting now carry a key and happen once |
 | Links from one company's records to another's (73 fields) | One gap: a list of people accepted somebody from another company. Fixed for every such list, with a test. Passed |
 | Known weaknesses in web packages | All serious ones fixed by updates. One moderate one left in a developer tool, no fix exists |
 | Known weaknesses in engine packages | Four listed. Two are never built in, two are in a part our documents don't use. Reasons in `.cargo/audit.toml` |
@@ -36,36 +40,59 @@ Last updated: 27 December 2026. How the protection works is in [SECURITY.md](../
 | Automatic check of packages | New, every week and when packages change. Runs on GitHub |
 | Building blocks of the automatic checks | Pinned to an exact version |
 
+## This pass, second part
+
+| Check | Result |
+|---|---|
+| Odd input to every route that takes any: 10,000 tries with broken text, extreme numbers, impossible dates, deep nesting and wrong kinds of values | One route stopped without an answer when it got a list instead of a design. Fixed. A fault in any route now answers like other errors. Passed |
+| Files that are not what they say: pages named as pictures, names that try to leave their folder, a new name afterwards | Passed: what a browser could run is only ever downloaded |
+| Archives of a few MB that unpack to more than a GB | Passed: turned away |
+| Guessed, cut, changed and revoked links on every public route, and a link of one kind tried on every other | Passed |
+| Text that carries code: in names, web addresses and spreadsheet cells | A client's website could be saved as an address that runs something. Our own pages never opened it, exports would have passed it on. Now refused. Passed |
+| Addresses the server opens | Read through: one place checks all of them, against the own network, redirects and names that change their address. Tested there |
+| Sessions: password changed or reset, signed out everywhere, somebody leaves | Passed, tests were there |
+| Very expensive questions to the database | Most had no time limit. Now two minutes at the longest, half a minute for formulas |
+| Scripts written into a page | Were allowed by the page rules. Now every view of a page has a code of its own, and a script without it doesn't run. A browser opens all 97 pages, plants a script on each and none runs |
+| What our pages load from others | The content admin asked an outside service for profile pictures, which told it a fingerprint of the address. Switched off |
+| Somebody loses access while calls to other systems are failing | The two could block each other, and access stayed. Fixed, with a test |
+
+## This pass, third part
+
+| Check | Result |
+|---|---|
+| 4,500 damaged PDFs and 6,000 damaged pictures: cut short, changed at random, with numbers that lie, in circles, very deep | One kind of file stopped the joining of PDFs. Fixed. Every other one got an answer in time. Passed |
+| Every single byte of a sealed document changed, one after the other, and text added behind the seal | Always noticed. Passed |
+| PDFs that do something: scripts, starting programs, sending what was filled in, films, forms drawn by a program | Scripts of the whole file or a page were refused, those on a form field, a link or a bookmark weren't noticed. Now refused, with fourteen kinds of file as a test |
+| Code in emails: in names, titles, messages and subjects | Passed: arrives as text, only web addresses can be links, a subject can't add receivers |
+| Connections that say nothing, send half a request or a letter at a time | The engine waited without end. Now it hangs up, and there is a most for connections at once. In the standard installation it isn't reachable from outside anyway |
+| Who can read a backup | On the server only the account that makes it. Copies elsewhere could be read by whoever has them. Now a backup can be locked with a public key, so that the server itself can't open older ones. Tried on GitHub with a real installation: made, not openable without the key, put back with it |
+| The OWASP lists for APIs and for AI, line by line | Written down in [THREAT-MODEL.md](THREAT-MODEL.md), each answer looked up in the code. Two things came out of it: the 50,000 most used passwords are refused now, and people get an email when somebody signs in as them with a new device or from a new network |
+
 ## Found and closed in this pass
 
 - Lists of people, teams and projects accepted entries of another company
 - People limited to certain clients saw approval rules of other clients
 - Limits of an order, an agreed maximum or a billing plan were not checked when the sender could not see what sets them
 - The full export of a company held private conversations with the assistant
+- Scripts written into a page were allowed to run
+- Database questions without a time limit
+- Ending access could get stuck
+- Scripts on fields, links and bookmarks of uploaded PDFs weren't noticed
+- Slow connections were kept without end
+- Backups had no lock of their own
 
 ## Still to do, in this order
 
-1. Security review of formula fields and of the dashboard builder. The review of the report builder is done: linked tables, saved layouts, approval checks and its database change. Public links and mails to people outside: done. Still to decide: named metrics keep no history, so a link doesn't notice when somebody else changes one.
-2. The same attack with **every role** and with limited people inside one company, not only from outside.
-3. The same attack with **agent keys**, and with keys that may only read.
-4. **Public links**: guess, reuse, expired, taken back; for shares, forms, bookings, signing and rooms.
-5. **Uploads**: disguised files, very large ones, archives that unpack to a huge size, pictures and PDFs made to break the reader, file names that try to leave their folder.
-6. **Text that carries code** in every field that shows on a page, in a PDF, in an email or in a spreadsheet, formulas in exported cells included.
-7. **Addresses the server opens** (webhooks, imports, previews, AI): the own network, redirects, names that change their address.
-8. **Sessions**: taken over, kept after a password change or after leaving a company, several companies at once.
-9. **Same moment**: two requests at once for approvals, payments, invoice numbers, invitations and limits.
-10. **Random input** to everything that reads text: filters, formulas, imports, rich text, documents.
-11. **Overload**: slow and huge requests, expensive reports, many sign-ins from many addresses.
-12. **Backup**: restore one on an empty machine; check who can read it.
-13. **Page rules**: scripts written into the page are still allowed; see whether they can be closed off.
-14. Automatic search for weak code and for leaked keys on GitHub.
-15. Go through the lists of the OWASP project (web application standard, API top ten, top ten for language models) line by line, and write down a threat model.
-16. A test by an **outside specialist** before real client data goes in.
+1. Security review of the dashboard builder (formula fields, report builder, public links and mails to people outside: done). Still to decide: named metrics keep no history, so a link doesn't notice when somebody else changes one.
+2. **Overload** from many addresses at once. It needs a server like the real one, and a service in front of it that filters traffic.
+3. Look through what the **automatic search for weak code** finds. It runs on GitHub on every change to `main` and every Monday.
+4. The long OWASP standard for web applications (about 350 points), line by line.
+5. A test by an **outside specialist** before real client data goes in.
 
 ## Run it yourself
 
 ```bash
-cargo test -p keystead-server --test attack_sweep
+cargo test -p keystead-server --test attack_sweep --test attack_inside --test attack_moment --test attack_input --test attack_slow
 ```
 
 ```bash

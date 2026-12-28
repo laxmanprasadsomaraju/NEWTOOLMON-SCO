@@ -10,6 +10,9 @@ const board = (change) => ({ name: 'Deals by stage', description: 'What is in ea
 /** What to say or call next, from the question and what was called since. */
 function next(messages) {
   const at = messages.findLastIndex((m) => m.role === 'user'), q = (/<question>([\s\S]*)<\/question>/.exec(messages[at]?.content ?? '')?.[1] ?? messages[at]?.content ?? '').trim(), since = messages.slice(at + 1).filter((m) => m.role === 'tool'), got = data(since.at(-1)), call = (name, args) => ({ call: { name, args } })
+  // A formula from a sentence: the first answer names a field that isn't there, as a model may, and is put right when told.
+  if (parse(q)?.that_does_not_work) return { say: '{"name": "Days it takes", "formula": "DATE_DIFF({start_date}, {due_date}, \\"days\\")", "kind": "number"}' }
+  if (parse(q)?.wanted) return { say: /weather/i.test(q) ? '{"cannot": "Nothing here tells the weather."}' : 'Here it is: {"name": "Days it takes", "formula": "DATE_DIFF({begins}, {due_date}, \\"days\\")", "kind": "number"}' }
   if (/overdue/i.test(q)) {
     if (!since.length) return call('invoices_to_chase', {}); const l = Object.values(got ?? {}).filter(Array.isArray).flat().filter((x) => x?.number && x.id && Number(x.days_late) > 0)
     return { say: l.length ? `These invoices are overdue [S1]:\n\n| Invoice | Days late |\n|---|---|\n${l.slice(0, 5).map((x) => `| [${x.number}](document:${x.id}) | ${x.days_late} [S1] |`).join('\n')}` : 'No invoice is overdue [S1].' }

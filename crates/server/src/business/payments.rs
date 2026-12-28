@@ -36,7 +36,12 @@ pub async fn after_write(tx: &mut Tx, payment: Uuid) -> Result<()> {
     settle(tx, doc).await
 }
 pub async fn before_delete(old: &Value) -> Result<()> { own(Some(old)) }
-pub async fn after_delete(tx: &mut Tx, old: &Value) -> Result<()> { match id(&old["document_id"]) { Some(d) => settle(tx, d).await, None => Ok(()) } }
+/// Undoes a payment that confirming a bank line made. Whoever may confirm may also take it back, without the right to delete.
+pub async fn take_back(tx: &mut Tx, payment: Uuid) -> Result<()> {
+    let old: Option<Value> = sqlx::query_scalar("update payments set deleted_at = now() where id = $1 and deleted_at is null returning to_jsonb(payments) - 'org_id'").bind(payment).fetch_optional(&mut *tx.c).await?; let Some(old) = old else { return Ok(()) };
+    after_delete(tx, &old).await?; crate::events::emit(tx, crate::events::Ev { verb: "updated", object_type: "payment", object_id: payment, board_id: None, title: old["reference"].as_str(), data: json!({"changes": {"deleted_at": {"from": null, "to": "now"}}}) }).await?; Ok(())
+}
+pub async fn after_delete(tx: &mut Tx, old: &Value) -> Result<()> { super::banking::lines::let_go(tx, id(&old["id"]), None).await?; match id(&old["document_id"]) { Some(d) => settle(tx, d).await, None => Ok(()) } }
 
 /// Recomputes what was paid, and with it the balance and status. The document stays locked, so concurrent payments queue here.
 pub async fn settle(tx: &mut Tx, doc: Uuid) -> Result<()> {
@@ -74,7 +79,7 @@ pub async fn unapply_credit(tx: &mut Tx, note: &Doc) -> Result<()> {
 /// Marks unpaid documents past their due date. Returns how many changed.
 pub async fn mark_overdue(tx: &mut Tx) -> Result<usize> {
     let ids: Vec<Uuid> = sqlx::query_scalar("select id from documents where deleted_at is null and due_date < org_today() and balance > 0
-        and ((kind in ('invoice','prepayment_invoice') and status in ('sent','viewed','partially_paid')) or (kind = 'bill' and status in ('received','partially_paid'))) for update skip locked").fetch_all(&mut *tx.c).await?;
+        and ((kind in ('invoice','prepayment_invoice') and status in ('sent','viewed','partially_paid')) or (kind = 'bill' and status in ('approved','received','partially_paid'))) for update skip locked").fetch_all(&mut *tx.c).await?;
     for id in &ids {
         system_update(tx, "documents", *id, json!({"status": "overdue"})).await?;
         let d = load(tx, *id).await?;

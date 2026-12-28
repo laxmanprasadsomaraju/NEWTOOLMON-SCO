@@ -1,5 +1,5 @@
 //! The organisation: settings, people and their roles, teams, invitations, audit trail, export.
-use super::mail::{self, Mail};
+use super::{leave, mail::{self, Mail}};
 use crate::{auth::valid_email, ctx::{App, Ctx, Tx, hash_token, new_token}, error::{Error, Result, field, not_found}};
 use axum::{Json, Router, extract::{Path, Query}, http::{StatusCode, header}, response::{IntoResponse, Response}, routing::{delete, get, patch, put}};
 use keystead_core::caps::{Access, Module};
@@ -18,7 +18,30 @@ pub fn routes() -> Router<App> {
 async fn show(ctx: Ctx) -> Result<Json<Value>> {
     Ok(Json(sqlx::query_scalar("select case when $2 then org_outside(o) else to_jsonb(o) end from orgs o where id = $1").bind(ctx.who.org).bind(ctx.who.role == "guest").fetch_one(&ctx.app.pool).await?))
 }
-async fn update(ctx: Ctx, Json(b): Json<Map<String, Value>>) -> Result<Json<Value>> {
+/// What the company's papers say about it. Checked here, because it ends up on every invoice.
+const BRANDING: &[(&str, usize)] = &[("color", 7), ("vat_number", 40), ("bank_details", 1000), ("logo", 90_000)];
+const ADDRESS: &[&str] = &["street", "line1", "line2", "city", "region", "state", "postal_code", "zip", "country"];
+async fn check_branding(v: &Value) -> Result<()> {
+    let wrong = |k: &str, m: &str| field::<()>(&format!("settings.branding.{k}"), m.to_string());
+    let Some(b) = v.as_object() else { return if v.is_null() { Ok(()) } else { wrong("", "Must be an object") } };
+    for (k, v) in b.iter().filter(|(_, v)| !v.is_null()) {
+        if k == "address" {
+            let ok = match v { Value::String(s) => s.len() <= 500, Value::Object(o) => o.iter().all(|(k, v)| ADDRESS.contains(&k.as_str()) && (v.is_null() || v.as_str().is_some_and(|s| s.len() <= 200))), _ => false };
+            if !ok { return wrong(k, "Use street, city, region, postal_code and country, as text"); }
+            continue;
+        }
+        let Some((_, max)) = BRANDING.iter().find(|x| x.0 == k) else { return wrong(k, "Is not one of the company's details") };
+        let Some(s) = v.as_str().filter(|s| s.len() <= *max) else { return wrong(k, if k == "logo" { "This picture is too large. Use one under 65 KB" } else { "Must be text, and shorter" }) };
+        if k == "color" && !(s.len() == 7 && s.starts_with('#') && s[1..].chars().all(|c| c.is_ascii_hexdigit())) { return wrong(k, "Use a colour such as #1a6b4f"); }
+        if k == "logo" {
+            let bytes = s.strip_prefix("data:image/").and_then(|l| l.split_once(";base64,")).filter(|(t, _)| matches!(*t, "png" | "jpeg")).and_then(|(_, d)| base64::Engine::decode(&base64::engine::general_purpose::STANDARD, d).ok());
+            let Some(bytes) = bytes else { return wrong(k, "Use a PNG or JPEG picture, sent as data:image/png;base64,…") };
+            if crate::agreements::paper::image_info(bytes).await.is_err() { return wrong(k, "That picture can't be read. Use a PNG or JPEG"); }
+        }
+    }
+    Ok(())
+}
+async fn update(ctx: Ctx, Json(mut b): Json<Map<String, Value>>) -> Result<Json<Value>> {
     ctx.who.admin()?;
     let mut tx = ctx.tx().await?;
     for (k, v) in &b {
@@ -30,7 +53,7 @@ async fn update(ctx: Ctx, Json(b): Json<Map<String, Value>>) -> Result<Json<Valu
             "workdays" => if !v.as_array().is_some_and(|a| !a.is_empty() && a.len() <= 7 && a.iter().all(|d| d.as_i64().is_some_and(|n| (0..=7).contains(&n)))) { return field(k, "Choose at least one weekday"); },
             "hours_per_day" => if !v.as_f64().is_some_and(|n| n > 0.0 && n <= 24.0) { return field(k, "Must be between 0 and 24"); },
             "time_locked_until" => if !(v.is_null() || s.is_some_and(|s| s.parse::<chrono::NaiveDate>().is_ok())) { return field(k, "Must be a date (YYYY-MM-DD)"); },
-            "settings" => if !v.is_object() || v.to_string().len() > 100_000 { return field(k, "Must be an object"); } else { crate::insight::look::check_brands(&v["brand_palettes"])?; },
+            "settings" => if !v.is_object() || v.to_string().len() > 100_000 { return field(k, "Must be an object"); } else { crate::insight::look::check_brands(&v["brand_palettes"])?; check_branding(&v["branding"]).await?; },
             "default_reach" => if !matches!(s, Some("assigned" | "team" | "all")) { return field(k, "Use assigned, team or all"); },
             "require_2fa" => match v.as_bool() {
                 None => return field(k, "Must be true or false"),
@@ -45,11 +68,23 @@ async fn update(ctx: Ctx, Json(b): Json<Map<String, Value>>) -> Result<Json<Valu
             _ => return field(k, format!("`{k}` can't be changed")),
         }
     }
-    let old: Value = sqlx::query_scalar("select to_jsonb(o) from orgs o where id = $1 for update").bind(tx.who.org).fetch_one(&mut *tx.c).await?;
+    let old: Value = sqlx::query_scalar("select to_jsonb(o) from orgs o where id = $1 for no key update").bind(tx.who.org).fetch_one(&mut *tx.c).await?;
+    // The company's details change one by one: what isn't sent stays, and null takes one away.
+    if let Some(new) = b.get_mut("settings").and_then(|s| s.get_mut("branding")) && let Some(add) = new.as_object().cloned() {
+        let mut all = old["settings"]["branding"].as_object().cloned().unwrap_or_default(); all.extend(add); all.retain(|_, v| !v.is_null()); *new = Value::Object(all);
+    }
     let new: Value = sqlx::query_scalar("update orgs o set name = trim(p.name), base_currency = p.base_currency, timezone = p.timezone, week_start = p.week_start, workdays = p.workdays, hours_per_day = p.hours_per_day, time_locked_until = p.time_locked_until, require_2fa = p.require_2fa, default_reach = p.default_reach, settings = o.settings || p.settings
         from jsonb_populate_record((select x from orgs x where x.id = $1), $2) p where o.id = $1 returning to_jsonb(o)").bind(tx.who.org).bind(Value::Object(b)).fetch_one(&mut *tx.c).await?;
     let org = tx.who.org;
-    super::audit(&mut tx, "updated", "org", org, new["name"].as_str().unwrap_or(""), json!({"changes": crate::events::diff(&old, &new)})).await?;
+    // The log says that the logo changed, without keeping the pictures.
+    let brief = |v: &Value| { let mut v = v.clone(); if let Some(l) = v.pointer_mut("/settings/branding/logo") { *l = json!(format!("picture {}", &hash_token(l.as_str().unwrap_or(""))[..8])); } v };
+    super::audit(&mut tx, "updated", "org", org, new["name"].as_str().unwrap_or(""), json!({"changes": crate::events::diff(&brief(&old), &brief(&new))})).await?;
+    // Where clients send their money is worth a second pair of eyes.
+    if old["settings"]["branding"]["bank_details"] != new["settings"]["branding"]["bank_details"] {
+        let admins: Vec<Uuid> = sqlx::query_scalar("select user_id from memberships where org_id = cur_org() and active and role in ('owner','admin') and user_id <> $1").bind(ctx.user).fetch_all(&mut *tx.c).await?;
+        let now = new["settings"]["branding"]["bank_details"].as_str().unwrap_or("nothing");
+        super::notify::notify(&mut tx, &admins, super::notify::Notice { kind: "security", title: "The payment details on your invoices were changed", body: Some(&format!("Invoices now say: {now}. Check that this is right.")), object_type: "org", object_id: org }).await?;
+    }
     tx.commit().await?;
     Ok(Json(new))
 }
@@ -79,20 +114,14 @@ async fn members(ctx: Ctx) -> Result<Json<Value>> {
 
 /// Locks the organisation's memberships so two simultaneous demotions can't remove the last owner.
 pub(crate) async fn target_role(tx: &mut Tx, user: Uuid) -> Result<(String, bool)> {
-    sqlx::query("select 1 from orgs where id = cur_org() for update").execute(&mut *tx.c).await?;
+    // Not "for update": every row anybody writes names its organisation, and would wait for this.
+    sqlx::query("select 1 from orgs where id = cur_org() for no key update").execute(&mut *tx.c).await?;
     sqlx::query_as("select role, active from memberships where org_id = cur_org() and user_id = $1").bind(user).fetch_optional(&mut *tx.c).await?.ok_or_else(|| not_found("Member"))
 }
 pub(crate) async fn keep_an_owner(tx: &mut Tx, leaving: Uuid) -> Result<()> {
     let others: bool = sqlx::query_scalar("select exists(select 1 from memberships where org_id = cur_org() and role = 'owner' and active and user_id <> $1)").bind(leaving).fetch_one(&mut *tx.c).await?;
     if others { Ok(()) } else { Err(Error::Conflict("An organisation needs at least one owner. Make someone else an owner first.".into())) }
 }
-/// Ends access through this organisation only: the person's account and other organisations are not ours to touch.
-pub(crate) async fn cut_access(tx: &mut Tx, user: Uuid) -> Result<()> {
-    sqlx::query("delete from sessions where user_id = $1 and org_id = cur_org()").bind(user).execute(&mut *tx.c).await?;
-    sqlx::query("update api_tokens set revoked_at = now() where user_id = $1 and org_id = cur_org() and revoked_at is null").bind(user).execute(&mut *tx.c).await?;
-    Ok(())
-}
-
 #[derive(Deserialize)] #[serde(deny_unknown_fields)] struct MemberPatch { role: Option<String>, grants: Option<Vec<String>>, active: Option<bool> }
 async fn update_member(ctx: Ctx, Path(user): Path<Uuid>, Json(b): Json<MemberPatch>) -> Result<Json<Value>> {
     ctx.who.admin()?;
@@ -105,9 +134,10 @@ async fn update_member(ctx: Ctx, Path(user): Path<Uuid>, Json(b): Json<MemberPat
     let stays = b.active.unwrap_or(active);
     if role == "owner" && active && (next != "owner" || !stays) { keep_an_owner(&mut tx, user).await?; }
     let grants: Vec<String> = sqlx::query_scalar("update memberships set role = $2, grants = coalesce($3, grants), active = $4 where org_id = cur_org() and user_id = $1 returning grants").bind(user).bind(&next).bind(&b.grants).bind(stays).fetch_one(&mut *tx.c).await?;
-    if !stays { cut_access(&mut tx, user).await?; }
+    let mut data = json!({"changes": {"role": {"from": role, "to": next}, "active": {"from": active, "to": stays}}, "grants": grants});
+    if !stays { leave::merge(&mut data, leave::cut(&mut tx, user, None, &[]).await?.note()); }
     let name: String = sqlx::query_scalar("select name from users where id = $1").bind(user).fetch_one(&mut *tx.c).await?;
-    super::audit(&mut tx, "updated", "member", user, &name, json!({"changes": {"role": {"from": role, "to": next}, "active": {"from": active, "to": stays}}, "grants": grants})).await?;
+    super::audit(&mut tx, "updated", "member", user, &name, data).await?;
     tx.commit().await?;
     Ok(Json(json!({"user_id": user, "role": next, "active": stays, "grants": grants})))
 }
@@ -118,14 +148,19 @@ async fn remove_member(ctx: Ctx, Path(user): Path<Uuid>) -> Result<StatusCode> {
     let (role, active) = target_role(&mut tx, user).await?;
     may_manage(&ctx.who.role, &role)?;
     if role == "owner" && active { keep_an_owner(&mut tx, user).await?; }
-    cut_access(&mut tx, user).await?;
+    let mut data = json!({"role": role}); leave::merge(&mut data, leave::cut(&mut tx, user, None, &[]).await?.note());
+    remove_everywhere(&mut tx, user).await?;
+    let name: String = sqlx::query_scalar("select name from users where id = $1").bind(user).fetch_one(&mut *tx.c).await?;
+    super::audit(&mut tx, "deleted", "member", user, &name, data).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+/// Takes somebody whose access has ended out of every list. What they made keeps their name.
+pub(crate) async fn remove_everywhere(tx: &mut Tx, user: Uuid) -> Result<()> {
     for t in ["team_members", "board_members", "workspace_members", "subscriptions", "bundle_holders", "portal_people", "notification_mail", "sso_identities", "directory_members", "directory_people"] { sqlx::query(&format!("delete from {t} where user_id = $1")).bind(user).execute(&mut *tx.c).await?; }
     sqlx::query("delete from alerts where owner_id = $1 and not shared").bind(user).execute(&mut *tx.c).await?;
     sqlx::query("delete from memberships where org_id = cur_org() and user_id = $1").bind(user).execute(&mut *tx.c).await?;
-    let name: String = sqlx::query_scalar("select name from users where id = $1").bind(user).fetch_one(&mut *tx.c).await?;
-    super::audit(&mut tx, "deleted", "member", user, &name, json!({"role": role})).await?;
-    tx.commit().await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(())
 }
 
 #[derive(Deserialize)] struct TeamMembers { user_ids: Vec<Uuid>, #[serde(default)] lead_ids: Vec<Uuid> }

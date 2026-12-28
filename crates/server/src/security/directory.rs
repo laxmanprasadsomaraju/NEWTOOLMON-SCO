@@ -1,6 +1,6 @@
 //! People and groups an organisation's provider manages, told to us while signing in or through provisioning, and what a group gives here.
 use super::{name_of, owner};
-use crate::{ctx::{App, Ctx, Tx}, error::{Result, bad, field, not_found}, platform::{self, org::{cut_access, keep_an_owner}}};
+use crate::{ctx::{App, Ctx, Tx}, error::{Result, bad, field, not_found}, platform::{self, leave, org::keep_an_owner}};
 use axum::{Json, Router, extract::Path, http::StatusCode, routing::{get, patch}};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -13,7 +13,7 @@ pub async fn use_invite(tx: &mut Tx, invite: Uuid, user: Uuid) -> Result<()> {
     sqlx::query("insert into bundle_holders (bundle_id, user_id) select b.id, $2 from invites i join access_bundles b on b.id = any(i.bundle_ids) and b.deleted_at is null where i.id = $1 on conflict do nothing").bind(invite).bind(user).execute(&mut *tx.c).await?;
     sqlx::query("insert into portal_people (user_id, company_id, finance, decide, project_ids, invited_by) select $2, c.id, coalesce((i.portal->>'finance')::boolean, false), coalesce((i.portal->>'decide')::boolean, false), case when jsonb_typeof(i.portal->'project_ids') = 'array' then array(select jsonb_array_elements_text(i.portal->'project_ids')::uuid) end, i.invited_by
         from invites i join companies c on c.id::text = i.portal->>'company_id' where i.id = $1 on conflict (org_id, user_id, company_id) do nothing").bind(invite).bind(user).execute(&mut *tx.c).await?;
-    crate::boards::outside::use_invite(tx, invite, user).await
+    crate::boards::outside::use_invite(tx, invite, user).await?; crate::business::onboarding::joined(tx, user).await
 }
 /// Brings somebody the provider vouched for into the organisation. A waiting invitation decides the role; otherwise the default does.
 pub async fn join(tx: &mut Tx, user: Uuid, email: &str, active: bool, how: &str) -> Result<()> {
@@ -23,7 +23,7 @@ pub async fn join(tx: &mut Tx, user: Uuid, email: &str, active: bool, how: &str)
     sqlx::query("insert into memberships (org_id, user_id, role, active) values (cur_org(), $1, $2, $3)").bind(user).bind(&role).bind(active).execute(&mut *tx.c).await?;
     sqlx::query("insert into people_profiles (user_id) values ($1) on conflict do nothing").bind(user).execute(&mut *tx.c).await?;
     match invite { Some((id, _)) => use_invite(tx, id, user).await?,
-        None => { sqlx::query("insert into bundle_holders (bundle_id, user_id) select id, $2 from access_bundles where id = any($1) and deleted_at is null on conflict do nothing").bind(bundles).bind(user).execute(&mut *tx.c).await?; } }
+        None => { sqlx::query("insert into bundle_holders (bundle_id, user_id) select id, $2 from access_bundles where id = any($1) and deleted_at is null on conflict do nothing").bind(bundles).bind(user).execute(&mut *tx.c).await?; crate::business::onboarding::joined(tx, user).await?; } }
     platform::audit(tx, "joined", "member", user, email, json!({"role": role, "through": how})).await.map(|_| ())
 }
 /// A new account without a password. Its address was vouched for by an organisation that owns the domain, and no one else can already be inside.
@@ -31,14 +31,15 @@ pub async fn new_account(tx: &mut Tx, email: &str, name: &str) -> Result<Uuid> {
     let name: String = name.trim().chars().filter(|c| !c.is_control()).take(200).collect(); let name = if name.is_empty() { email.split('@').next().unwrap_or(email).to_string() } else { name };
     Ok(sqlx::query_scalar("insert into users (email, name, password_hash, email_verified_at) values ($1, $2, '!', now()) returning id").bind(email).bind(name).fetch_one(&mut *tx.c).await?)
 }
-/// Switches somebody on or off. Off ends every session and token here at once; the last owner can't be switched off.
+/// Switches somebody on or off. Off ends every way in and all that works in their name at once; the last owner can't be switched off.
 pub async fn set_active(tx: &mut Tx, user: Uuid, on: bool) -> Result<()> {
     let (role, was) = platform::org::target_role(tx, user).await?; if was == on { return Ok(()); }
     if !on && role == "owner" { keep_an_owner(tx, user).await?; }
     sqlx::query("update memberships set active = $2 where org_id = cur_org() and user_id = $1").bind(user).bind(on).execute(&mut *tx.c).await?;
-    if !on { cut_access(tx, user).await?; }
+    let mut data = json!({"changes": {"active": {"from": was, "to": on}}});
+    if !on { let done = leave::cut(tx, user, None, &[]).await?; leave::tell_admins(tx, user, &done).await?; leave::merge(&mut data, done.note()); }
     let name = name_of(tx, user).await?;
-    platform::audit(tx, "updated", "member", user, &name, json!({"changes": {"active": {"from": was, "to": on}}})).await.map(|_| ())
+    platform::audit(tx, "updated", "member", user, &name, data).await.map(|_| ())
 }
 
 // ── groups ──

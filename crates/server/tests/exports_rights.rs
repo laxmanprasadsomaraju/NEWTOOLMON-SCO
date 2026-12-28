@@ -71,8 +71,9 @@ async fn mails_stop_with_the_rights_behind_them() {
     give("edit").await; assert_eq!(run().await, only); let x = state(&s).await; assert_eq!((&x["outside"], &x["enabled"]), (&json!([]), &json!(true))); assert!(x["last_result"].as_str().unwrap().contains("taken off")); give("share").await; assert_eq!(run().await, only, "and it doesn't come back by itself");
     // May no longer export: the same outside. People inside who may not either are told where to look, without a file.
     make().await; t.patch("/org/security", json!({"exports": "admins"})).await; assert_eq!(run().await, [("bob@example.com".to_string(), false)]); t.patch("/org/security", json!({"exports": "anyone"})).await;
-    // Left the organisation.
-    let s = make().await; t.patch(&format!("/org/members/{}", ann.user), json!({"active": false})).await; assert_eq!(run().await, only); assert_eq!(state(&s).await["outside"], json!([]));
+    // Left the organisation: what nobody took over ends.
+    let s = make().await; t.patch(&format!("/org/members/{}", ann.user), json!({"active": false})).await; assert_eq!(run().await, []); assert_eq!(state(&s).await["enabled"], false); t.patch(&format!("/org/members/{}", ann.user), json!({"active": true})).await; assert_eq!(run().await, [], "and it doesn't come back by itself");
+    let s = id(&t.post(&format!("/dashboards/{me}/schedules"), json!({"every": "day", "recipients": [bob.user]})).await).to_string(); assert_eq!(run().await, only);
     // A reader who left or may no longer open it gets nothing.
     t.put(&format!("/dashboards/{me}/access"), json!({"visibility": "private", "people": []})).await; assert_eq!(run().await, []); assert!(state(&s).await["last_result"].as_str().unwrap().contains("got nothing")); t.put(&format!("/dashboards/{me}/access"), json!({"visibility": "main"})).await; t.patch(&format!("/org/members/{}", bob.user), json!({"active": false})).await; assert_eq!(run().await, []);
 }

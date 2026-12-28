@@ -18,7 +18,7 @@ const signIn = async (p, email) => { await p.goto(`${d.url}/login`); await p.loc
 const sql = (q) => execFileSync('psql', [db, '-Atqc', `set app.system = 'on'; ${q}`], { encoding: 'utf8' }).trim()
 const run = async () => {
   const b = await chromium.launch(), people = {}
-  const fresh = async (o = {}) => { const c = await b.newContext({ viewport: { width: 1360, height: 860 }, acceptDownloads: true, ...o }); c.setDefaultTimeout(10000); const p = await c.newPage(); p.bad = []; p.on('pageerror', (e) => p.bad.push(e.message)); p.on('response', (r) => r.status() >= 500 && r.url().startsWith(d.url) && p.bad.push(`${r.status()} ${r.url()}`)); p.on('console', (m) => /Content Security Policy/.test(m.text()) && p.bad.push(m.text().slice(0, 200))); return p }
+  const fresh = async (o = {}) => { const c = await b.newContext({ timezoneId: 'Europe/Berlin', viewport: { width: 1360, height: 860 }, acceptDownloads: true, ...o }); c.setDefaultTimeout(10000); const p = await c.newPage(); p.bad = []; p.on('pageerror', (e) => p.bad.push(e.message)); p.on('response', (r) => r.status() >= 500 && r.url().startsWith(d.url) && p.bad.push(`${r.status()} ${r.url()}`)); p.on('console', (m) => /Content Security Policy/.test(m.text()) && p.bad.push(m.text().slice(0, 200))); return p }
   const page = async (who) => { if (!people[who]) { const p = await fresh(); if (d[who]) { await signIn(p, d[who]); await p.waitForURL(/home|portal/) } people[who] = p } return people[who] }
   // An earlier run's organisation may still hold the domain; its sign-in page would offer single sign-on to everybody here.
   if (db) sql("update core.org_domains set verified_at = null where domain = 'example.com'")
@@ -33,7 +33,7 @@ const run = async () => {
 }
 
 step('the checklist says what is open and leads there', 'owner', async (p) => {
-  await p.goto(`${d.url}/settings/protection`); await p.locator('[data-item="two_factor"]').waitFor(); is((await p.locator('[data-action="settings.protection.point"]').count()) === 12, 'points are missing'); await fits(p)
+  await p.goto(`${d.url}/settings/protection`); await p.locator('[data-item="two_factor"]').waitFor(); is((await p.locator('[data-action="settings.protection.point"]').count()) === 13, 'points are missing'); await fits(p)
   await p.locator('[data-item="sessions"] button').click(); await p.getByText('What people may hand out').waitFor()
 })
 step('tabs work with the keyboard', 'owner', async (p) => { await open(p, 'overview'); await p.getByRole('tab', { name: 'Checklist' }).focus(); await p.keyboard.press('ArrowRight'); await p.getByText('1. Your email domains').waitFor() })

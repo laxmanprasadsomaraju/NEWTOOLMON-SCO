@@ -709,7 +709,7 @@ impl Run {
             let rs = &self.rules[r.key];
             if rs.enabled { let hits = duplicates::like(tx, r, rs, &duplicates::Facts::from([("name".into(), s.clone())]), None).await?; let hits: Vec<_> = twins::visible(tx, r, hits).await?.into_iter().filter(|h| h.found.reasons.iter().any(|x| x.text == "Same name")).collect(); if let [h] = &hits[..] { self.cache.insert(key, h.id); return Ok(Some(h.id)); } }
         }
-        if !matches!(to, "companies" | "contacts" | "projects" | "work_types" | "job_roles" | "teams") { return Ok(None); }
+        if !matches!(to, "companies" | "contacts" | "projects" | "work_types" | "job_roles" | "job_levels" | "teams") { return Ok(None); }
         let r = crud::resource(to)?; if !tx.who.can_on(r, Access::Write) { return Ok(None); }
         let v = crud::insert(tx, r, match to { "companies" => json!({"name": s, "kind": if by == "supplier_id" { "supplier" } else { "client" }}), "contacts" => { let (a, b) = split_name(&s); json!({"first_name": a, "last_name": b}) } _ => json!({"name": s}) }).await?;
         let id = uuid_of(&v)?; ext::put(tx, "import", &format!("auto:{to}"), &s.to_lowercase(), r.singular, id, Some(self.job)).await?; self.cache.insert(key, id); Ok(Some(id))
@@ -789,7 +789,7 @@ fn natural(s: &str, seen: &mut HashMap<String, usize>) -> String { let h = hash_
 /// What identifies a record without an id: a number, code, email or name if it has one, else everything in the row.
 fn natural_key(t: &Table, r: &Resource, row: &Row) -> String {
     let get = |f: &str| t.cols.iter().find(|c| c.target == f).and_then(|c| row.cells.get(&c.key)).map(text).filter(|s| !s.is_empty());
-    let key = match r.key { "contacts" => get("email").or_else(|| get("name")).or_else(|| Some([get("first_name")?, get("last_name").unwrap_or_default()].join(" "))), "documents" => get("number"), "products" => get("code").or_else(|| get("name")), "companies" | "projects" | "deals" | "teams" | "goals" | "work_types" | "job_roles" | "tags" | "taxes" => get("name"), _ => None };
+    let key = match r.key { "contacts" => get("email").or_else(|| get("name")).or_else(|| Some([get("first_name")?, get("last_name").unwrap_or_default()].join(" "))), "documents" => get("number"), "products" => get("code").or_else(|| get("name")), "companies" | "projects" | "deals" | "teams" | "goals" | "work_types" | "job_roles" | "job_levels" | "tags" | "taxes" => get("name"), _ => None };
     key.map(|k| k.to_lowercase()).unwrap_or_else(|| json!(row.cells).to_string())
 }
 fn split_name(s: &str) -> (String, String) {

@@ -1,16 +1,18 @@
 /** Building a question by picking fields: where a field goes, which picture suits, and what a picture lacks. */
 import { TOGETHER, WIDGETS, type Agg, type GroupBy, type Query, type Settings, type Shown, type WidgetType } from './widgets'
+import type { Filter } from './api'
 import type { FieldDef, FieldKind } from './fields'
 
 /** A field as the engine offers it. `key` is how a question names it, dots leading through links; `name` is its own short name. */
-export type AskField = { key: string; label: string; name: string; kind: 'text' | 'number' | 'date' | 'yes_no' | 'option' | 'person' | 'record' | 'list' | string; format?: string; of?: string; options?: { value: string; label: string; color?: string }[]; group: boolean; sum: boolean; place: 'show' | 'group'; usual: Agg; bucket?: GroupBy['bucket']; title?: boolean; link?: { to: string; label: string } }
+export type AskField = { key: string; label: string; name: string; kind: 'text' | 'number' | 'date' | 'yes_no' | 'option' | 'person' | 'record' | 'list' | string; format?: string; of?: string; options?: { value: string; label: string; color?: string }[]; group: boolean; sum: boolean; place: 'show' | 'group'; usual: Agg; bucket?: GroupBy['bucket']; title?: boolean; /** A formula: worked out for each record, or on totals. */ level?: 'record' | 'totals'; link?: { to: string; label: string } }
 export type Well = 'show' | 'group'
 export type Find = (key?: string) => AskField | undefined
 export const MOST_GROUPS = 3
 const KIND: Record<string, FieldKind> = { person: 'user', record: 'ref', yes_no: 'bool' }
 export const toDef = (f: AskField): FieldDef => ({ key: f.key, label: f.label, kind: KIND[f.kind] ?? (f.kind as FieldKind), of: f.of, format: f.format, options: f.options })
 /** The links a name leads through: `a.b.c` needs the fields behind `a` and `a.b`. */
-export const viasOf = (key: string): string[] => { const p = key.replace(/^custom\./, 'custom~').split('.'); return p.slice(0, -1).map((_, i) => p.slice(0, i + 1).join('.').replace('custom~', 'custom.')) }
+export const viasOf = (key: string): string[] => { const p = key.replace(/(^|\.)(custom|formula)\./g, '$1$2~').split('.'); return p.slice(0, -1).map((_, i) => p.slice(0, i + 1).join('.').replace(/~/g, '.')) }
+export const isFormula = (key?: string) => !!key?.startsWith('formula.')
 
 /** What was chosen to be shown. Empty when the figure only counts along by itself. */
 export const shownOf = (q: Query): Shown[] => q.measures ?? [q.measure]
@@ -33,6 +35,7 @@ const AGAIN: Agg[] = ['sum', 'avg', 'max', 'min', 'median', 'count_distinct', 'c
 /** Adds a field, at a place in the list when one is given. The same field twice means another way of working it out. */
 export function add(q: Query, f: AskField | 'count', well: Well, at?: number): Query {
   if (well === 'group' && f !== 'count') { const g = q.group_by ?? []; if (g.some((x) => x.field === f.key) || g.length >= MOST_GROUPS || !f.group) return q; const n = [...g]; n.splice(at ?? g.length, 0, groupOf(f)); return withGroups(q, n) }
+  if (f !== 'count' && f.level === 'totals') { const l = shownOf(q); if (l.some((m) => m.field === f.key)) return q; const n = [...l]; n.splice(at ?? l.length, 0, { agg: 'formula', field: f.key }); return withShown(q, n) }
   const l = shownOf(q), same = f === 'count' ? l.filter((m) => m.agg === 'count' && !m.field) : l.filter((m) => m.field === f.key); if (same.length && (f === 'count' || !q.group_by?.length || !f.sum)) return q
   const m: Shown = f === 'count' ? { agg: 'count' } : { field: f.key, ...(same.length && { agg: AGAIN.find((a) => a !== f.usual && !same.some((s) => s.agg === a)) }) }, n = [...l]; n.splice(at ?? l.length, 0, m); return withShown(q, n)
 }
@@ -65,6 +68,14 @@ export const settle = (wish: WidgetType | null, q: Query, find: Find, s?: Settin
 export const AGGS: { value: Agg; label: string; short: string }[] = [{ value: 'count', label: 'How many', short: 'How many' }, { value: 'sum', label: 'Total of', short: 'Total' }, { value: 'avg', label: 'Average of', short: 'Average' }, { value: 'min', label: 'Lowest', short: 'Lowest' }, { value: 'max', label: 'Highest', short: 'Highest' }, { value: 'median', label: 'Median of', short: 'Median' }, { value: 'count_distinct', label: 'Different values of', short: 'Different values' }]
 export const aggOf = (m: Shown, q: Query, find: Find): Agg | null => m.agg ?? (q.group_by?.length || (q.measures ?? []).some((x) => x.agg) ? find(m.field)?.usual ?? 'count' : null)
 /** `sum:minutes`: how a filter after grouping names a figure. */
-export const figureKey = (m: Shown, q: Query, find: Find) => (m.field ? `${aggOf(m, q, find) ?? 'count'}:${m.field}` : 'count')
+export const figureKey = (m: Shown, q: Query, find: Find) => (m.agg === 'formula' ? m.field! : m.field ? `${aggOf(m, q, find) ?? 'count'}:${m.field}` : 'count')
 /** The question, trimmed to what a kind of picture can show. */
 export const fit = (q: Query, type: WidgetType): Query => { const l = q.measures?.slice(0, most(type)), max = WIDGETS[type].groups?.[1] ?? 0; return { ...q, ...(l && { measures: l }), group_by: (q.group_by ?? []).slice(0, (l?.length ?? 1) > 1 && type !== 'table' ? Math.min(1, max) : max) } }
+
+/** A question without a formula, and without anything that asked for it. */
+export function withoutFormula(q: Query, key: string): Query {
+  const name = `formula.${key}`, is = (f?: string) => !!f && (f === name || f.endsWith(`:${name}`)), cut = (f?: Filter): Filter | undefined => { if (!f || !Object.keys(f).length) return f; const x = f as { and?: Filter[]; or?: Filter[]; not?: Filter; field?: string }, l = x.and ?? x.or; if (l) { const n = l.map(cut).filter((y): y is Filter => !!y); return n.length ? ((x.and ? { and: n } : { or: n }) as Filter) : undefined } if (x.not) { const n = cut(x.not); return n && ({ not: n } as Filter) } return is(x.field) ? undefined : f }
+  const formulas = (q.formulas ?? []).filter((f) => f.key !== key), sorts = (q.sort === undefined ? [] : Array.isArray(q.sort) ? q.sort : [q.sort]).filter((s) => !is(typeof s === 'string' ? s.replace(/^-/, '').replace(/:(first|last)$/, '') : s.field)), less = shownOf(q).filter((m) => m.field !== name)
+  const { formulas: _f, sort: _s, filter: _i, having: _h, ...rest } = q, filter = cut(q.filter), having = cut(q.having), n: Query = { ...rest, ...(formulas.length && { formulas }), ...(sorts.length && { sort: sorts }), ...(filter && { filter }), ...(having && { having }), group_by: (q.group_by ?? []).filter((g) => g.field !== name) }
+  return less.length === shownOf(q).length ? n : withShown(n, less)
+}

@@ -146,7 +146,7 @@ pub async fn run_due(app: &App) -> Result<()> {
     loop {
         // The claim is a lease: if this process dies mid-call, the delivery comes up again.
         let mut c = Tx::all_orgs(&app.pool).await?;
-        let batch: Vec<Due> = sqlx::query_as("with due as (select d.id from webhook_deliveries d left join webhooks w on w.id = d.webhook_id where d.next_attempt_at <= now() and (d.webhook_id is null or (w.active and w.deleted_at is null)) order by d.next_attempt_at limit 20 for update of d skip locked),
+        let batch: Vec<Due> = sqlx::query_as("with due as (select d.id from webhook_deliveries d left join webhooks w on w.id = d.webhook_id where d.next_attempt_at <= now() and not org_held(d.org_id, w.board_id) and (d.webhook_id is null or (w.active and w.deleted_at is null)) order by d.next_attempt_at limit 20 for update of d skip locked),
             claimed as (update webhook_deliveries d set attempts = d.attempts + 1, next_attempt_at = now() + interval '2 minutes' from due where d.id = due.id returning d.*)
             select d.id, d.org_id, d.webhook_id, d.automation_id, d.alert_id, coalesce(w.url, d.url, a.chat_url, ''), d.method, w.secret, d.payload, d.attempts from claimed d left join webhooks w on w.id = d.webhook_id left join alerts a on a.id = d.alert_id").fetch_all(&mut *c).await?;
         c.commit().await?;
@@ -155,9 +155,12 @@ pub async fn run_due(app: &App) -> Result<()> {
     }
 }
 async fn deliver(app: &App, (id, org, hook, automation, alert, url, method, secret, body, attempts): Due) -> Result<()> {
+    if !crate::security::stops::sends(app, org).await? { let mut tx = Tx::begin(&app.pool, Who::system(org, "system")).await?; sqlx::query("update webhook_deliveries set attempts = attempts - 1, next_attempt_at = now() where id = $1").bind(id).execute(&mut *tx.c).await?; return tx.commit().await; }
     let url = if alert.is_some() { sealed::open(app, &url).unwrap_or_default() } else { url };
     let out = call(app, id, &url, &method, secret.as_deref(), &body).await;
     let mut tx = Tx::begin(&app.pool, Who::system(org, "system")).await?;
+    // Always the webhook before its deliveries: several finish at once, one may switch the webhook off with all that wait, and somebody may be leaving just then.
+    if let Some(h) = hook { sqlx::query("select 1 from webhooks where id = $1 for update").bind(h).execute(&mut *tx.c).await?; }
     let (status, why) = match out {
         Ok(s) => {
             sqlx::query("update webhook_deliveries set status = $2, delivered_at = now(), next_attempt_at = null, error = null where id = $1").bind(id).bind(s).execute(&mut *tx.c).await?;

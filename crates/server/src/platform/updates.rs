@@ -58,6 +58,10 @@ fn excerpt(s: &str) -> String { let mut c = s.chars(); let e: String = c.by_ref(
 pub async fn post_text(tx: &mut Tx, object_type: &str, object_id: Uuid, text: &str) -> Result<Value> {
     add(tx, NewUpdate { object_type: object_type.into(), object_id, parent_id: None, body: Value::Null, body_text: Some(text.into()), mentions: vec![], assigned_to: None }).await
 }
+/// A question put to somebody.
+pub async fn ask(tx: &mut Tx, object_type: &str, object_id: Uuid, text: &str, to: Option<Uuid>) -> Result<Value> {
+    super::can_comment(tx, object_type, object_id).await?; add(tx, NewUpdate { object_type: object_type.into(), object_id, parent_id: None, body: Value::Null, body_text: Some(text.into()), mentions: vec![], assigned_to: to }).await
+}
 /// Addressing somebody from outside on an item shows it to them. Only for those who may change the board's items.
 async fn share(tx: &mut Tx, kind: &str, id: Uuid, users: &[Uuid]) -> Result<()> {
     if kind != "item" || users.is_empty() || tx.who.role == "guest" { return Ok(()); }

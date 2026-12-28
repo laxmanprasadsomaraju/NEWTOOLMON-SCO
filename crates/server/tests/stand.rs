@@ -5,6 +5,7 @@ mod common;
 use axum::{body::Body, http::{Method, Request}};
 use biz::id;
 use common::{T, boot};
+use common::Leaks as _;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
@@ -37,7 +38,7 @@ async fn a_changed_part_waits_until_the_maker_says_yes() {
     bob.patch(&format!("/r/widgets/{}", k.own), json!({"title": "Our work", "x": 4})).await; let s = k.seen(&l).await; assert!(s.iter().all(|x| n(&x.0) == 1200.0), "{s:?}"); assert_eq!(k.told().await, 0);
     // Another question.
     bob.patch(&format!("/r/widgets/{}", k.own), json!({"settings": sum(None)})).await; let s = k.seen(&l).await; assert_eq!(s.iter().filter(|x| x.1 && x.0.is_null()).count(), 1, "{s:?}"); assert_eq!(k.waiting(&l).await, ["Our work"]);
-    let v = t.post(&format!("/public/share/{}", l["token"].as_str().unwrap()), json!({})).await; assert!(!v.to_string().contains("1500") && !v.to_string().contains("company_id"), "{v}"); let list = t.get(&format!("/share-links?object_type=dashboard&object_id={}", k.d)).await; assert_eq!((&list["data"][0]["waiting"], &list["data"][0]["changed_by"][0]["name"]), (&json!(true), &json!("bob")), "{list}"); assert!(list["data"][0]["stood"].is_null());
+    let v = t.post(&format!("/public/share/{}", l["token"].as_str().unwrap()), json!({})).await; assert!(!v.to_string().leaks("1500") && !v.to_string().contains("company_id"), "{v}"); let list = t.get(&format!("/share-links?object_type=dashboard&object_id={}", k.d)).await; assert_eq!((&list["data"][0]["waiting"], &list["data"][0]["changed_by"][0]["name"]), (&json!(true), &json!("bob")), "{list}"); assert!(list["data"][0]["stood"].is_null());
     // One word to the maker, however often it is opened, also through a second link.
     k.seen(&l).await; assert_eq!(k.told().await, 1);
     // After something waited, the next change waits whatever it says, so opening the page answers no questions.
@@ -109,4 +110,23 @@ async fn mail_to_people_outside_waits_as_well() {
     bob.patch(&format!("/r/dashboards/{}", k.d), json!({"settings": narrowed(json!({"client": [k.b["id"]]}))})).await; let (m, f) = mailed(t).await; assert!(!m.contains("Quiet client") && !f.contains("Quiet client"), "{m}");
     // Saving the schedule is standing by the page.
     t.put(&at, json!({"every": "week", "format": "xlsx", "outside": ["client@else.example"]})).await; let (m, _) = mailed(t).await; assert!(m.contains("Quiet client"), "{m}");
+}
+
+/// A formula changes figures without anybody touching the page.
+#[tokio::test]
+async fn a_changed_formula_waits_like_a_changed_page() {
+    let k = desk().await; let (t, bob) = (&k.t, &k.bob); t.sql(&format!("update memberships set role = 'member' where user_id = '{}'", bob.user)).await;
+    let base = t.post("/formulas", json!({"source": "deals", "name": "Counted", "key": "counted", "formula": "IF({value} > 1000, {value}, 0)"})).await; let top = t.post("/formulas", json!({"source": "deals", "name": "Shown", "key": "shown", "formula": "{formula.counted} * 1"})).await; t.post("/formulas", json!({"source": "companies", "name": "Unused", "key": "unused", "formula": "1"})).await;
+    let q = json!({"query": {"source": "deals", "measure": "sum:formula.shown"}}); t.patch(&format!("/r/widgets/{}", k.own), json!({"settings": q})).await; t.patch(&format!("/r/saved_reports/{}", k.r), json!({"settings": q})).await;
+    let (l, single) = (k.share("dashboard", &k.d).await, k.share("saved_report", &k.r).await); let all = |s: &[(Value, bool)], x: f64| s.iter().all(|y| n(&y.0) == x && !y.1); assert!(all(&k.seen(&l).await, 1200.0)); let mail = t.post(&format!("/dashboards/{}/schedules", k.d), json!({"every": "week", "format": "xlsx", "outside": ["client@else.example"], "recipients": [t.user]})).await; let (_, f) = mailed(t).await; assert!(f.contains(">1200<"));
+    let base = format!("/formulas/{}", id(&base)); let set = async |who: &T, f: &str| { let v = who.patch(&base, json!({"formula": f, "anyway": true})).await; assert_eq!(v["formula"], f, "{v}"); };
+    // A name is no figure, and the same figures for everyone need no yes.
+    bob.patch(&base, json!({"name": "Counted deals"})).await; assert!(all(&k.seen(&l).await, 1200.0)); assert_eq!(k.told().await, 0);
+    // Reached through another formula, and through the report a widget follows.
+    set(bob, "{value}").await; let s = k.seen(&l).await; assert!(s.iter().all(|x| x.1 && x.0.is_null()), "{s:?}"); let mut w = k.waiting(&l).await; w.sort(); assert!(w.contains(&"Own".into()) && w.contains(&"Followed".into()), "{w:?}"); assert!(k.seen(&single).await[0].1); let (_, f) = mailed(t).await; assert!(!f.contains(">1500<") && f.contains(NOTE)); assert!(k.told().await >= 1);
+    k.yes(&l).await; assert!(all(&k.seen(&l).await, 1500.0)); assert!(k.seen(&single).await[0].1, "each page has its own yes"); k.yes(&single).await; assert!(all(&k.seen(&single).await, 1500.0)); let _ = mail;
+    // The next change waits again; changing it oneself is standing by it.
+    set(bob, "{value} * 2").await; assert!(k.seen(&l).await.iter().all(|x| x.1)); set(t, "{value} * 3").await; assert!(all(&k.seen(&l).await, 4500.0));
+    // Another formula under the key of a deleted one is somebody's change as well.
+    assert!(t.req(Method::DELETE, &format!("/formulas/{}?anyway=true", id(&top)), Value::Null).await.0.is_success()); bob.post("/formulas", json!({"source": "deals", "name": "Shown", "key": "shown", "formula": "{value} * 7"})).await; let s = k.seen(&l).await; assert!(s.iter().all(|x| x.1), "{s:?}");
 }

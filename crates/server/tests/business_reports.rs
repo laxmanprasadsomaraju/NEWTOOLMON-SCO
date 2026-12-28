@@ -24,7 +24,7 @@ async fn busy(t: &T) -> (Value, Value) {
 #[tokio::test]
 async fn every_report_runs_with_every_grouping() {
     let t = boot().await; busy(&t).await;
-    let all = t.get("/reports").await; assert_eq!(all.as_array().unwrap().len(), 17);
+    let all = t.get("/reports").await; assert_eq!(all.as_array().unwrap().len(), 20);
     for r in all.as_array().unwrap() {
         let name = r["name"].as_str().unwrap();
         for g in r["group_bys"].as_array().unwrap() {
@@ -83,4 +83,24 @@ async fn csv_is_safe_to_open() {
     assert!(res.headers()["content-type"].to_str().unwrap().starts_with("text/csv")); assert!(res.headers()["content-disposition"].to_str().unwrap().contains("receivables-aging.csv"));
     let s = String::from_utf8(axum::body::to_bytes(res.into_body(), 1 << 20).await.unwrap().to_vec()).unwrap();
     let l: Vec<&str> = s.lines().collect(); assert!(l[0].starts_with("Client,Not due"), "{s}"); assert!(l[1].starts_with("\"'=HYPERLINK(\"\"http"), "{s}"); assert!(l[2].starts_with("Total,600"), "{s}");
+}
+
+/// March 2026: the 2nd is a Monday.
+#[tokio::test]
+async fn hours_ahead_planned_and_away() {
+    let t = boot().await; let (m, k) = (t.member("mia", "member", &[]).await, t.member("kai", "member", &[]).await); let p = t.post("/r/projects", json!({"name": "Site"})).await; let at = "from=2026-03-02&to=2026-03-08";
+    for (u, h, maybe) in [(&m, 6, false), (&m, 2, true), (&k, 10, false)] { t.post("/r/bookings", json!({"user_id": u.user, "project_id": p["id"], "start_date": "2026-03-02", "end_date": "2026-03-06", "hours_per_day": h, "tentative": maybe})).await; }
+    t.sql(&format!("insert into time_off (user_id, kind, start_date, end_date, status) values ('{0}', 'vacation', '2026-03-05', '2026-03-08', 'approved'), ('{0}', 'other', '2026-03-10', '2026-03-10', 'requested')", m.user)).await;
+    t.post("/r/time_entries", json!({"user_id": m.user, "project_id": p["id"], "date": "2026-03-02", "minutes": 300})).await;
+    let v = t.get(&format!("/reports/availability?{at}&group_by=user")).await; let r = |v: &Value, n: &str| v["rows"].as_array().unwrap().iter().find(|r| r["name"].as_str().unwrap().to_lowercase().starts_with(n)).unwrap_or_else(|| panic!("{v}")).clone();
+    // Three days of 8 h, 6 of them booked; two hours a day are only a maybe. Kai has more than there is.
+    let mia = r(&v, "mia"); num!(mia["capacity_hours"], 24); num!(mia["booked_hours"], 18); num!(mia["free_hours"], 6); num!(mia["booked_pct"], 75); num!(mia["tentative_hours"], 6); num!(r(&v, "kai")["free_hours"], -10);
+    let v = t.get(&format!("/reports/availability?{at}&group_by=user_week")).await; assert!(r(&v, "mia")["name"].as_str().unwrap().contains("week of 2026-03-02"), "{v}");
+    let v = t.get(&format!("/reports/planned-vs-actual?{at}&group_by=user")).await; let mia = r(&v, "mia"); num!(mia["planned_hours"], 18); num!(mia["hours"], 5); num!(mia["over_hours"], -13);
+    let v = t.get("/reports/time-away?from=2026-03-01&to=2026-03-31&group_by=type").await; num!(r(&v, "holiday")["days_off"], 2); num!(r(&v, "holiday")["hours_off"], 16); num!(v["totals"]["days_asked"], 1);
+    // Each opens down to what it is made of.
+    for (name, col, sum) in [("availability", "free_hours", -4 + 40), ("planned-vs-actual", "planned_hours", 68), ("time-away", "days_off", 2)] { let d = t.post(&format!("/reports/{name}/drill"), json!({"report": {"from": "2026-03-02", "to": "2026-03-08"}, "column": col})).await; num!(d["value"], sum); }
+    // Somebody without the right to see others sees themselves.
+    let v = k.get(&format!("/reports/availability?{at}&group_by=user")).await; assert_eq!(v["rows"].as_array().unwrap().len(), 1); let v = k.get("/reports/time-away?from=2026-03-01&to=2026-03-31").await; assert_eq!(v["rows"].as_array().unwrap().len(), 0, "{v}");
+    assert!(t.get("/context/find?q=free%20hours%20ahead").await.to_string().contains("bookings")); assert!(t.get("/reports").await.as_array().unwrap().iter().any(|r| r["name"] == "availability" && r["how"].as_str().unwrap().contains("available less booked")));
 }

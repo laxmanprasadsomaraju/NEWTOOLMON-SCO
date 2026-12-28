@@ -5,10 +5,16 @@ export class ApiError extends Error { constructor(public status: number, public 
 let active = Date.now(); if (typeof window !== 'undefined') for (const e of ['pointerdown', 'keydown', 'wheel', 'touchstart']) window.addEventListener(e, () => { active = Date.now() }, { passive: true, capture: true })
 const idle = (): Record<string, string> => (Date.now() - active > 60_000 ? { 'x-keystead-idle': '1' } : {})
 
+/** Money and mail must not happen twice because an answer got lost or somebody clicked again. The same request carries the same key until it was answered; the engine then gives its first answer again. */
+const ONCE = /^\/(documents\/[^/]+\/(payments|send|remind|convert|credit|create-project)|invoices\/(ready|from-work)|r\/payments)$/, asked = new Map<string, string>()
+export function once(method: string, path: string, body: unknown) { if (method !== 'POST' || !ONCE.test(path)) return undefined; const what = `${path} ${JSON.stringify(body)}`, key = asked.get(what) ?? crypto.randomUUID(); asked.set(what, key); return { key, answered: () => asked.delete(what) } }
+
 async function call<T>(method: string, path: string, body?: unknown, headers?: Record<string, string>): Promise<T> {
-  const form = body instanceof FormData
-  const res = await fetch(`/api/v1${path}`, { method, credentials: 'same-origin', headers: { 'x-keystead': '1', ...idle(), ...(body !== undefined && !form ? { 'content-type': 'application/json' } : {}), ...headers }, body: body === undefined ? undefined : form ? body : JSON.stringify(body) })
+  const form = body instanceof FormData, single = once(method, path, body)
+  const res = await fetch(`/api/v1${path}`, { method, credentials: 'same-origin', headers: { 'x-keystead': '1', ...idle(), ...(body !== undefined && !form ? { 'content-type': 'application/json' } : {}), ...(single && { 'idempotency-key': single.key }), ...headers }, body: body === undefined ? undefined : form ? body : JSON.stringify(body) })
     .catch(() => { throw new ApiError(0, 'offline', "Can't reach the server. Check your connection and try again.") })
+  // A gateway that gave up says nothing about whether it happened.
+  if (res.status < 502) single?.answered()
   if (res.status === 204) return undefined as T
   const text = await res.text()
   let json: unknown; try { json = text ? JSON.parse(text) : undefined } catch { json = undefined }

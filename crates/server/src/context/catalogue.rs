@@ -1,7 +1,7 @@
 //! What there is and what it means, worked out from the data model, the boards, what people wrote and what uses what.
 //! Everything is read with the caller's rights, so nobody learns of a table, field or name they couldn't open.
 use super::{notes::{self, Note}, uses::{self, Flow, Use}, words};
-use crate::{ctx::Tx, crud, error::{Result, not_found}, insight::{fields::{VISIBLE, humanise}, ontology::{readable, singular}}};
+use crate::{ctx::Tx, crud, error::{Result, not_found}, insight::{fields::{VISIBLE, humanise}, formulas::kept, ontology::{readable, singular}}};
 use chrono::{DateTime, Utc};
 use keystead_core::{caps::{Access, Module}, columns::{self, ColumnType}, registry::{self, Kind, REGISTRY}};
 use serde::Serialize;
@@ -18,7 +18,7 @@ pub type List = Vec<String>;
 pub struct Table {
     /// `companies`, `board:<id>` or `type:<key>`.
     #[serde(rename = "ref")] pub at: String,
-    /// `business`, `board` or `type`.
+    /// `business`, `board`, `type` or `outside`: kept in another system and only described here.
     pub kind: &'static str, pub name: String,
     /// What one row is.
     pub row: String,
@@ -28,7 +28,7 @@ pub struct Table {
     #[serde(skip_serializing_if = "List::is_empty")] pub also: List,
     /// What to pass as `source` when asking for figures. Empty when it can't be asked about directly.
     #[serde(skip_serializing_if = "Option::is_none")] pub source: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub place: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub place: Option<String>, /** `system:<key>` of an outside table, and what to say about its figures. */ #[serde(skip_serializing_if = "Option::is_none")] pub system: Option<String>, #[serde(skip_serializing_if = "Option::is_none")] pub notice: Option<&'static str>, /** Who made an outside table: people, import or agent. */ #[serde(skip_serializing_if = "Option::is_none")] pub origin: Option<&'static str>,
     pub url: String, #[serde(skip_serializing_if = "Option::is_none")] pub rows: Option<i64>, #[serde(skip_serializing_if = "Option::is_none")] pub changed_at: Option<DateTime<Utc>>,
     #[serde(skip_serializing_if = "Option::is_none")] pub owner: Option<Value>, #[serde(skip_serializing_if = "Option::is_none")] pub certified: Option<Value>,
     /// 0 to 100: how much depends on it, with the reasons.
@@ -49,7 +49,9 @@ pub struct Field {
     #[serde(skip_serializing_if = "Option::is_none")] pub links_to: Option<String>,
     /// How it is worked out, when nobody types it in.
     #[serde(skip_serializing_if = "Option::is_none")] pub worked_out: Option<String>, #[serde(skip_serializing_if = "List::is_empty")] pub from: List,
-    #[serde(skip_serializing_if = "no")] pub required: bool, #[serde(skip_serializing_if = "no")] pub readonly: bool,
+    #[serde(skip_serializing_if = "no")] pub required: bool, #[serde(skip_serializing_if = "no")] pub unique: bool, #[serde(skip_serializing_if = "no")] pub readonly: bool,
+    /// The type of an outside field, as `POST /context/outside` takes it.
+    #[serde(rename = "kind", skip_serializing_if = "Option::is_none")] pub stored: Option<&'static str>,
     /// Says something about a person. Its values never appear in the catalogue.
     #[serde(skip_serializing_if = "no")] pub personal: bool,
     /// Can be used in questions: grouped by, filtered on or added up.
@@ -57,10 +59,27 @@ pub struct Field {
     #[serde(skip_serializing_if = "Option::is_none")] pub owner: Option<Value>, #[serde(skip_serializing_if = "Option::is_none")] pub certified: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")] pub filled: Option<f64>, #[serde(skip_serializing_if = "Option::is_none")] pub lowest: Option<Value>, #[serde(skip_serializing_if = "Option::is_none")] pub highest: Option<Value>,
     #[serde(skip_serializing_if = "List::is_empty")] pub used_by: List,
+    /// `{key, formula, kind}` of a formula kept for this table, as it is written.
+    #[serde(skip_serializing_if = "Option::is_none")] pub formula: Option<Value>,
+    /// Whether a kept formula is worked out for each `record`, or only for `totals`.
+    #[serde(skip_serializing_if = "Option::is_none")] pub level: Option<&'static str>, #[serde(skip_serializing_if = "Option::is_none")] pub made_by: Option<String>,
     #[serde(skip)] pub raw: String, #[serde(skip)] pub id: Option<Uuid>, #[serde(skip)] pub custom: bool, #[serde(skip)] pub sub: bool,
 }
+impl Field {
+    /// What someone agrees to: the words, and for a kept formula also how it is worked out.
+    pub fn agreed(&self) -> Option<String> { let m = self.meaning.clone()?; Some(match &self.formula { Some(k) => format!("{m}\n{}", k["formula"].as_str().unwrap_or_default()), None => m }) }
+    pub fn node(&self) -> &'static str { if self.formula.is_some() { "formula" } else { "field" } }
+}
 #[derive(Clone, Debug, Default, Serialize)] pub struct Choice { pub value: String, pub label: String, #[serde(skip_serializing_if = "Option::is_none")] pub rows: Option<i64>, #[serde(skip_serializing_if = "no")] pub done: bool }
-#[derive(Clone, Debug, Serialize)] pub struct Link { pub from: String, pub to: String, pub name: String, #[serde(skip_serializing_if = "Option::is_none")] pub field: Option<String>, /** `many_one`, `many_many`, … */ pub cardinality: String, #[serde(skip_serializing_if = "Option::is_none")] pub about: Option<String> }
+/// Fields whose values are the same on both sides of a link.
+#[derive(Clone, Debug, Default, Serialize, serde::Deserialize)] pub struct Pair { pub from: String, pub to: String }
+/// A system outside this one, described only.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct System {
+    #[serde(rename = "ref")] pub at: String, pub key: String, pub name: String, pub kind: String, #[serde(skip_serializing_if = "Option::is_none")] pub link: Option<String>, #[serde(skip_serializing_if = "Option::is_none")] pub about: Option<String>, #[serde(skip_serializing_if = "Option::is_none")] pub about_from: Option<&'static str>, #[serde(skip_serializing_if = "List::is_empty")] pub also: List,
+    #[serde(skip_serializing_if = "Option::is_none")] pub owner: Option<Value>, #[serde(skip_serializing_if = "Option::is_none")] pub certified: Option<Value>, /** Only for people who may change the data model. */ pub restricted: bool, pub tables: usize, pub origin: &'static str, #[serde(skip)] pub id: Uuid,
+}
+#[derive(Clone, Debug, Default, Serialize)] pub struct Link { #[serde(skip_serializing_if = "Option::is_none")] pub id: Option<Uuid>, /** A row on one side is the same thing as a row on the other. */ #[serde(skip_serializing_if = "no")] pub same: bool, #[serde(skip_serializing_if = "Vec::is_empty")] pub on: Vec<Pair>, pub from: String, pub to: String, pub name: String, #[serde(skip_serializing_if = "Option::is_none")] pub field: Option<String>, /** `many_one`, `many_many`, … */ pub cardinality: String, #[serde(skip_serializing_if = "Option::is_none")] pub about: Option<String> }
 #[derive(Clone, Debug, Serialize)]
 pub struct Metric {
     #[serde(rename = "ref")] pub at: String, pub key: String, pub name: String, #[serde(skip_serializing_if = "Option::is_none")] pub about: Option<String>, #[serde(skip_serializing_if = "Option::is_none")] pub about_from: Option<&'static str>, #[serde(skip_serializing_if = "List::is_empty")] pub also: List,
@@ -74,7 +93,7 @@ pub struct Metric {
 #[derive(Clone, Debug, Serialize)]
 pub struct Basics { pub name: String, pub currency: String, pub timezone: String, pub week_starts: &'static str, pub working_days: List, pub hours_per_day: f64, pub today: String, #[serde(skip)] pub first_day: i32 }
 
-pub struct Catalogue { pub org: Basics, pub tables: Vec<Table>, pub links: Vec<Link>, pub metrics: Vec<Metric>, pub notes: Vec<Note>, pub uses: Vec<Use>, pub flows: Vec<Flow>, /** What the caller may change about built-in tables, metrics and words. */ pub writes: bool }
+pub struct Catalogue { pub systems: Vec<System>, pub org: Basics, pub tables: Vec<Table>, pub links: Vec<Link>, pub metrics: Vec<Metric>, pub notes: Vec<Note>, pub uses: Vec<Use>, pub flows: Vec<Flow>, /** What the caller may change about built-in tables, metrics and words. */ pub writes: bool }
 
 /// Things that hold for every table, said once.
 pub const EVERYWHERE: &[&str] = &[
@@ -99,7 +118,7 @@ impl Catalogue {
                 let to = match f.kind { Kind::Ref(t) | Kind::Refs(t) => Some(t), _ => None }.filter(|t| *t == "users" || registry::get(t).is_some_and(|_| readable(tx, t)) || matches!(*t, "boards" | "items" | "files"));
                 let (meaning, from) = words::field(r.key, f.name).map_or((None, &[][..]), |(t, f)| (Some(t.to_string()), f));
                 let from: List = from.iter().filter(|s| s.split_once('.').is_some_and(|(t, f)| readable(tx, t) && registry::get(t).is_some_and(|r| !crud::hides(&tx.who, r, f)))).map(|s| s.to_string()).collect();
-                if let Some(t) = to.filter(|t| known(t)) { links.push(Link { from: r.key.into(), to: t.into(), name: humanise(f.name), field: Some(f.name.into()), cardinality: if matches!(f.kind, Kind::Refs(_)) { "many_many" } else { "many_one" }.into(), about: None }); }
+                if let Some(t) = to.filter(|t| known(t)) { links.push(Link { from: r.key.into(), to: t.into(), name: humanise(f.name), field: Some(f.name.into()), cardinality: if matches!(f.kind, Kind::Refs(_)) { "many_many" } else { "many_one" }.into(), about: None, ..Default::default() }); }
                 fields.push(Field { at: format!("{}.{}", r.key, f.name), key: f.name.into(), name: humanise(f.name), ty: kind_words(&f.kind, f.name), meaning_from: meaning.is_some().then_some("built-in"), meaning,
                     choices: match &f.kind { Kind::Enum(v) => v.iter().map(|v| Choice { value: v.to_string(), label: humanise(v), ..Default::default() }).collect(), _ => vec![] }, unit: matches!(f.kind, Kind::Money).then(|| if f.name.ends_with("_base") || r.field("currency").is_none() { org.currency.clone() } else { "currency of the row".into() }),
                     links_to: to.map(Into::into), worked_out: (!from.is_empty()).then(|| format!("Worked out from {}", from.iter().map(|f| f.replace('.', " › ").replace('_', " ")).collect::<Vec<_>>().join(", "))), from, required: f.required, readonly: f.readonly, personal: personal(r.key, f.name),
@@ -109,10 +128,11 @@ impl Catalogue {
             tables.push(Table { at: r.key.into(), kind: "business", name: r.label.into(), row: w.map_or_else(|| humanise(r.singular), |w| w.row.into()), about: w.map(|w| w.about.into()), about_from: w.map(|_| "built-in"), also: w.map(|w| w.also.iter().map(|s| s.to_string()).collect()).unwrap_or_default(),
                 source: Some(r.key.into()), place: Some(if r.module == Module::Crm { "Clients".into() } else { humanise(r.module.key()) }), url: list_url(r.key), fields, can_edit: writes, ..Default::default() });
         }
-        if tx.who.can(Module::Work, Access::Read) { tables.push(tasks(writes)); links.push(Link { from: "tasks".into(), to: "projects".into(), name: "Project".into(), field: Some("project_id".into()), cardinality: "many_one".into(), about: None }); tables.push(people(writes)); }
+        if tx.who.can(Module::Work, Access::Read) { tables.push(tasks(writes)); links.push(Link { from: "tasks".into(), to: "projects".into(), name: "Project".into(), field: Some("project_id".into()), cardinality: "many_one".into(), about: None, ..Default::default() }); tables.push(people(writes)); }
         links.retain(|l| tables.iter().any(|t| t.at == l.to));
-        boards(tx, &mut tables, &mut links, writes).await?;
-        let mut c = Catalogue { metrics: metrics(tx, &tables, &org).await?, notes: vec![], uses: vec![], flows: vec![], org, tables, links, writes };
+        boards(tx, &mut tables, &mut links, writes).await?; formulas(tx, &mut tables, &org).await?;
+        let mut c = Catalogue { systems: vec![], metrics: metrics(tx, &tables, &org).await?, notes: vec![], uses: vec![], flows: vec![], org, tables, links, writes };
+        super::outside::load(tx, &mut c).await?;
         c.flows = uses::flows(tx, &c).await?; c.uses = uses::uses(tx, &c).await?;
         c.notes = notes::load(tx).await?; c.annotate(); c.weigh();
         Ok(c)
@@ -120,11 +140,13 @@ impl Catalogue {
     pub fn table(&self, at: &str) -> Option<&Table> { self.tables.iter().find(|t| t.at == at) }
     /// A field and its table, by `companies.kind`, `board:<id>.status` or `companies.custom.segment`.
     pub fn field(&self, at: &str) -> Option<(&Table, &Field)> { let (t, _) = at.split_once('.')?; let t = self.table(t)?; Some((t, t.fields.iter().find(|f| f.at == at)?)) }
+    pub fn system(&self, at: &str) -> Option<&System> { self.systems.iter().find(|s| s.at == at) }
     pub fn metric(&self, key: &str) -> Option<&Metric> { self.metrics.iter().find(|m| m.key == key) }
     /// The readable name of anything a note can be about, or nothing when the caller can't see it.
     pub fn name(&self, at: &str) -> Option<String> {
         if at == "org" { return Some(self.org.name.clone()); }
         if let Some(k) = at.strip_prefix("metric:") { return self.metric(k).map(|m| m.name.clone()); }
+        if at.starts_with("system:") { return self.system(at).map(|s| s.name.clone()); }
         self.table(at).map(|t| t.name.clone()).or_else(|| self.field(at).map(|(t, f)| format!("{} › {}", t.name, f.name)))
     }
     pub fn need(&self, at: &str) -> Result<String> { self.name(at).ok_or_else(|| not_found(&format!("`{}`", at.chars().take(120).collect::<String>()))) }
@@ -136,11 +158,12 @@ impl Catalogue {
             let stamp = |now: Option<&str>| n.certified(now);
             if let Some(k) = n.about.strip_prefix("metric:") { if let Some(m) = self.metrics.iter_mut().find(|m| m.key == k) { m.owner = owner; if let Some(c) = stamp(m.about.as_deref()) { m.certified = Some(c); }
                 if m.about.is_some() { m.about_from = Some(from); } } }
+            else if let Some(s) = self.systems.iter_mut().find(|s| s.at == n.about) { s.owner = owner; s.also = n.synonyms.clone(); s.certified = stamp(s.about.as_deref()); if s.about.is_some() { s.about_from = Some(from); } }
             else if let Some(t) = self.tables.iter_mut().find(|t| t.at == n.about) { if body.is_some() { t.about = body; }
                 if t.about.is_some() && (!n.body.is_empty() || t.kind != "business") { t.about_from = Some(from); }
                 if owner.is_some() { t.owner = owner; } t.also = merged(&t.also, &n.synonyms); t.given = n.synonyms.clone(); if let Some(c) = stamp(t.about.as_deref()) { t.certified = Some(c); } }
-            else if let Some(f) = self.tables.iter_mut().flat_map(|t| t.fields.iter_mut()).find(|f| f.at == n.about) { let native = f.id.is_some() && !f.custom; if body.is_some() { f.meaning = body; }
-                if f.meaning.is_some() && (!n.body.is_empty() || native) { f.meaning_from = Some(from); } f.owner = owner; f.also = merged(&f.also, &n.synonyms); f.certified = stamp(f.meaning.as_deref()); }
+            else if let Some(f) = self.tables.iter_mut().flat_map(|t| t.fields.iter_mut()).find(|f| f.at == n.about) { let native = f.id.is_some() && !f.custom || f.stored.is_some(); if body.is_some() { f.meaning = body; }
+                if f.meaning.is_some() && (!n.body.is_empty() || native) { f.meaning_from = Some(from); } f.owner = owner; f.also = merged(&f.also, &n.synonyms); f.certified = stamp(f.agreed().as_deref()); }
         }
         // A rule about something the caller can't see would tell them that it exists.
         self.notes = notes.into_iter().filter(|n| self.name(&n.about).is_some() && n.query.as_ref().is_none_or(|q| q["source"].as_str().is_none_or(|s| self.tables.iter().any(|t| t.source.as_deref() == Some(s))))).collect();
@@ -165,13 +188,14 @@ impl Catalogue {
     }
     pub fn json(&self, full: bool) -> Value {
         let tables: Vec<Value> = self.tables.iter().map(|t| { let mut v = json!(t); if !full && let Some(o) = v.as_object_mut() { o.shift_remove("fields"); o.insert("field_count".into(), t.fields.len().into()); } v }).collect();
-        json!({"organisation": self.org, "everywhere": EVERYWHERE, "tables": tables, "links": self.links, "metrics": self.metrics, "words": self.words(), "rules": self.notes.iter().filter(|n| matches!(n.kind.as_str(), "rule" | "caution")).collect::<Vec<_>>(), "examples": self.notes.iter().filter(|n| n.kind == "example").collect::<Vec<_>>(), "can_edit": self.writes})
+        json!({"organisation": self.org, "everywhere": EVERYWHERE, "systems": self.systems, "tables": tables, "links": self.links, "metrics": self.metrics, "words": self.words(), "rules": self.notes.iter().filter(|n| matches!(n.kind.as_str(), "rule" | "caution")).map(super::notes::Note::view).collect::<Vec<_>>(), "examples": self.notes.iter().filter(|n| n.kind == "example").map(super::notes::Note::view).collect::<Vec<_>>(), "can_edit": self.writes})
     }
     /// The words people use and what each one means here.
     pub fn words(&self) -> Vec<Value> {
         let mut out: Vec<Value> = self.notes.iter().filter(|n| n.kind == "term").map(|n| { let mut v = json!({"word": n.title, "means": n.body, "about": (n.about != "org").then(|| n.about.clone()), "about_name": n.about_name.clone().filter(|_| n.about != "org"), "also": n.synonyms, "from": n.from(), "note_id": n.id}); if let Some(c) = n.certified(Some(&n.body)) { v["certified"] = c; } v }).collect();
         let mut add = |w: &str, at: &str, name: &str, from: &str| out.push(json!({"word": w, "about": at, "about_name": name, "from": from}));
         for m in &self.metrics { for w in &m.also { add(w, &m.at, &m.name, "metric"); } }
+        for s in &self.systems { for w in &s.also { add(w, &s.at, &s.name, "people"); } }
         for t in &self.tables {
             for w in &t.also { add(w, &t.at, &t.name, if t.given.contains(w) { "people" } else { t.kind }); }
             for f in &t.fields { for w in &f.also { add(w, &f.at, &format!("{} › {}", t.name, f.name), "people"); } }
@@ -203,6 +227,8 @@ pub fn personal(table: &str, key: &str) -> bool {
     static MAP: LazyLock<HashMap<(&'static str, &'static str), bool>> = LazyLock::new(|| crate::privacy::map::MAP.iter().flat_map(|t| t.cols.iter().map(|c| ((t.name, c.0), matches!(c.1, K::Email | K::Addr | K::Own | K::Contact)))).collect());
     MAP.get(&(table, key)).copied().unwrap_or(false) || matches!(table, "people_profiles" | "users") || matches!((table, key), ("contacts", "first_name" | "last_name" | "name" | "birthday" | "position" | "phone") | ("agreement_recipients", "name" | "phone")) || telling(key)
 }
+/// Whether a name alone says that a field is about a person. For tables nobody here can look into.
+pub fn personal_name(name: &str) -> bool { telling(name) || name.to_lowercase().split(|c: char| !c.is_alphanumeric()).any(|w| matches!(w, "email" | "mail" | "phone" | "mobile" | "surname" | "firstname" | "lastname" | "birthplace" | "nationality") || w == "address") || { let k = name.to_lowercase().replace([' ', '-'], "_"); ["first_name", "last_name", "full_name"].iter().any(|x| k.contains(x)) } }
 fn telling(name: &str) -> bool {
     let n = name.to_lowercase();
     n.split(|c: char| !c.is_alphanumeric()).any(|w| matches!(w, "salary" | "salaries" | "wage" | "wages" | "payroll" | "birthday" | "birthdate" | "birth" | "dob" | "age" | "iban" | "ssn" | "passport" | "gender" | "religion" | "medical" | "sick" | "illness" | "diagnosis" | "disability" | "gehalt" | "geburtstag" | "geburtsdatum"))
@@ -247,13 +273,13 @@ async fn boards(tx: &mut Tx, tables: &mut Vec<Table>, links: &mut Vec<Link>, wri
                     if let Ok(p) = keystead_core::formula::Formula::parse(e) { f.from = p.refs().iter().filter_map(|r| mine.iter().find(|c| c.8 == *sub && (c.3.eq_ignore_ascii_case(r) || c.2 == *r))).map(|c| format!("{at}.{}{}", if *sub { "sub." } else { "" }, c.2)).collect(); } }
                 "rollup" => if let Some(c) = s["source_column"].as_str().and_then(|k| col(k, true)) { f.from = vec![format!("{at}.sub.{}", c.2)]; f.worked_out = Some(format!("{} of “{}” over the subitems", agg(s), c.3)); },
                 "mirror" => if let Some(r) = s["relation_column"].as_str().and_then(|k| col(k, *sub)) { let k = s["source_column"].as_str().unwrap_or_default(); f.from = std::iter::once(format!("{at}.{}{}", if *sub { "sub." } else { "" }, r.2)).chain(r.6["board_ids"].as_array().into_iter().flatten().filter_map(|b| b.as_str()?.parse::<Uuid>().ok()).filter(|b| of.get(b).is_some_and(|l| l.iter().any(|c| c.2 == k && !c.8))).map(|b| format!("board:{b}.{k}"))).collect(); f.worked_out = Some(format!("Taken from the items connected in “{}”", r.3)); },
-                "relation" => for b in s["board_ids"].as_array().into_iter().flatten().filter_map(|b| b.as_str()?.parse::<Uuid>().ok()).filter(|b| ids.contains(b)) { links.push(Link { from: at.clone(), to: format!("board:{b}"), name: name.clone(), field: Some(key.clone()), cardinality: "many_many".into(), about: None }); if f.links_to.is_none() { f.links_to = Some(format!("board:{b}")); } },
-                "record" | "people" => if let Some(t) = f.links_to.clone().filter(|t| t == "users" || tables.iter().any(|x| x.at == *t)) { links.push(Link { from: at.clone(), to: t, name: name.clone(), field: Some(key.clone()), cardinality: "many_many".into(), about: None }); } else { f.links_to = None; },
+                "relation" => for b in s["board_ids"].as_array().into_iter().flatten().filter_map(|b| b.as_str()?.parse::<Uuid>().ok()).filter(|b| ids.contains(b)) { links.push(Link { from: at.clone(), to: format!("board:{b}"), name: name.clone(), field: Some(key.clone()), cardinality: "many_many".into(), about: None, ..Default::default() }); if f.links_to.is_none() { f.links_to = Some(format!("board:{b}")); } },
+                "record" | "people" => if let Some(t) = f.links_to.clone().filter(|t| t == "users" || tables.iter().any(|x| x.at == *t)) { links.push(Link { from: at.clone(), to: t, name: name.clone(), field: Some(key.clone()), cardinality: "many_many".into(), about: None, ..Default::default() }); } else { f.links_to = None; },
                 _ => {}
             }
             fields.push(f);
         }
-        if projects && project.is_some() { links.push(Link { from: "projects".into(), to: at.clone(), name: "Board".into(), field: Some("board_id".into()), cardinality: "many_one".into(), about: None }); }
+        if projects && project.is_some() { links.push(Link { from: "projects".into(), to: at.clone(), name: "Board".into(), field: Some("board_id".into()), cardinality: "many_one".into(), about: None, ..Default::default() }); }
         tables.push(Table { kind: "board", name: name.clone(), row: item.clone(), about_from: about.as_ref().map(|_| "people"), about: about.clone(), source: Some(at.clone()), place: Some(match project { Some(p) if projects => format!("{} · project {p}", space.as_deref().unwrap_or_default()), _ => space.clone().unwrap_or_default() }), url: format!("/boards/{id}"), fields, can_edit: access == "owner" || access == "editor" && mode == "edit", board: Some(*id), id: Some(*id), at, ..Default::default() });
     }
     type Kind = (Uuid, String, String, Option<String>, Option<String>, Vec<String>, Value, bool, Option<Uuid>, Option<String>);
@@ -267,11 +293,32 @@ async fn boards(tx: &mut Tx, tables: &mut Vec<Table>, links: &mut Vec<Link>, wri
     type Own = (String, String, String, String, Option<String>);
     let own: Vec<Own> = sqlx::query_as("select name, from_type, to_type, cardinality, description from link_types where deleted_at is null order by name").fetch_all(&mut *tx.c).await?;
     let place = |k: &str| crate::insight::ontology::table(k).map_or_else(|| format!("type:{k}"), Into::into);
-    for (name, from, to, cardinality, about) in own { let (from, to) = (place(&from), place(&to)); if tables.iter().any(|t| t.at == from) && tables.iter().any(|t| t.at == to) { links.push(Link { from, to, name, field: None, cardinality, about }); } }
+    for (name, from, to, cardinality, about) in own { let (from, to) = (place(&from), place(&to)); if tables.iter().any(|t| t.at == from) && tables.iter().any(|t| t.at == to) { links.push(Link { from, to, name, field: None, cardinality, about, ..Default::default() }); } }
     Ok(())
 }
 fn agg(s: &Value) -> &'static str { match s["agg"].as_str().unwrap_or("sum") { "avg" | "average" => "Average", "min" => "Lowest", "max" => "Highest", "count" => "Number", "median" => "Median", "list" => "List", _ => "Total" } }
 
+/// The fields behind a name in a question or a formula: the field itself, or through a link the link and what it leads to.
+pub fn reach(tables: &[Table], at: &str, name: &str) -> List {
+    let mut out = vec![]; let (mut at, mut name) = (at.to_string(), name.to_string());
+    for _ in 0..8 {
+        let Some(t) = tables.iter().find(|t| t.at == at) else { break }; let k = plain(&name); if let Some(f) = t.fields.iter().find(|f| f.key == k) { out.push(f.at.clone()); break; }
+        let Some((f, rest)) = k.match_indices('.').find_map(|(p, _)| t.fields.iter().find(|f| f.key == k[..p] && f.links_to.is_some()).map(|f| (f, k[p + 1..].to_string()))) else { break };
+        out.push(f.at.clone()); at = f.links_to.clone().unwrap_or_default(); name = rest;
+    } out
+}
+/// Formulas kept for a table are fields of it, for whoever may read everything in them.
+async fn formulas(tx: &mut Tx, tables: &mut [Table], org: &Basics) -> Result<()> {
+    for k in kept::for_context(tx).await? {
+        let Some(i) = tables.iter().position(|t| t.source.as_deref() == k["source"].as_str()) else { continue }; let at = tables[i].at.clone(); let s = |n: &str| k[n].as_str().map(String::from); let kind = k["kind"].as_str().unwrap_or("number"); let totals = k["level"] == "totals"; let raw_text = s("formula").unwrap_or_default();
+        let (ty, raw) = match kind { "text" => ("Text", "text"), "percent" => ("Percent", "pct"), "money" => ("Amount of money", "money"), "time" => ("Minutes", "num"), "date" => ("Date", "date"), "yes_no" => ("Yes or no", "bool"), _ => ("Number", "num") };
+        tables[i].fields.push(Field { at: format!("{at}.{}", s("field").unwrap_or_default()), key: s("field").unwrap_or_default(), name: s("name").unwrap_or_default(), ty: ty.into(), raw: raw.into(), meaning: s("description"), meaning_from: k["description"].is_string().then_some("people"), unit: match kind { "money" => Some(org.currency.clone()), "time" => Some("minutes".into()), "percent" => Some("%".into()), _ => None },
+            worked_out: Some(format!("Formula{}: {}", if totals { " for totals" } else { "" }, s("shown").unwrap_or_default().chars().take(500).collect::<String>())), readonly: true, askable: !totals, level: Some(if totals { "totals" } else { "record" }), made_by: s("made_by"), formula: Some(json!({"key": k["key"], "formula": raw_text, "kind": k["set_kind"]})), id: k["id"].as_str().and_then(|x| x.parse().ok()), ..Default::default() });
+    }
+    // What each one reads, once all of them are there: they may read each other.
+    let from: Vec<(usize, usize, List)> = tables.iter().enumerate().flat_map(|(i, t)| t.fields.iter().enumerate().filter_map(move |(j, f)| Some((i, j, t.at.clone(), f.formula.as_ref()?["formula"].as_str()?.to_string())))).map(|(i, j, at, e)| (i, j, keystead_core::formula::Formula::parse(&e).map(|p| p.refs()).unwrap_or_default().iter().flat_map(|r| reach(tables, &at, r)).fold(vec![], |mut v: List, x| { if !v.contains(&x) { v.push(x); } v }))).collect();
+    for (i, j, l) in from { tables[i].fields[j].from = l; } Ok(())
+}
 async fn metrics(tx: &mut Tx, tables: &[Table], org: &Basics) -> Result<Vec<Metric>> {
     type Row = (Uuid, String, String, Option<String>, String, Value, Vec<String>, Value, String, Vec<String>, bool);
     let rows: Vec<Row> = sqlx::query_as("select id, key, name, nullif(trim(description), ''), source, measure, dimensions, filter, format, synonyms, certified from metrics where deleted_at is null order by name").fetch_all(&mut *tx.c).await?;
@@ -286,7 +333,7 @@ async fn metrics(tx: &mut Tx, tables: &[Table], org: &Basics) -> Result<Vec<Metr
     Ok(out)
 }
 /// `cells.status` and `due.start` name the same columns as `status` and `due`.
-pub fn plain(k: &str) -> &str { let k = k.strip_prefix("cells.").unwrap_or(k); k.split_once(':').map_or(k, |x| x.0).trim_end_matches(".start").trim_end_matches(".end") }
+pub fn plain(k: &str) -> &str { if k.contains(crate::insight::formulas::WITHIN) { return k; } let k = k.strip_prefix("cells.").unwrap_or(k); k.split_once(':').map_or(k, |x| x.0).trim_end_matches(".start").trim_end_matches(".end") }
 
 /// A stored question in one sentence: “Total of Value base of Deals where Closed at is empty”.
 pub fn define(t: &Table, measure: &Value, filter: &Value, format: &str, org: &Basics) -> String {

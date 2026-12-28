@@ -1,6 +1,7 @@
 //! Agents work within their own limits and never beyond their person's, over every door; what needs a yes waits for one.
 mod common;
 mod kit;
+#[path = "common/biz.rs"] mod biz;
 use axum::http::Method;
 use common::{T, boot, enc};
 use kit::*;
@@ -233,4 +234,44 @@ async fn people_can_be_given_change_without_delete_and_reports_without_records()
     let b = board(&t, "main").await; let i = item(&t, &b, json!({"name": "One", "group_id": b.g1})).await; m.patch(&format!("/items/{i}"), json!({"name": "Two"})).await; let (s, v) = m.req(Method::DELETE, &format!("/items/{i}"), Value::Null).await; assert_eq!(s, 403, "{v}"); let (s, _) = m.req(Method::POST, "/items/batch", json!({"ids": [i], "action": "delete"})).await; assert_ne!(s, 200); assert_eq!(read(&t, i).await["deleted_at"], Value::Null);
     hand(give(json!(["finance:analytics"])), m.user.clone()).await; assert_eq!(m.req(Method::GET, "/r/documents", Value::Null).await.0, 403); m.get("/reports/revenue-recognition").await; let a = t.get(&format!("/org/members/{}/access", m.user)).await; assert!(a["modules"].as_array().unwrap().iter().any(|x| x["module"] == "finance" && x["access"] == "analytics"));
     let _ = enc(json!({}));
+}
+
+/// A meeting with guests from outside is mail to them, so an agent that has to ask before it writes to clients asks here too: for a new one, a moved one and one called off.
+#[tokio::test]
+async fn inviting_guests_to_a_meeting_is_writing_to_them() {
+    let t = boot().await; let (_, k) = rules(&t, json!({"areas": {"crm": "delete"}, "acts": {"send": "ask", "delete": "yes"}})).await; let (_, no) = agent(&t, json!({"name": "Quiet", "rules": {"areas": {"crm": "delete"}, "acts": {"delete": "yes"}}})).await;
+    let meet = |g: Value| json!({"kind": "meeting", "subject": "Kick-off", "starts_at": "2031-03-03T09:00:00Z", "ends_at": "2031-03-03T10:00:00Z", "guests": g}); let guest = json!([{"email": "ann@client.example"}]);
+    let count = || async { let mut tx = tx(&t).await; sqlx::query_as::<_, (i64, i64)>("select (select count(*) from email_outbox where to_email = 'ann@client.example'), (select count(*) from activities where deleted_at is null)").fetch_one(&mut *tx.c).await.unwrap() };
+    assert_eq!(post(&t, &k, "/r/activities", meet(json!([]))).await.0, 201); let (s, v) = post(&t, &k, "/r/activities", meet(guest.clone())).await; assert_eq!(s, 202, "{v}"); assert_eq!(post(&t, &no, "/r/activities", meet(guest.clone())).await.0, 403); assert_eq!(count().await, (0, 1));
+    let a = t.post("/r/activities", meet(guest)).await; let p = format!("/calendar/meetings/{}", a["id"].as_str().unwrap()); assert_eq!(count().await, (1, 2));
+    assert_eq!(by(&t, &k, Method::PATCH, &p, json!({"starts_at": "2031-03-04T09:00:00Z"})).await.0, 202); assert_eq!(by(&t, &k, Method::DELETE, &p, Value::Null).await.0, 202); assert_eq!(by(&t, &no, Method::PATCH, &p, json!({"starts_at": "2031-03-04T09:00:00Z"})).await.0, 403); assert_eq!(count().await, (1, 2));
+}
+
+/// The context of a company: an agent drafts it and changes many texts, a person agrees to them.
+#[tokio::test]
+async fn the_context_is_drafted_by_agents_and_agreed_by_people() {
+    let t = boot().await; let (_, k) = rules(&t, json!({"areas": {"ontology": "change", "crm": "view", "finance": "view"}, "acts": {"bulk": "ask"}})).await;
+    let made = async |n: &str, a: Value| { let v = tool(&t, &k, n, a).await; assert_eq!(v["isError"], false, "{n}: {v}"); v["structuredContent"].clone() };
+    assert_eq!(made("context_questions", json!({})).await["begun"], false); let d = made("draft_context", json!({"does": "We plan energy supply", "names": {"companies": "Members"}, "words": [{"word": "Mandate", "means": "Work for one client"}]})).await; assert!(d["content"].as_str().unwrap().contains("Mandate"), "{d}");
+    let x = made("draft_context_from_text", json!({"text": "Travel is never billed.\nHello"})).await; assert!(x["left"] == 1 && x["content"].as_str().unwrap().contains("Travel is never billed."), "{x}"); assert_eq!(t.get("/context/start").await["begun"], false, "a draft keeps nothing");
+    // Its own model is there to read; the key of the organisation isn't spent by it.
+    let (s, v) = post(&t, &k, "/context/start/text", json!({"text": "A: b", "assistant": true})).await; assert_eq!((s, &v["error"]["code"]), (403, &json!("person_only")), "{v}");
+    // Few go through and are marked as an agent's; agreeing to one, alone or among others, is refused as a whole.
+    let v = made("change_context", json!({"changes": [{"ref": "deals.value", "body": "Before tax"}]})).await; assert_eq!(v["changed"], 1); let f = async |r: &str| t.get("/context/table?ref=deals").await["fields"].as_array().unwrap().iter().find(|f| f["ref"] == r).unwrap().clone(); assert_eq!(f("deals.value").await["meaning_from"], "agent");
+    for l in [json!([{"ref": "deals.value", "certified": true}]), json!([{"ref": "deals.value", "body": "After tax"}, {"ref": "deals", "certified": true}])] { let (s, v) = post(&t, &k, "/context/many", json!({"changes": l})).await; assert_eq!((s, &v["error"]["code"]), (403, &json!("person_only")), "{v}"); } let now = f("deals.value").await; assert!(now["meaning"] == "Before tax" && now["certified"].is_null(), "{now}");
+    let (_, full) = agent(&t, json!({"name": "All", "template": "full"})).await; assert_eq!(post(&t, &full, "/context/many", json!({"changes": [{"ref": "deals.value", "certified": true}]})).await.0, 403);
+    // Taking back somebody's agreement and removing weigh what they weigh alone.
+    let n = t.post("/context-notes", json!({"kind": "rule", "body": "Weekends count"})).await["id"].clone(); for c in [json!({"ref": "deals.value", "certified": false}), json!({"id": n, "remove": true})] { assert_eq!(post(&t, &k, "/context/many", json!({"changes": [c]})).await.0, 403, "{c}"); }
+    // Many wait for a yes, which shows every one of them.
+    let keys = ["name", "value", "stage_id", "company_id", "contact_id", "currency", "source", "notes", "tags", "owner_id", "probability"]; let l: Vec<Value> = keys.iter().map(|x| json!({"ref": format!("deals.{x}"), "body": format!("Text of {x}")})).collect();
+    let (s, v) = post(&t, &k, "/context/many", json!({"changes": l})).await; assert_eq!((s, &v["approval"]["summary"]), (202, &json!("Change 11 descriptions and notes")), "{v}"); let id = v["approval"]["id"].as_str().unwrap().to_string(); assert_eq!(f("deals.value").await["meaning"], "Before tax");
+    let seen = t.get("/agent-requests").await; assert!(keys.iter().all(|x| seen.to_string().contains(&format!("Text of {x}"))), "{seen}");
+    let v = t.post(&format!("/agent-requests/{id}/decide"), json!({"decision": "approve"})).await; assert_eq!(f("deals.value").await["meaning"], "Text of value", "{v}"); assert_eq!(f("deals.value").await["meaning_from"], "agent");
+    // Systems kept elsewhere: described, not removed and not shown to more people.
+    made("add_outside_system", json!({"name": "Pay desk", "kind": "payroll", "restricted": true})).await; let r = made("add_outside_table", json!({"system": "pay_desk", "name": "Runs", "fields": [{"name": "Day", "type": "date"}]})).await["ref"].as_str().unwrap().to_string(); assert_eq!(made("list_outside_systems", json!({})).await["total"], 1);
+    for (m, p, b) in [(Method::PATCH, "/context/systems/pay_desk".to_string(), json!({"restricted": false})), (Method::DELETE, "/context/systems/pay_desk?anyway=true".into(), Value::Null), (Method::PATCH, format!("/context/outside/{r}"), json!({"remove_fields": ["day"]})), (Method::DELETE, format!("/context/outside/{r}"), Value::Null)] { let (s, v) = by(&t, &k, m, &p, b).await; assert_eq!(s, 403, "{p} {v}"); }
+    // An agent that only reads, or can't see the area, neither drafts nor changes; nor does it hear of the tools.
+    for r in [json!({"areas": {"ontology": "view"}}), json!({"areas": {"crm": "delete"}})] { let (_, k) = rules(&t, r).await; for (p, b) in [("/context/start", json!({"does": "x"})), ("/context/start/text", json!({"text": "A: b"})), ("/context/many", json!({"changes": [{"ref": "deals", "body": "x"}]}))] { assert_eq!(post(&t, &k, p, b).await.0, 403, "{p}"); } let v = mcp(&t, &k, "tools/list", json!({})).await.to_string(); assert!(!v.contains("\"draft_context\"") && !v.contains("\"change_context\"")); }
+    // The person's own rights come first.
+    let m = join(&t, "mia@example.com", "member").await; let (_, mk) = agent(&m, json!({"name": "Hers", "rules": {"areas": {"ontology": "change"}}})).await; for (p, b) in [("/context/start", json!({"does": "x"})), ("/context/many", json!({"changes": [{"ref": "deals", "body": "x"}]}))] { assert_eq!(post(&t, &mk, p, b).await.0, 403, "{p}"); }
 }

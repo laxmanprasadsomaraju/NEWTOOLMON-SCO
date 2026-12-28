@@ -9,5 +9,5 @@
 {"id":"board_export","name":"Board export","depends_on":["items","files"],"code":["crates/server/src/boards/export.rs"],"routes":["/boards/{id}/export"],"tables":[],"tests":["crates/server/tests/boards_tools.rs"]},
 {"id":"files","name":"Files","depends_on":["items","boards","registry","events"],"code":["crates/server/src/boards/files.rs"],"routes":["/files","/files/*"],"tables":["files"],"tests":["crates/server/tests/boards_tools.rs"]},
 {"id":"forms","name":"Public forms","depends_on":["items","boards","files","column_types"],"code":["crates/server/src/boards/forms.rs"],"routes":["/boards/{id}/forms","/forms/*","/public/forms/*"],"tables":["forms"],"tests":["crates/server/tests/boards_tools.rs"]},
-{"id":"search","name":"Search, my work & trash","depends_on":["items","boards","files","registry"],"code":["crates/server/src/boards/search.rs"],"routes":["/search","/my-work","/trash"],"tables":[],"tests":["crates/server/tests/boards_tools.rs"]}
+{"id":"search","name":"Search, my work & trash","depends_on":["items","boards","files","registry"],"code":["crates/server/src/boards/search.rs","crates/server/src/boards/quick.rs"],"routes":["/search","/my-work","/tasks","/tasks/places","/trash"],"tables":[],"tests":["crates/server/tests/boards_tools.rs"]}
 ]}

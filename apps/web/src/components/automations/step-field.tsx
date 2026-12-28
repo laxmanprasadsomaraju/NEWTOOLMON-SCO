@@ -9,6 +9,7 @@ import { MultiSelect } from '@/components/filter-builder'
 import { FieldInput } from '@/components/records'
 import { BoardPicker } from '@/components/source-picker'
 import { Avatar, Button, FormField, Input, Menu, Select, Textarea } from '@/components/ui'
+import { PlansInput } from '@/components/onboarding/plans-input'
 import { CellInput, CellsInput, RecordInput } from './cell-input'
 const WEEK = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 type P = { spec: FieldSpec; step: Step; set: (v: unknown) => void; def?: BoardDef; writing: boolean; tokens: string[]; error?: string; canCreated: boolean; /** inside a repeat */ canEach?: boolean; /** what triggered it, when that is a record */ record?: string }
@@ -34,6 +35,7 @@ export function StepField({ spec: f, step, set, def, writing, tokens, error, can
       case 'user': return <Select data-action="automations.step-field.anyone" {...p} clearable value={s || null} placeholder="Anyone" options={people} onChange={(x) => set(x ?? undefined)} />
       case 'users': return <MultiSelect data-action="automations.step-field.choose-people" id={p.id} label={f.label} placeholder="Choose people" className="h-8.5 w-full" value={(Array.isArray(v) ? v : v ? [v] : []).map(personKey)} options={f.name === 'user_ids' ? people : [...PEOPLE_WORDS, ...people, ...ROLE_WORDS, ...teams.map((t) => ({ value: `team:${t.id}`, label: `Team ${t.name}` }))]} onChange={(x) => set(x.length ? x.map(personOf) : undefined)} />
       case 'enum': return <Select data-action="automations.step-field.value-5" {...p} clearable={!f.required} value={s || null} options={(f.options ?? []).map((o) => ({ ...o, label: o.label === o.label.toUpperCase() ? o.label : human(o.label) }))} onChange={(x) => set(x ?? undefined)} />
+      case 'plans': return <PlansInput id={p.id} value={Array.isArray(v) ? v.map(String) : v ? [String(v)] : []} onChange={(x) => set(x.length ? x : undefined)} />
       case 'number': return <Input data-action="automations.step-field.value-6" {...p} type="number" step="any" value={s} onChange={(e) => set(e.target.value === '' ? undefined : Number(e.target.value))} />
       case 'time': return <Input data-action="automations.step-field.value-7" {...p} type="time" value={s} onChange={(e) => set(e.target.value || undefined)} />
       case 'date': return <Input data-action="automations.step-field.value-8" {...p} type="date" value={s} onChange={(e) => set(e.target.value || undefined)} />

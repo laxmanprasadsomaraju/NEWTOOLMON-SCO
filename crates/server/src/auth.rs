@@ -14,13 +14,16 @@ pub fn routes() -> Router<App> {
 pub async fn hash_password(p: String) -> Result<String> {
     good_password(&p, 10)?; hash_secret(p).await
 }
-/// What attackers try first and is still long enough to pass. Kept short: length does most of the work.
+/// Fingerprints of the 50,000 most used passwords that are long enough to pass, sorted. Made by tools/common-passwords.py.
+static LEAKED: &[u8] = include_bytes!("common-passwords.bin");
+fn leaked(low: &str) -> bool { use sha2::Digest; let f = &sha2::Sha256::digest(low.as_bytes())[..8]; LEAKED.as_chunks::<8>().0.binary_search_by(|x| x.as_slice().cmp(f)).is_ok() }
+/// Newer habits than the list has.
 const COMMON: &str = "1234567890 0123456789 12345678910 123456789012 0987654321 1q2w3e4r5t 1q2w3e4r5t6y qwertyuiop qwerty12345 qwerty123456 qwertyuiop123 asdfghjkl123 password12 password123 password1234 password12345 password123456 passwordpassword password2024 password2025 password2026 p@ssw0rd123 passw0rd123 welcome123 welcome1234 welcome2024 welcome2025 welcome2026 administrator admin12345 admin123456 letmein123 letmein1234 iloveyou123 iloveyou12 abcdefghij abcdefghijk abc1234567 abcd123456 changeme123 changemenow keystead123 football123 baseball123 sunshine123 princess123 superman123 michael123 trustno1trustno1 dragon12345 monkey12345 computer123 internet123 qazwsxedcrfv 1qaz2wsx3edc qwerasdfzxcv zxcvbnm123 aa12345678 a123456789 test123456 testtest123 secret12345 summer2024 summer2025 summer2026 winter2024 winter2025 winter2026 spring2025 spring2026 autumn2025 autumn2026";
 pub fn good_password(p: &str, min: i32) -> Result<()> {
     if p.chars().count() < min as usize { return field("password", format!("Use at least {min} characters")); }
     if p.len() > 256 { return field("password", "That password is too long"); }
-    let low = p.to_lowercase(); let first = low.chars().next();
-    if low.chars().all(|c| Some(c) == first) || COMMON.split(' ').any(|c| c == low.trim_end_matches(['!', '.', '?'])) { return field("password", "That password is one of the first anyone would guess. Choose another."); }
+    let low = p.to_lowercase(); let first = low.chars().next(); let bare = low.trim_end_matches(['!', '.', '?']);
+    if low.chars().all(|c| Some(c) == first) || COMMON.split(' ').any(|c| c == bare) || leaked(bare) { return field("password", "That password is one of the first anyone would guess. Choose another."); }
     Ok(())
 }
 /// Hashing without the length rules for account passwords.
@@ -48,6 +51,7 @@ pub async fn land(app: &App, user: Uuid, org: Uuid, client: &Client, how: Method
     let (role, slug): (String, String) = sqlx::query_as("select m.role, o.slug from memberships m join orgs o on o.id = m.org_id where m.user_id = $1 and m.org_id = $2").bind(user).bind(org).fetch_one(&app.pool).await?;
     let p = security::policy(&mut *app.pool.acquire().await?, org, Some(user)).await?;
     if !p.admits(&client.ip, &role) { security::refused(app, &org, user, client, "network"); return Ok(Err(Error::Forbidden(security::NETWORK.into()))); }
+    if let Err(e) = p.halts(&role, Via::Password) { return Ok(Err(e)); }
     Ok(if p.must_sso && how != Method::Sso && role != "owner" { Err(Error::Sso(slug)) } else { Ok(()) })
 }
 /// Signs somebody in who has proven who they are, into the organisation they used last among those that let them in.
@@ -69,6 +73,8 @@ pub async fn start_session(app: &App, user: Uuid, org: Uuid, client: &Client, ho
         .bind(hash_token(&t)).bind(user).bind(org).bind(&client.agent).bind(&client.ip).bind(how.key()).bind(hours as i32).execute(&app.pool).await?;
     // An owner going around the provider is meant for emergencies, so the others hear of it.
     let around = p.must_sso && how != Method::Sso;
+    // The provider tells of its own sign-ins. A notice that can't be written never keeps anybody out.
+    if how != Method::Sso && let Err(e) = security::device::tell(app, user, org, client).await { tracing::warn!(error = ?e, "a notice about a new device could not be written"); }
     log::one(app, org, Some(user), client, "signed_in", true, if around { json!({"method": how.key(), "around_sso": true}) } else { json!({"method": how.key()}) }).await?;
     if around {
         let mut tx = Tx::begin(&app.pool, Who::system(org, "system")).await?;
@@ -154,6 +160,7 @@ pub async fn me(ctx: Ctx) -> Result<Json<Value>> {
     let mut v = v; v["policy"] = ctx.policy.allows(&ctx.who.role); v["signed_in_with"] = match ctx.via { Via::Token => "token", Via::Password => "password", Via::Passkey => "passkey", Via::Sso => "sso" }.into(); { let mut tx = ctx.tx().await?; v["portal"] = sqlx::query_scalar::<_, bool>("select exists(select 1 from portal_people where user_id = cur_user())").fetch_one(&mut *tx.c).await?.into(); }
     // An agent is told what it is and what it may do, in the same words its person chose from.
     if let Some(g) = &ctx.who.agent { v["agent"] = json!({"id": g.id, "name": g.name, "works_for": g.person, "limits": g.rules.words(), "only_some_records": g.rules.scoped(), "daily_calls": g.rules.daily_calls, "daily_changes": g.rules.daily_changes, "expires_at": g.expires_at}); }
+    { let mut tx = ctx.tx().await?; v["stops"] = if ctx.who.role == "guest" { json!([]) } else { security::stops::on(&mut tx).await? }; }
     v["modules"] = crate::crud::schema_h(ctx).await.0["modules"].take();
     Ok(Json(v))
 }

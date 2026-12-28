@@ -1,5 +1,5 @@
 //! What whoever builds a report asks: which tables there are, what each holds and links to, and whether a question works.
-use super::{dashboards::{self, SOURCES}, drill::{describe, kind_of}, fields::{Known, Source}};
+use super::{dashboards::{self, SOURCES}, drill::{describe, kind_of}, fields::{Known, Source}, formulas::WITHIN};
 use crate::{crud, ctx::{App, Ctx}, error::Result, platform};
 use axum::{Json, Router, extract::{Path, Query}, http::StatusCode, routing::{get, post}};
 use keystead_core::{caps::Access, registry};
@@ -28,7 +28,9 @@ async fn fields_h(ctx: Ctx, Query(q): Query<Of>) -> Result<Json<Value>> {
         // Where one click puts it: a number is shown, a name stands for its record, the rest divides.
         v["place"] = json!(match kind_of(&k.field) { "number" => "show", "text" => "show", _ if v["group"] == false => "show", _ => "group" }); v["usual"] = json!(match v["kind"].as_str() { Some("number") if k.field.format == Some("percent") => "avg", Some("number") => "sum", _ => "count" }); if v["kind"] == "date" { v["bucket"] = json!("month"); }
         if title == Some(k.key.rsplit('.').next().unwrap_or_default()) { v["title"] = json!(true); } v };
-    Ok(Json(json!({"source": q.source, "via": via, "table": table, "label": registry::get(&table).map(|r| r.label), "fields": known.iter().map(one).collect::<Vec<_>>()})))
+    let mut fields: Vec<Value> = known.iter().map(one).collect();
+    if via.is_none() { let src = Source::whole(&mut tx, &q.source, &[]).await?; let mut l: Vec<(&String, &String)> = src.worked.names.iter().filter(|(k, _)| src.worked.total(&format!("{WITHIN}{k}"))).collect(); l.sort_by_key(|x| x.1.to_lowercase()); fields.extend(l.into_iter().map(|(k, n)| json!({"key": format!("{WITHIN}{k}"), "label": n, "name": n, "kind": "number", "formula": true, "level": "totals", "group": false, "sum": false, "place": "show", "usual": "formula"}))); }
+    Ok(Json(json!({"source": q.source, "via": via, "table": table, "label": registry::get(&table).map(|r| r.label), "fields": fields})))
 }
 #[derive(Deserialize)] #[serde(deny_unknown_fields)] struct Try { #[serde(default)] query: Value, #[serde(default, rename = "type")] kind: Option<String>, #[serde(default)] settings: Value }
 /// What is wrong with a question or a whole report and what would be right, and how it would be kept.

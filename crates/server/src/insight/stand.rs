@@ -1,6 +1,6 @@
 //! Links and outside mails show a page with the rights of whoever made them. What others changed on it since shows once that person says so, or when it comes to the
 //! same with the rights of everyone who changed it. Whatever can't be told counts as different.
-use super::{access, dashboards::{self, Figures, Preview}, export::{self, Ask, Content, Sheet}, linked};
+use super::{access, dashboards::{self, Figures, Preview}, export::{self, Ask, Content, Sheet}, formulas::kept, linked};
 use crate::{agents::{Agent, later}, ctx::{App, Ctx, Tx, Who}, error::{Error, Result, not_found}, platform::{self, notify::{self, Notice}}};
 use axum::{Json, Router, extract::Path, routing::{get, post}};
 use serde::Deserialize;
@@ -29,12 +29,12 @@ impl Way {
 /// One link or mail, and what whoever made it stands by.
 pub struct Stand { way: Way, id: Uuid, kind: String, page: Uuid, by: Option<Uuid>, agent: Option<Uuid>, stood: Value, held: Option<Value> }
 /// Who changed each page since, and up to which version.
-#[derive(Default)] pub struct Since { of: BTreeMap<Uuid, BTreeSet<Author>>, up_to: Value, links: HashMap<Uuid, Uuid> }
+#[derive(Default)] pub struct Since { of: BTreeMap<Uuid, BTreeSet<Author>>, up_to: Value, links: HashMap<Uuid, Uuid>, /** Kept formulas each part is worked out with. */ formulas: HashMap<Uuid, Vec<Uuid>> }
 impl Since {
     pub fn nobody(&self) -> bool { self.of.is_empty() }
     fn all(&self) -> BTreeSet<Author> { self.of.values().flatten().copied().collect() }
-    /// Those whose changes a part may come from: everyone on the page, and on the report it follows.
-    fn on(&self, page: Uuid, part: Uuid) -> BTreeSet<Author> { [Some(&page), self.links.get(&part)].into_iter().flatten().filter_map(|p| self.of.get(p)).flatten().copied().collect() }
+    /// Those whose changes a part may come from: everyone on the page, on the report it follows, and on the formulas behind it.
+    fn on(&self, page: Uuid, part: Uuid) -> BTreeSet<Author> { [Some(&page), self.links.get(&part)].into_iter().flatten().chain(self.formulas.get(&part).into_iter().flatten()).filter_map(|p| self.of.get(p)).flatten().copied().collect() }
 }
 
 /// Written with each version, in the same turn, so numbers follow each other. Where widgets stand is nobody's figures, so moving them isn't noted.
@@ -47,12 +47,26 @@ async fn follows(tx: &mut Tx, kind: &str, page: Uuid) -> Result<Vec<(Uuid, Uuid)
     if kind != "dashboard" { return Ok(vec![]); }
     Ok(sqlx::query_as("select id, (settings->>'report_id')::uuid from widgets where dashboard_id = $1 and deleted_at is null and pg_input_is_valid(settings->>'report_id', 'uuid')").bind(page).fetch_all(&mut *tx.c).await?)
 }
-/// The latest version of the page and of each report on it that the caller may open: what somebody stands by who makes a link now.
+/// Kept formulas behind each part of a page, with their version: named by it, by the report it follows, by a metric or by the page's filters, and those they read in turn.
+/// Only as far as `tx` may look, so whoever has to know all of them asks as the system.
+async fn formulas(tx: &mut Tx, kind: &str, page: Uuid) -> Result<HashMap<Uuid, Vec<(Uuid, i32)>>> {
+    let sql = match kind {
+        "dashboard" => "select w.id, w.settings, d.settings, r.settings from widgets w join dashboards d on d.id = w.dashboard_id left join saved_reports r on r.id = case when pg_input_is_valid(w.settings->>'report_id', 'uuid') then (w.settings->>'report_id')::uuid end and r.deleted_at is null and report_access(r.id) <> 'none' where w.dashboard_id = $1 and w.deleted_at is null",
+        "saved_report" => "select id, settings, null::jsonb, null::jsonb from saved_reports where id = $1", _ => return Ok(HashMap::new()) };
+    let parts: Vec<(Uuid, Value, Option<Value>, Option<Value>)> = sqlx::query_as(sql).bind(page).fetch_all(&mut *tx.c).await?; let mut out: HashMap<Uuid, Vec<(Uuid, i32)>> = HashMap::new(); let mut all: Vec<(Uuid, i32)> = vec![];
+    for (id, own, around, report) in parts {
+        let said = report.unwrap_or(own); let metric: Option<Value> = match said["metric"].as_str() { Some(m) => sqlx::query_scalar("select to_jsonb(m) from metrics m where key = $1 and deleted_at is null").bind(m).fetch_optional(&mut *tx.c).await?, None => None };
+        let Some(source) = [&said["query"]["source"], &said["source"]].into_iter().chain(metric.as_ref().map(|m| &m["source"])).find_map(|s| s.as_str()).map(String::from) else { continue };
+        let l = kept::behind(tx, &source, &json!([said, around, metric])).await?; all.extend(l.iter().copied()); if !l.is_empty() { out.insert(id, l); }
+    }
+    if kind == "dashboard" && !all.is_empty() { all.sort(); all.dedup(); out.insert(HEAD, all); } Ok(out)
+}
+/// The latest version of the page and of each report and kept formula on it that the caller may open: what somebody stands by who makes a link now.
 pub async fn now(tx: &mut Tx, kind: &str, page: Uuid) -> Result<Value> {
     if !matches!(kind, "dashboard" | "saved_report") { return Ok(json!({})); }
     let l: Vec<Uuid> = follows(tx, kind, page).await?.into_iter().map(|x| x.1).collect();
     let l: Vec<(Uuid, i32)> = sqlx::query_as("select object_id, max(n) from report_versions where object_type = $1 and object_id = $2 or object_type = 'saved_report' and object_id = any($3) and report_access(object_id) <> 'none' group by 1").bind(kind).bind(page).bind(l).fetch_all(&mut *tx.c).await?;
-    Ok(Value::Object(l.into_iter().map(|(i, n)| (i.to_string(), n.into())).collect()))
+    let used = formulas(tx, kind, page).await?; Ok(Value::Object(l.into_iter().chain(used.into_values().flatten()).map(|(i, n)| (i.to_string(), n.into())).collect()))
 }
 pub async fn of(tx: &mut Tx, way: Way, id: Uuid) -> Result<Stand> {
     type R = (String, Uuid, Option<Uuid>, Value, Option<Value>);
@@ -60,11 +74,14 @@ pub async fn of(tx: &mut Tx, way: Way, id: Uuid) -> Result<Stand> {
     let (kind, page, by, stood, held): R = sqlx::query_as(sql).bind(id).fetch_optional(&mut *tx.c).await?.ok_or_else(|| not_found("Link"))?; let agent = later::of(tx, way.mark(), id).await?.map(|a| a.0);
     Ok(Stand { way, id, kind, page, by, agent, stood, held })
 }
-/// Others who changed the page or a report on it since. The one cost of a page nobody else changed.
+/// Others who changed the page, a report on it or a formula behind it since. The one cost of a page nobody else changed.
 pub async fn since(tx: &mut Tx, s: &Stand) -> Result<Since> {
     let links: HashMap<Uuid, Uuid> = follows(tx, &s.kind, s.page).await?.into_iter().collect(); let reports: Vec<Uuid> = links.values().copied().collect();
-    let l: Vec<(Uuid, Option<Uuid>, Option<Uuid>, i32)> = sqlx::query_as("select object_id, user_id, agent_id, n from report_authors where object_type = $1 and object_id = $2 or object_type = 'saved_report' and object_id = any($3)").bind(&s.kind).bind(s.page).bind(reports).fetch_all(&mut *tx.c).await?;
-    let mut up_to = Map::new(); let mut out = Since { links, ..Default::default() };
+    let mut l: Vec<(Uuid, Option<Uuid>, Option<Uuid>, i32)> = sqlx::query_as("select object_id, user_id, agent_id, n from report_authors where object_type = $1 and object_id = $2 or object_type = 'saved_report' and object_id = any($3)").bind(&s.kind).bind(s.page).bind(reports).fetch_all(&mut *tx.c).await?;
+    // Seen with the engine's own eyes: a formula its maker can't open is still one that others changed.
+    let (kind, page) = (s.kind.clone(), s.page); let (used, more) = inside(tx, |tx| Box::pin(async move { let used = formulas(tx, &kind, page).await?; let mut ids: Vec<Uuid> = used.values().flatten().map(|x| x.0).collect(); ids.sort(); ids.dedup();
+        let l: Vec<(Uuid, Option<Uuid>, Option<Uuid>, i32)> = if ids.is_empty() { vec![] } else { sqlx::query_as("select formula_id, user_id, agent_id, n from formula_authors where formula_id = any($1)").bind(ids).fetch_all(&mut *tx.c).await? }; Ok((used, l)) })).await?; l.extend(more);
+    let mut up_to = Map::new(); let mut out = Since { links, formulas: used.into_iter().map(|(p, l)| (p, l.into_iter().map(|x| x.0).collect())).collect(), ..Default::default() };
     // Changing it oneself is standing by it. An agent doesn't do that for its person.
     let mut from: HashMap<Uuid, i64> = HashMap::new(); for (p, u, a, n) in &l { let e = from.entry(*p).or_insert_with(|| s.stood[p.to_string()].as_i64().unwrap_or(0)); if u.is_some() && *u == s.by && a.is_none() { *e = (*e).max(*n as i64); } }
     for (p, user, agent, n) in l {

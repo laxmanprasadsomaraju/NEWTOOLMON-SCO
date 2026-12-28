@@ -60,8 +60,12 @@ impl Who {
     /// Tells Postgres who is asking. Every change of identity inside a transaction goes through here.
     pub(crate) async fn enter(&self, c: &mut sqlx::PgConnection) -> Result<()> {
         // Row security stays on for system work: it is scoped to one org like everything else. `app.trusted` only opens that org's private boards to it.
-        sqlx::query("select set_config('app.system','',true), set_config('app.org_id',$1,true), set_config('app.user_id',$2,true), set_config('app.role',$3,true), set_config('app.trusted',$4,true), set_config('app.reach','',true), set_config('app.partial','',true), set_config('app.agent','',true), set_config('app.agent_scope','',true)")
+        sqlx::query("select set_config('app.system','',true), set_config('app.org_id',$1,true), set_config('app.user_id',$2,true), set_config('app.role',$3,true), set_config('app.trusted',$4,true), set_config('app.reach','',true), set_config('app.partial','',true), set_config('app.agent','',true), set_config('app.agent_scope','',true), set_config('app.stops','',true)")
             .bind(self.org.to_string()).bind(self.user.map(|u| u.to_string()).unwrap_or_default()).bind(self.sql_role()).bind(if self.system { "on" } else { "" }).execute(&mut *c).await?;
+        // What an owner has switched off for now. A project that is off is there for owners in person, and for the server's own housekeeping.
+        let outside = crate::security::stops::outside(); let spare = !outside && (self.system && !matches!(self.source, "form" | "automation" | "portal" | "calendar" | "api") || self.role == "owner" && self.source == "user" && self.agent.is_none());
+        let off: Vec<String> = sqlx::query_scalar("select enter_stops($1, $2)").bind(self.org).bind(spare).fetch_one(&mut *c).await?;
+        if outside && off.iter().any(|k| k == "outside") { return Err(crate::security::stops::closed("outside")); }
         if self.role == "guest" && !self.system { sqlx::query("select enter_outside()").execute(&mut *c).await?; }
         if self.limited() { sqlx::query("select enter_reach($1, $2, $3)").bind(&self.reach.kind).bind(&self.reach.companies).bind(&self.reach.projects).execute(&mut *c).await?; }
         if let Some(g) = &self.agent {
@@ -93,6 +97,8 @@ pub struct Tx {
     pub deferred: bool,
     /// Dashboards and saved reports that changed: each gets a version at the end, and why, when it went back to an old one.
     pub touched: Vec<(&'static str, Uuid)>, pub restored: Option<String>,
+    /// The report a value is changed in: `{type, id}`. History names it.
+    pub via: Option<serde_json::Value>,
 }
 
 impl Tx {
@@ -101,7 +107,7 @@ impl Tx {
         who.enter(&mut c).await?;
         Ok(Tx::over(c, who))
     }
-    pub fn over(c: Transaction<'static, Postgres>, who: Who) -> Tx { Tx { c, who, log: vec![], deferred: false, changes: 0, touched: vec![], restored: None } }
+    pub fn over(c: Transaction<'static, Postgres>, who: Who) -> Tx { Tx { c, who, log: vec![], deferred: false, changes: 0, touched: vec![], restored: None, via: None } }
     /// Cross-tenant transaction for queue workers only. Never use it to serve a request.
     pub async fn all_orgs(pool: &PgPool) -> Result<Transaction<'static, Postgres>> {
         let mut c = pool.begin().await?;
@@ -183,7 +189,7 @@ pub(crate) async fn resolve<S>(parts: &mut Parts, state: &S) -> Result<Ctx> wher
             if s.gate.token_max_days.is_some_and(|d| s.age > d as f64 * 86400.0) { return Err(Error::Unauthorized); }
             // MCP is always POSTed; its tools re-enter the router with the real method, which is checked there.
             // The queries and the check for duplicates are reads that need a body.
-            let reads = safe || (parts.method == Method::POST && (["/mcp", "/query", "/drill", "/items/query", "/dashboards/check", "/dashboards/preview", "/figures", "/duplicates/check", "/model/preview", "/charts/suggest", "/charts/findings", "/exports"].iter().any(|p| path.ends_with(p)) || path.starts_with("/columns/") && path.ends_with("/preview")));
+            let reads = safe || (parts.method == Method::POST && (["/mcp", "/query", "/query/check", "/formulas/check", "/drill", "/items/query", "/dashboards/check", "/dashboards/preview", "/figures", "/duplicates/check", "/model/preview", "/rates/cost", "/onboarding/preview", "/rates/changes/preview", "/rates/reprice/preview", "/charts/suggest", "/charts/findings", "/exports"].iter().any(|p| path.ends_with(p)) || path.starts_with("/columns/") && path.ends_with("/preview")));
             // Everything at once leaves only through a token made for that, and such a token opens nothing else.
             let backup = safe && path == "/org/export";
             if s.kind == "backup" && !backup { return Err(Error::Forbidden("This token can only download the full export".into())); }
@@ -214,6 +220,7 @@ pub(crate) async fn resolve<S>(parts: &mut Parts, state: &S) -> Result<Ctx> wher
             crate::security::refused(&app, &seat.org_id, seat.user_id, &client, "network");
             return Err(Error::Forbidden(crate::security::NETWORK.into()));
         }
+        if !leaving { seat.gate.halts(&seat.role, via)?; }
         // Once single sign-on is required, other sessions end. Owners keep a way in for the day the provider is down.
         let glass = seat.gate.must_sso && matches!(via, Via::Password | Via::Passkey);
         if glass && seat.role != "owner" && !leaving { return Err(Error::Unauthorized); }

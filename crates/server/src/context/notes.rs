@@ -1,6 +1,6 @@
 //! What people add: descriptions, words, rules, cautions and example questions, who stands behind them, and every change.
 use super::catalogue::{Catalogue, Table};
-use crate::{boards::model::Board, crud, ctx::{Ctx, Tx}, error::{Error, Result, bad, field, not_found}, events::{self, Ev}, insight::query::{self, Query}};
+use crate::{boards::model::Board, crud, ctx::{Ctx, Tx}, error::{Error, Result, bad, field, not_found}, events::{self, Ev}, insight::{formulas::kept, query::{self, Query}}};
 use axum::{Json, extract::{Path, Query as Params}, http::StatusCode};
 use chrono::{DateTime, Utc};
 use keystead_core::caps::{Access, Module};
@@ -43,6 +43,7 @@ fn origin(tx: &Tx, s: &Said) -> &'static str { if s.from.is_some() { "import" } 
 /// May the caller describe this? Boards are described by whoever may change them, everything else by who may edit the data model.
 pub async fn may_write(tx: &mut Tx, c: &Catalogue, about: &str) -> Result<()> {
     c.need(about)?; let t = about.split_once('.').map_or(about, |x| x.0);
+    if let Some(id) = c.field(about).filter(|(_, f)| f.formula.is_some()).and_then(|(_, f)| f.id) { kept::need_edit(tx, id).await?; }
     match c.table(t).and_then(|t| t.board) { Some(b) => Board::load(tx, b).await?.need_structure(), None => tx.who.need(Module::Ontology, Access::Write) }
 }
 fn clean(v: &str, k: &str, max: usize) -> Result<String> { let v = v.replace('\0', ""); let v = v.trim(); if v.chars().count() > max { return field(k, format!("Keep it under {max} characters")); } Ok(v.into()) }
@@ -53,8 +54,9 @@ fn synonyms(l: &[String]) -> Result<Vec<String>> {
 /// The description where the thing itself keeps it, if it has a place for one.
 fn native(c: &Catalogue, about: &str) -> Option<Option<String>> {
     if let Some(k) = about.strip_prefix("metric:") { return c.metric(k).map(|m| m.about.clone()); }
+    if let Some(s) = c.system(about) { return Some(s.about.clone()); }
     if let Some(t) = c.table(about) { return (t.kind != "business").then(|| t.about.clone()); }
-    c.field(about).filter(|(t, f)| t.kind == "board" && f.id.is_some()).map(|(_, f)| f.meaning.clone())
+    c.field(about).filter(|(t, f)| f.formula.is_some() || t.kind == "outside" || t.kind == "board" && f.id.is_some()).map(|(_, f)| f.meaning.clone())
 }
 /// Writes a description or synonyms where they are kept already, so every screen shows the same words.
 async fn write_native(tx: &mut Tx, c: &Catalogue, about: &str, body: Option<&str>, also: Option<&[String]>) -> Result<bool> {
@@ -63,6 +65,8 @@ async fn write_native(tx: &mut Tx, c: &Catalogue, about: &str, body: Option<&str
                 if !set.is_empty() { crud::update(tx, crud::resource("metrics")?, m.id, Value::Object(set)).await?; } return Ok(true); }
     if let Some(t) = c.table(about).filter(|t| t.kind == "type") { if let Some(s) = also { set.insert("synonyms".into(), json!(s)); }
                 if let (Some(id), false) = (t.id, set.is_empty()) { crud::update(tx, crud::resource("object_types")?, id, Value::Object(set)).await?; } return Ok(true); }
+    if let (Some((_, f)), Some(b)) = (c.field(about).filter(|(_, f)| f.formula.is_some()), body) { if let Some(id) = f.id { kept::describe(tx, id, b).await?; } return Ok(true); }
+    if let Some(b) = body && super::outside::describe(tx, c, about, b).await? { return Ok(true); }
     let Some(b) = body else { return Ok(false) }; let b = Some(b).filter(|b| !b.is_empty());
     let (kind, id, board, name, old, sql): (&str, Uuid, Uuid, &str, Option<&str>, &str) = if let Some(t) = c.table(about).filter(|t| t.kind == "board") { let Some(id) = t.board else { return Ok(false) }; ("board", id, id, &t.name, t.about.as_deref(), "update boards set description = $2 where id = $1") }
         else if let Some((t, f)) = c.field(about).filter(|(t, _)| t.kind == "board") { let (Some(id), Some(board)) = (f.id, t.board) else { return Ok(false) }; ("column", id, board, &f.name, f.meaning.as_deref(), "update columns set description = $2 where id = $1") } else { return Ok(false) };
@@ -120,7 +124,7 @@ pub async fn save(tx: &mut Tx, c: &Catalogue, id: Option<Uuid>, s: Said) -> Resu
 async fn answer(tx: &mut Tx, id: Uuid) -> Result<Value> { let c = Catalogue::load(tx).await?; let n = one(tx, id).await?; if n.kind != "description" { return Ok(c.notes.iter().find(|x| x.id == id).map(Note::view).unwrap_or_else(|| n.view())); }
     let mut v = n.view(); v["about_name"] = json!(c.name(&n.about)); let (text, cert) = shown(&c, &n.about); v["body"] = json!(text.unwrap_or_default()); v["certified"] = cert.unwrap_or_default(); Ok(v) }
 /// The description a reader sees, and whether someone stands behind it.
-fn shown(c: &Catalogue, about: &str) -> (Option<String>, Option<Value>) { if let Some(m) = about.strip_prefix("metric:").and_then(|k| c.metric(k)) { (m.about.clone(), m.certified.clone()) } else if let Some(t) = c.table(about) { (t.about.clone(), t.certified.clone()) } else { c.field(about).map(|(_, f)| (f.meaning.clone(), f.certified.clone())).unwrap_or_default() } }
+fn shown(c: &Catalogue, about: &str) -> (Option<String>, Option<Value>) { if let Some(m) = about.strip_prefix("metric:").and_then(|k| c.metric(k)) { (m.about.clone(), m.certified.clone()) } else if let Some(s) = c.system(about) { (s.about.clone(), s.certified.clone()) } else if let Some(t) = c.table(about) { (t.about.clone(), t.certified.clone()) } else { c.field(about).map(|(_, f)| (f.meaning.clone(), f.certified.clone())).unwrap_or_default() } }
 
 #[derive(Deserialize)] pub struct ListQ { about: Option<String>, kind: Option<String> }
 pub async fn list_h(ctx: Ctx, Params(q): Params<ListQ>) -> Result<Json<Value>> {
@@ -130,11 +134,35 @@ pub async fn list_h(ctx: Ctx, Params(q): Params<ListQ>) -> Result<Json<Value>> {
 }
 pub async fn add_h(ctx: Ctx, Json(s): Json<Said>) -> Result<(StatusCode, Json<Value>)> { let mut tx = ctx.tx().await?; let c = Catalogue::load(&mut tx).await?; let id = save(&mut tx, &c, None, s).await?; let v = answer(&mut tx, id).await?; tx.commit().await?; Ok((StatusCode::CREATED, Json(v))) }
 pub async fn change_h(ctx: Ctx, Path(id): Path<Uuid>, Json(s): Json<Said>) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; let c = Catalogue::load(&mut tx).await?; let old = one(&mut tx, id).await?; c.need(&old.about)?; save(&mut tx, &c, Some(id), s).await?; let v = answer(&mut tx, id).await?; tx.commit().await?; Ok(Json(v)) }
-pub async fn remove_h(ctx: Ctx, Path(id): Path<Uuid>) -> Result<StatusCode> {
-    let mut tx = ctx.tx().await?; let c = Catalogue::load(&mut tx).await?; let n = one(&mut tx, id).await?; may_write(&mut tx, &c, &n.about).await?;
-    let before = state(&c, &n); if n.kind == "description" { write_native(&mut tx, &c, &n.about, Some(""), None).await?; }
+pub async fn remove_h(ctx: Ctx, Path(id): Path<Uuid>) -> Result<StatusCode> { let mut tx = ctx.tx().await?; let c = Catalogue::load(&mut tx).await?; remove(&mut tx, &c, id).await?; tx.commit().await?; Ok(StatusCode::NO_CONTENT) }
+async fn remove(tx: &mut Tx, c: &Catalogue, id: Uuid) -> Result<()> {
+    let n = one(tx, id).await?; may_write(tx, c, &n.about).await?;
+    let before = state(c, &n); if n.kind == "description" { write_native(tx, c, &n.about, Some(""), None).await?; }
     sqlx::query("update context_notes set deleted_at = now() where id = $1").bind(id).execute(&mut *tx.c).await?;
-    let from = origin(&tx, &Said::default()); record(&mut tx, id, "removed", Some(before), None, (&n.about, &n.kind), (from, None)).await?; tx.commit().await?; Ok(StatusCode::NO_CONTENT)
+    let from = origin(tx, &Said::default()); record(tx, id, "removed", Some(before), None, (&n.about, &n.kind), (from, None)).await
+}
+/// One line of many: a thing by its reference with its description, or a note by its id.
+#[derive(Debug, Default, Deserialize)] #[serde(deny_unknown_fields)]
+pub struct Line { #[serde(default, rename = "ref")] at: Option<String>, #[serde(default)] id: Option<Uuid>, #[serde(default)] title: Option<String>, #[serde(default)] body: Option<String>, #[serde(default)] synonyms: Option<Vec<String>>, #[serde(default, deserialize_with = "some")] owner_id: Option<Option<Uuid>>, #[serde(default)] certified: Option<bool>, #[serde(default)] remove: bool }
+#[derive(Deserialize)] pub struct Many { changes: Vec<Line> }
+/// Many entries at once, all or nothing. Each goes the way of a single change, with the same rights and its own line in the history.
+pub async fn many_h(ctx: Ctx, Json(b): Json<Many>) -> Result<Json<Value>> {
+    if b.changes.is_empty() { return field("changes", "Say what to change"); }
+    if b.changes.len() > 200 { return field("changes", "Change at most 200 at a time"); }
+    let mut tx = ctx.tx().await?; if b.changes.iter().any(|l| l.certified == Some(true)) { by_a_person(&tx)?; } let c = Catalogue::load(&mut tx).await?; let mut seen: Vec<String> = vec![]; let mut out: Vec<Value> = vec![];
+    // The place in the list is said with the mistake, so it can be shown on its line.
+    let wrong = |i: usize, e: Error| match e { Error::Field { field, message } => Error::Field { field: format!("changes.{i}.{field}"), message }, Error::Bad(message) => Error::Field { field: format!("changes.{i}"), message }, e => e };
+    for (i, l) in b.changes.iter().enumerate() {
+        let key = match (&l.at, l.id) { (Some(a), None) => a.clone(), (None, Some(id)) => id.to_string(), _ => return Err(wrong(i, Error::Bad("Send either `ref` or `id`".into()))) }; if seen.contains(&key) { return Err(wrong(i, Error::Bad("This one is in the list twice".into()))); } seen.push(key);
+        let old = match (l.id, &l.at) { (Some(id), _) => { let n = one(&mut tx, id).await?; c.need(&n.about)?; Some(n) } (_, Some(a)) => { c.need(a)?; None } _ => None }; let about = old.as_ref().map(|n| n.about.clone()).or(l.at.clone()).unwrap_or_default();
+        if l.remove { let Some(n) = &old else { return Err(wrong(i, Error::Bad("Only a note can be removed. Empty the description instead".into()))) }; remove(&mut tx, &c, n.id).await.map_err(|e| wrong(i, e))?; out.push(json!({"id": n.id, "ref": about, "name": c.name(&about), "removed": true})); continue; }
+        if l.title.is_some() || l.body.is_some() || l.synonyms.is_some() || l.owner_id.is_some() {
+            let s = Said { about: old.is_none().then(|| about.clone()), kind: old.is_none().then(|| "description".into()), title: l.title.clone(), body: l.body.clone(), synonyms: l.synonyms.clone(), owner_id: l.owner_id, ..Default::default() }; save(&mut tx, &c, l.id, s).await.map_err(|e| wrong(i, e))?; }
+        out.push(json!({"id": l.id, "ref": about, "name": c.name(&about)}));
+    }
+    // What is agreed is the text as it is now.
+    if b.changes.iter().any(|l| l.certified.is_some() && !l.remove) { let c = Catalogue::load(&mut tx).await?; for (i, l) in b.changes.iter().enumerate() { if let (Some(on), false) = (l.certified, l.remove) { certify(&mut tx, &c, l.id, l.at.as_deref(), on).await.map_err(|e| wrong(i, e))?; } } }
+    tx.commit().await?; Ok(Json(json!({"changed": out.len(), "data": out})))
 }
 #[derive(Deserialize)] pub struct Certify { /** A note, or what a description is about. */ #[serde(default)] pub id: Option<Uuid>, #[serde(default)] pub about: Option<String>, #[serde(default = "yes")] pub certified: bool }
 fn yes() -> bool { true }
@@ -143,27 +171,37 @@ pub fn by_a_person(tx: &Tx) -> Result<()> { if matches!(tx.who.source, "api" | "
 /// Someone says: this is right. That takes a person who is signed in; an access token may only take it back.
 pub async fn certify_h(ctx: Ctx, Json(b): Json<Certify>) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?; if b.certified { by_a_person(&tx)?; } let c = Catalogue::load(&mut tx).await?;
-    let id = match (b.id, &b.about) { (Some(id), _) => id, (None, Some(a)) => { may_write(&mut tx, &c, a).await?; let has: Option<Uuid> = sqlx::query_scalar("select id from context_notes where about = $1 and kind = 'description' and deleted_at is null").bind(a).fetch_optional(&mut *tx.c).await?;
-        match has { Some(h) => h, None if shown(&c, a).0.is_none() => return field("about", "Describe it first"), None => sqlx::query_scalar("insert into context_notes (about, kind) values ($1, 'description') returning id").bind(a).fetch_one(&mut *tx.c).await? } } _ => return field("about", "Say what you certify") };
-    let n = one(&mut tx, id).await?; may_write(&mut tx, &c, &n.about).await?;
-    let words = if n.kind == "description" { shown(&c, &n.about).0.unwrap_or_default() } else { n.words() }; if words.trim().is_empty() { return field("about", "Describe it first"); }
-    sqlx::query("update context_notes set certified_by = case when $2 then cur_user() end, certified_at = case when $2 then now() end, certified_text = case when $2 then $3 end, certified_via = case when $2 and $4 then 'agent' end where id = $1").bind(id).bind(b.certified).bind(&words).bind(tx.who.source == "api").execute(&mut *tx.c).await?;
-    if n.kind == "description" { if let Some(m) = n.about.strip_prefix("metric:").and_then(|k| c.metric(k)) { crud::update(&mut tx, crud::resource("metrics")?, m.id, json!({"certified": b.certified})).await?; }
-                if let Some(t) = c.table(&n.about).filter(|t| t.kind == "type") && let Some(id) = t.id { crud::update(&mut tx, crud::resource("object_types")?, id, json!({"certified": b.certified})).await?; } }
-    let from = origin(&tx, &Said::default()); record(&mut tx, id, if b.certified { "certified" } else { "uncertified" }, None, Some(json!({"body": words})), (&n.about, &n.kind), (from, None)).await?;
-    let v = answer(&mut tx, id).await?; tx.commit().await?; Ok(Json(v))
+    let id = certify(&mut tx, &c, b.id, b.about.as_deref(), b.certified).await?; let v = answer(&mut tx, id).await?; tx.commit().await?; Ok(Json(v))
+}
+async fn certify(tx: &mut Tx, c: &Catalogue, id: Option<Uuid>, about: Option<&str>, on: bool) -> Result<Uuid> {
+    let id = match (id, about) { (Some(id), _) => id, (None, Some(a)) => { may_write(tx, c, a).await?; let has: Option<Uuid> = sqlx::query_scalar("select id from context_notes where about = $1 and kind = 'description' and deleted_at is null").bind(a).fetch_optional(&mut *tx.c).await?;
+        match has { Some(h) => h, None if shown(c, a).0.is_none() => return field("about", "Describe it first"), None => sqlx::query_scalar("insert into context_notes (about, kind) values ($1, 'description') returning id").bind(a).fetch_one(&mut *tx.c).await? } } _ => return field("about", "Say what you certify") };
+    let n = one(tx, id).await?; may_write(tx, c, &n.about).await?;
+    let words = if n.kind == "description" { match c.field(&n.about) { Some((_, f)) => f.agreed(), None => shown(c, &n.about).0 }.unwrap_or_default() } else { n.words() }; if words.trim().is_empty() { return field("about", "Describe it first"); }
+    sqlx::query("update context_notes set certified_by = case when $2 then cur_user() end, certified_at = case when $2 then now() end, certified_text = case when $2 then $3 end, certified_via = case when $2 and $4 then 'agent' end where id = $1").bind(id).bind(on).bind(&words).bind(tx.who.source == "api").execute(&mut *tx.c).await?;
+    if n.kind == "description" { if let Some(m) = n.about.strip_prefix("metric:").and_then(|k| c.metric(k)) { crud::update(tx, crud::resource("metrics")?, m.id, json!({"certified": on})).await?; }
+                if let Some(t) = c.table(&n.about).filter(|t| t.kind == "type") && let Some(id) = t.id { crud::update(tx, crud::resource("object_types")?, id, json!({"certified": on})).await?; } }
+    let from = origin(tx, &Said::default()); record(tx, id, if on { "certified" } else { "uncertified" }, None, Some(json!({"body": words})), (&n.about, &n.kind), (from, None)).await?; Ok(id)
 }
 
 #[derive(Deserialize)] pub struct HistoryQ { about: Option<String>, note_id: Option<Uuid>, limit: Option<i64> }
 pub async fn history_h(ctx: Ctx, Params(q): Params<HistoryQ>) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?; let c = Catalogue::load(&mut tx).await?; if let Some(a) = &q.about { c.need(a)?; }
     let rows: Vec<Value> = sqlx::query_scalar("select jsonb_build_object('id', h.id, 'note_id', h.note_id, 'about', h.about, 'kind', h.kind, 'action', h.action, 'before', h.before, 'after', h.after, 'origin', h.origin, 'origin_name', h.origin_name, 'by', (select name from users u where u.id = h.created_by), 'at', h.created_at) from context_history h where h.deleted_at is null and ($1::text is null or h.about = $1 or h.about like $1 || '.%') and ($2::uuid is null or h.note_id = $2) order by h.created_at desc, h.id limit $3").bind(&q.about).bind(q.note_id).bind(q.limit.unwrap_or(100).clamp(1, 500)).fetch_all(&mut *tx.c).await?;
-    let out: Vec<Value> = rows.into_iter().filter_map(|mut r| { let n = c.name(r["about"].as_str()?)?; if r["after"]["query"]["source"].as_str().or(r["before"]["query"]["source"].as_str()).is_some_and(|s| !c.tables.iter().any(|t| t.source.as_deref() == Some(s))) { return None; } r["about_name"] = n.into(); Some(r) }).collect();
+    let out: Vec<Value> = rows.into_iter().filter_map(|mut r| { let at = r["about"].as_str()?.to_string();
+        // What was removed outside is still told to who may bring it back, with nothing about a table of ours they can't open.
+        let gone = c.writes && matches!(r["kind"].as_str(), Some("system" | "table" | "link")); let n = c.name(&at).or_else(|| gone.then(|| r["before"]["title"].as_str().or(r["after"]["title"].as_str()).map(Into::into)).flatten())?;
+        for k in ["from", "to"] { for s in ["before", "after"] { if r["kind"] == "link" && r[s][k].as_str().is_some_and(|x| c.name(x).is_none() && !(gone && x.starts_with("outside:"))) { return None; } } } if r["after"]["query"]["source"].as_str().or(r["before"]["query"]["source"].as_str()).is_some_and(|s| !c.tables.iter().any(|t| t.source.as_deref() == Some(s))) { return None; } r["about_name"] = n.into(); Some(r) }).collect();
     Ok(Json(json!({"total": out.len(), "data": out})))
 }
+#[derive(Default, Deserialize)] pub struct Sure { #[serde(default)] anyway: bool }
 /// Brings back what was there before a change, as a new change.
-pub async fn restore_h(ctx: Ctx, Path(id): Path<Uuid>) -> Result<Json<Value>> {
+pub async fn restore_h(ctx: Ctx, Path(id): Path<Uuid>, Params(sure): Params<Sure>, body: Option<Json<Sure>>) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?; let c = Catalogue::load(&mut tx).await?;
+    let sure = Sure { anyway: sure.anyway || body.is_some_and(|b| b.0.anyway) }; let formula: Option<(String, Option<Value>)> = sqlx::query_as("select about, before from context_history where id = $1 and deleted_at is null and note_id is null and kind = 'formula'").bind(id).fetch_optional(&mut *tx.c).await?;
+    if let Some((about, before)) = formula { c.need(&about)?; let b = before.ok_or_else(|| Error::Bad("There was nothing before this change. Delete the formula instead.".into()))?; let f = c.field(&about).and_then(|(_, f)| f.id).ok_or_else(|| not_found("formula"))?; kept::back(&mut tx, f, &b, sure.anyway).await?; let c = Catalogue::load(&mut tx).await?; let v = json!({"about": about, "kind": "formula", "about_name": c.name(&about), "body": shown(&c, &about).0.unwrap_or_default()}); tx.commit().await?; return Ok(Json(v)); }
+    let other: Option<(String, String, Option<Value>, Option<Value>)> = sqlx::query_as("select about, kind, before, after from context_history where id = $1 and deleted_at is null and note_id is null and kind in ('system', 'table', 'link')").bind(id).fetch_optional(&mut *tx.c).await?;
+    if let Some((about, kind, before, after)) = other { if about.starts_with("outside:") && c.name(&about).is_none() && !about.split(':').nth(1).is_some_and(|k| c.system(&format!("system:{k}")).is_some()) { return Err(not_found("change")); } let b = before.ok_or_else(|| Error::Bad("There was nothing before this change. Remove it instead.".into()))?; let v = super::outside::back(&mut tx, &c, &kind, &about, &b, after.as_ref()).await?; tx.commit().await?; return Ok(Json(v)); }
     let (note, about, kind, before): (Uuid, String, String, Option<Value>) = sqlx::query_as("select note_id, about, kind, before from context_history where id = $1 and deleted_at is null and note_id is not null").bind(id).fetch_optional(&mut *tx.c).await?.ok_or_else(|| not_found("change"))?;
     may_write(&mut tx, &c, &about).await?; let b = before.ok_or_else(|| Error::Bad("There was nothing before this change. Delete the note instead.".into()))?;
     let clash = kind == "description" && sqlx::query_scalar::<_, bool>("select exists (select 1 from context_notes where about = $1 and kind = 'description' and deleted_at is null and id <> $2)").bind(&about).bind(note).fetch_one(&mut *tx.c).await?;

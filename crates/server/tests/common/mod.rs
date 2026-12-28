@@ -29,7 +29,7 @@ pub async fn boot() -> T {
     sqlx::query("select pg_advisory_lock(7411, $1)").bind((uuid::Uuid::new_v4().as_u128() % 4) as i32).execute(&mut *gate).await.unwrap();
     let url = format!("{}/{name}", base.rsplit_once('/').unwrap().0);
     let own = std::sync::Arc::new(Own { base: base.clone(), dir: std::env::temp_dir().join(&name).display().to_string(), name });
-    let cfg = Config { database_url: url, bind: String::new(), public_url: "http://localhost:3000".into(), data_dir: own.dir.clone(), secure_cookies: false, open_signup: true, smtp_url: None, mail_from: "t@example.com".into(), proxy_secret: None, secret_key: None, allow_private_egress: true, sso_private_hosts: vec![], ai_private_hosts: vec![], metrics_token: None, import_space: 20 << 30 };
+    let cfg = Config { database_url: url, bind: String::new(), public_url: "http://localhost:3000".into(), data_dir: own.dir.clone(), erased_list: format!("{}/erased.list", own.dir), backup_every_hours: 24, releases_url: None, secure_cookies: false, open_signup: true, smtp_url: None, mail_from: "t@example.com".into(), proxy_secret: None, secret_key: None, allow_private_egress: true, sso_private_hosts: vec![], ai_private_hosts: vec![], metrics_token: None, import_space: 20 << 30 };
     let app = keystead_server::connect(cfg).await.unwrap();
     drop(gate); admin.close().await;
     let router = keystead_server::router(app.clone());
@@ -67,3 +67,17 @@ impl T {
 }
 /// Percent-encodes a JSON filter for a query string.
 pub fn enc(v: Value) -> String { v.to_string().bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect() }
+
+/// Whether a text gives away a number that should stay hidden. An id or the fraction of a second may have the same digits by chance; that is no leak.
+pub trait Leaks { fn leaks(&self, secret: &str) -> bool; }
+impl Leaks for str {
+    fn leaks(&self, secret: &str) -> bool {
+        let id = |c: Option<char>| c.is_some_and(|c| c.is_ascii_hexdigit());
+        self.match_indices(secret).any(|(i, w)| { let (before, after) = (self[..i].chars().next_back(), self[i + w.len()..].chars().next()); !(id(before) || id(after) || before == Some('.') || before == Some('-') && after == Some('-')) })
+    }
+}
+#[test]
+fn a_number_in_an_id_is_no_leak() {
+    for t in ["be9f0e24-4711-4eca-854a-28306c8bb85d", "2026-12-28T17:20:02.4711+00:00", "f4711a"] { assert!(!t.leaks("4711"), "{t}"); }
+    for t in ["4711", "\"n\":4711}", "\"4711.00\"", "€4711", "be9f0e24-4711-4eca and 4711"] { assert!(t.leaks("4711"), "{t}"); }
+}

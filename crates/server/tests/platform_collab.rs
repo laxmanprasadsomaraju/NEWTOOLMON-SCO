@@ -1,6 +1,7 @@
 mod common; mod kit;
 use axum::{body::Body, http::{Method, Request, StatusCode}};
 use common::{T, boot};
+use common::Leaks as _;
 use futures::StreamExt;
 use kit::*;
 use serde_json::{Value, json};
@@ -37,10 +38,10 @@ async fn activity_hides_what_the_reader_may_not_see() {
     let t = boot().await; let b = board(&t, "main").await; let p = board(&t, "private").await; let ann = join(&t, "ann@example.com", "member").await;
     sql(&t, &format!("update columns set view_restricted_to = array['{}']::uuid[] where key = 'points'", t.user)).await;
     let i = item(&t, &b, json!({"name": "Open", "cells": {"points": 31337}})).await; set(&t, i, json!({"points": 31338, "status": "done"})).await; let h = item(&t, &p, json!({"name": "Topsecret"})).await;
-    let s = ann.get("/events?limit=200").await.to_string(); assert!(s.contains("Open") && s.contains("cells.status") && !s.contains("3133") && !s.contains("Topsecret"), "{s}");
+    let s = ann.get("/events?limit=200").await.to_string(); assert!(s.contains("Open") && s.contains("cells.status") && !s.leaks("3133") && !s.contains("Topsecret"), "{s}");
     assert_eq!(ann.req(Method::GET, &format!("/events?object_type=item&object_id={h}"), Value::Null).await.0, StatusCode::NOT_FOUND); assert_eq!(ann.req(Method::GET, &format!("/events?board_id={}", p.id), Value::Null).await.0, StatusCode::NOT_FOUND);
     // Restricted values never enter the log, so not even the owner finds them there; that they changed is recorded.
-    let own = t.get(&format!("/events?object_type=item&object_id={i}")).await.to_string(); assert!(own.contains("cells.points") && !own.contains("3133"), "{own}"); assert_eq!(t.get("/events?limit=2").await["data"].as_array().unwrap().len(), 2);
+    let own = t.get(&format!("/events?object_type=item&object_id={i}")).await.to_string(); assert!(own.contains("cells.points") && !own.leaks("3133"), "{own}"); assert_eq!(t.get("/events?limit=2").await["data"].as_array().unwrap().len(), 2);
 }
 
 async fn listen(t: &T) -> impl futures::Stream<Item = String> {
@@ -85,7 +86,7 @@ async fn shared_links_show_the_public_side_only() {
 
     let b = board(&t, "main").await; item(&t, &b, json!({"name": "Shown", "cells": {"status": "todo", "points": 987654}})).await; item(&t, &b, json!({"name": "Filtered", "cells": {"status": "done"}})).await; sql(&t, &format!("update columns set view_restricted_to = array['{}']::uuid[] where key = 'points'", t.user)).await;
     sql(&t, &format!("insert into views (board_id, name, type, settings) values ('{}', 'Public', 'table', '{{\"filter\": {{\"field\": \"status\", \"op\": \"ne\", \"value\": \"done\"}}}}')", b.id)).await; let view = one(&t, "select id from views where name = 'Public'").await["id"].clone();
-    let tok = link(json!({"object_type": "board", "object_id": b.id, "view_id": view})).await; let (_, v) = open(&tok, json!({})).await; let txt = v.to_string(); assert!(txt.contains("Shown") && !txt.contains("Filtered") && !txt.contains("987654"), "{txt}");
+    let tok = link(json!({"object_type": "board", "object_id": b.id, "view_id": view})).await; let (_, v) = open(&tok, json!({})).await; let txt = v.to_string(); assert!(txt.contains("Shown") && !txt.contains("Filtered") && !txt.leaks("987654"), "{txt}");
     let p = board(&t, "private").await; assert_eq!(ann.req(Method::POST, "/share-links", json!({"object_type": "board", "object_id": p.id})).await.0, StatusCode::NOT_FOUND); assert_eq!(ann.req(Method::GET, &format!("/share-links?object_type=board&object_id={}", p.id), Value::Null).await.0, StatusCode::NOT_FOUND);
     let id = t.get(&format!("/share-links?object_type=board&object_id={}", b.id)).await["data"][0]["id"].as_str().unwrap().to_string(); t.del(&format!("/share-links/{id}")).await; assert_eq!(open(&tok, json!({})).await.0, StatusCode::NOT_FOUND);
     sql(&t, "update share_links set expires_at = now() - interval '1 second'").await; assert_eq!(open(&plain, json!({})).await.0, StatusCode::NOT_FOUND);
@@ -104,7 +105,10 @@ async fn custom_fields_are_checked() {
 
 #[tokio::test]
 async fn the_contract_is_well_formed() {
-    let t = boot().await; let d = t.get("/openapi.json").await; assert_eq!(d["openapi"], "3.1.0"); let mut ids = std::collections::HashSet::new(); let paths = d["paths"].as_object().unwrap();
+    let t = boot().await; let d = t.get("/openapi.json").await; assert_eq!(d["openapi"], "3.1.0");
+    // Described from what the tests recorded; a recording of a few tests must not take the place of the rest.
+    let told: serde_json::Map<String, Value> = serde_json::from_str(include_str!("../src/platform/shapes.json")).unwrap(); assert!(told.len() > 450, "{} calls are described", told.len());
+    let mut ids = std::collections::HashSet::new(); let paths = d["paths"].as_object().unwrap();
     for (p, ops) in paths { for (m, op) in ops.as_object().unwrap() { if m == "parameters" { continue; }
         assert!(op["responses"].as_object().is_some_and(|r| !r.is_empty()), "{m} {p}"); assert!(ids.insert(op["operationId"].as_str().unwrap_or_else(|| panic!("{m} {p}")).to_string()), "duplicate id at {m} {p}");
         let want: Vec<&str> = p.split('/').filter_map(|s| s.strip_prefix('{').and_then(|s| s.strip_suffix('}'))).collect(); let have: Vec<&str> = [&op["parameters"], &ops["parameters"]].iter().filter_map(|v| v.as_array()).flatten().filter(|x| x["in"] == "path").map(|x| { assert_eq!(x["required"], true); x["name"].as_str().unwrap() }).collect(); assert_eq!(want.iter().collect::<std::collections::BTreeSet<_>>(), have.iter().collect(), "{m} {p}"); } }

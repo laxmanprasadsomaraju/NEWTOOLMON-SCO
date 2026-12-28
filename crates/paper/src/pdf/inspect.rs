@@ -99,15 +99,61 @@ pub(crate) fn signature_fields(pdf: &Pdf) -> Result<Vec<(String, Dict)>> {
     Ok(out)
 }
 
+/// Jumping to a page and opening a web address are fine, and so is what follows them if it is no more than that. Anything else does something.
+fn harmless(pdf: &Pdf, action: &Obj) -> Result<bool> {
+    let mut todo = vec![action.clone()]; let mut left = 100;
+    while let Some(o) = todo.pop() {
+        if left == 0 { return Ok(false); } left -= 1;
+        let o = pdf.get(&o)?;
+        // A list here is a place in the file, except under "Next", where it is taken apart below.
+        let Some(d) = o.dict() else { continue };
+        let kind = pdf.key(d, "S")?;
+        let fine = if kind.is_name("URI") {
+            // Readers skip spaces and line breaks in front of an address and inside its scheme.
+            let u: Vec<u8> = pdf.key(d, "URI")?.str().unwrap_or_default().iter().filter(|b| **b > 32).map(u8::to_ascii_lowercase).collect();
+            !["javascript:", "data:", "vbscript:", "file:"].iter().any(|s| u.starts_with(s.as_bytes()))
+        } else { kind.is_name("GoTo") || kind.is_name("Named") };
+        if !fine { return Ok(false); }
+        let next = pdf.key(d, "Next")?; match &*next { Obj::Arr(a) => todo.extend(a.iter().cloned()), Obj::Null => {} o => todo.push(o.clone()) }
+    }
+    Ok(true)
+}
+/// Whether the file does something by itself or when clicked: scripts, starting programs, sending what was filled in, films and sounds,
+/// or a form of the kind that is drawn by a program (XFA). Such a file can look different later from what was signed.
+fn acts(pdf: &Pdf, root: &Dict, pages: &[PageBox]) -> Result<bool> {
+    let has = |d: &Dict, k: &str| -> Result<bool> { Ok(!matches!(&*pdf.key(d, k)?, Obj::Null)) };
+    if has(root, "AA")? || !harmless(pdf, root.get(b"OpenAction".as_slice()).unwrap_or(&Obj::Null))? { return Ok(true); }
+    if let Some(n) = pdf.key(root, "Names")?.dict() && has(n, "JavaScript")? { return Ok(true); }
+    if let Some(f) = pdf.key(root, "AcroForm")?.dict() && has(f, "XFA")? { return Ok(true); }
+    let does = |d: &Dict| -> Result<bool> { Ok(has(d, "AA")? || !harmless(pdf, d.get(b"A".as_slice()).unwrap_or(&Obj::Null))?) };
+    for p in pages {
+        if has(&p.dict, "AA")? { return Ok(true); }
+        for a in pdf.key(&p.dict, "Annots")?.arr().unwrap_or(&[]) {
+            pdf.tick()?; let a = pdf.get(a)?; let Some(d) = a.dict() else { continue }; let kind = pdf.key(d, "Subtype")?;
+            if does(d)? || ["RichMedia", "Screen", "Movie", "Sound", "3D"].iter().any(|k| kind.is_name(k)) { return Ok(true); }
+        }
+    }
+    // Fields hand their actions down to their parts, and a field needn't be on a page.
+    for (_, d, _) in form_fields(pdf)? { if does(&d)? { return Ok(true); } }
+    // Bookmarks can carry actions too.
+    let mut todo = vec![pdf.key(root, "Outlines")?.dict().and_then(|d| d.get(b"First".as_slice())).cloned().unwrap_or(Obj::Null)]; let mut seen = HashSet::new();
+    while let Some(o) = todo.pop() {
+        pdf.tick()?; if let Obj::Ref(n, _) = o && !seen.insert(n) { continue; }
+        if seen.len() > 100_000 { return Err(Error::TooLarge("it has too many bookmarks")); }
+        let o = pdf.get(&o)?; let Some(d) = o.dict() else { continue }; if does(d)? { return Ok(true); }
+        // Only what is a reference: something written out in full can't go round in circles, but it isn't allowed here either.
+        for k in ["First", "Next"] { if let Some(r @ Obj::Ref(..)) = d.get(k.as_bytes()) { todo.push(r.clone()); } }
+    }
+    Ok(false)
+}
+
 /// Reads a file somebody uploaded. Broken ones are refused; an encrypted one is reported, not opened.
 pub fn inspect(pdf: &[u8]) -> Result<PdfInfo> {
     let pdf = Pdf::open(pdf)?;
     if pdf.trailer.contains_key(b"Encrypt".as_slice()) { return Ok(PdfInfo { encrypted: true, ..Default::default() }); }
     let pages = page_boxes(&pdf)?;
     let root = pdf.catalog()?;
-    let names = pdf.key(&root, "Names")?;
-    let active = root.contains_key(b"AA".as_slice()) || pdf.key(&root, "OpenAction")?.dict().is_some_and(|d| !d.get(b"S".as_slice()).is_some_and(|s| s.is_name("GoTo")))
-        || names.dict().is_some_and(|n| n.contains_key(b"JavaScript".as_slice())) || pages.iter().any(|p| p.dict.contains_key(b"AA".as_slice()));
+    let active = acts(&pdf, &root, &pages)?;
     let mut info = PdfInfo { active, ..Default::default() };
     let mut widget_page = std::collections::HashMap::new();
     for (i, p) in pages.iter().enumerate() {

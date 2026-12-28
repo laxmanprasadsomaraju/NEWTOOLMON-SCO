@@ -3,6 +3,7 @@ export type Step = { key: string; group: string; title: string; body: string; hr
 /** What there is to set up. Whether a step is done comes from `GET /setup`, which looks at what exists. */
 export const ORG_STEPS: Step[] = [
   { key: 'company', group: 'Your organisation', title: 'Check the basics', body: 'Currency, time zone, working days and hours. Reports and the planner count with them.', href: '/settings/organisation', action: 'Open settings' },
+  { key: 'details', group: 'Your organisation', title: 'Put your company on your papers', body: 'Logo, address, tax number and how clients pay you. Invoices, quotes and contracts show them.', href: '/settings/company', action: 'Add your details', needs: 'finance' },
   { key: 'people', group: 'Your organisation', title: 'Invite your team', body: 'Work gets assigned, seen and finished when everyone is here.', href: '/settings/members', action: 'Invite people' },
   { key: 'access', group: 'Your organisation', title: 'Decide who sees what', body: 'Access bundles give a job, such as consultant or bookkeeper, exactly the records it needs.', href: '/settings/bundles', action: 'Make a bundle', optional: true },
   { key: 'two_factor', group: 'Your organisation', title: 'Protect your own sign-in', body: 'A second factor keeps the account that can change everything safe.', href: '/settings/security', action: 'Turn it on' },

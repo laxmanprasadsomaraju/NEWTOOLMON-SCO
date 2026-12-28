@@ -9,7 +9,7 @@ const s = () => usePanes.getState(), hrefs = () => s().tabs.map((t) => t.href), 
 beforeEach(() => usePanes.setState({ key: null, tabs: [], active: null, recent: [], focus: 'main' }))
 
 describe('pages in panes', () => {
-  it('knows every page of the app', () => { expect(ROUTES.map((r) => r.path).sort()).toEqual(pages(join(process.cwd(), 'src/app/(app)/(main)')).filter((p) => p !== '/settings').sort()) })
+  it('knows every page of the app', () => { expect(ROUTES.map((r) => r.path).sort()).toEqual(pages(join(process.cwd(), 'src/app/(app)/(main)')).filter((p) => !['/settings', '/[...lost]'].includes(p)).sort()) })
   it('prefers a fixed address to a variable one', () => { expect(match('/reports/new')?.def.path).toBe('/reports/new'); expect(match('/reports/wip?x=1')?.params).toEqual({ name: 'wip' }); expect(match('/agreements/templates')?.def.path).toBe('/agreements/templates'); expect(match('/login')).toBeNull(); expect(match('/boards/%E0%A4%A')).toBeNull() })
 })
 describe('tabs', () => {

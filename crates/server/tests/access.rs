@@ -2,6 +2,7 @@
 mod common; mod kit;
 use axum::http::{Method, StatusCode};
 use common::boot;
+use common::Leaks as _;
 use kit::*;
 use serde_json::json;
 
@@ -53,12 +54,12 @@ async fn hidden_values_stay_hidden_when_things_move() {
     // Restricting the target to herself must not help Ann either.
     for only in [json!(null), json!([ann.user])] {
         let to = mine("Mine", only).await; let c = t.post(&format!("/items/{i}/duplicate"), json!({})).await; let c = c["id"].as_str().unwrap().to_string();
-        ann.post(&format!("/items/{c}/move"), json!({"board_id": to})).await; let s = ann.get(&format!("/items/{c}")).await; assert!(!s.to_string().contains("91234"), "{s}");
+        ann.post(&format!("/items/{c}/move"), json!({"board_id": to})).await; let s = ann.get(&format!("/items/{c}")).await; assert!(!s.to_string().leaks("91234"), "{s}");
     }
     // A rule Ann writes carries no more than Ann could.
     let to = mine("Robot", json!([ann.user])).await; let c = t.post(&format!("/items/{i}/duplicate"), json!({})).await; let c = c["id"].as_str().unwrap().to_string();
     ann.post("/automations", json!({"board_id": b, "name": "Take", "trigger": {"type": "item_updated"}, "actions": [{"type": "move_to_board", "board_id": to}]})).await;
-    t.patch(&format!("/items/{c}"), json!({"name": "Bo B"})).await; run(&t).await; let v = one(&t, &format!("select * from items where id = '{c}'")).await; assert_eq!(v["board_id"], json!(to), "the rule ran"); assert!(!v["cells"].to_string().contains("91234"), "{v}");
+    t.patch(&format!("/items/{c}"), json!({"name": "Bo B"})).await; run(&t).await; let v = one(&t, &format!("select * from items where id = '{c}'")).await; assert_eq!(v["board_id"], json!(to), "the rule ran"); assert!(!v["cells"].to_string().leaks("91234"), "{v}");
     let c = t.post(&format!("/items/{i}/duplicate"), json!({})).await; let c = c["id"].as_str().unwrap();
     sql(&t, &format!("insert into files (org_id, object_type, object_id, column_key, name, mime, size, storage_key, sha256) select org_id, 'item', id, 'papers', 'contract.pdf', 'application/pdf', 1, 'k', 's' from items where id = '{c}'")).await;
     let r = one(&t, "select * from automations").await; t.patch(&format!("/items/{c}"), json!({"name": "Bo C"})).await; run(&t).await;

@@ -1,5 +1,5 @@
 //! People, collaboration and everything objects have in common: visibility, comments, notifications, sharing.
-pub mod access; pub mod account; pub mod calendar; pub mod takeaway; pub mod custom; pub mod delivery; pub mod docs; pub mod feed; mod guide; pub mod handover; pub mod limits; pub mod mail; pub mod notify; pub mod openapi; pub mod ui_map; pub mod org; pub mod richtext; pub mod share; pub mod updates;
+pub mod access; pub mod account; pub mod calendar; pub mod takeaway; pub mod custom; pub mod delivery; pub mod docs; pub mod feed; mod guide; pub mod handover; pub mod leave; pub mod server; pub mod limits; pub mod mail; pub mod notify; pub mod openapi; pub mod ui_map; pub mod org; pub mod richtext; pub mod share; pub mod updates;
 
 use crate::{crud, ctx::{App, Tx, Who}, error::{Error, Result, not_found}, events::{self, Ev}, security};
 use axum::Router;
@@ -11,7 +11,7 @@ use sqlx::QueryBuilder;
 use uuid::Uuid;
 
 pub fn routes() -> Router<App> {
-    Router::new().merge(account::routes()).merge(calendar::routes()).merge(access::routes()).merge(handover::routes()).merge(org::routes()).merge(updates::routes()).merge(notify::routes()).merge(delivery::routes()).merge(feed::routes()).merge(docs::routes()).merge(share::routes()).merge(openapi::routes()).merge(ui_map::routes()).merge(guide::routes())
+    Router::new().merge(account::routes()).merge(calendar::routes()).merge(access::routes()).merge(handover::routes()).merge(leave::routes()).merge(server::routes()).merge(org::routes()).merge(updates::routes()).merge(notify::routes()).merge(delivery::routes()).merge(feed::routes()).merge(docs::routes()).merge(share::routes()).merge(openapi::routes()).merge(ui_map::routes()).merge(guide::routes())
 }
 pub fn spawn(app: &App) { tokio::spawn(mail::run_loop(app.clone())); }
 
@@ -53,6 +53,7 @@ async fn check(tx: &mut Tx, object_type: &str, id: Uuid, trashed: bool) -> Resul
         }
         k => (k.to_string(), id),
     };
+    if let Some(ok) = crate::business::onboarding::sees(tx, &kind, id, trashed).await? { return Ok(ok); }
     if let Some(r) = resource_for(&kind) {
         if !tx.who.can_on(r, Access::Read) { return Ok(false); }
         let mut q = QueryBuilder::new(format!("select exists(select 1 from {} t where ", r.key));
@@ -67,6 +68,7 @@ async fn check(tx: &mut Tx, object_type: &str, id: Uuid, trashed: bool) -> Resul
         "automation" if tx.who.manages() => format!("select exists(select 1 from automations where id = $1 and (board_id is null or board_access(board_id) <> 'none'){live})"),
         "workflow_approval" => format!("select exists(select 1 from workflow_approvals a where a.id = $1 and (exists (select 1 from workflow_approvers p where p.approval_id = a.id and p.user_id = cur_user()) or {}))", if tx.who.manages() { "exists (select 1 from automations w where w.id = a.automation_id and (w.board_id is null or board_access(w.board_id) <> 'none'))" } else { "false" }),
         "alert" => format!("select exists(select 1 from alerts where id = $1 and (owner_id = cur_user() or shared and ({} or exists (select 1 from jsonb_array_elements(recipients) p, memberships m where m.user_id = cur_user() and m.org_id = cur_org() and (coalesce(p->>'id', p #>> '{{}}') = cur_user()::text or p->>'kind' = 'role' and p->>'id' = m.role or p->>'kind' = 'team' and exists (select 1 from team_members t where t.team_id::text = p->>'id' and t.user_id = cur_user()))))){live})", tx.who.manages()),
+        "cover_plan" => format!("select exists(select 1 from cover_plans l where l.id = $1 and ({} or l.user_id = cur_user() or l.created_by = cur_user() or exists (select 1 from cover_pieces c where c.plan_id = l.id and cur_user() = any(c.to_ids)) or exists (select 1 from people_profiles p where p.user_id = l.user_id and p.manager_id = cur_user() and p.deleted_at is null)){live})", tx.who.system || tx.who.manages()),
         "agent_request" => format!("select exists(select 1 from agent_requests where id = $1 and (user_id = cur_user() or approver_id = cur_user() or {}))", tx.who.admin().is_ok()),
         "agent" => format!("select exists(select 1 from agents where id = $1 and (user_id = cur_user() or {}))", tx.who.admin().is_ok()),
         "notification" => "select exists(select 1 from notifications where id = $1 and user_id = cur_user())".into(),
@@ -84,6 +86,8 @@ pub async fn need_visible(tx: &mut Tx, object_type: &str, id: Uuid) -> Result<()
 /// May the caller take part in the conversation on this object?
 pub async fn can_comment(tx: &mut Tx, object_type: &str, id: Uuid) -> Result<()> {
     need_visible(tx, object_type, id).await?;
+    // Whoever goes through a plan asks questions on it, whatever else they may do here.
+    if object_type == "onboarding_step" { return Ok(()); }
     let viewer = tx.who.views_only() || match board_of(tx, object_type, id).await? { Some(b) => board_access(tx, b).await? == "viewer", None => false };
     if viewer && !tx.who.system { Err(Error::Forbidden("You have view-only access here".into())) } else { Ok(()) }
 }
@@ -132,7 +136,7 @@ pub async fn hidden_columns(tx: &mut Tx, board: Uuid) -> Result<Vec<String>> {
 pub fn path_of(object_type: &str, id: Uuid, board: Option<Uuid>) -> String {
     match (object_type, board) {
         ("board", _) => format!("/boards/{id}"), (_, Some(b)) => format!("/boards/{b}?item={id}"),
-        ("doc", _) => format!("/docs/{id}"), ("dashboard", _) => format!("/dashboards/{id}"), ("saved_report", _) => format!("/reports/saved/{id}"), ("project", _) => format!("/projects/{id}"), ("document", _) => format!("/documents/{id}"), ("company", _) => format!("/companies/{id}"), ("agreement", _) => format!("/agreements/{id}"), ("agent_request", _) => format!("/inbox?tab=approvals&request={id}"), ("agent", _) => format!("/settings/agents?agent={id}"), ("room", _) => format!("/rooms/{id}"),
+        ("doc", _) => format!("/docs/{id}"), ("dashboard", _) => format!("/dashboards/{id}"), ("cover_plan", _) => format!("/cover?plan={id}"), ("onboarding_plan", _) => format!("/onboarding/plans/{id}"), ("onboarding_journey", _) => format!("/onboarding/journeys/{id}"), ("onboarding_step", _) => format!("/onboarding/steps/{id}"), ("saved_report", _) => format!("/reports/saved/{id}"), ("project", _) => format!("/projects/{id}"), ("document", _) => format!("/documents/{id}"), ("company", _) => format!("/companies/{id}"), ("agreement", _) => format!("/agreements/{id}"), ("agent_request", _) => format!("/inbox?tab=approvals&request={id}"), ("agent", _) => format!("/settings/agents?agent={id}"), ("room", _) => format!("/rooms/{id}"),
         (t, _) => match resource_for(t) { Some(r) => format!("/r/{}/{id}", r.key), None => "/".into() },
     }
 }

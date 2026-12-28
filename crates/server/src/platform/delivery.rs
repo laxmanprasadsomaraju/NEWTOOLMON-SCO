@@ -24,7 +24,7 @@ pub const KINDS: &[Kind] = &[
     k("mention", "Mentions", "Someone writes @you", "now"), k("assigned", "Assignments", "You become responsible for something", "now"), k("comment_assigned", "Assigned comments", "A comment is handed to you", "now"),
     k("comment", "Comments", "New comments on what you follow", "off"), k("approval", "Approvals", "Someone needs your yes or no, or answered yours", "now"), k("automation", "Automations", "What automations and workflows tell you", "now"),
     k("alert", "Alerts", "Alerts you or a manager set up", "now"), k("document", "Invoices and documents", "Overdue invoices, new recurring documents", "off"), k("decision", "Client decisions", "A client accepts, declines or signs", "off"),
-    k("booking", "Bookings", "Somebody books, moves or cancels a meeting on one of your booking links", "now"), k("timesheet", "Timesheets", "Weeks submitted, approved or sent back", "off"), k("time_off", "Time off", "Requests and their answers", "off"), k("client_message", "Client messages", "A client writes in their portal", "off"), k("privacy", "Privacy requests", "Someone asks about their data", "off"),
+    k("booking", "Bookings", "Somebody books, moves or cancels a meeting on one of your booking links", "now"), k("onboarding", "Onboarding", "Your first weeks, steps for people you help, and one summary a day of what is due", "now"), k("meeting", "Meetings", "A reminder before a meeting starts", "off"), k("timesheet", "Timesheets", "Weeks submitted, approved or sent back", "off"), k("time_off", "Time off", "Requests and their answers", "off"), k("client_message", "Client messages", "A client writes in their portal", "off"), k("privacy", "Privacy requests", "Someone asks about their data", "off"),
 ];
 fn kind(key: &str) -> Option<&'static Kind> { KINDS.iter().find(|k| k.key == key) }
 
@@ -117,7 +117,7 @@ fn accepted(b: &Map<String, Value>, old: &Value, own: bool) -> Result<Value> {
 async fn mine(ctx: Ctx) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; Ok(Json(Prefs::load(&mut tx, ctx.user).await?.show())) }
 async fn save_mine(ctx: Ctx, Json(b): Json<Map<String, Value>>) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?;
-    let old: Value = sqlx::query_scalar("select coalesce(settings->'notifications', '{}') from users where id = $1 for update").bind(ctx.user).fetch_one(&mut *tx.c).await?;
+    let old: Value = sqlx::query_scalar("select coalesce(settings->'notifications', '{}') from users where id = $1 for no key update").bind(ctx.user).fetch_one(&mut *tx.c).await?;
     sqlx::query("update users set settings = settings || jsonb_build_object('notifications', $2::jsonb) where id = $1").bind(ctx.user).bind(accepted(&b, &old, true)?).execute(&mut *tx.c).await?;
     retime(&mut tx, ctx.user).await?;
     let v = Prefs::load(&mut tx, ctx.user).await?.show();
@@ -138,7 +138,7 @@ async fn defaults(tx: &mut Tx) -> Result<Value> {
 async fn ours(ctx: Ctx) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; tx.who.admin()?; Ok(Json(defaults(&mut tx).await?)) }
 async fn save_ours(ctx: Ctx, Json(b): Json<Map<String, Value>>) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?; tx.who.admin()?;
-    let (old, name): (Value, String) = sqlx::query_as("select coalesce(settings->'notifications', '{}'), name from orgs where id = cur_org() for update").fetch_one(&mut *tx.c).await?;
+    let (old, name): (Value, String) = sqlx::query_as("select coalesce(settings->'notifications', '{}'), name from orgs where id = cur_org() for no key update").fetch_one(&mut *tx.c).await?;
     let new = accepted(&b, &old, false)?;
     sqlx::query("update orgs set settings = settings || jsonb_build_object('notifications', $1::jsonb) where id = cur_org()").bind(&new).execute(&mut *tx.c).await?;
     let org = tx.who.org;
@@ -265,7 +265,7 @@ async fn resume(ctx: Ctx, Json(b): Json<Resume>) -> Result<StatusCode> {
     Ok(StatusCode::NO_CONTENT)
 }
 async fn set_kind(tx: &mut Tx, user: Uuid, key: &str, to: Value) -> Result<()> {
-    let old: Value = sqlx::query_scalar("select coalesce(settings->'notifications', '{}') from users where id = $1 for update").bind(user).fetch_one(&mut *tx.c).await?;
+    let old: Value = sqlx::query_scalar("select coalesce(settings->'notifications', '{}') from users where id = $1 for no key update").bind(user).fetch_one(&mut *tx.c).await?;
     let mut b = Map::new(); b.insert("kinds".into(), json!({key: to}));
     sqlx::query("update users set settings = settings || jsonb_build_object('notifications', $2::jsonb) where id = $1").bind(user).bind(accepted(&b, &old, true)?).execute(&mut *tx.c).await?;
     sqlx::query("delete from notification_mail where user_id = $1 and kind = $2").bind(user).bind(key).execute(&mut *tx.c).await?;

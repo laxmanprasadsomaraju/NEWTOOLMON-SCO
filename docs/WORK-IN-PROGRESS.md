@@ -1,30 +1,15 @@
 # Work in progress
 
-The whole picture is in [STATUS.md](STATUS.md). Here: what is being built, on which branch, and what still has to be retried. `main` only gets work that passed every check.
+What is done and what is left: [STATUS.md](STATUS.md). There is one work branch, `wip/guide`; what passes every check goes from there to `main`.
 
-| Branch | What | State | Next |
-|---|---|---|---|
-| `wip/schema`, `wip/reports`, `wip/time` | Data models, dashboards that open to their records, calendar with booking links and holidays | Done, tested | On `main` |
-| `wip/guide` | Invoice designs, preview, PDF, Word and web page, email to the client; merges | Done, tested | On `main` |
-| `wip/context` | Context catalogue and graph of connections, for people and for agents with evidence | Done, tested | On `main` |
-| `wip/reports` | Premium charts: colours, labels, renamed columns, settings, chart library, suggestions that fit the data | Done, tested | On `main` |
-| `wip/reports` (next) | My week, ready to invoice, to send and to chase, leave balance, expected cost and margin of a project (migration 0031) | Done, tested | On `main` |
-| `wip/api` | REST for any language, fast bulk import and export | Done, tested | On `main` |
-| `wip/export` | Dashboards and reports as PDF, Excel, CSV and pictures, emails on a schedule, own addresses, history, log of openings (migration 0032) | Done, tested | On `main` |
-| `wip/assistant` | Assistant with your own key: answers with evidence, dashboards from a sentence (migration 0034) | Done, tested | On `main` |
-| `wip/money` | Capped contracts, milestone billing, client orders, approval rules, role grid on quotes (migration 0033) | Done, tested | On `main` |
-| `wip/report-builder` | Report builder (migration 0035) | Done, tested | On `main` |
-| `wip/formulas` | Formula fields in reports (migration 0036) | Being tested | [Plan](PLAN-REPORTING.md) |
-| `wip/dashboards` | Dashboard builder (migration 0037) | Being tested | [Plan](PLAN-REPORTING.md) |
-| `wip/security` | Security pass, first part | Done, tested | On `main`. [What is left](SECURITY-CHECKS.md) |
-| `wip/agents` | Agents with their own access, templates per role | Done, tested | On `main` |
+Being tested on `wip/guide`: the third part of the [security checks](SECURITY-CHECKS.md), one-click finishing for contractors, and faster automatic checks.
 
-What comes next, and in which order: [STATUS.md](STATUS.md).
-
-## Failures to retry
+## Failures, and what came of them
 
 | What failed | Why | What to do |
 |---|---|---|
+| Automatic check of 0622d28, the backup in Docker | Since containers run with fewer rights, the backup could not read the key file. It said so and stopped | Fixed in d64c433, tried in a real Docker installation: backup, practice, restore, a damaged backup |
+| `safety.cjs`, somebody leaves | Ending access and failing calls to other systems waited for each other | Fixed in 58bbd9c, with a test that lets 12 people go in that moment |
 | `apps/web/e2e/agreements.cjs` | Two buttons with the same name since the block palette, and a loose text match. The walk was not part of the automatic checks | Fixed, all steps pass, now part of the automatic checks |
 | Automatic check of 5dff5f7, "a changed layout becomes a view of its own" | The test clicked while a menu was closing | Fixed in 24a4148, that step passed |
 | Automatic check of 24a4148, "open an item and comment" | The test typed before the text box was ready | Fixed, passes |
@@ -45,56 +30,18 @@ What comes next, and in which order: [STATUS.md](STATUS.md).
 | `security.cjs`, "rules are kept" | The test left the page before the last rule was saved | Fixed: waits for each save |
 | Engine tests of the report builder with everything merged | The disk was full: test programs of three builders | Old test programs are removed when space gets low |
 | `context.cjs`, where a field is used | A real fault: fields named "value_…" were taken for figures of a report | Fixed, with a test |
+| Full check of 28 December | The context work had edited migration 0036, which was out already: existing installations would not have started | Put back. A test now fails when a released migration is edited |
+| Engine check of e6662e5, `context` | A test looks for the number 4711 where it must not be, and a random id contained it. Nothing leaked | All such tests ignore ids and times now |
+| `automation_webhooks` | Two deliveries go out at once, the test expected an order | Fixed, and said in the API documentation |
+| Cover, booked hours | They stayed with the helper when the helper took a day off or had passed them on | Found in review, fixed, with tests |
+| Planner, prices, timesheets | Open pages did not follow what a colleague changed | Fixed |
+| Invoices, quotes and contracts | Address, logo, tax number and how to pay could only be set through the API; no screen asked for them | Found by looking as a client. Settings, Company details, with checks, a word to the other admins, and a warning before an invoice goes out without them |
+| Supplier bills | An approved bill past its day never became overdue | Fixed, with a test |
+| Panel of a deal | Ran off the screen, so “Lost” could not be reached | Fixed; a walk now measures all side panels |
+| Payment runs | Whoever changed a run somebody else had prepared could approve it | Found in review, closed, with a test |
 
-## Easier time logging (`wip/logging`, migration 0038)
+## For whoever runs the tests
 
-Started 27 December. A comparison with how consultants log time every day showed what is already there and what isn't.
-
-Already there: suggestions from meetings and bookings, timer, week grid, approval, conflicts, time off, holidays, planner with tentative bookings, finding a free time, booking pages.
-
-Being built, in this order:
-
-1. The timesheet shows the tasks and projects somebody is assigned to without adding rows, with one small box for time, note, type of work and billable.
-2. Billable targets for the company, a role or a person, each with the date it starts.
-3. Bookings in percent of a day, hours a day or hours in total.
-4. Meetings with project, phase, task, contact, type of work, billable, video link, repeats, and rooms that can't be booked twice.
-5. Ready-made reports that are missing, such as planned against actual by person and free hours in the coming weeks.
-6. A walk through the whole chain as manager, consultant and somebody who must not see it.
-
-## Fewer clicks for everybody
-
-After reporting and time logging are on `main`: go through the ten most frequent jobs of each role in the running app (consultant, project manager, owner, finance, sales, client, contractor), count clicks and page changes, and shorten every job that takes more than it needs. Changing values in place, good defaults, changing many at once, keyboard use, and undo in place of questions.
-
-## The company's context
-
-Already there: a catalogue that builds itself from the data, boards and what people write; words, rules, cautions and examples; where data comes from and what uses it; a graph of records; evidence behind figures; history and certification; export and import as Markdown, JSON, CSV and in the formats of open catalogues.
-
-Next, right after the first part of formula fields:
-
-1. Formulas kept for a table are part of the context, from the field to the report that uses them.
-2. Systems outside Keystead can be described too: their tables, fields, links to ours, rules and figures. So the context of a company stays the same whichever products it uses. They are described only; there is no live data behind them, and the assistant says so.
-3. Everything can be changed where it is read, one entry or many, and links can be drawn in the graph.
-4. A company that starts with nothing answers a few questions and gets a first draft. Nothing counts as confirmed until a person agrees.
-
-Every new feature has to bring its meaning, links and figures into the context, with a test.
-
-## Looking after the application, and people who leave
-
-There today: packages with known weaknesses are checked at every change and every Monday; versions are pinned; a backup and a restore script with checksums; database changes that apply themselves at an upgrade; history of records; switching a member off, which ends sessions and tokens; handing over open work; finding, exporting and erasing everything about a person, with a preview, legal holds and what the law makes one keep; retention rules.
-
-Still to build, after reporting and time logging:
-
-1. **Somebody leaves**: one guided action for what are four separate steps today. Hand over open work, end sessions, tokens, links and agents, remove the rest of the access, and keep or erase personal data by a rule. With a date in advance, a summary that says what was done, and a list of outside accounts to close by hand.
-2. **Emergency stop** for owners: pause one project, all outside links and guests, all agents and automations, or everybody but the owners. Asked for twice, written in the log, undone in one place.
-3. **Erased stays erased**: a list outside the backup, holding no names, of who was erased, so that a restore erases them again before anybody signs in.
-4. **Backups seen in the app**: when the last one ran, how large, whether a practice restore worked, and a warning when it is late.
-5. **Updates seen in the app**: which version runs, whether a newer one exists, what changes, and a script that takes a backup, updates, checks and goes back by itself if the check fails.
-6. **Node 22 ends in April 2027**: move to the next long-term version before that, tested like any other change.
-
-## Where it stands (27 December, 22:45 UTC)
-
-- On `main`: the first part of the dashboard builder (one "Add" panel, linked reports, filters set up in one view and locked, folders, lists, trash, access for reports) and the fix for public links and outside mails: what somebody else changed waits until the maker of the link agrees.
-- `wip/dashboards`: changing values in reports, being tested.
-- `wip/formulas`: formula fields, last checks; then formulas and outside systems in the company's context.
-- `wip/logging`: timesheet, targets, bookings, meetings, being tested.
-- A full engine run needs about 20 GB of disk, so it runs in batches that clear up after themselves. One builder compiles at a time, or memory runs out.
+- `tools/test.sh` runs everything. `tools/test-part.sh 0 4` runs a quarter, which is how GitHub deals them out to four machines.
+- All engine tests at once need about 20 GB of disk. Not more than two builds at the same time, or memory runs out.
+- `security.cjs` tightens the sign-in rules of its company, so nothing can follow it in the same one; `workflows.cjs` needs a company the use cases haven't touched; `clicks.cjs` and `onboarding.cjs` need their own.

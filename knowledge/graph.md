@@ -33,7 +33,7 @@ graph LR
   quote-grid["Quotes worked out in hours"]
   approval-rules["Who has to approve documents"]
   caps["Agreed maximums on work billed by time"]
-  rates["Rate cards"]
+  rates["Rate cards, people and prices"]
   designs["Designs of documents: PDF, Word and web page, and the email that goes with them"]
   documents["Quotes, orders, invoices, bills"]
   payments["Payments, credit & overdue"]
@@ -42,17 +42,22 @@ graph LR
   time["Time entries, timers, timesheets"]
   my-week["My week: the plan beside the hours"]
   chase["To send and to chase"]
+  meetings["Meetings: series, guests, reminders, rooms and equipment"]
+  utilisation["Utilisation targets"]
   leave["Leave: allowance, balance and rules"]
   calendar["Calendar, connected calendars, what to log"]
   expenses["Expenses"]
   work-billing["Invoicing tracked work"]
   planner["Planner, bookings, time off"]
+  cover["Cover for absences and leavers"]
   retainers["Retainers"]
   recurring["Recurring rules"]
   reports["Reports & targets"]
   saved-reports["Saved, shared and emailed reports"]
   drill["Records behind a figure"]
   query["Query engine"]
+  report-formulas["Formulas in reports, and formulas kept for a table"]
+  record-layout["How the records behind a figure are laid out"]
   metrics["Certified metrics"]
   ontology["Ontology & links"]
   own-objects["A place for the records of user-defined types"]
@@ -60,6 +65,12 @@ graph LR
   lookups["Lookups and roll-ups across links"]
   object-graph["Object graph"]
   context-catalogue["Context catalogue"]
+  bank-statements["Bank statements and what their lines pay for"]
+  payment-runs["Paying suppliers and staff, bank details"]
+  client-statement["A client's statement of account"]
+  tax-overview["Tax by rate for an accountant"]
+  mileage["Mileage and daily allowances"]
+  onboarding["Bringing people on board: plans, journeys, questions, figures"]
   duplicates["Finding, merging and unmerging duplicates"]
   ui-duplicates["Duplicates screen and the warning on create"]
   registry["Resource registry & generic CRUD"]
@@ -71,20 +82,25 @@ graph LR
   chart-drawing["Charts and tables drawn without a browser"]
   exports["Dashboards and reports as PDF, Excel, CSV and pictures, and mailed on a schedule"]
   page-versions["History of dashboards and saved reports"]
+  values["Values changed in the lines of a report, one or many, with undo"]
+  shared-pages["What people outside see of a page after others changed it"]
   page-addresses["Readable addresses inside the app"]
   page-opens["Who opened which dashboard or report, and from where"]
   page-edits["One change to a dashboard or report at a time, copies, for tools"]
   dashboards["Dashboards: definition, figures, ready-made ones, access and kept filters"]
+  page-folders["Folders and lists of dashboards and reports, and access to reports"]
   goals["Goals & key results data"]
   personal["Favorites & tags"]
   demo["Demo data & browser journeys"]
   paper["PDF pages, stamping, sealing and checking"]
+  server-state["Backups, practice restores and updates as owners see them; erased people stay erased after a restore"]
   account["Accounts, 2FA, tokens & invitations"]
   access-bundles["Access bundles and reach (who may do what, and to which clients and projects)"]
   client-portal["Client portal: one view for people outside"]
   guides["Setup status, page guides and use cases"]
   ui-map["Permanent ids for every control, what each does, and a map to search"]
   handover["Handing over someone's open work"]
+  leaving["Somebody leaves: every way in ends in one action"]
   organisation["Organisation, members, teams, audit & export"]
   calendar-feed["Personal calendar address"]
   rate-limits["Rate limits & client address"]
@@ -113,6 +129,7 @@ graph LR
   privacy-places["Deadlines per place, breach log, register & outside services"]
   sealed-secrets["Secrets at rest"]
   file-cleanup["Removing stored bytes nobody refers to"]
+  emergency-stop["Emergency stop: public pages, agents and tokens, automations and outgoing messages, everybody but owners, or one project"]
   security-policy["Security policy, checklist, everyone's sessions, tokens and links"]
   security-log["Security log: hash chain, export, copy to a webhook, retention"]
   domains["Verified email domains"]
@@ -158,6 +175,7 @@ graph LR
   ui-retainers["Retainer usage"]
   ui-expenses["Expenses and receipts"]
   ui-catalog["Products, bundles, rate cards and finance settings"]
+  ui-prices["People and prices, the cost calculator, changes for many and why a price applies"]
   ui-projects["Portfolio, project page, templates and budget"]
   ui-time["Timesheet, day list, approvals and time off"]
   ui-calendar["Calendar page, logging from it, connected calendars"]
@@ -165,7 +183,9 @@ graph LR
   ui-portal["Client portal screens, both sides"]
   ui-media["Files and links shown in place"]
   ui-reports["Reports and targets"]
+  ui-onboarding["Onboarding: people, plan editor, first weeks, figures"]
   ui-kit-platform["Shared parts of the platform screens"]
+  website["Public website at /welcome, edited in Payload"]
   content-cms["Content admin: help articles, announcements, branding, media"]
   ui-auth["Sign-in, sign-up, invitations and first-run setup"]
   ui-home["Home and inbox"]
@@ -275,6 +295,12 @@ graph LR
   my-week --> time
   my-week --> calendar
   chase --> documents
+  meetings --> calendar
+  meetings --> projects
+  meetings --> crm
+  utilisation --> time
+  utilisation --> people
+  utilisation --> planner
   leave --> planner
   leave --> people
   calendar --> time
@@ -289,6 +315,10 @@ graph LR
   work-billing --> documents
   planner --> people
   planner --> projects
+  cover --> planner
+  cover --> people
+  cover --> projects
+  cover --> boards
   retainers --> time
   retainers --> documents
   recurring --> documents
@@ -306,6 +336,15 @@ graph LR
   drill --> reports
   query --> registry
   query --> filters
+  report-formulas --> query
+  report-formulas --> drill
+  report-formulas --> saved-reports
+  report-formulas --> dashboards
+  report-formulas --> formulas
+  record-layout --> drill
+  record-layout --> saved-reports
+  record-layout --> dashboards
+  record-layout --> page-versions
   metrics --> query
   metrics --> documents
   metrics --> crm
@@ -323,6 +362,23 @@ graph LR
   lookups --> registry
   object-graph --> ontology
   context-catalogue --> ontology
+  bank-statements --> money
+  bank-statements --> documents
+  bank-statements --> expenses
+  payment-runs --> bank-statements
+  client-statement --> documents
+  tax-overview --> documents
+  tax-overview --> expenses
+  mileage --> expenses
+  onboarding --> people
+  onboarding --> docs
+  onboarding --> files
+  onboarding --> updates
+  onboarding --> notifications
+  onboarding --> agreements
+  onboarding --> automations
+  onboarding --> boards
+  onboarding --> registry
   duplicates --> registry
   duplicates --> tenancy
   duplicates --> events
@@ -347,6 +403,14 @@ graph LR
   exports --> security-log
   page-versions --> dashboards
   page-versions --> saved-reports
+  values --> query
+  values --> registry
+  values --> saved-reports
+  values --> dashboards
+  shared-pages --> dashboards
+  shared-pages --> saved-reports
+  shared-pages --> page-versions
+  shared-pages --> exports
   page-addresses --> dashboards
   page-addresses --> saved-reports
   page-opens --> dashboards
@@ -361,6 +425,9 @@ graph LR
   dashboards --> drill
   dashboards --> saved-reports
   dashboards --> metrics
+  page-folders --> dashboards
+  page-folders --> saved-reports
+  page-folders --> page-versions
   goals --> registry
   personal --> registry
   demo --> boards
@@ -368,6 +435,8 @@ graph LR
   demo --> time
   demo --> expenses
   demo --> share
+  server-state --> security-policy
+  server-state --> tenancy
   account --> auth
   account --> tenancy
   account --> email
@@ -388,6 +457,12 @@ graph LR
   handover --> organisation
   handover --> registry
   handover --> items
+  leaving --> organisation
+  leaving --> handover
+  leaving --> agents
+  leaving --> share
+  leaving --> sso
+  leaving --> scim
   organisation --> account
   organisation --> tenancy
   organisation --> events
@@ -463,6 +538,12 @@ graph LR
   privacy-places --> tenancy
   sealed-secrets --> tenancy
   file-cleanup --> legal-holds
+  emergency-stop --> security-policy
+  emergency-stop --> tenancy
+  emergency-stop --> agents
+  emergency-stop --> automations
+  emergency-stop --> webhooks
+  emergency-stop --> email
   security-policy --> auth
   security-policy --> tenancy
   security-policy --> organisation
@@ -582,6 +663,8 @@ graph LR
   ui-expenses --> expenses
   ui-catalog --> ui-business-kit
   ui-catalog --> rates
+  ui-prices --> ui-catalog
+  ui-prices --> rates
   ui-projects --> ui-business-kit
   ui-projects --> projects
   ui-projects --> reports
@@ -605,8 +688,12 @@ graph LR
   ui-reports --> saved-reports
   ui-reports --> ui-dashboards
   ui-reports --> drill
+  ui-onboarding --> ui-business-kit
+  ui-onboarding --> onboarding
+  ui-onboarding --> ui-home
   ui-kit-platform --> registry
   ui-kit-platform --> filters
+  website --> content-cms
   content-cms --> auth
   content-cms --> tenancy
   ui-auth --> account
@@ -672,7 +759,7 @@ graph LR
 
 | Feature | Depends on | Used by | Code |
 |---|---|---|---|
-| **Agreements: drafting, templates, visibility** (`agreements`) | registry, crm, documents, files | agreement-send, fit-check, rooms, context, client-portal, ui-agreements | `crates/server/src/agreements/mod.rs`<br>`crates/server/src/agreements/access.rs`<br>`crates/server/src/agreements/rules.rs`<br>`crates/server/src/agreements/fields.rs`<br>`crates/server/src/agreements/content.rs`<br>`crates/server/src/agreements/plain.rs`<br>`crates/server/src/agreements/templates.rs`<br>`crates/server/migrations/0006_agreements.sql`<br>`crates/server/data/agreement_templates.json` |
+| **Agreements: drafting, templates, visibility** (`agreements`) | registry, crm, documents, files | agreement-send, fit-check, rooms, context, onboarding, client-portal, ui-agreements | `crates/server/src/agreements/mod.rs`<br>`crates/server/src/agreements/access.rs`<br>`crates/server/src/agreements/rules.rs`<br>`crates/server/src/agreements/fields.rs`<br>`crates/server/src/agreements/content.rs`<br>`crates/server/src/agreements/plain.rs`<br>`crates/server/src/agreements/templates.rs`<br>`crates/server/migrations/0006_agreements.sql`<br>`crates/server/data/agreement_templates.json` |
 | **Freezing, approval, sending, reminding, stopping** (`agreement-send`) | agreements, paper | signing, bulk-and-forms, ui-agreements | `crates/server/src/agreements/freeze.rs`<br>`crates/server/src/agreements/paper.rs`<br>`crates/server/src/agreements/send.rs`<br>`crates/server/src/agreements/links.rs`<br>`crates/server/src/agreements/texts.rs`<br>`crates/server/data/signing_texts.json` |
 | **Signing without an account** (`signing`) | agreement-send | evidence, signing-provider, ui-signing | `crates/server/src/agreements/public.rs`<br>`crates/server/src/agreements/finish.rs` |
 | **Evidence chain, sealed copy, checking** (`evidence`) | signing, paper | signing-provider | `crates/server/src/agreements/evidence.rs`<br>`crates/server/src/agreements/jobs.rs`<br>`crates/server/src/agreements/verify.rs`<br>`crates/server/src/agreements/settings.rs` |
@@ -682,45 +769,50 @@ graph LR
 | **Rooms for clients** (`rooms`) | agreements, files | ui-rooms | `crates/server/src/agreements/rooms.rs` |
 | **Everything about one record** (`context`) | ontology, agreements | ui-everything | `crates/server/src/agreements/context.rs` |
 | **Column types & values** (`column_types`) | filters | formulas, boards, items, schedule, forms, own-objects, data-model, lookups | `crates/core/src/columns.rs`<br>`crates/core/src/value.rs`<br>`crates/core/src/matching.rs` |
-| **Formula engine** (`formulas`) | column_types | boards, items | `crates/core/src/formula.rs` |
-| **Boards, groups, columns, views & templates** (`boards`) | tenancy, events, registry, column_types, formulas | outside-people, items, schedule, agile, files, forms, search, calendar, own-objects, lookups, demo, client-portal, import, wire, bulk | `crates/server/src/boards/mod.rs`<br>`crates/server/src/boards/model.rs`<br>`crates/server/src/boards/board.rs`<br>`crates/server/src/boards/groups.rs`<br>`crates/server/src/boards/column.rs`<br>`crates/server/src/boards/views.rs`<br>`crates/server/src/boards/templates.rs` |
+| **Formula engine** (`formulas`) | column_types | boards, items, report-formulas | `crates/core/src/formula.rs` |
+| **Boards, groups, columns, views & templates** (`boards`) | tenancy, events, registry, column_types, formulas | outside-people, items, schedule, agile, files, forms, search, calendar, cover, own-objects, lookups, onboarding, demo, client-portal, import, wire, bulk | `crates/server/src/boards/mod.rs`<br>`crates/server/src/boards/model.rs`<br>`crates/server/src/boards/board.rs`<br>`crates/server/src/boards/groups.rs`<br>`crates/server/src/boards/column.rs`<br>`crates/server/src/boards/views.rs`<br>`crates/server/src/boards/templates.rs` |
 | **People from outside on a board, and asking for access** (`outside-people`) | boards, items, organisation | — | `crates/server/src/boards/outside.rs`<br>`crates/server/migrations/0028_outside_people.sql` |
 | **Items, subitems, links & bulk edits** (`items`) | boards, column_types, formulas, events, filters, schedule | outside-people, agile, board_export, files, forms, search, handover | `crates/server/src/boards/items.rs`<br>`crates/server/src/boards/compute.rs`<br>`crates/server/src/boards/query.rs`<br>`crates/server/src/boards/links.rs`<br>`crates/server/src/boards/transfer.rs` |
 | **Timelines, dependencies & baselines** (`schedule`) | boards, column_types | items | `crates/core/src/schedule.rs`<br>`crates/server/src/boards/schedule.rs` |
 | **Sprints & flow reports** (`agile`) | items, boards, events, registry | — | `crates/server/src/boards/agile.rs` |
 | **Board export** (`board_export`) | items, files | — | `crates/server/src/boards/export.rs` |
-| **Files** (`files`) | items, boards, registry, events | agreements, rooms, board_export, forms, search | `crates/server/src/boards/files.rs` |
+| **Files** (`files`) | items, boards, registry, events | agreements, rooms, board_export, forms, search, onboarding | `crates/server/src/boards/files.rs` |
 | **Public forms** (`forms`) | items, boards, files, column_types | — | `crates/server/src/boards/forms.rs` |
-| **Search, my work & trash** (`search`) | items, boards, files, registry | calendar-feed | `crates/server/src/boards/search.rs` |
-| **Exact money maths & exchange rates** (`money`) | tenancy | crm, projects, rates, documents, expenses, ui-documents | `crates/core/src/money.rs`<br>`crates/server/src/business/util.rs`<br>`crates/server/migrations/0003_business.sql` |
-| **Companies, contacts, deals** (`crm`) | registry, money | agreements, projects, documents, metrics, duplicates, ui-crm | `crates/server/src/business/crm.rs` |
-| **Projects, phases, financials** (`projects`) | registry, crm, money | billing-plan, client-orders, quote-grid, caps, rates, project-kickoff, time, calendar, expenses, planner, reports, client-portal, ui-projects | `crates/server/src/business/crm.rs`<br>`crates/server/src/business/financials.rs` |
-| **People, roles, calendars** (`people`) | registry | rates, time, leave, calendar, planner, ui-settings | `crates/server/src/business/people.rs`<br>`crates/server/src/business/holidays.rs` |
+| **Search, my work & trash** (`search`) | items, boards, files, registry | calendar-feed | `crates/server/src/boards/search.rs`<br>`crates/server/src/boards/quick.rs` |
+| **Exact money maths & exchange rates** (`money`) | tenancy | crm, projects, rates, documents, expenses, bank-statements, ui-documents | `crates/core/src/money.rs`<br>`crates/server/src/business/util.rs`<br>`crates/server/migrations/0003_business.sql` |
+| **Companies, contacts, deals** (`crm`) | registry, money | agreements, projects, documents, meetings, metrics, duplicates, ui-crm | `crates/server/src/business/crm.rs` |
+| **Projects, phases, financials** (`projects`) | registry, crm, money | billing-plan, client-orders, quote-grid, caps, rates, project-kickoff, time, meetings, calendar, expenses, planner, cover, reports, client-portal, ui-projects | `crates/server/src/business/crm.rs`<br>`crates/server/src/business/financials.rs` |
+| **People, roles, calendars** (`people`) | registry | rates, time, utilisation, leave, calendar, planner, cover, onboarding, ui-settings | `crates/server/src/business/people.rs`<br>`crates/server/src/business/holidays.rs` |
 | **A price paid in parts** (`billing-plan`) | work-billing, projects, documents | — | `crates/server/src/business/plan.rs` |
 | **Orders clients send, drawn down by invoices** (`client-orders`) | documents, projects | — | `crates/server/src/business/orders.rs` |
 | **Quotes worked out in hours** (`quote-grid`) | documents, projects | — | `crates/server/src/business/grid.rs` |
 | **Who has to approve documents** (`approval-rules`) | documents, caps | — | `crates/server/src/business/approval.rs` |
 | **Agreed maximums on work billed by time** (`caps`) | work-billing, projects, documents | approval-rules | `crates/server/src/business/caps.rs` |
-| **Rate cards** (`rates`) | people, projects, money | time, ui-documents, ui-catalog, ui-settings | `crates/server/src/business/rates.rs` |
+| **Rate cards, people and prices** (`rates`) | people, projects, money | time, ui-documents, ui-catalog, ui-prices, ui-settings | `crates/server/src/business/rates.rs`<br>`crates/server/src/business/pricing/mod.rs`<br>`crates/server/src/business/pricing/people.rs`<br>`crates/server/src/business/pricing/reasons.rs`<br>`crates/server/src/business/pricing/cost.rs`<br>`crates/server/src/business/pricing/change.rs`<br>`crates/server/src/business/pricing/reprice.rs` |
 | **Designs of documents: PDF, Word and web page, and the email that goes with them** (`designs`) | documents, email | ui-designs | `crates/server/src/business/designs.rs`<br>`crates/server/src/business/design_words.json`<br>`crates/paper/src/office.rs` |
-| **Quotes, orders, invoices, bills** (`documents`) | crm, money, events | agreements, billing-plan, client-orders, quote-grid, approval-rules, caps, designs, payments, conversions, project-kickoff, chase, work-billing, retainers, recurring, metrics, demo, client-portal, ui-documents | `crates/server/src/business/documents.rs`<br>`crates/server/src/business/lines.rs`<br>`crates/server/src/business/actions.rs` |
+| **Quotes, orders, invoices, bills** (`documents`) | crm, money, events | agreements, billing-plan, client-orders, quote-grid, approval-rules, caps, designs, payments, conversions, project-kickoff, chase, work-billing, retainers, recurring, metrics, bank-statements, client-statement, tax-overview, demo, client-portal, ui-documents | `crates/server/src/business/documents.rs`<br>`crates/server/src/business/lines.rs`<br>`crates/server/src/business/actions.rs` |
 | **Payments, credit & overdue** (`payments`) | documents | conversions, reports, ui-documents | `crates/server/src/business/payments.rs`<br>`crates/server/src/business/jobs.rs` |
 | **Converting documents** (`conversions`) | documents, payments | ui-documents | `crates/server/src/business/convert.rs` |
 | **Quote to project** (`project-kickoff`) | documents, projects | — | `crates/server/src/business/kickoff.rs` |
-| **Time entries, timers, timesheets** (`time`) | rates, projects, people | my-week, calendar, work-billing, retainers, reports, metrics, demo, bulk, ui-from-work, ui-time | `crates/server/src/business/time.rs`<br>`crates/server/src/business/timesheets.rs`<br>`crates/core/src/timesheet.rs`<br>`crates/server/src/business/checks.rs`<br>`crates/server/src/business/rules.rs`<br>`crates/server/src/business/reminders.rs`<br>`crates/server/src/business/figures.rs` |
+| **Time entries, timers, timesheets** (`time`) | rates, projects, people | my-week, utilisation, calendar, work-billing, retainers, reports, metrics, demo, bulk, ui-from-work, ui-time | `crates/server/src/business/time.rs`<br>`crates/server/src/business/offers.rs`<br>`crates/server/src/business/timesheets.rs`<br>`crates/core/src/timesheet.rs`<br>`crates/server/src/business/checks.rs`<br>`crates/server/src/business/rules.rs`<br>`crates/server/src/business/reminders.rs`<br>`crates/server/src/business/figures.rs` |
 | **My week: the plan beside the hours** (`my-week`) | time, calendar | — | `crates/server/src/business/my_week.rs` |
 | **To send and to chase** (`chase`) | documents | — | `crates/server/src/business/chase.rs` |
+| **Meetings: series, guests, reminders, rooms and equipment** (`meetings`) | calendar, projects, crm | — | `crates/server/src/business/meetings.rs` |
+| **Utilisation targets** (`utilisation`) | time, people, planner | — | `crates/server/src/business/utilisation.rs` |
 | **Leave: allowance, balance and rules** (`leave`) | planner, people | — | `crates/server/src/business/leave.rs` |
-| **Calendar, connected calendars, what to log** (`calendar`) | time, people, planner, projects, boards | my-week, ui-calendar | `crates/server/src/business/calendar.rs`<br>`crates/server/src/business/feeds.rs`<br>`crates/server/src/business/suggest.rs`<br>`crates/server/src/business/tasks.rs`<br>`crates/server/src/business/free.rs`<br>`crates/server/src/business/booking.rs`<br>`crates/core/src/slots.rs`<br>`crates/core/src/ical.rs` |
-| **Expenses** (`expenses`) | projects, money | work-billing, reports, demo, ui-from-work, ui-expenses | `crates/server/src/business/expenses.rs` |
+| **Calendar, connected calendars, what to log** (`calendar`) | time, people, planner, projects, boards | my-week, meetings, ui-calendar | `crates/server/src/business/calendar.rs`<br>`crates/server/src/business/feeds.rs`<br>`crates/server/src/business/suggest.rs`<br>`crates/server/src/business/tasks.rs`<br>`crates/server/src/business/free.rs`<br>`crates/server/src/business/booking.rs`<br>`crates/core/src/slots.rs`<br>`crates/core/src/ical.rs` |
+| **Expenses** (`expenses`) | projects, money | work-billing, reports, bank-statements, tax-overview, mileage, demo, ui-from-work, ui-expenses | `crates/server/src/business/expenses.rs` |
 | **Invoicing tracked work** (`work-billing`) | time, expenses, documents | billing-plan, caps, ui-from-work | `crates/server/src/business/billing.rs`<br>`crates/server/src/business/fixed.rs`<br>`crates/server/src/business/ready.rs` |
-| **Planner, bookings, time off** (`planner`) | people, projects | leave, calendar, reports, ui-planner | `crates/server/src/business/planner.rs` |
+| **Planner, bookings, time off** (`planner`) | people, projects | utilisation, leave, calendar, cover, reports, ui-planner | `crates/server/src/business/planner.rs` |
+| **Cover for absences and leavers** (`cover`) | planner, people, projects, boards | — | `crates/server/src/business/cover/mod.rs`<br>`crates/server/src/business/cover/work.rs`<br>`crates/server/src/business/cover/team.rs`<br>`crates/server/src/business/cover/plan.rs`<br>`crates/server/src/business/cover/moves.rs` |
 | **Retainers** (`retainers`) | time, documents | reports, ui-retainers | `crates/server/src/business/retainers.rs`<br>`crates/server/src/business/jobs.rs` |
 | **Recurring rules** (`recurring`) | documents | ui-recurring | `crates/server/src/business/recurring.rs`<br>`crates/server/src/business/recur.rs`<br>`crates/server/src/business/jobs.rs` |
 | **Reports & targets** (`reports`) | time, expenses, payments, retainers, projects, planner | saved-reports, drill, charts, dashboards, alerts, ui-projects, ui-reports, ui-dashboards | `crates/server/src/business/reports/mod.rs`<br>`crates/server/src/business/reports/work.rs`<br>`crates/server/src/business/reports/money.rs`<br>`crates/server/src/business/reports/sales.rs`<br>`crates/server/src/business/reports/targets.rs` |
-| **Saved, shared and emailed reports** (`saved-reports`) | query, reports, email, registry | charts, exports, page-versions, page-addresses, page-opens, page-edits, dashboards, ui-reports | `crates/server/src/insight/saved.rs`<br>`crates/server/migrations/0012_saved_reports.sql` |
-| **Records behind a figure** (`drill`) | query, reports | charts, dashboards, ui-reports, ui-dashboards | `crates/server/src/insight/drill.rs`<br>`crates/server/src/business/reports/drill.rs` |
-| **Query engine** (`query`) | registry, filters | saved-reports, drill, metrics, ontology, charts, dashboards, ui-dashboards, ui-goals | `crates/server/src/insight/query.rs`<br>`crates/server/src/insight/fields.rs`<br>`crates/server/src/insight/late.rs` |
+| **Saved, shared and emailed reports** (`saved-reports`) | query, reports, email, registry | report-formulas, record-layout, charts, exports, page-versions, values, shared-pages, page-addresses, page-opens, page-edits, dashboards, page-folders, ui-reports | `crates/server/src/insight/saved.rs`<br>`crates/server/migrations/0012_saved_reports.sql` |
+| **Records behind a figure** (`drill`) | query, reports | report-formulas, record-layout, charts, dashboards, ui-reports, ui-dashboards | `crates/server/src/insight/drill.rs`<br>`crates/server/src/business/reports/drill.rs` |
+| **Query engine** (`query`) | registry, filters | saved-reports, drill, report-formulas, metrics, ontology, charts, values, dashboards, ui-dashboards, ui-goals | `crates/server/src/insight/query.rs`<br>`crates/server/src/insight/fields.rs`<br>`crates/server/src/insight/late.rs`<br>`crates/server/src/insight/build.rs` |
+| **Formulas in reports, and formulas kept for a table** (`report-formulas`) | query, drill, saved-reports, dashboards, formulas | — | `crates/core/src/functions.rs`<br>`crates/server/src/insight/formulas/mod.rs`<br>`crates/server/src/insight/formulas/sql.rs`<br>`crates/server/src/insight/formulas/names.rs`<br>`crates/server/src/insight/formulas/check.rs`<br>`crates/server/src/insight/formulas/kept.rs`<br>`crates/server/src/insight/formulas/suggest.rs`<br>`crates/server/src/assistant/describe.rs`<br>`crates/cli/src/formulas.rs`<br>`apps/web/src/components/reports/formula.tsx`<br>`apps/web/src/lib/formula-box.ts` |
+| **How the records behind a figure are laid out** (`record-layout`) | drill, saved-reports, dashboards, page-versions | — | `crates/server/src/insight/records.rs`<br>`crates/server/src/insight/filters.rs` |
 | **Certified metrics** (`metrics`) | query, documents, crm, time | dashboards, ui-dashboards, ui-goals, ui-ontology | `crates/server/src/insight/metrics.rs` |
 | **Ontology & links** (`ontology`) | registry, query | context, own-objects, object-graph, context-catalogue, ui-ontology | `crates/server/src/insight/ontology.rs`<br>`crates/server/src/insight/links.rs` |
 | **A place for the records of user-defined types** (`own-objects`) | ontology, boards, column_types | data-model | `crates/server/src/insight/home.rs`<br>`crates/server/src/insight/props.rs`<br>`crates/server/src/insight/sync.rs` |
@@ -728,49 +820,60 @@ graph LR
 | **Lookups and roll-ups across links** (`lookups`) | boards, column_types, registry | — | `crates/server/src/boards/lookup.rs` |
 | **Object graph** (`object-graph`) | ontology | ui-ontology, ui-graph | `crates/server/src/insight/graph.rs`<br>`crates/server/src/insight/explore.rs`<br>`crates/cli/src/graph.rs` |
 | **Context catalogue** (`context-catalogue`) | ontology | ui-context | `crates/server/src/context`<br>`crates/cli/src/catalogue.rs` |
+| **Bank statements and what their lines pay for** (`bank-statements`) | money, documents, expenses | payment-runs | `crates/server/src/business/banking/mod.rs`<br>`crates/server/src/business/banking/lines.rs`<br>`crates/core/src/bank/read.rs`<br>`crates/core/src/bank/suggest.rs`<br>`crates/cli/src/banking.rs` |
+| **Paying suppliers and staff, bank details** (`payment-runs`) | bank-statements | — | `crates/server/src/business/banking/runs.rs`<br>`crates/server/src/business/banking/details.rs`<br>`crates/core/src/bank/iban.rs`<br>`crates/core/src/bank/sepa.rs` |
+| **A client's statement of account** (`client-statement`) | documents | — | `crates/server/src/business/client_statement.rs`<br>`crates/server/src/business/papers.rs` |
+| **Tax by rate for an accountant** (`tax-overview`) | documents, expenses | — | `crates/server/src/business/tax.rs` |
+| **Mileage and daily allowances** (`mileage`) | expenses | — | `crates/server/src/business/expenses.rs` |
+| **Bringing people on board: plans, journeys, questions, figures** (`onboarding`) | people, docs, files, updates, notifications, agreements, automations, boards, registry | ui-onboarding | `crates/server/src/business/onboarding` |
 | **Finding, merging and unmerging duplicates** (`duplicates`) | registry, tenancy, events, crm | ui-duplicates, import, bulk | `crates/core/src/dedupe.rs`<br>`crates/server/src/duplicates`<br>`crates/server/migrations/0016_duplicates.sql` |
 | **Duplicates screen and the warning on create** (`ui-duplicates`) | duplicates, ui-kit-platform | — | `apps/web/src/components/duplicates`<br>`apps/web/src/lib/duplicates.ts`<br>`apps/web/src/app/(app)/(main)/duplicates` |
-| **Resource registry & generic CRUD** (`registry`) | tenancy, events, filters | agreements, boards, agile, files, search, crm, projects, people, saved-reports, query, ontology, lookups, duplicates, dashboards, goals, personal, handover, visibility, docs, custom-fields, openapi, automations, workflows, recurring-items, import, wire, try-api, agent-tools, agents, cli, ui-board-core, ui-board-index, ui-business-kit, ui-kit-platform, ui-browse | `crates/core/src/registry.rs`<br>`crates/server/src/crud.rs`<br>`crates/server/src/hooks.rs` |
-| **Tenant isolation & permissions** (`tenancy`) | — | boards, money, duplicates, registry, events, auth, account, access-bundles, organisation, visibility, email, personal-data-map, privacy-places, sealed-secrets, security-policy, operations, import, wire, assistant, mcp, content-cms | `crates/server/src/ctx.rs`<br>`crates/core/src/caps.rs` |
+| **Resource registry & generic CRUD** (`registry`) | tenancy, events, filters | agreements, boards, agile, files, search, crm, projects, people, saved-reports, query, ontology, lookups, onboarding, duplicates, values, dashboards, goals, personal, handover, visibility, docs, custom-fields, openapi, automations, workflows, recurring-items, import, wire, try-api, agent-tools, agents, cli, ui-board-core, ui-board-index, ui-business-kit, ui-kit-platform, ui-browse | `crates/core/src/registry.rs`<br>`crates/server/src/crud.rs`<br>`crates/server/src/hooks.rs` |
+| **Tenant isolation & permissions** (`tenancy`) | — | boards, money, duplicates, registry, events, auth, server-state, account, access-bundles, organisation, visibility, email, personal-data-map, privacy-places, sealed-secrets, emergency-stop, security-policy, operations, import, wire, assistant, mcp, content-cms | `crates/server/src/ctx.rs`<br>`crates/core/src/caps.rs` |
 | **Event spine** (`events`) | tenancy | boards, items, agile, files, documents, duplicates, registry, organisation, updates, activity, automations, webhooks, privacy-person, security-log, import, agents, assistant | `crates/server/src/events.rs` |
 | **Filter language** (`filters`) | — | column_types, items, query, registry, share, automations, ui-board-core, ui-kit-platform | `crates/core/src/filter.rs`<br>`crates/server/src/sqlfilter.rs` |
 | **Sign-in & sessions** (`auth`) | tenancy | account, activity, security-policy, passkeys, wire, agents, assistant, mcp, content-cms | `crates/server/src/auth.rs` |
 | **Charts: how they look, which ones suit the data, and what stands out** (`charts`) | query, reports, drill, saved-reports, dashboards | — | `crates/server/src/insight/look.rs`<br>`crates/server/src/insight/suggest.rs`<br>`crates/server/src/insight/findings.rs`<br>`crates/cli/src/charts.rs` |
 | **Charts and tables drawn without a browser** (`chart-drawing`) | — | exports | `crates/charts/src/lib.rs`<br>`crates/charts/src/look.rs`<br>`crates/charts/src/figures.rs`<br>`crates/charts/src/svg.rs`<br>`crates/charts/src/plot.rs`<br>`crates/charts/src/draw.rs`<br>`crates/charts/src/page.rs`<br>`crates/charts/tests/rules.json`<br>`crates/paper/src/report.rs`<br>`crates/paper/src/picture.rs`<br>`docs/CHARTS.md`<br>`crates/charts/src/arrange.rs` |
-| **Dashboards and reports as PDF, Excel, CSV and pictures, and mailed on a schedule** (`exports`) | dashboards, saved-reports, chart-drawing, paper, email, security-log | — | `crates/server/src/insight/export/mod.rs`<br>`crates/server/src/insight/export/make.rs`<br>`crates/server/src/insight/schedules.rs`<br>`crates/server/migrations/0032_exports.sql` |
-| **History of dashboards and saved reports** (`page-versions`) | dashboards, saved-reports | page-edits | `crates/server/src/insight/versions.rs`<br>`crates/server/src/ctx.rs` |
+| **Dashboards and reports as PDF, Excel, CSV and pictures, and mailed on a schedule** (`exports`) | dashboards, saved-reports, chart-drawing, paper, email, security-log | shared-pages | `crates/server/src/insight/export/mod.rs`<br>`crates/server/src/insight/export/make.rs`<br>`crates/server/src/insight/schedules.rs`<br>`crates/server/migrations/0032_exports.sql` |
+| **History of dashboards and saved reports** (`page-versions`) | dashboards, saved-reports | record-layout, shared-pages, page-edits, page-folders | `crates/server/src/insight/versions.rs`<br>`crates/server/src/ctx.rs` |
+| **Values changed in the lines of a report, one or many, with undo** (`values`) | query, registry, saved-reports, dashboards | — | `crates/server/src/insight/change.rs`<br>`crates/cli/src/values.rs`<br>`apps/web/src/lib/change.ts`<br>`apps/web/src/components/reports/change.tsx`<br>`apps/web/src/components/reports/change-editor.tsx`<br>`apps/web/src/components/reports/change-typed.tsx`<br>`apps/web/src/components/reports/change-setting.tsx` |
+| **What people outside see of a page after others changed it** (`shared-pages`) | dashboards, saved-reports, page-versions, exports | — | `crates/server/src/insight/stand.rs`<br>`apps/web/src/components/dashboards/waiting.tsx` |
 | **Readable addresses inside the app** (`page-addresses`) | dashboards, saved-reports | — | `crates/server/src/insight/addresses.rs` |
 | **Who opened which dashboard or report, and from where** (`page-opens`) | dashboards, saved-reports | — | `crates/server/src/insight/opens.rs` |
 | **One change to a dashboard or report at a time, copies, for tools** (`page-edits`) | dashboards, saved-reports, page-versions, mcp | — | `crates/server/src/insight/edits.rs` |
-| **Dashboards: definition, figures, ready-made ones, access and kept filters** (`dashboards`) | registry, query, reports, drill, saved-reports, metrics | charts, exports, page-versions, page-addresses, page-opens, page-edits, assistant, ui-dashboards | `crates/server/src/insight/dashboards.rs`<br>`crates/server/src/insight/gallery.rs`<br>`crates/server/src/insight/gallery.json`<br>`crates/cli/src/dashboards.rs`<br>`crates/server/migrations/0022_dashboards.sql` |
+| **Dashboards: definition, figures, ready-made ones, access and kept filters** (`dashboards`) | registry, query, reports, drill, saved-reports, metrics | report-formulas, record-layout, charts, exports, page-versions, values, shared-pages, page-addresses, page-opens, page-edits, page-folders, assistant, ui-dashboards | `crates/server/src/insight/dashboards.rs`<br>`crates/server/src/insight/gallery.rs`<br>`crates/server/src/insight/gallery.json`<br>`crates/cli/src/dashboards.rs`<br>`crates/server/migrations/0022_dashboards.sql`<br>`crates/server/migrations/0037_dashboard_builder.sql`<br>`crates/server/src/insight/linked.rs`<br>`crates/server/src/insight/locks.rs`<br>`crates/server/src/insight/shelf.rs` |
+| **Folders and lists of dashboards and reports, and access to reports** (`page-folders`) | dashboards, saved-reports, page-versions | — | `crates/server/src/insight/folders.rs`<br>`crates/server/src/insight/access.rs`<br>`crates/cli/src/pages.rs` |
 | **Goals & key results data** (`goals`) | registry | — | `crates/core/src/registry.rs` |
 | **Favorites & tags** (`personal`) | registry | — | `crates/core/src/registry.rs` |
 | **Demo data & browser journeys** (`demo`) | boards, documents, time, expenses, share | — | `tools/demo.mjs` |
 | **PDF pages, stamping, sealing and checking** (`paper`) | — | agreement-send, evidence, exports | `crates/paper/src/certs.rs`<br>`crates/paper/src/csc.rs`<br>`crates/paper/src/der.rs`<br>`crates/paper/src/fonts.rs`<br>`crates/paper/src/identity.rs`<br>`crates/paper/src/image.rs`<br>`crates/paper/src/labels.rs`<br>`crates/paper/src/lib.rs`<br>`crates/paper/src/pdf/inspect.rs`<br>`crates/paper/src/pdf/merge.rs`<br>`crates/paper/src/pdf/mod.rs`<br>`crates/paper/src/pdf/object.rs`<br>`crates/paper/src/pdf/read.rs`<br>`crates/paper/src/pdf/write.rs`<br>`crates/paper/src/render.rs`<br>`crates/paper/src/seal.rs`<br>`crates/paper/src/stamp.rs`<br>`crates/paper/src/template.typ`<br>`crates/paper/src/tsa.rs`<br>`crates/paper/src/types.rs`<br>`crates/paper/src/verify.rs`<br>`crates/paper/data/labels.json`<br>`crates/paper/fonts/README.md` |
+| **Backups, practice restores and updates as owners see them; erased people stay erased after a restore** (`server-state`) | security-policy, tenancy | — | `crates/server/src/platform/server.rs`<br>`crates/server/src/privacy/again.rs`<br>`crates/server/migrations/0042_server.sql`<br>`apps/web/src/components/settings/server.tsx`<br>`deploy/backup.sh`<br>`deploy/restore.sh`<br>`deploy/practice.sh`<br>`deploy/update.sh`<br>`deploy/record.sh` |
 | **Accounts, 2FA, tokens & invitations** (`account`) | auth, tenancy, email, rate-limits | guides, ui-map, organisation, calendar-feed, sso, passkeys, ui-auth, ui-settings | `crates/server/src/platform/account.rs` |
 | **Access bundles and reach (who may do what, and to which clients and projects)** (`access-bundles`) | tenancy, organisation | client-portal, directory-groups, agents | `crates/server/src/platform/access.rs`<br>`crates/server/migrations/0010_access_bundles.sql` |
 | **Client portal: one view for people outside** (`client-portal`) | access-bundles, projects, documents, share, email, boards, agreements | ui-portal | `crates/server/src/portal.rs`<br>`crates/server/migrations/0011_client_portal.sql` |
 | **Setup status, page guides and use cases** (`guides`) | account, ui-map | ui-help | `crates/server/src/platform/guide.rs`<br>`apps/web/src/content/guides.json`<br>`apps/web/src/content/use-cases.json`<br>`apps/web/e2e/use-cases.cjs` |
 | **Permanent ids for every control, what each does, and a map to search** (`ui-map`) | account, agent-tools | guides | `crates/server/src/platform/ui_map.rs`<br>`crates/server/src/ui-map.json`<br>`tools/ui-ids.mjs`<br>`tools/ui-calls.mjs`<br>`tools/ui-reasons.json` |
-| **Handing over someone's open work** (`handover`) | organisation, registry, items | — | `crates/server/src/platform/handover.rs` |
-| **Organisation, members, teams, audit & export** (`organisation`) | account, tenancy, events, visibility, email | outside-people, access-bundles, handover, security-policy, domains, directory-groups, ui-settings | `crates/server/src/platform/org.rs`<br>`crates/server/src/platform/takeaway.rs` |
+| **Handing over someone's open work** (`handover`) | organisation, registry, items | leaving | `crates/server/src/platform/handover.rs` |
+| **Somebody leaves: every way in ends in one action** (`leaving`) | organisation, handover, agents, share, sso, scim | — | `crates/server/src/platform/leave.rs`<br>`apps/web/src/components/settings/leave.tsx` |
+| **Organisation, members, teams, audit & export** (`organisation`) | account, tenancy, events, visibility, email | outside-people, access-bundles, handover, leaving, security-policy, domains, directory-groups, ui-settings | `crates/server/src/platform/org.rs`<br>`crates/server/src/platform/takeaway.rs` |
 | **Personal calendar address** (`calendar-feed`) | account, visibility, search, rate-limits | — | `crates/server/src/platform/calendar.rs`<br>`crates/server/migrations/0019_assigned_and_objects.sql` |
 | **Rate limits & client address** (`rate-limits`) | — | account, calendar-feed, share, automations, privacy-requests, security-policy | `crates/server/src/platform/limits.rs`<br>`apps/web/src/instrumentation-node.ts`<br>`apps/web/src/lib/visitor.ts` |
 | **Who may see which object** (`visibility`) | tenancy, registry | organisation, calendar-feed, notifications, updates, activity, share, automations, workflows, alerts, webhooks | `crates/server/src/platform/mod.rs` |
-| **Email outbox & SMTP** (`email`) | tenancy | designs, saved-reports, exports, account, client-portal, organisation, notifications, automations, privacy-person, privacy-requests, privacy-restriction, ui-settings | `crates/server/src/platform/mail.rs` |
+| **Email outbox & SMTP** (`email`) | tenancy | designs, saved-reports, exports, account, client-portal, organisation, notifications, automations, privacy-person, privacy-requests, privacy-restriction, emergency-stop, ui-settings | `crates/server/src/platform/mail.rs` |
 | **Rich text sanitising** (`rich-text`) | — | updates, docs | `crates/server/src/platform/richtext.rs` |
-| **Notifications & subscriptions** (`notifications`) | visibility, email | updates, share, automations, workflows, alerts, webhooks, ui-home | `crates/server/src/platform/notify.rs`<br>`crates/server/src/platform/delivery.rs` |
-| **Comments, mentions & reactions** (`updates`) | visibility, notifications, rich-text, events | automations, ui-docs, ui-goals, ui-browse | `crates/server/src/platform/updates.rs` |
+| **Notifications & subscriptions** (`notifications`) | visibility, email | onboarding, updates, share, automations, workflows, alerts, webhooks, ui-home | `crates/server/src/platform/notify.rs`<br>`crates/server/src/platform/delivery.rs` |
+| **Comments, mentions & reactions** (`updates`) | visibility, notifications, rich-text, events | onboarding, automations, ui-docs, ui-goals, ui-browse | `crates/server/src/platform/updates.rs` |
 | **Activity feed & realtime stream** (`activity`) | events, visibility, auth | webhooks, ui-home, ui-browse | `crates/server/src/platform/feed.rs` |
-| **Docs, versions & conflict detection** (`docs`) | registry, rich-text | share, automations, ui-docs, ui-canvas | `crates/server/src/platform/docs.rs` |
-| **Public share links** (`share`) | visibility, notifications, rate-limits, docs, filters | demo, client-portal, ui-docs, ui-dashboards | `crates/server/src/platform/share.rs` |
+| **Docs, versions & conflict detection** (`docs`) | registry, rich-text | onboarding, share, automations, ui-docs, ui-canvas | `crates/server/src/platform/docs.rs` |
+| **Public share links** (`share`) | visibility, notifications, rate-limits, docs, filters | demo, client-portal, leaving, ui-docs, ui-dashboards | `crates/server/src/platform/share.rs` |
 | **Custom field validation** (`custom-fields`) | registry | data-model, ui-custom-fields | `crates/server/src/platform/custom.rs` |
 | **OpenAPI description** (`openapi`) | registry | — | `crates/server/src/platform/openapi.rs` |
 | **Safe requests to user-supplied addresses** (`egress`) | — | signing-provider, alerts, webhooks | `crates/server/src/egress.rs` |
-| **Automations** (`automations`) | events, filters, visibility, notifications, email, updates, docs, registry, webhooks, rate-limits | workflows, alerts, recurring-items, ui-automations | `crates/server/src/automation/mod.rs`<br>`crates/server/src/automation/catalog.rs`<br>`crates/server/src/automation/validate.rs`<br>`crates/server/src/automation/engine.rs`<br>`crates/server/src/automation/actions.rs`<br>`crates/server/src/automation/worker.rs`<br>`crates/server/src/automation/items.rs` |
+| **Automations** (`automations`) | events, filters, visibility, notifications, email, updates, docs, registry, webhooks, rate-limits | onboarding, workflows, alerts, recurring-items, emergency-stop, ui-automations | `crates/server/src/automation/mod.rs`<br>`crates/server/src/automation/catalog.rs`<br>`crates/server/src/automation/validate.rs`<br>`crates/server/src/automation/engine.rs`<br>`crates/server/src/automation/actions.rs`<br>`crates/server/src/automation/worker.rs`<br>`crates/server/src/automation/items.rs` |
 | **Workflows: waits, branches, repeats and approvals** (`workflows`) | automations, notifications, visibility, registry | ui-home, ui-automations | `crates/server/src/automation/flow.rs`<br>`crates/server/src/automation/workflow.rs`<br>`crates/server/src/automation/approvals.rs`<br>`crates/server/src/automation/templates.rs`<br>`crates/server/src/automation/manage.rs`<br>`crates/cli/src/automate.rs` |
 | **Alerts on changes, figures and schedules** (`alerts`) | automations, notifications, webhooks, egress, visibility, reports | ui-automations | `crates/server/src/automation/alerts.rs` |
-| **Outgoing webhooks** (`webhooks`) | events, egress, visibility, activity, notifications | automations, alerts, security-log, ui-automations | `crates/server/src/automation/webhooks.rs` |
+| **Outgoing webhooks** (`webhooks`) | events, egress, visibility, activity, notifications | automations, alerts, emergency-stop, security-log, ui-automations | `crates/server/src/automation/webhooks.rs` |
 | **Recurring items** (`recurring-items`) | automations, registry | ui-settings | `crates/server/src/automation/recurring.rs` |
 | **Map of personal data** (`personal-data-map`) | tenancy | privacy-person, privacy-restriction, legal-holds | `crates/server/src/privacy/map.rs` |
 | **Find, export and erase a person** (`privacy-person`) | personal-data-map, legal-holds, events, email | privacy-requests, retention | `crates/server/src/privacy/person.rs`<br>`crates/server/src/privacy/export.rs`<br>`crates/server/src/privacy/erase.rs`<br>`crates/server/src/privacy/mod.rs` |
@@ -781,12 +884,13 @@ graph LR
 | **Deadlines per place, breach log, register & outside services** (`privacy-places`) | tenancy | privacy-requests | `crates/server/src/privacy/places.rs`<br>`crates/server/data/privacy_places.json` |
 | **Secrets at rest** (`sealed-secrets`) | tenancy | — | `crates/server/src/sealed.rs` |
 | **Removing stored bytes nobody refers to** (`file-cleanup`) | legal-holds | — | `crates/server/src/privacy/files.rs` |
-| **Security policy, checklist, everyone's sessions, tokens and links** (`security-policy`) | auth, tenancy, organisation, rate-limits | security-log, sso, ui-security | `crates/server/src/security/mod.rs`<br>`crates/server/migrations/0018_enterprise.sql` |
+| **Emergency stop: public pages, agents and tokens, automations and outgoing messages, everybody but owners, or one project** (`emergency-stop`) | security-policy, tenancy, agents, automations, webhooks, email | — | `crates/server/src/security/stops.rs`<br>`crates/server/migrations/0040_safety.sql`<br>`apps/web/src/components/settings/emergency.tsx`<br>`apps/web/src/components/shell/stopped.tsx` |
+| **Security policy, checklist, everyone's sessions, tokens and links** (`security-policy`) | auth, tenancy, organisation, rate-limits | server-state, emergency-stop, security-log, sso, ui-security | `crates/server/src/security/mod.rs`<br>`crates/server/migrations/0018_enterprise.sql` |
 | **Security log: hash chain, export, copy to a webhook, retention** (`security-log`) | events, webhooks, security-policy | exports, domains, scim, ui-security | `crates/server/src/security/log.rs` |
 | **Verified email domains** (`domains`) | organisation, security-log | sso, scim, ui-security | `crates/server/src/security/domains.rs` |
-| **Single sign-on with OpenID Connect** (`sso`) | domains, account, security-policy, directory-groups | ui-security | `crates/server/src/security/sso.rs`<br>`crates/server/src/security/oidc.rs`<br>`deploy/keycloak-realm.json`<br>`deploy/keycloak-db.sh`<br>`deploy/keycloak-start.sh` |
+| **Single sign-on with OpenID Connect** (`sso`) | domains, account, security-policy, directory-groups | leaving, ui-security | `crates/server/src/security/sso.rs`<br>`crates/server/src/security/oidc.rs`<br>`deploy/keycloak-realm.json`<br>`deploy/keycloak-db.sh`<br>`deploy/keycloak-start.sh` |
 | **Groups from the provider give teams and bundles** (`directory-groups`) | access-bundles, organisation | sso, scim, ui-security | `crates/server/src/security/directory.rs` |
-| **SCIM 2.0 provisioning** (`scim`) | domains, directory-groups, security-log | ui-security | `crates/server/src/security/scim.rs` |
+| **SCIM 2.0 provisioning** (`scim`) | domains, directory-groups, security-log | leaving, ui-security | `crates/server/src/security/scim.rs` |
 | **Passkeys** (`passkeys`) | auth, account | ui-security | `crates/server/src/security/passkeys.rs` |
 | **Readiness, metrics, backup and restore** (`operations`) | tenancy | — | `crates/server/src/ops.rs`<br>`deploy/backup.sh`<br>`deploy/restore.sh`<br>`docker-compose.yml` |
 | **Screens: Settings, Security; signing in with a passkey or a provider** (`ui-security`) | security-policy, security-log, domains, sso, directory-groups, scim, passkeys | — | `apps/web/src/components/settings/protection/index.tsx`<br>`apps/web/src/components/auth/login.tsx`<br>`apps/web/src/lib/passkey.ts`<br>`apps/web/src/lib/sso.ts` |
@@ -795,7 +899,7 @@ graph LR
 | **Files of any size in, whole lists out** (`bulk`) | wire, import, boards, time, duplicates | — | `crates/server/src/bulk/mod.rs`<br>`crates/server/src/bulk/read.rs`<br>`crates/server/src/bulk/load.rs`<br>`crates/server/src/bulk/dump.rs` |
 | **The API tried from the app** (`try-api`) | registry, agent-tools, wire | — | `crates/server/src/platform/shapes.json`<br>`tools/openapi-shapes.mjs`<br>`apps/web/src/lib/snippets.ts`<br>`apps/web/src/components/settings/try-api.tsx` |
 | **Agent tool table** (`agent-tools`) | registry | ui-map, try-api, agents, assistant, mcp, cli | `crates/core/src/tools.rs` |
-| **Agents with limits of their own, asking first** (`agents`) | registry, agent-tools, auth, access-bundles, events, mcp | ui-agents, assistant, cli | `crates/core/src/agents.rs`<br>`crates/server/src/agents/mod.rs`<br>`crates/server/src/agents/later.rs`<br>`crates/server/src/agents/manage.rs`<br>`crates/server/src/agents/preview.rs`<br>`crates/server/src/agents/requests.rs` |
+| **Agents with limits of their own, asking first** (`agents`) | registry, agent-tools, auth, access-bundles, events, mcp | leaving, emergency-stop, ui-agents, assistant, cli | `crates/core/src/agents.rs`<br>`crates/server/src/agents/mod.rs`<br>`crates/server/src/agents/later.rs`<br>`crates/server/src/agents/manage.rs`<br>`crates/server/src/agents/preview.rs`<br>`crates/server/src/agents/requests.rs` |
 | **Agents screens: gallery, limits, activity, connecting, answering** (`ui-agents`) | agents | ui-assistant | `apps/web/src/components/agents`<br>`apps/web/src/lib/agents.ts` |
 | **Assistant that answers with sources, on the organisation's own key** (`assistant`) | agents, agent-tools, tenancy, auth, events, dashboards | ui-assistant, cli | `crates/server/src/assistant`<br>`crates/server/migrations/0034_assistant.sql` |
 | **Assistant beside every page, its page and settings** (`ui-assistant`) | assistant, ui-agents | — | `apps/web/src/components/assistant`<br>`apps/web/src/lib/assistant.ts`<br>`apps/web/e2e/model.cjs` |
@@ -814,9 +918,9 @@ graph LR
 | **Item panel and item page (web)** (`ui-item`) | ui-board-core | — | `apps/web/src/components/boards/item-panel.tsx`<br>`apps/web/src/components/boards/item-page.tsx`<br>`apps/web/src/components/updates.tsx`<br>`apps/web/src/components/editor.tsx` |
 | **Form builder and public form (web)** (`ui-forms`) | ui-board-core | — | `apps/web/src/components/boards/form-view.tsx`<br>`apps/web/src/components/boards/form-fields.tsx`<br>`apps/web/src/components/boards/public-form.tsx` |
 | **Sprints and flow reports (web)** (`ui-sprints`) | ui-board-core | — | `apps/web/src/components/boards/sprints.tsx` |
-| **Boards, my work and trash (web)** (`ui-board-index`) | registry | — | `apps/web/src/components/boards/board-index.tsx`<br>`apps/web/src/components/boards/new-board.tsx`<br>`apps/web/src/components/boards/my-work.tsx`<br>`apps/web/src/components/boards/trash.tsx` |
+| **Boards, my work and trash (web)** (`ui-board-index`) | registry | — | `apps/web/src/components/boards/board-index.tsx`<br>`apps/web/src/components/boards/new-board.tsx`<br>`apps/web/src/components/boards/my-work.tsx`<br>`apps/web/src/components/boards/new-task.tsx`<br>`apps/web/src/components/boards/finish.tsx`<br>`apps/web/src/components/boards/trash.tsx` |
 | **Read-only shared board (web)** (`ui-shared-board`) | ui-board-core, ui-board-table, ui-board-views, ui-gantt | — | `apps/web/src/components/boards/shared-board.tsx` |
-| **Shared parts of the business screens** (`ui-business-kit`) | registry | ui-crm, ui-documents, ui-retainers, ui-expenses, ui-catalog, ui-projects, ui-time, ui-calendar, ui-planner, ui-portal, ui-media, ui-reports | `apps/web/src/components/business.tsx`<br>`apps/web/src/components/inline-fields.tsx`<br>`apps/web/src/lib/links.ts` |
+| **Shared parts of the business screens** (`ui-business-kit`) | registry | ui-crm, ui-documents, ui-retainers, ui-expenses, ui-catalog, ui-projects, ui-time, ui-calendar, ui-planner, ui-portal, ui-media, ui-reports, ui-onboarding | `apps/web/src/components/business.tsx`<br>`apps/web/src/components/inline-fields.tsx`<br>`apps/web/src/lib/links.ts` |
 | **Deals, companies and contacts screens** (`ui-crm`) | ui-business-kit, crm, ui-documents | — | `apps/web/src/components/crm`<br>`apps/web/src/lib/pipeline.ts`<br>`apps/web/src/app/(app)/(main)/deals`<br>`apps/web/src/app/(app)/(main)/companies`<br>`apps/web/src/app/(app)/(main)/contacts` |
 | **Document editor, lists, print page and conversions** (`ui-documents`) | ui-business-kit, documents, money, payments, conversions, rates | ui-crm, ui-designs, ui-recurring, ui-from-work, ui-share, ui-projects, ui-portal | `apps/web/src/components/finance`<br>`apps/web/src/lib/billing.ts`<br>`apps/web/src/lib/documents.ts`<br>`apps/web/src/app/(app)/(main)/documents`<br>`apps/web/src/app/(app)/(main)/quotes`<br>`apps/web/src/app/(app)/(main)/invoices`<br>`apps/web/src/app/(app)/(main)/purchasing`<br>`apps/web/src/app/(app)/documents` |
 | **Design editor with a live preview, and the preview on a document** (`ui-designs`) | ui-documents, designs | — | `apps/web/src/components/finance/design-editor.tsx`<br>`apps/web/src/components/finance/designs-page.tsx`<br>`apps/web/src/components/finance/design-settings.ts`<br>`apps/web/src/components/finance/paper-preview.tsx`<br>`apps/web/src/app/(app)/(main)/designs` |
@@ -825,7 +929,8 @@ graph LR
 | **Public page behind a share link** (`ui-share`) | ui-documents | — | `apps/web/src/components/finance/share-page.tsx`<br>`apps/web/src/components/finance/document-paper.tsx`<br>`apps/web/src/app/(app)/s` |
 | **Retainer usage** (`ui-retainers`) | ui-business-kit, retainers | — | `apps/web/src/components/finance/retainers-page.tsx`<br>`apps/web/src/app/(app)/(main)/retainers` |
 | **Expenses and receipts** (`ui-expenses`) | ui-business-kit, expenses | — | `apps/web/src/components/finance/expenses-page.tsx`<br>`apps/web/src/app/(app)/(main)/expenses` |
-| **Products, bundles, rate cards and finance settings** (`ui-catalog`) | ui-business-kit, rates | — | `apps/web/src/components/finance/products-page.tsx`<br>`apps/web/src/components/finance/rate-matrix.tsx`<br>`apps/web/src/app/(app)/(main)/products` |
+| **Products, bundles, rate cards and finance settings** (`ui-catalog`) | ui-business-kit, rates | ui-prices | `apps/web/src/components/finance/products-page.tsx`<br>`apps/web/src/components/finance/rate-matrix.tsx`<br>`apps/web/src/app/(app)/(main)/products` |
+| **People and prices, the cost calculator, changes for many and why a price applies** (`ui-prices`) | ui-catalog, rates | — | `apps/web/src/components/prices`<br>`apps/web/src/components/projects/team-prices.tsx`<br>`apps/web/src/app/(app)/(main)/people-prices` |
 | **Portfolio, project page, templates and budget** (`ui-projects`) | ui-business-kit, projects, reports, ui-documents, ui-from-work, ui-planner | — | `apps/web/src/components/projects`<br>`apps/web/src/lib/project-template.ts`<br>`apps/web/src/app/(app)/(main)/projects` |
 | **Timesheet, day list, approvals and time off** (`ui-time`) | ui-business-kit, time | ui-calendar | `apps/web/src/components/time`<br>`apps/web/src/lib/timesheet.ts`<br>`apps/web/src/app/(app)/(main)/time`<br>`apps/web/src/app/(app)/(main)/time-off` |
 | **Calendar page, logging from it, connected calendars** (`ui-calendar`) | ui-business-kit, ui-time, calendar | — | `apps/web/src/components/calendar`<br>`apps/web/src/lib/calendar.ts`<br>`apps/web/src/app/(app)/(main)/calendar` |
@@ -833,10 +938,12 @@ graph LR
 | **Client portal screens, both sides** (`ui-portal`) | ui-business-kit, client-portal, ui-documents, ui-media | — | `apps/web/src/components/portal`<br>`apps/web/src/app/(app)/portal` |
 | **Files and links shown in place** (`ui-media`) | ui-business-kit | ui-portal | `apps/web/src/components/media.tsx`<br>`apps/web/src/lib/embeds.ts` |
 | **Reports and targets** (`ui-reports`) | ui-business-kit, reports, saved-reports, ui-dashboards, drill | — | `apps/web/src/components/reports`<br>`apps/web/src/lib/drill.ts`<br>`apps/web/src/lib/report-library.ts`<br>`apps/web/src/lib/reports.ts`<br>`apps/web/src/app/(app)/(main)/reports` |
+| **Onboarding: people, plan editor, first weeks, figures** (`ui-onboarding`) | ui-business-kit, onboarding, ui-home | — | `apps/web/src/components/onboarding`<br>`apps/web/src/app/(app)/(main)/onboarding` |
 | **Shared parts of the platform screens** (`ui-kit-platform`) | registry, filters | ui-duplicates, ui-home, ui-docs, ui-canvas, ui-dashboards, ui-goals, ui-automations, ui-ontology, ui-import, ui-graph, ui-context, ui-custom-fields, ui-settings, ui-panes | `apps/web/src/components/side-panel.tsx`<br>`apps/web/src/components/source-picker.tsx`<br>`apps/web/src/components/icon-picker.tsx`<br>`apps/web/src/components/filter-builder.tsx`<br>`apps/web/src/lib/rows.ts`<br>`apps/web/src/lib/csv.ts`<br>`apps/web/src/lib/fields.ts`<br>`apps/web/src/lib/record-url.ts`<br>`apps/web/src/lib/regions.ts`<br>`apps/web/src/lib/user-settings.ts` |
-| **Content admin: help articles, announcements, branding, media** (`content-cms`) | auth, tenancy | ui-auth, ui-home, ui-canvas, ui-help | `apps/web/src/payload.config.ts`<br>`apps/web/src/payload`<br>`apps/web/src/lib/cms.ts`<br>`apps/web/src/app/(payload)` |
+| **Public website at /welcome, edited in Payload** (`website`) | content-cms | — | `apps/web/src/payload/website.ts`<br>`apps/web/src/lib/website.ts`<br>`apps/web/src/components/website`<br>`apps/web/src/app/(app)/welcome/page.tsx` |
+| **Content admin: help articles, announcements, branding, media** (`content-cms`) | auth, tenancy | website, ui-auth, ui-home, ui-canvas, ui-help | `apps/web/src/payload.config.ts`<br>`apps/web/src/payload`<br>`apps/web/src/lib/cms.ts`<br>`apps/web/src/app/(payload)` |
 | **Sign-in, sign-up, invitations and first-run setup** (`ui-auth`) | account, content-cms | — | `apps/web/src/components/auth`<br>`apps/web/src/app/(app)/(auth)` |
-| **Home and inbox** (`ui-home`) | ui-kit-platform, notifications, workflows, activity, content-cms | — | `apps/web/src/components/home`<br>`apps/web/src/components/inbox` |
+| **Home and inbox** (`ui-home`) | ui-kit-platform, notifications, workflows, activity, content-cms | ui-onboarding | `apps/web/src/components/home`<br>`apps/web/src/components/inbox` |
 | **Docs editor, tree, versions, approvals** (`ui-docs`) | ui-kit-platform, docs, share, updates | — | `apps/web/src/components/docs` |
 | **Canvases** (`ui-canvas`) | ui-kit-platform, docs, content-cms | — | `apps/web/src/components/canvas` |
 | **Dashboards, widgets and shared dashboards** (`ui-dashboards`) | ui-kit-platform, query, metrics, reports, dashboards, drill, share | ui-reports, ui-browse | `apps/web/src/components/dashboards`<br>`apps/web/src/components/charts-more.tsx`<br>`apps/web/src/components/color-pick.tsx`<br>`apps/web/src/components/data-table.tsx`<br>`apps/web/src/lib/look.ts`<br>`apps/web/src/lib/undo.ts`<br>`apps/web/src/lib/widgets.ts`<br>`apps/web/src/lib/shapes.ts`<br>`apps/web/src/lib/slides.ts`<br>`apps/web/src/lib/picture.ts`<br>`apps/web/src/lib/grid.ts` |
@@ -850,4 +957,4 @@ graph LR
 | **Settings for people, organisation and system** (`ui-settings`) | ui-kit-platform, ui-custom-fields, account, organisation, people, rates, recurring-items, email | — | `apps/web/src/components/settings`<br>`apps/web/src/lib/rrule.ts` |
 | **Record browser for every record type** (`ui-browse`) | registry, ui-custom-fields, ui-dashboards, activity, updates | — | `apps/web/src/components/browse`<br>`apps/web/src/lib/browse.ts` |
 | **Help centre, page guides, tours and set-up** (`ui-help`) | content-cms, guides | — | `apps/web/src/components/help`<br>`apps/web/src/components/setup` |
-| **Tabs, pages side by side and the workspace tree** (`ui-panes`) | ui-kit-platform, ui-board-core | — | `apps/web/src/lib/panes.ts`<br>`apps/web/src/components/shell/panes.tsx`<br>`apps/web/src/components/shell/routes.tsx`<br>`apps/web/src/components/shell/workspace-tree.tsx`<br>`apps/web/src/components/ui/lifted.tsx`<br>`apps/web/src/components/shell/full.tsx`<br>`apps/web/src/components/shell/go.ts` |
+| **Tabs, pages side by side and the workspace tree** (`ui-panes`) | ui-kit-platform, ui-board-core | — | `apps/web/src/lib/panes.ts`<br>`apps/web/src/components/shell/panes.tsx`<br>`apps/web/src/components/shell/routes.tsx`<br>`apps/web/src/components/shell/workspace-tree.tsx`<br>`apps/web/src/components/ui/lifted.tsx`<br>`apps/web/src/components/shell/full.tsx`<br>`apps/web/src/components/shell/make.tsx`<br>`apps/web/src/components/shell/go.ts` |

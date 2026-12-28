@@ -1,5 +1,5 @@
 //! What an organisation decides about signing in and handing things out: policy, sessions, tokens and links in one place.
-pub mod directory; pub mod domains; pub mod log; pub mod oidc; pub mod passkeys; pub mod scim; pub mod sso; pub mod stops;
+pub mod device; pub mod directory; pub mod domains; pub mod log; pub mod oidc; pub mod passkeys; pub mod scim; pub mod sso; pub mod stops;
 
 use crate::{ctx::{App, Ctx, Tx}, error::{Error, Result, field, not_found}, platform::{self, limits::Client, org::{may_manage, target_role}}, sealed};
 use axum::{Json, Router, extract::{ConnectInfo, Path, Request}, http::StatusCode, middleware::Next, response::Response, routing::{delete, get, post}};

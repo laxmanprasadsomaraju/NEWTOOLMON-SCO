@@ -66,6 +66,7 @@ Last updated: 28 December 2026. How the protection works is in [SECURITY.md](../
 | Code in emails: in names, titles, messages and subjects | Passed: arrives as text, only web addresses can be links, a subject can't add receivers |
 | Connections that say nothing, send half a request or a letter at a time | The engine waited without end. Now it hangs up, and there is a most for connections at once. In the standard installation it isn't reachable from outside anyway |
 | Who can read a backup | On the server only the account that makes it. Copies elsewhere could be read by whoever has them. Now a backup can be locked with a public key, so that the server itself can't open older ones. Tried on GitHub with a real installation: made, not openable without the key, put back with it |
+| The OWASP lists for APIs and for AI, line by line | Written down in [THREAT-MODEL.md](THREAT-MODEL.md), each answer looked up in the code. Two things came out of it: the 50,000 most used passwords are refused now, and people get an email when somebody signs in as them with a new device or from a new network |
 
 ## Found and closed in this pass
 
@@ -84,8 +85,8 @@ Last updated: 28 December 2026. How the protection works is in [SECURITY.md](../
 
 1. Security review of the dashboard builder (formula fields, report builder, public links and mails to people outside: done). Still to decide: named metrics keep no history, so a link doesn't notice when somebody else changes one.
 2. **Overload** from many addresses at once. It needs a server like the real one, and a service in front of it that filters traffic.
-3. Automatic search for weak code on GitHub. The search for leaked keys is switched on there.
-4. Go through the lists of the OWASP project (web application standard, API top ten, top ten for language models) line by line, and write down a threat model.
+3. Look through what the **automatic search for weak code** finds. It runs on GitHub on every change to `main` and every Monday.
+4. The long OWASP standard for web applications (about 350 points), line by line.
 5. A test by an **outside specialist** before real client data goes in.
 
 ## Run it yourself

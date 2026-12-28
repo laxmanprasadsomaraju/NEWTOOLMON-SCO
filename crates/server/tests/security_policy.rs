@@ -159,3 +159,23 @@ async fn the_log_is_copied_elsewhere_in_order() {
     let got = s.got.lock().unwrap().clone(); assert_eq!(got.len(), 2, "one failure, one delivery"); let (h, b) = &got[1]; let sig = h["x-keystead-signature"].to_str().unwrap(); let at: i64 = sig[2..].split(',').next().unwrap().parse().unwrap(); assert_eq!(keystead_server::automation::webhooks::sign(&secret, at, b).unwrap(), sig);
     let v: Value = serde_json::from_slice(b).unwrap(); let ids: Vec<i64> = v["entries"].as_array().unwrap().iter().map(|e| e["id"].as_i64().unwrap()).collect(); assert!(ids.len() >= 3 && ids.windows(2).all(|w| w[1] == w[0] + 1)); assert!(!v.to_string().contains("salt"));
 }
+
+#[tokio::test]
+async fn a_new_device_or_network_is_reported_once() {
+    let t = with(&boot().await, |c| c.proxy_secret = Some("pp".into())); let m = join(&t, "mia@client.example", "member").await; const CHROME: &str = "Mozilla/5.0 (Windows NT 10.0) Chrome/140.0 Safari/537.36"; const FOX: &str = "Mozilla/5.0 (X11; Linux x86_64) Gecko/20100101 Firefox/130.0";
+    sql(&t, "delete from email_outbox").await;
+    let enter = async |agent: &str, ip: &str, password: &str| raw(&m, M::POST, "/auth/login", &[("x-keystead", "1"), ("user-agent", agent), ("x-proxy-secret", "pp"), ("x-forwarded-for", ip)], json!({"email": "mia@client.example", "password": password})).await.0;
+    let told = async || one(&t, "select count(*)::int as n, coalesce(max(body_text), '') as last from email_outbox where to_email = 'mia@client.example' and subject = 'New sign-in to your account'").await;
+    assert_eq!(enter(CHROME, "203.0.113.7", PASSWORD).await, S::OK); let first = told().await["n"].as_i64().unwrap();
+    for ip in ["203.0.113.7", "203.0.113.200"] { assert_eq!(enter(CHROME, ip, PASSWORD).await, S::OK); } assert_eq!(told().await["n"], first, "a known device from nearby is nothing new");
+    assert_ne!(enter(FOX, "198.51.100.1", "wrong password here").await, S::OK); assert_eq!(told().await["n"], first, "a wrong password is no sign-in");
+    assert_eq!(enter(FOX, "203.0.113.7", PASSWORD).await, S::OK); let v = told().await; assert_eq!(v["n"], first + 1);
+    assert_eq!(enter(CHROME, "198.51.100.1", PASSWORD).await, S::OK); assert_eq!(told().await["n"], first + 2); assert_eq!(enter(FOX, "198.51.100.9", PASSWORD).await, S::OK); assert_eq!(told().await["n"], first + 2);
+    let all = one(&t, "select string_agg(body_text, ' ') as all from email_outbox where subject = 'New sign-in to your account'").await; let all = all["all"].as_str().unwrap(); assert!(all.contains("Firefox on Linux, from 203.0.113.7") && all.contains("Chrome on Windows, from 198.51.100.1"), "{all}");
+}
+#[test]
+fn passwords_everybody_knows_are_refused() {
+    use keystead_server::auth::good_password as good;
+    for p in ["liverpool1", "1234567890", "Qwertyuiop", "motherfucker", "manchester1!", "charlotte1"] { assert!(good(p, 10).is_err(), "{p}"); }
+    for p in ["violet-harbour-41", "correct horse battery", "Tq8!vv0pLm2x"] { assert!(good(p, 10).is_ok(), "{p}"); }
+}

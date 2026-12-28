@@ -48,7 +48,7 @@ step('typing on a cell, moving with keys and undo', 'owner', async (p) => {
 })
 step('a linked field says which record it changes, and all its lines follow', 'owner', async (p) => {
   await cell(p, ids[0], 'company_id.industry').click(); const b = p.locator('[data-region="reports.change"]'); await b.waitFor(); await b.getByText(`Harbour ${T}`).waitFor(); is(/2 lines/.test(await b.innerText()), await b.innerText()); await act(p, 'reports.change.value').fill('Boats'); await act(p, 'reports.change.value').press('Enter')
-  await p.waitForFunction((l) => l.every((i) => document.querySelector(`tr[data-line="${i}"] [data-cell="company_id.industry"]`)?.textContent === 'Boats'), ids.slice(0, 2)); is((await api(p, 'GET', `/r/companies/${near}`)).industry === 'Boats', 'the client changed')
+  await p.waitForFunction((l) => l.every((i) => document.querySelector(`tr[data-line="${i}"] [data-cell="company_id.industry"]`)?.textContent === 'Boats'), ids.slice(0, 2)); let at; for (let i = 0; i < 40 && (at = (await api(p, 'GET', `/r/companies/${near}`)).industry) !== 'Boats'; i++) await p.waitForTimeout(100); is(at === 'Boats', `the client says ${at}`)
 })
 step('a person is picked', 'owner', async (p) => { const m = await api(p, 'GET', '/org/members'), one = m.find((x) => x.active); await cell(p, ids[2], 'owner_id').click(); await p.locator(`[data-value="${one.user_id}"]`).click(); await saved(p, 2, 'owner_id', one.user_id) })
 step('a block is pasted and a value filled down', 'owner', async (p) => {

@@ -85,7 +85,8 @@ export function Panes({ children, href }: { children: ReactNode; href: string })
 export function TabStrip() {
   const { tabs, active } = usePanes(), router = useRouter(), open = useOpen(), [menu, setMenu] = useState<{ x: number; y: number; t: OpenTab } | null>(null), front = useRef<HTMLDivElement>(null), dragged = useRef<string | null>(null)
   const close = useCallback((ids: string[]) => { const h = closeTabs(ids); if (h) router.push(h) }, [router]), name = (t: OpenTab) => named(t.href, t.title)
-  useEffect(() => { front.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }, [active, tabs.length])
+  // A tab grows when its page has told its name, and the strip shrinks when something opens beside it: the active one stays in sight.
+  useEffect(() => { const e = front.current; if (!e) return; const show = () => e.scrollIntoView({ block: 'nearest', inline: 'nearest' }); show(); const o = new ResizeObserver(show); o.observe(e); if (e.parentElement) o.observe(e.parentElement); return () => o.disconnect() }, [active, tabs.length])
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (!e.altKey || e.ctrlKey || e.metaKey || (e.target as HTMLElement).closest?.('input,textarea,select,[contenteditable=true],[role=dialog]')) return; const s = usePanes.getState(), i = s.tabs.findIndex((t) => t.id === s.active), n = /^Digit([1-9])$/.exec(e.code)

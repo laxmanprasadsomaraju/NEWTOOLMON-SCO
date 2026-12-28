@@ -539,16 +539,14 @@
   "what": "What came in and went out, matched to your invoices, bills and expenses. Nothing here talks to a bank: you bring the statement and take the payment file yourself.",
   "steps": [
    {
-    "text": "Upload a statement from your bank. You see what is in it before anything is taken in.",
-    "at": "finance.bank-page.upload"
+    "text": "Add your account, then upload its statement. You see what is in it before anything is taken in.",
+    "at": "finance.bank-page.tabs"
    },
    {
-    "text": "Book every line where number and amount agree, in one go. You can undo each one.",
-    "at": "finance.bank-lines.confirm-all"
+    "text": "Book every line where number and amount agree, in one go. You can undo each one."
    },
    {
-    "text": "For the others, choose what the line pays for, make an expense, or leave it out.",
-    "at": "finance.bank-lines.choose"
+    "text": "For the others, choose what the line pays for, make an expense, or leave it out."
    },
    {
     "text": "Under To pay, choose bills and expenses, and have a second person approve them. Then take the file to your bank."
@@ -568,8 +566,7 @@
     "at": "finance.tax-overview.basis"
    },
    {
-    "text": "Open a rate to see what is behind it.",
-    "at": "finance.tax-overview.rate"
+    "text": "Open a rate to see what is behind it."
    },
    {
     "text": "Download it for your accountant.",
@@ -602,8 +599,8 @@
     "at": "records.new"
    },
    {
-    "text": "Drove to a client or were away for a day? Choose Drive or Daily allowance and enter the distance or the days.",
-    "at": "finance.mileage.kind"
+    "text": "Drove to a client or were away for a day? Start a new expense, choose Drive or Daily allowance and enter the distance or the days.",
+    "at": "records.new"
    },
    {
     "text": "Show only yours.",

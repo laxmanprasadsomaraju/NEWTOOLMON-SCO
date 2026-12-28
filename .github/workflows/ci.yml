@@ -52,5 +52,15 @@ jobs:
       # The security walk comes last on its account: it adds a passkey, and a password alone no longer opens it.
       - env: { AI_HOST: 172.17.0.1 }
         run: node tools/demo.mjs http://localhost:3000 > demo.json && node apps/web/e2e/core.cjs demo.json && node apps/web/e2e/clicks.cjs demo.json && node apps/web/e2e/formulas.cjs demo.json && node apps/web/e2e/access.cjs demo.json && node apps/web/e2e/agents.cjs demo.json && node apps/web/e2e/assistant.cjs demo.json && node apps/web/e2e/workflows.cjs demo.json && node apps/web/e2e/panes.cjs demo.json && node apps/web/e2e/duplicates.cjs demo.json && node apps/web/e2e/charts.cjs demo.json && node apps/web/e2e/builder.cjs demo.json && node apps/web/e2e/dashboards.cjs demo.json && node apps/web/e2e/values.cjs demo.json && node apps/web/e2e/exports.cjs demo.json && node apps/web/e2e/daily.cjs demo.json && node apps/web/e2e/money.cjs demo.json && node apps/web/e2e/snippets.cjs demo.json && node apps/web/e2e/ids.cjs demo.json && node apps/web/e2e/agreements.cjs demo.json && node apps/web/e2e/graph.cjs demo.json && node apps/web/e2e/context.cjs demo.json && node apps/web/e2e/security.cjs demo.json && node tools/demo.mjs http://localhost:3000 > week.json && node apps/web/e2e/logging.cjs week.json && node tools/demo.mjs http://localhost:3000 > demo2.json && node apps/web/e2e/guides.cjs demo2.json && node apps/web/e2e/use-cases.cjs demo2.json
+      - run: |
+          node tools/demo.mjs http://localhost:3000 > demo3.json && node apps/web/e2e/banking.cjs demo3.json
+          node tools/demo.mjs http://localhost:3000 > demo4.json && node apps/web/e2e/safety.cjs demo4.json
+      # A backup is worth what putting it back is worth: made, tried beside the real one, then put back for good.
+      - run: |
+          from=$(deploy/backup.sh backups | tail -n 1); deploy/practice.sh
+          count() { docker compose exec -T db psql -U postgres -d keystead -Atc "select (select count(*) from core.orgs), (select count(*) from core.users), (select count(*) from core.documents)"; }
+          before=$(count); docker compose stop web api; deploy/restore.sh "$from" --yes; docker compose up -d --wait
+          curl -fsS --retry 30 --retry-delay 2 --retry-all-errors http://localhost:3000/api/v1/ready
+          echo "$before / $(count)"; [ "$before" = "$(count)" ]
       - if: failure()
         run: docker compose logs --tail 200

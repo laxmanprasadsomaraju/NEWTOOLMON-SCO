@@ -36,6 +36,8 @@ The report builder, formula fields and the first part of the dashboard builder a
 
 - **Projects and boards**: tasks, subtasks, own columns, colours and statuses, tables, calendar, timeline and form views, tabs and split view, comments, files, previews
 - **Own data model**: own tables, fields, links, lookups and formula columns, duplicate check and merging
+- **Bank**: statements matched to invoices, supplier payments with a second approver, client statements, tax overview, mileage
+- **Safety**: leavers in one action, emergency stop, erasures that survive a restore, backups and updates seen in the app
 - **Time**: timesheets, conflicts, bank holidays, leave, reminders, connected calendars, booking links
 - **Money**: quotes, invoices with own designs, PDF and Word, capped contracts, milestone billing, client orders, approval rules, costs and margin
 - **Agreements**: templates, fields, signing, audit trail, forms, client rooms
@@ -63,6 +65,8 @@ These work against stand-ins or samples only. Try each one before relying on it.
 
 - A real AI provider, mail server, SMS service, signing provider and calendar account
 - SAML and LDAP through the optional sign-in server
+- A payment file at a real bank, and statements as real banks write them
+- An update from an older release
 - Imports from real accounts, for every tool except the first one built; dashboards and automations of other tools aren't imported
 - Contract billing with very many lines, and its database change (0033) on a real company's data
 - Many people working at the same time, for hours
@@ -77,6 +81,6 @@ These work against stand-ins or samples only. Try each one before relying on it.
 
 1. Read this page, then [WORK-IN-PROGRESS.md](WORK-IN-PROGRESS.md) and `CLAUDE.md`.
 2. Take the first open step from [PLAN-REPORTING.md](PLAN-REPORTING.md).
-3. Never change a migration that is on `main`. 0038 belongs to time logging and 0039 to the company's context, both not on `main` yet. The next free number is 0040.
+3. Never change a migration that is on `main`. A test compares each with `crates/server/migrations.sums`. The next free number is 0043.
 4. Run one full test run at a time: several at once overload a small machine and make browser walks fail.
 5. Merge to `main` only when everything passes, then update this page.

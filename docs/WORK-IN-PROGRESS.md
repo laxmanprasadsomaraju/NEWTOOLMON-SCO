@@ -18,9 +18,9 @@ The whole picture is in [STATUS.md](STATUS.md). Here: what is being built, on wh
 | `wip/dashboards` | Dashboard builder (migration 0037) | Done, tested | On `main` |
 | `wip/logging` | Timesheet with assigned tasks, targets, bookings, meetings (migration 0038) | Done, tested | On `main` |
 | `wip/guide` (next) | Changing values in reports; a task from its name, New menu, one-click finishing | Done, tested | On `main` |
-| `wip/formulas` (next) | The company's context (migration 0039) | Built, last checks | Merge |
-| `wip/safety` | Leavers, emergency stop, erased stays erased, backups and updates (migration 0040) | Being built | |
-| `wip/bank` | Bank statements, supplier payments, client statements, tax overview, mileage (migration 0041) | Being built | |
+| `wip/formulas` (next) | The company's context: formulas, outside systems, links, guided start (migration 0039) | Done, tested | On `main` |
+| `wip/safety` | Leavers, emergency stop, erased stays erased, backups and updates (migrations 0040, 0042) | Done, tested | On `main` |
+| `wip/bank` | Bank statements, supplier payments, client statements, tax overview, mileage (migration 0041) | Done, tested | On `main` |
 | `wip/security` | Security pass, first part | Done, tested | On `main`. [What is left](SECURITY-CHECKS.md) |
 | `wip/agents` | Agents with their own access, templates per role | Done, tested | On `main` |
 
@@ -50,6 +50,8 @@ What comes next, and in which order: [STATUS.md](STATUS.md).
 | `security.cjs`, "rules are kept" | The test left the page before the last rule was saved | Fixed: waits for each save |
 | Engine tests of the report builder with everything merged | The disk was full: test programs of three builders | Old test programs are removed when space gets low |
 | `context.cjs`, where a field is used | A real fault: fields named "value_…" were taken for figures of a report | Fixed, with a test |
+| Full check of 28 December | The context work had edited migration 0036, which was out already: existing installations would not have started | Put back. A test now fails when a released migration is edited |
+| Payment runs | Whoever changed a run somebody else had prepared could approve it | Found in review, closed, with a test |
 
 ## Easier time logging (`wip/logging`, migration 0038)
 
@@ -70,36 +72,14 @@ Being built, in this order:
 
 On `main`. `apps/web/e2e/clicks.cjs` does the daily jobs as consultant and project manager, counts the clicks and fails when a job takes more than it says. Still to count: finance, sales, client and contractor.
 
-## The company's context
+## Looking after the application
 
-Already there: a catalogue that builds itself from the data, boards and what people write; words, rules, cautions and examples; where data comes from and what uses it; a graph of records; evidence behind figures; history and certification; export and import as Markdown, JSON, CSV and in the formats of open catalogues.
+Everything planned is on `main`: leavers in one action, the emergency stop, a list that keeps erased people erased after a restore, backups and updates seen in the app. Still to do: **Node 22 ends in April 2027**, so move to the next long-term version before that, and take other big version jumps one at a time, by hand.
 
-Next, right after the first part of formula fields:
+## Where it stands (28 December)
 
-1. Formulas kept for a table are part of the context, from the field to the report that uses them.
-2. Systems outside Keystead can be described too: their tables, fields, links to ours, rules and figures. So the context of a company stays the same whichever products it uses. They are described only; there is no live data behind them, and the assistant says so.
-3. Everything can be changed where it is read, one entry or many, and links can be drawn in the graph.
-4. A company that starts with nothing answers a few questions and gets a first draft. Nothing counts as confirmed until a person agrees.
-
-Every new feature has to bring its meaning, links and figures into the context, with a test.
-
-## Looking after the application, and people who leave
-
-There today: packages with known weaknesses are checked at every change and every Monday; versions are pinned; a backup and a restore script with checksums; database changes that apply themselves at an upgrade; history of records; switching a member off, which ends sessions and tokens; handing over open work; finding, exporting and erasing everything about a person, with a preview, legal holds and what the law makes one keep; retention rules.
-
-Still to build, after reporting and time logging:
-
-1. **Somebody leaves**: one guided action for what are four separate steps today. Hand over open work, end sessions, tokens, links and agents, remove the rest of the access, and keep or erase personal data by a rule. With a date in advance, a summary that says what was done, and a list of outside accounts to close by hand.
-2. **Emergency stop** for owners: pause one project, all outside links and guests, all agents and automations, or everybody but the owners. Asked for twice, written in the log, undone in one place.
-3. **Erased stays erased**: a list outside the backup, holding no names, of who was erased, so that a restore erases them again before anybody signs in.
-4. **Backups seen in the app**: when the last one ran, how large, whether a practice restore worked, and a warning when it is late.
-5. **Updates seen in the app**: which version runs, whether a newer one exists, what changes, and a script that takes a backup, updates, checks and goes back by itself if the check fails.
-6. **Node 22 ends in April 2027**: move to the next long-term version before that, tested like any other change. The same goes for other big version jumps (TypeScript 7, sqlx 0.9): one at a time, by hand. Small updates and security fixes are proposed by themselves.
-
-## Where it stands (28 December, 05:50 UTC)
-
-- On `main`: everything above marked so. 748 engine tests, 310 web tests and 24 browser walks pass.
-- Three builders work in parallel: `wip/formulas`, `wip/safety`, `wip/bank`. They are merged one at a time, each after a full run.
-- After that: new pictures for the gallery, the remaining [security checks](SECURITY-CHECKS.md), connectors for mail.
+- On `main`: everything above marked so.
+- Next: new pictures for the gallery, the remaining [security checks](SECURITY-CHECKS.md), the daily jobs of finance, sales, clients and contractors, connectors for mail.
+- Not tried yet: a payment file at a real bank, statements of real banks, an update from an older release.
 - A full engine run needs about 20 GB of disk, so it runs in batches that clear up after themselves. Not more than two compile at once, or memory runs out.
 - Browser checks: `security.cjs` tightens the sign-in rules of its company, so nothing can follow it in the same one; `workflows.cjs` needs a company the use cases haven't touched.

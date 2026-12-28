@@ -123,7 +123,8 @@ pub async fn sees(tx: &mut Tx, kind: &str, id: Uuid, trashed: bool) -> Result<Op
 /// Who may add or remove files on a plan or a step.
 pub async fn may_attach(tx: &mut Tx, kind: &str, id: Uuid) -> Result<()> {
     if kind == "onboarding_plan" { need_plans(tx, Access::Write)?; plans::load(tx, id, false).await?; return Ok(()); } let (s, j, p) = step(tx, id, false).await?;
-    if !s.open() || j.status == "ended" { return Err(Error::Conflict("This is done already".into())); } if p.leads() || tx.who.user.is_some_and(|u| s.owner_ids.contains(&u)) { Ok(()) } else { Err(Error::Forbidden("This step is for somebody else".into())) }
+    if !s.open() || j.status == "ended" { return Err(Error::Conflict("This is done already".into())); }
+    if p.leads() || tx.who.user.is_some_and(|u| s.owner_ids.contains(&u)) { Ok(()) } else { Err(Error::Forbidden("This step is for somebody else".into())) }
 }
 /// A file that belongs to a plan is shown to whoever has a step with it, and to nobody else outside those who look after plans.
 pub async fn shows_file(tx: &mut Tx, file: Uuid) -> Result<bool> {
@@ -133,7 +134,8 @@ pub async fn shows_file(tx: &mut Tx, file: Uuid) -> Result<bool> {
 pub async fn before_write(tx: &mut Tx, r: &keystead_core::registry::Resource, b: &mut Body, old: Option<&Value>) -> Result<()> {
     let Some(old) = old.filter(|_| r.key == "onboarding_journeys") else { return Err(Error::Conflict("Plans and what people do with them are changed under Onboarding".into())) };
     if let Some(k) = b.keys().find(|k| !matches!(k.as_str(), "buddy_id" | "manager_id")) { return crate::error::field(k, "This is changed under Onboarding"); }
-    if !tx.who.system { let (j, p) = journey(tx, id(&old["id"]).unwrap_or_default()).await?; if !p.leads() { return Err(Error::Forbidden("Whoever started this, the manager or somebody who runs onboarding can change it".into())); } if !j.live() { return Err(Error::Conflict("This is over already".into())); } }
+    if !tx.who.system { let (j, p) = journey(tx, id(&old["id"]).unwrap_or_default()).await?; if !p.leads() { return Err(Error::Forbidden("Whoever started this, the manager or somebody who runs onboarding can change it".into())); }
+    if !j.live() { return Err(Error::Conflict("This is over already".into())); } }
     for k in ["buddy_id", "manager_id"] { if let Some(u) = b.get(k).and_then(id) { if old["user_id"] == json!(u) { return crate::error::field(k, "Choose somebody else"); } colleague(tx, k, u).await?; } } Ok(())
 }
 /// Steps follow a new buddy or manager.

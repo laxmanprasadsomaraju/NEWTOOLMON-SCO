@@ -241,7 +241,7 @@ async fn a_text_becomes_a_draft_of_the_context_and_nothing_more() {
 #[tokio::test]
 async fn a_plan_for_new_people_is_written_as_a_draft_and_from_what_the_writer_may_see() {
     let t = boot().await; let m = join(&t, "max@example.com", "member").await; assert_eq!(t.req(Method::POST, "/onboarding/plans/write", json!({"text": "A designer"})).await.0, S::CONFLICT, "nothing is connected yet"); let a = on(&t).await;
-    let d = t.post("/r/docs", json!({"title": "How we work", "content": {"type": "doc", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "Quote first."}]}]}})).await; let own = m.post("/r/docs", json!({"title": "Secret", "kind": "note"})).await;
+    let d = t.post("/r/docs", json!({"title": "How we work", "content": {"type": "doc", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "Quote first."}]}]}})).await; let own = m.post("/r/docs", json!({"title": "Secret", "visibility": "private"})).await;
     a.plan([say(&json!({"name": "Designers", "phases": [{"name": "First day", "day": 0, "until": 0, "steps": [{"title": "Read how we work", "kind": "read", "docs": [1], "links": ["https://invented.example.com"]}]}]}).to_string())]);
     let v = t.post("/onboarding/plans/write", json!({"text": "A designer", "doc_ids": [d["id"]]})).await; assert_eq!((&v["name"], &v["status"], &v["version"]), (&json!("Designers"), &json!("draft"), &json!(0))); let s = &v["draft"]["phases"][0]["steps"][0]; assert_eq!((s["materials"].as_array().unwrap().len(), &s["materials"][0]["of"]), (1, &d["id"]), "a made-up link is left out");
     assert!(a.sent().last().unwrap().to_string().contains("Quote first.")); assert_eq!(m.req(Method::POST, "/onboarding/plans/write", json!({"text": "x"})).await.0, S::FORBIDDEN);

@@ -84,7 +84,8 @@ impl Content {
 
     /// Keeps a draft in shape. Unfinished is fine here; [`problems`](Self::problems) says what stands in the way of publishing.
     pub fn check(&mut self) -> Result<()> {
-        if self.phases.len() > 30 { return field("content", "Use up to 30 phases"); } if self.count() as usize > MOST_STEPS { return field("content", format!("Use up to {MOST_STEPS} steps in one plan")); }
+        if self.phases.len() > 30 { return field("content", "Use up to 30 phases"); }
+        if self.count() as usize > MOST_STEPS { return field("content", format!("Use up to {MOST_STEPS} steps in one plan")); }
         let mut seen = HashSet::new();
         for (i, p) in self.phases.iter_mut().enumerate() {
             let at = format!("phases.{i}"); short(&mut p.name, 120, &format!("{at}.name"))?; long(&p.intro, &format!("{at}.intro"))?;
@@ -96,7 +97,8 @@ impl Content {
                 one_of(&s.kind, KINDS, &format!("{at}.kind"))?; one_of(&s.who.kind, WHO, &format!("{at}.who"))?; if let Some(y) = &s.yes { one_of(y, &["buddy", "manager"], &format!("{at}.yes"))?; }
                 if !(0..=10_000).contains(&s.minutes) { return field(format!("{at}.minutes"), "Use up to 10,000 minutes"); }
                 if let Some(d) = &s.due { one_of(&d.unit, &["workdays", "days"], &format!("{at}.due"))?; if !(-250..=730).contains(&d.n) { return field(format!("{at}.due"), "Choose a day between 250 before and 730 after the first day"); } }
-                if s.pass.is_some_and(|x| !(1..=100).contains(&x)) { return field(format!("{at}.pass"), "Use 1 to 100 percent"); } if s.tries.is_some_and(|x| !(1..=20).contains(&x)) { return field(format!("{at}.tries"), "Use 1 to 20 tries"); }
+                if s.pass.is_some_and(|x| !(1..=100).contains(&x)) { return field(format!("{at}.pass"), "Use 1 to 100 percent"); }
+                if s.tries.is_some_and(|x| !(1..=20).contains(&x)) { return field(format!("{at}.tries"), "Use 1 to 20 tries"); }
                 if s.materials.len() > 20 || s.questions.len() > 50 { return field(at, "Use up to 20 materials and 50 questions in one step"); }
                 for (k, m) in s.materials.iter_mut().enumerate() {
                     let at = format!("{at}.materials.{k}"); short(&mut m.title, 300, &format!("{at}.title"))?;
@@ -128,7 +130,8 @@ impl Content {
                 if s.kind == "questions" {
                     if s.questions.is_empty() { stop("has no questions yet"); }
                     if s.yes.as_deref() == Some("buddy") { stop("can't be checked by the buddy: answers are only for the person and their manager"); }
-                    for q in &s.questions { if q.text.trim().is_empty() { stop("has a question without words"); } if matches!(q.kind.as_str(), "one" | "many") { if q.options.len() < 2 || q.options.iter().any(|o| o.text.trim().is_empty()) { stop("has a question that needs at least two answers to choose from"); } else if !s.survey && q.options.iter().any(|o| o.right) && q.kind == "one" && q.options.iter().filter(|o| o.right).count() > 1 { stop("has a question with more than one right answer where only one can be chosen"); } } }
+                    for q in &s.questions { if q.text.trim().is_empty() { stop("has a question without words"); }
+                    if matches!(q.kind.as_str(), "one" | "many") { if q.options.len() < 2 || q.options.iter().any(|o| o.text.trim().is_empty()) { stop("has a question that needs at least two answers to choose from"); } else if !s.survey && q.options.iter().any(|o| o.right) && q.kind == "one" && q.options.iter().filter(|o| o.right).count() > 1 { stop("has a question with more than one right answer where only one can be chosen"); } } }
                 }
                 if matches!(s.kind.as_str(), "questions" | "upload" | "confirm") && s.who.kind != "newcomer" && s.kind != "upload" { stop("asks for something only the new person can give"); }
                 if s.required && s.yes.is_none() && s.kind == "do" && s.minutes > 480 { say(false, Some(s.id), Some(p.id), format!("{t} takes more than a day. Smaller steps are easier to finish.")); }
@@ -151,7 +154,8 @@ pub fn compare(old: &Content, new: &Content) -> Value {
         let at = &b[&s.id].0;
         match old.find(s.id) {
             None => out.push(json!({"what": "added", "step": s.id, "title": s.title, "phase": at})),
-            Some(o) => { let mut l = differs(o, s); if a[&s.id].0 != *at { l.push(json!({"field": "phase", "from": a[&s.id].0, "to": at})); } if !l.is_empty() { out.push(json!({"what": "changed", "step": s.id, "title": s.title, "phase": at, "changes": l})); } }
+            Some(o) => { let mut l = differs(o, s); if a[&s.id].0 != *at { l.push(json!({"field": "phase", "from": a[&s.id].0, "to": at})); }
+            if !l.is_empty() { out.push(json!({"what": "changed", "step": s.id, "title": s.title, "phase": at, "changes": l})); } }
         }
     }
     for s in old.steps().filter(|s| !b.contains_key(&s.id)) { out.push(json!({"what": "dropped", "step": s.id, "title": s.title, "phase": a[&s.id].0})); }
@@ -229,8 +233,10 @@ impl Content {
 }
 
 // ───────────── steps from a table ─────────────
+/// Steps with the phase they belong to, and the columns nobody understood.
+type Read = (Vec<(String, Step)>, Vec<String>);
 /// One step for each row. Headings are found by their words, in any order; whatever isn't understood is said, not guessed.
-pub fn from_rows(rows: &[serde_json::Map<String, Value>]) -> Result<(Vec<(String, Step)>, Vec<String>)> {
+pub fn from_rows(rows: &[serde_json::Map<String, Value>]) -> Result<Read> {
     const COLS: &[(&str, &[&str])] = &[("title", &["step", "task", "title", "name", "what", "to do", "todo", "item", "activity"]), ("phase", &["phase", "stage", "when phase", "section", "week", "part"]), ("text", &["description", "explanation", "details", "text", "how"]), ("url", &["link", "url", "address", "document", "video", "material"]),
         ("who", &["who", "owner", "responsible", "by", "done by"]), ("day", &["day", "due", "days", "after days", "due day"]), ("minutes", &["minutes", "time", "duration", "min"]), ("required", &["required", "must", "mandatory"]), ("kind", &["kind", "type"])];
     let Some(first) = rows.first() else { return field("rows", "There are no rows") }; let mut heads: Vec<&String> = first.keys().collect(); for r in rows { for k in r.keys() { if !heads.contains(&k) { heads.push(k); } } }

@@ -11,10 +11,12 @@ struct Person { user_id: Option<Uuid>, /** Somebody who is invited: it waits for
 #[derive(Debug, Clone, Default, Deserialize)] #[serde(default, deny_unknown_fields)]
 struct Ask { people: Vec<Person>, plan_ids: Vec<Uuid>, /** For everybody who has none of their own. */ start_date: Option<NaiveDate>, buddy_id: Option<Uuid>, manager_id: Option<Uuid>, note: Option<String> }
 
+/// Role, level, freelancer, manager and first day of somebody who is here.
+type Known = (Option<Uuid>, Option<Uuid>, bool, Option<Uuid>, Option<NaiveDate>);
 /// Plans that fit somebody: those for everybody, and those for their role, level or kind of work.
 #[derive(Deserialize)] #[serde(deny_unknown_fields)] struct Fits { #[serde(default)] user_id: Option<Uuid>, #[serde(default)] job_role_id: Option<Uuid>, #[serde(default)] job_level_id: Option<Uuid>, #[serde(default)] purpose: Option<String> }
 async fn suggest(ctx: Ctx, Query(q): Query<Fits>) -> Result<Json<Value>> {
-    let mut tx = ctx.tx().await?; need_plans(&tx, Access::Read)?; let who: Option<(Option<Uuid>, Option<Uuid>, bool, Option<Uuid>, Option<NaiveDate>)> = sqlx::query_as("select job_role_id, job_level_id, employment = 'freelancer', manager_id, start_date from people_profiles where user_id = $1 and deleted_at is null").bind(q.user_id).fetch_optional(&mut *tx.c).await?;
+    let mut tx = ctx.tx().await?; need_plans(&tx, Access::Read)?; let who: Option<Known> = sqlx::query_as("select job_role_id, job_level_id, employment = 'freelancer', manager_id, start_date from people_profiles where user_id = $1 and deleted_at is null").bind(q.user_id).fetch_optional(&mut *tx.c).await?;
     let (role, level, free, manager, first) = who.unwrap_or_default(); let (role, level) = (q.job_role_id.or(role), q.job_level_id.or(level)); let l = fitting(&mut tx, role, level, free, q.purpose.as_deref().unwrap_or("onboarding")).await?;
     let today = org(&mut tx).await?.today; Ok(Json(json!({"plans": l, "manager_id": manager, "start_date": first.filter(|d| (*d - today).num_days() > -30).unwrap_or(today)})))
 }
@@ -25,10 +27,12 @@ async fn fitting(tx: &mut Tx, role: Option<Uuid>, level: Option<Uuid>, free: boo
 
 struct Chosen { plans: Vec<(Uuid, Content)>, versions: serde_json::Map<String, Value>, main: Uuid, main_version: i32, purpose: String, names: Vec<String> }
 async fn chosen(tx: &mut Tx, ids: &[Uuid]) -> Result<Chosen> {
-    if ids.is_empty() { return field("plan_ids", "Choose at least one plan"); } if ids.len() > 10 { return field("plan_ids", "Choose up to 10 plans"); }
+    if ids.is_empty() { return field("plan_ids", "Choose at least one plan"); }
+    if ids.len() > 10 { return field("plan_ids", "Choose up to 10 plans"); }
     let l: Vec<(Uuid, String, String, i32, String, bool)> = sqlx::query_as("select p.id, p.name, p.status, p.version, p.purpose, p.everybody from onboarding_plans p join unnest($1::uuid[]) with ordinality x(id, n) on x.id = p.id where p.deleted_at is null order by not p.everybody, x.n").bind(ids).fetch_all(&mut *tx.c).await?;
     if l.len() != ids.iter().collect::<BTreeSet<_>>().len() { return field("plan_ids", "One of the plans isn't there any more"); }
-    if let Some(p) = l.iter().find(|p| p.2 != "live") { return field("plan_ids", format!("“{}” isn't published yet", p.1)); } if l.iter().any(|p| p.4 != l[0].4) { return field("plan_ids", "Plans for coming and for leaving can't be one list"); }
+    if let Some(p) = l.iter().find(|p| p.2 != "live") { return field("plan_ids", format!("“{}” isn't published yet", p.1)); }
+    if l.iter().any(|p| p.4 != l[0].4) { return field("plan_ids", "Plans for coming and for leaving can't be one list"); }
     let mut plans = vec![]; let mut versions = serde_json::Map::new(); for p in &l { plans.push((p.0, plans::published(tx, p.0, p.3).await?)); versions.insert(p.0.to_string(), json!(p.3)); }
     let main = l.iter().find(|p| !p.5).unwrap_or(&l[0]); Ok(Chosen { plans, versions, main: main.0, main_version: main.3, purpose: main.4.clone(), names: l.iter().map(|p| p.1.clone()).collect() })
 }
@@ -69,7 +73,8 @@ async fn preview(ctx: Ctx, Json(b): Json<Ask>) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?; need_plans(&tx, Access::Write)?; let c = chosen(&mut tx, &b.plan_ids).await?; let r = meant(&mut tx, &b, b.people.first().unwrap_or(&Person { name: Some("New person".into()), email: Some("new@example.com".into()), ..Default::default() })).await?;
     let j = sketch(&r, &c); let cal = calendar(&mut tx, r.user, r.start).await?; let (l, doubles) = merge(&c.plans); let mut steps = vec![]; let mut nobody = BTreeSet::new(); let mut ids = BTreeSet::new();
     for p in &l { let who = owners(&mut tx, &j, &p.step.who.kind, p.step.who.id).await?; if who.is_empty() && p.step.who.kind != "newcomer" { nobody.insert(p.step.who.kind.clone()); } ids.extend(who.iter().copied()); steps.push((p, who, cal.due(p.step.due.as_ref(), p.day, p.until))); }
-    if l.iter().any(|p| p.step.yes.as_deref() == Some("buddy")) && r.buddy.is_none() { nobody.insert("buddy".into()); } if l.iter().any(|p| p.step.yes.as_deref() == Some("manager")) && r.manager.is_none() { nobody.insert("manager".into()); }
+    if l.iter().any(|p| p.step.yes.as_deref() == Some("buddy")) && r.buddy.is_none() { nobody.insert("buddy".into()); }
+    if l.iter().any(|p| p.step.yes.as_deref() == Some("manager")) && r.manager.is_none() { nobody.insert("manager".into()); }
     let f = faces(&mut tx, ids).await?; let hidden = match r.user { Some(u) => materials::hidden_from(&mut tx, u, &l.iter().map(|p| &p.step).collect::<Vec<_>>()).await?, None => vec![] }; let already = match r.user { Some(u) => under_way(&mut tx, u, &c.purpose).await?, None => false }; let today = org(&mut tx).await?.today;
     Ok(Json(json!({"name": r.name, "start_date": r.start, "purpose": c.purpose, "buddy_id": r.buddy, "manager_id": r.manager, "steps": steps.iter().map(|(p, who, due)| json!({"phase": p.phase, "title": p.step.title, "kind": p.step.kind, "minutes": p.step.minutes, "required": p.step.required, "who": p.step.who.kind, "people": who.iter().filter_map(|u| f.get(u)).collect::<Vec<_>>(), "due_on": due, "past": *due < today})).collect::<Vec<_>>(),
         "minutes": l.iter().filter(|p| p.step.who.kind == "newcomer").map(|p| p.step.minutes).sum::<i32>(), "left_out_twice": doubles, "nobody": nobody, "cannot_open": hidden, "already": already})))
@@ -78,7 +83,8 @@ pub(super) use under_way as busy;
 pub(super) async fn under_way(tx: &mut Tx, user: Uuid, purpose: &str) -> Result<bool> { as_server!(tx, tx, Ok(sqlx::query_scalar("select exists(select 1 from onboarding_journeys where user_id = $1 and purpose = $2 and status in ('active','paused') and deleted_at is null)").bind(user).bind(purpose).fetch_one(&mut *tx.c).await?)) }
 
 async fn start(ctx: Ctx, Json(b): Json<Ask>) -> Result<(StatusCode, Json<Value>)> {
-    if b.people.is_empty() || b.people.len() > 50 { return field("people", "Choose 1 to 50 people"); } if b.note.as_ref().is_some_and(|n| n.chars().count() > 2000) { return field("note", "Use up to 2,000 characters"); }
+    if b.people.is_empty() || b.people.len() > 50 { return field("people", "Choose 1 to 50 people"); }
+    if b.note.as_ref().is_some_and(|n| n.chars().count() > 2000) { return field("note", "Use up to 2,000 characters"); }
     let mut tx = ctx.tx().await?; need_plans(&tx, Access::Write)?; let c = chosen(&mut tx, &b.plan_ids).await?; let mut made = vec![]; for p in &b.people { made.push(begin(&mut tx, &b, p, &c).await?); }
     let mut out = vec![]; for id in made { let (j, part) = journey(&mut tx, id).await?; out.push(journeys::short(&mut tx, &j, part).await?); } tx.commit().await?; Ok((StatusCode::CREATED, Json(json!({"data": out}))))
 }

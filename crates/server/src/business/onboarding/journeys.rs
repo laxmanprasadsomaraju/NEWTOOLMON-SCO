@@ -63,7 +63,8 @@ pub(super) async fn full(tx: &mut Tx, id: Uuid) -> Result<Value> {
     if !p.whole() { v["note"] = Value::Null; } Ok(v)
 }
 fn phases(steps: &[Value]) -> Vec<Value> {
-    let mut l: Vec<Value> = vec![]; for s in steps { if l.last().is_none_or(|p| p["name"] != s["phase"]) { l.push(json!({"name": s["phase"], "day": s["phase_day"], "ordered": s["ordered"], "total": 0, "done": 0, "minutes": 0})); } if let Some(p) = l.last_mut() && s["required"] == true { p["total"] = json!(p["total"].as_i64().unwrap_or(0) + 1); if s["status"] == "done" || s["status"] == "skipped" { p["done"] = json!(p["done"].as_i64().unwrap_or(0) + 1); } p["minutes"] = json!(p["minutes"].as_i64().unwrap_or(0) + s["minutes"].as_i64().unwrap_or(0)); } } l
+    let mut l: Vec<Value> = vec![]; for s in steps { if l.last().is_none_or(|p| p["name"] != s["phase"]) { l.push(json!({"name": s["phase"], "day": s["phase_day"], "ordered": s["ordered"], "total": 0, "done": 0, "minutes": 0})); }
+    if let Some(p) = l.last_mut() && s["required"] == true { p["total"] = json!(p["total"].as_i64().unwrap_or(0) + 1); if s["status"] == "done" || s["status"] == "skipped" { p["done"] = json!(p["done"].as_i64().unwrap_or(0) + 1); } p["minutes"] = json!(p["minutes"].as_i64().unwrap_or(0) + s["minutes"].as_i64().unwrap_or(0)); } } l
 }
 
 /// Works out days and people anew for everything still open. A day somebody set by hand stays.
@@ -103,21 +104,27 @@ pub(super) async fn put(tx: &mut Tx, j: &Journey, n: &Journey) -> Result<()> {
 #[derive(Default, Deserialize)] #[serde(default, deny_unknown_fields)] struct End { why: Option<String> }
 async fn end(ctx: Ctx, Path(id): Path<Uuid>, b: Option<Json<End>>) -> Result<Json<Value>> {
     let why = b.and_then(|b| b.0.why).map(|w| w.trim().to_string()).filter(|w| !w.is_empty()); if why.as_ref().is_some_and(|w| w.chars().count() > 500) { return field("why", "Use up to 500 characters"); }
-    let mut tx = ctx.tx().await?; let (j, p) = journey(&mut tx, id).await?; if !p.leads() { return Err(Error::Forbidden("Whoever started this, the manager or somebody who runs onboarding can end it".into())); } if !j.live() { return Err(Error::Conflict("This is over already".into())); }
+    let mut tx = ctx.tx().await?; let (j, p) = journey(&mut tx, id).await?; if !p.leads() { return Err(Error::Forbidden("Whoever started this, the manager or somebody who runs onboarding can end it".into())); }
+    if !j.live() { return Err(Error::Conflict("This is over already".into())); }
     stop(&mut tx, &j, why.as_deref()).await?; let v = full(&mut tx, id).await?; tx.commit().await?; Ok(Json(v))
 }
 async fn stop(tx: &mut Tx, j: &Journey, why: Option<&str>) -> Result<()> { let today = org(tx).await?.today; as_server!(tx, tx, { sqlx::query("update onboarding_journeys set status = 'ended', ended_on = $2, why = $3 where id = $1").bind(j.id).bind(today).bind(why).execute(&mut *tx.c).await?; Ok(()) })?; tx.changes += 1; platform::audit(tx, "ended", "onboarding_journey", j.id, &j.name, json!({"person": j.name, "why": why})).await.map(|_| ()) }
 async fn reopen(ctx: Ctx, Path(id): Path<Uuid>) -> Result<Json<Value>> {
-    let mut tx = ctx.tx().await?; let (j, p) = journey(&mut tx, id).await?; if !p.leads() { return Err(Error::Forbidden("Whoever started this, the manager or somebody who runs onboarding can go on with it".into())); } if j.status != "ended" { return Err(Error::Conflict("This hasn't been ended".into())); } if let Some(u) = j.user_id { if platform::member(&mut tx, u).await?.is_none() { return Err(Error::Conflict(format!("{} is no longer here", j.name))); } if start::busy(&mut tx, u, &j.purpose).await? { return Err(Error::Conflict(format!("{} has begun another one since", j.name))); } }
+    let mut tx = ctx.tx().await?; let (j, p) = journey(&mut tx, id).await?; if !p.leads() { return Err(Error::Forbidden("Whoever started this, the manager or somebody who runs onboarding can go on with it".into())); }
+    if j.status != "ended" { return Err(Error::Conflict("This hasn't been ended".into())); }
+    if let Some(u) = j.user_id { if platform::member(&mut tx, u).await?.is_none() { return Err(Error::Conflict(format!("{} is no longer here", j.name))); }
+    if start::busy(&mut tx, u, &j.purpose).await? { return Err(Error::Conflict(format!("{} has begun another one since", j.name))); } }
     as_server!(&mut tx, tx, { sqlx::query("update onboarding_journeys set status = case when user_id is null then 'waiting' else 'active' end, ended_on = null, why = null where id = $1").bind(id).execute(&mut *tx.c).await?; settle(tx, &j, false).await?; recount(tx, id).await })?; tx.changes += 1; platform::audit(&mut tx, "reopened", "onboarding_journey", id, &j.name, json!({"person": j.name})).await?; let v = full(&mut tx, id).await?; tx.commit().await?; Ok(Json(v))
 }
 
 /// A step for this one person, which no plan has.
 #[derive(Deserialize)] #[serde(deny_unknown_fields)] struct Add { title: String, #[serde(default)] text: String, #[serde(default)] kind: Option<String>, /** newcomer, buddy, manager or person */ #[serde(default)] who: Option<String>, #[serde(default)] user_id: Option<Uuid>, #[serde(default)] due_on: Option<NaiveDate>, #[serde(default)] url: Option<String>, #[serde(default)] required: Option<bool> }
 async fn add(ctx: Ctx, Path(id): Path<Uuid>, Json(b): Json<Add>) -> Result<Json<Value>> {
-    let mut tx = ctx.tx().await?; let (j, p) = journey(&mut tx, id).await?; if !p.leads() && !p.buddy { return Err(Error::Forbidden("The buddy, the manager or somebody who runs onboarding can add steps".into())); } if !j.live() { return Err(Error::Conflict("This is over already".into())); }
+    let mut tx = ctx.tx().await?; let (j, p) = journey(&mut tx, id).await?; if !p.leads() && !p.buddy { return Err(Error::Forbidden("The buddy, the manager or somebody who runs onboarding can add steps".into())); }
+    if !j.live() { return Err(Error::Conflict("This is over already".into())); }
     let who = b.who.unwrap_or_else(|| "newcomer".into()); if !["newcomer", "buddy", "manager", "person"].contains(&who.as_str()) { return field("who", "Use newcomer, buddy, manager or person"); } let kind = b.kind.unwrap_or_else(|| if b.url.is_some() { "read".into() } else { "do".into() }); if !["do", "read", "watch", "upload", "meet", "confirm"].contains(&kind.as_str()) { return field("kind", "Use do, read, watch, upload, meet or confirm"); }
-    if who == "person" { match b.user_id { Some(u) => colleague(&mut tx, "user_id", u).await?, None => return field("user_id", "Choose who does it") } } if b.title.trim().is_empty() { return field("title", "Say what there is to do"); }
+    if who == "person" { match b.user_id { Some(u) => colleague(&mut tx, "user_id", u).await?, None => return field("user_id", "Choose who does it") } }
+    if b.title.trim().is_empty() { return field("title", "Say what there is to do"); }
     let mats: Vec<Value> = b.url.iter().map(|u| json!({"kind": if content::is_video(u) { "video" } else { "link" }, "url": u})).collect(); let c = plans::parse(&json!({"phases": [{"name": "x", "steps": [{"title": b.title, "text": b.text, "kind": kind, "required": b.required.unwrap_or(true), "who": {"kind": who, "id": b.user_id}, "materials": mats}]}]}))?; let s = &c.phases[0].steps[0];
     let today = org(&mut tx).await?.today; as_server!(&mut tx, tx, {
         // It goes into the phase it falls into, at the end.

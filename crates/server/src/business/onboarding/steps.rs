@@ -108,19 +108,23 @@ async fn questions(tx: &mut Tx, s: &Step, j: &Journey, b: &content::Step, given:
 }
 
 async fn undo(ctx: Ctx, Path(id): Path<Uuid>) -> Result<Json<Value>> {
-    let mut tx = ctx.tx().await?; let (s, j, p) = step(&mut tx, id, true).await?; if j.status == "ended" { return Err(Error::Conflict("This has been ended".into())); } let own = tx.who.user.is_some_and(|m| s.owner_ids.contains(&m)); if !matches!(s.status.as_str(), "done" | "check" | "skipped") { return Err(Error::Conflict("This is open already".into())); } if s.kind == "sign" { return Err(Error::Conflict("A signed agreement stays signed".into())); }
+    let mut tx = ctx.tx().await?; let (s, j, p) = step(&mut tx, id, true).await?; if j.status == "ended" { return Err(Error::Conflict("This has been ended".into())); } let own = tx.who.user.is_some_and(|m| s.owner_ids.contains(&m)); if !matches!(s.status.as_str(), "done" | "check" | "skipped") { return Err(Error::Conflict("This is open already".into())); }
+    if s.kind == "sign" { return Err(Error::Conflict("A signed agreement stays signed".into())); }
     if !(p.leads() || own && (s.status != "skipped" || !s.required)) { return Err(Error::Forbidden("Whoever did this, or the manager, can take it back".into())); } let was = s.status.clone();
     as_server!(&mut tx, tx, { sqlx::query("update onboarding_steps set status = 'open', done_on = null, done_at = null, done_by = null, days_late = null, why = null where id = $1").bind(id).execute(&mut *tx.c).await?; emit_step(tx, "step_reopened", &s, json!({"was": was})).await?; recount(tx, s.journey_id).await })?; answer(tx, id).await
 }
 #[derive(Default, Deserialize)] #[serde(default, deny_unknown_fields)] struct Why { why: Option<String> }
 fn why(b: Option<Json<Why>>) -> Result<Option<String>> { let w = b.and_then(|b| b.0.why).map(|w| w.trim().to_string()).filter(|w| !w.is_empty()); if w.as_ref().is_some_and(|w| w.chars().count() > 500) { return field("why", "Use up to 500 characters"); } Ok(w) }
 async fn skip(ctx: Ctx, Path(id): Path<Uuid>, b: Option<Json<Why>>) -> Result<Json<Value>> {
-    let w = why(b)?; let mut tx = ctx.tx().await?; let (s, j, p) = step(&mut tx, id, true).await?; going(&j)?; let own = tx.who.user.is_some_and(|m| s.owner_ids.contains(&m)); if !s.open() { return Err(Error::Conflict("This is done already".into())); } if !(p.leads() || own && !s.required) { return Err(Error::Forbidden("This step is needed. Your manager can leave it out.".into())); } let (me, today) = (tx.who.user, org(&mut tx).await?.today);
+    let w = why(b)?; let mut tx = ctx.tx().await?; let (s, j, p) = step(&mut tx, id, true).await?; going(&j)?; let own = tx.who.user.is_some_and(|m| s.owner_ids.contains(&m)); if !s.open() { return Err(Error::Conflict("This is done already".into())); }
+    if !(p.leads() || own && !s.required) { return Err(Error::Forbidden("This step is needed. Your manager can leave it out.".into())); } let (me, today) = (tx.who.user, org(&mut tx).await?.today);
     as_server!(&mut tx, tx, { sqlx::query("update onboarding_steps set status = 'skipped', done_on = $2, done_at = now(), done_by = $3, why = $4 where id = $1").bind(id).bind(today).bind(me).bind(&w).execute(&mut *tx.c).await?; emit_step(tx, "step_skipped", &s, json!({"why": w})).await?; recount(tx, s.journey_id).await })?; answer(tx, id).await
 }
 #[derive(Deserialize)] #[serde(deny_unknown_fields)] struct Yes { yes: bool, #[serde(default)] note: Option<String> }
 async fn approve(ctx: Ctx, Path(id): Path<Uuid>, Json(b): Json<Yes>) -> Result<Json<Value>> {
-    let mut tx = ctx.tx().await?; let (s, j, p) = step(&mut tx, id, true).await?; going(&j)?; if s.status != "check" { return Err(Error::Conflict("Nobody asks for a yes here right now".into())); } if s.approver_id != tx.who.user && !p.leads() { return Err(Error::Forbidden("Somebody else has to say yes to this".into())); } if s.done_by.is_some() && s.done_by == tx.who.user && !p.runs { return Err(Error::Forbidden("Somebody else has to say yes to what you did".into())); }
+    let mut tx = ctx.tx().await?; let (s, j, p) = step(&mut tx, id, true).await?; going(&j)?; if s.status != "check" { return Err(Error::Conflict("Nobody asks for a yes here right now".into())); }
+    if s.approver_id != tx.who.user && !p.leads() { return Err(Error::Forbidden("Somebody else has to say yes to this".into())); }
+    if s.done_by.is_some() && s.done_by == tx.who.user && !p.runs { return Err(Error::Forbidden("Somebody else has to say yes to what you did".into())); }
     let note = b.note.map(|n| n.trim().to_string()).filter(|n| !n.is_empty()); if note.as_ref().is_some_and(|n| n.chars().count() > 500) { return field("note", "Use up to 500 characters"); }
     as_server!(&mut tx, tx, {
         if b.yes { sqlx::query("update onboarding_steps set status = 'done', why = $2 where id = $1").bind(id).bind(&note).execute(&mut *tx.c).await?; emit_step(tx, "step_done", &s, json!({"person": j.name, "on_time": s.days_late.is_none_or(|l| l == 0), "phase": s.phase, "approved": true})).await?; }
@@ -130,8 +134,11 @@ async fn approve(ctx: Ctx, Path(id): Path<Uuid>, Json(b): Json<Yes>) -> Result<J
 }
 #[derive(Default, Deserialize)] #[serde(default, deny_unknown_fields)] struct Change { due_on: Option<NaiveDate>, /** Who does it instead. */ people: Option<Vec<Uuid>>, required: Option<bool>, /** 0 lets somebody try a quiz again. */ tries: Option<i32> }
 async fn change(ctx: Ctx, Path(id): Path<Uuid>, Json(b): Json<Change>) -> Result<Json<Value>> {
-    let mut tx = ctx.tx().await?; let (s, j, p) = step(&mut tx, id, true).await?; going(&j)?; if !p.leads() { return Err(Error::Forbidden("Whoever started this, the manager or somebody who runs onboarding can change it".into())); } if b.tries.is_some_and(|t| t != 0) { return field("tries", "Only 0 starts again"); }
-    if let Some(l) = &b.people { if l.is_empty() || l.len() > 20 { return field("people", "Choose 1 to 20 people"); } if s.who == "newcomer" && matches!(s.kind.as_str(), "confirm" | "questions" | "sign") { return field("people", "Only the person themselves can do this"); } for u in l { if Some(*u) != j.user_id { colleague(&mut tx, "people", *u).await?; } } } if let Some(d) = b.due_on && (d - j.start_date).num_days().abs() > 1100 { return field("due_on", "Choose a day within three years"); }
+    let mut tx = ctx.tx().await?; let (s, j, p) = step(&mut tx, id, true).await?; going(&j)?; if !p.leads() { return Err(Error::Forbidden("Whoever started this, the manager or somebody who runs onboarding can change it".into())); }
+    if b.tries.is_some_and(|t| t != 0) { return field("tries", "Only 0 starts again"); }
+    if let Some(l) = &b.people { if l.is_empty() || l.len() > 20 { return field("people", "Choose 1 to 20 people"); }
+    if s.who == "newcomer" && matches!(s.kind.as_str(), "confirm" | "questions" | "sign") { return field("people", "Only the person themselves can do this"); } for u in l { if Some(*u) != j.user_id { colleague(&mut tx, "people", *u).await?; } } }
+    if let Some(d) = b.due_on && (d - j.start_date).num_days().abs() > 1100 { return field("due_on", "Choose a day within three years"); }
     as_server!(&mut tx, tx, {
         sqlx::query("update onboarding_steps set due_on = coalesce($2, due_on), due_set = due_set or $2 is not null, late_told_at = case when $2 is not null then null else late_told_at end, owner_ids = coalesce($3, owner_ids), who = case when $3 is null then who else 'person' end, required = coalesce($4, required), tries = coalesce($5, tries) where id = $1").bind(id).bind(b.due_on).bind(&b.people).bind(b.required).bind(b.tries).execute(&mut *tx.c).await?;
         emit_step(tx, "updated", &s, json!({"changes": {"due_on": b.due_on.map(|d| json!({"from": s.due_on, "to": d})), "people": b.people.as_ref().map(|l| json!({"from": s.owner_ids, "to": l})), "required": b.required, "tries": b.tries}})).await?;
@@ -142,8 +149,10 @@ async fn change(ctx: Ctx, Path(id): Path<Uuid>, Json(b): Json<Change>) -> Result
 // ───────────── meetings, agreements, questions to people ─────────────
 #[derive(Deserialize)] #[serde(deny_unknown_fields)] struct Meet { starts_at: DateTime<Utc>, #[serde(default)] minutes: Option<i64>, /** Who else, besides the new person and whoever the step is for. */ #[serde(default)] with: Vec<Uuid> }
 async fn meeting(ctx: Ctx, Path(id_): Path<Uuid>, Json(b): Json<Meet>) -> Result<Json<Value>> {
-    let mut tx = ctx.tx().await?; let (s, j, p) = step(&mut tx, id_, true).await?; going(&j)?; let me = tx.who.uid()?; if !(p.whole() || s.owner_ids.contains(&me)) { return Err(Error::Forbidden("This step is for somebody else".into())); } if !s.open() { return Err(Error::Conflict("This is done already".into())); }
-    let n = b.minutes.unwrap_or(i64::from(if s.minutes > 0 { s.minutes } else { 30 })); if !(5..=1440).contains(&n) { return field("minutes", "Use 5 minutes to 24 hours"); } if b.starts_at < Utc::now() - TimeDelta::hours(1) || b.starts_at > Utc::now() + TimeDelta::days(730) { return field("starts_at", "Choose a time from now on"); }
+    let mut tx = ctx.tx().await?; let (s, j, p) = step(&mut tx, id_, true).await?; going(&j)?; let me = tx.who.uid()?; if !(p.whole() || s.owner_ids.contains(&me)) { return Err(Error::Forbidden("This step is for somebody else".into())); }
+    if !s.open() { return Err(Error::Conflict("This is done already".into())); }
+    let n = b.minutes.unwrap_or(i64::from(if s.minutes > 0 { s.minutes } else { 30 })); if !(5..=1440).contains(&n) { return field("minutes", "Use 5 minutes to 24 hours"); }
+    if b.starts_at < Utc::now() - TimeDelta::hours(1) || b.starts_at > Utc::now() + TimeDelta::days(730) { return field("starts_at", "Choose a time from now on"); }
     let mut with: BTreeSet<Uuid> = b.with.iter().copied().chain(s.owner_ids.iter().copied()).chain(j.user_id).collect(); if with.len() < 2 { with.extend(j.buddy_id.or(j.manager_id)); } for u in &with { if Some(*u) != j.user_id && !s.owner_ids.contains(u) { colleague(&mut tx, "with", *u).await?; } } with.remove(&me); let ends = b.starts_at + TimeDelta::minutes(n);
     let r = crud::resource("activities")?; let live: bool = sqlx::query_scalar("select exists(select 1 from activities where id = $1 and deleted_at is null)").bind(s.activity_id).fetch_one(&mut *tx.c).await?;
     let a = if live { crud::update(&mut tx, r, s.activity_id.unwrap_or_default(), json!({"starts_at": b.starts_at, "ends_at": ends})).await? } else { crud::insert(&mut tx, r, json!({"kind": "meeting", "subject": s.title, "body": s.body().text, "starts_at": b.starts_at, "ends_at": ends, "owner_id": me, "attendee_ids": with})).await? }; let a = id(&a["id"]);
@@ -162,7 +171,8 @@ pub async fn signed(tx: &mut Tx, agreement: Uuid) -> Result<()> {
 }
 #[derive(Deserialize)] #[serde(deny_unknown_fields)] struct Ask { text: String, /** Whom. Without it the buddy, or else the manager. */ #[serde(default)] to: Option<Uuid>, /** The material it is about. */ #[serde(default)] material: Option<Uuid> }
 async fn ask(ctx: Ctx, Path(id): Path<Uuid>, Json(b): Json<Ask>) -> Result<Json<Value>> {
-    let text = b.text.trim(); if text.is_empty() { return field("text", "Write your question"); } if text.chars().count() > 5000 { return field("text", "Use up to 5,000 characters"); }
+    let text = b.text.trim(); if text.is_empty() { return field("text", "Write your question"); }
+    if text.chars().count() > 5000 { return field("text", "Use up to 5,000 characters"); }
     let mut tx = ctx.tx().await?; let (s, j, p) = step(&mut tx, id, false).await?; let me = tx.who.uid()?; if !(p.whole() || s.owner_ids.contains(&me)) { return Err(not_found("Step")); } let here = async |tx: &mut Tx, u: Option<Uuid>| -> Result<Option<Uuid>> { Ok(match u { Some(u) if u != me && platform::member(tx, u).await?.is_some() => Some(u), _ => None }) };
     let mut to = here(&mut tx, b.to).await?; if b.to.is_some() && to.is_none() { return field("to", "Choose somebody else"); } for u in [j.buddy_id, j.manager_id, j.created_by] { if to.is_none() { to = here(&mut tx, u).await?; } }
     // Somebody outside this journey may be asked, but only to help with a step they can see.

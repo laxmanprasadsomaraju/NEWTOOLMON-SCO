@@ -52,7 +52,8 @@ async fn one(ctx: Ctx, Path(id): Path<Uuid>) -> Result<Json<Value>> { let mut tx
 #[derive(Default, Deserialize)] #[serde(default, deny_unknown_fields)] struct New { name: Option<String>, description: Option<String>, purpose: Option<String>, /** Key of a plan that comes with the product. */ ready: Option<String>, /** Another plan to copy. */ copy_of: Option<Uuid>, content: Option<Value> }
 pub(super) struct Made<'a> { pub name: &'a str, pub description: Option<&'a str>, pub purpose: &'a str, pub icon: Option<&'a str>, pub everybody: bool, pub freelancers: bool, pub ready: Option<&'a str> }
 pub(super) async fn insert(tx: &mut Tx, m: Made<'_>, mut c: Content) -> Result<Uuid> {
-    let name = m.name.trim(); if name.is_empty() { return field("name", "Give the plan a name"); } if name.chars().count() > 120 { return field("name", "Use up to 120 characters"); }
+    let name = m.name.trim(); if name.is_empty() { return field("name", "Give the plan a name"); }
+    if name.chars().count() > 120 { return field("name", "Use up to 120 characters"); }
     if !["onboarding", "new_role", "project", "leaving"].contains(&m.purpose) { return field("purpose", "Use onboarding, new_role, project or leaving"); } c.check()?; materials::may_link(tx, &c, &Content::default()).await?;
     let id: Uuid = sqlx::query_scalar("insert into onboarding_plans (name, description, purpose, icon, everybody, freelancers, ready_key, owner_id, draft, steps_count, minutes) values ($1,$2,$3,$4,$5,$6,$7,cur_user(),$8,$9,$10) returning id").bind(name).bind(m.description).bind(m.purpose).bind(m.icon).bind(m.everybody).bind(m.freelancers).bind(m.ready).bind(json!(c)).bind(c.count()).bind(c.minutes()).fetch_one(&mut *tx.c).await?;
     tx.changes += 1; platform::audit(tx, "created", "onboarding_plan", id, name, json!({"purpose": m.purpose, "steps": c.count()})).await?; Ok(id)

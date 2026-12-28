@@ -31,10 +31,11 @@ async fn report(ctx: Ctx, Query(q): Query<Q>) -> Result<Json<Value>> {
     let mut stops: Vec<_> = stops.into_iter().collect(); stops.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
     Ok(Json(json!({"by": by, "few": FEW, "all": figures("", "Everybody", &all, work.as_ref()), "rows": groups.iter().map(|g| figures(&g.0, &g.1, &g.2, work.as_ref())).collect::<Vec<_>>(), "steps": steps(&mut tx, &ids, q.plan_id).await?, "stops": stops.iter().map(|s| json!({"phase": s.0, "people": s.1})).collect::<Vec<_>>(), "surveys": surveys(&mut tx, &ids).await?, "old_materials": old(&mut tx).await?, "work": work.is_some()})))
 }
+type Days = (Option<i64>, Option<i64>);
 type Work = HashMap<Uuid, (Option<i64>, Option<i64>)>;
 fn figures(key: &str, name: &str, l: &[&Row], work: Option<&Work>) -> Value {
     let done: Vec<&&Row> = l.iter().filter(|r| r.status == "done").collect(); let n = done.len(); let timely = done.iter().filter(|r| r.on_time == Some(true)).count();
-    let of = |f: fn(&(Option<i64>, Option<i64>)) -> Option<i64>| -> Vec<f64> { l.iter().filter_map(|r| f(work?.get(&r.id)?)).map(|d| d as f64).collect() }; let (first, target) = (of(|w| w.0), of(|w| w.1));
+    let of = |f: fn(&Days) -> Option<i64>| -> Vec<f64> { l.iter().filter_map(|r| f(work?.get(&r.id)?)).map(|d| d as f64).collect() }; let (first, target) = (of(|w| w.0), of(|w| w.1));
     json!({"key": key, "name": name, "people": l.len(), "finished": n, "under_way": l.iter().filter(|r| matches!(r.status.as_str(), "active" | "paused" | "waiting")).count(), "ended": l.iter().filter(|r| r.status == "ended").count(), "days": middle(done.iter().filter_map(|r| r.days).map(f64::from).collect()), "on_time_pct": (n >= FEW).then(|| (timely * 100 + n / 2) / n.max(1)), "enough": n >= FEW,
         "first_billable": middle(first.clone()), "first_billable_n": first.len(), "target": middle(target.clone()), "target_n": target.len()})
 }

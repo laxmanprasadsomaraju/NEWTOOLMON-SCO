@@ -36,6 +36,10 @@ job('a payment has arrived', 'owner', 4, async (p) => { const i = await late(p);
 job('see who has to be reminded', 'owner', 2, async (p) => { await press(p.locator('aside a[href="/invoices"]')); await press(act(p, 'finance.invoices-page.tabs.chase')); await p.waitForTimeout(800); await shot(p, 'chase') })
 job('invoice what was worked', 'owner', 2, async (p) => { await press(p.locator('aside a[href="/invoices"]')); await press(act(p, 'finance.invoices-page.tabs.unbilled')); await p.waitForTimeout(800); await shot(p, 'unbilled') })
 job('look at a deal and note a call', 'manager', 5, async (p) => { await press(p.locator('aside a[href="/deals"]')); await press(act(p, 'crm.deal-board.open').first()); await p.waitForTimeout(1200); await shot(p, 'deal') })
+job('the client sees what waits and opens the invoice', 'client', 1, async (p) => { await p.getByText('Waiting for you').waitFor(); await press(act(p, 'portal.pages.pay-invoice-sent').first()); await p.waitForURL(/portal\/documents/); await p.getByText('INV-').first().waitFor(); await shot(p, 'client-invoice') })
+job('the client writes to the team', 'client', 2, async (p) => { await press(p.getByText('Harbour website').first()); await act(p, 'portal.project-view.your-message').fill(`One more question ${T}`); await press(act(p, 'portal.project-view.send')); await p.waitForFunction(() => document.querySelector('[data-action="portal.project-view.your-message"]')?.value === ''); await p.getByText(`One more question ${T}`).waitFor(); await shot(p, 'client-message') })
+job('and the team hears of it', 'owner', 1, async (p) => { await press(p.locator('aside a[href="/inbox"]')); await p.getByText(new RegExp(`One more question ${T}|Mina`)).first().waitFor(); await shot(p, 'team-hears') })
+job('the client on a phone', 'client', 0, async (p) => { await p.setViewportSize({ width: 390, height: 844 }); await p.waitForTimeout(500); await shot(p, 'client-phone'); is(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'scrolls sideways'); await p.setViewportSize({ width: 1360, height: 860 }) })
 // A panel at the side never runs off the screen.
 job('side panels fit', 'owner', 0, async (p) => {
   const one = async (r) => (await api(p, 'GET', `/r/${r}?limit=1`)).data[0]?.id
@@ -52,9 +56,9 @@ job('all of it on a phone', 'member', 9, async (p) => { await p.setViewportSize(
   for (const j of jobs) {
     let p = people[j.who]
     try {
-      if (!p) { const c = await b.newContext({ viewport: { width: 1360, height: 860 }, deviceScaleFactor: 2, timezoneId: 'Europe/Berlin' }); c.setDefaultTimeout(10000); p = people[j.who] = await c.newPage(); p.bad = []; p.on('pageerror', (e) => p.bad.push(e.message)); p.on('response', (r) => r.status() >= 500 && p.bad.push(`${r.status()} ${r.url()}`)); await p.goto(`${d.url}/login`); await act(p, 'auth.parts.submit').and(p.locator(':enabled')).waitFor(); await p.getByLabel(/email/i).fill(d[j.who]); await p.getByLabel(/password/i).first().fill(d.password); await p.keyboard.press('Enter'); await p.waitForURL(/home/) }
-      else await p.goto(`${d.url}/home`)
-      await act(p, 'shell.new').waitFor(); clicks = 0; p.bad.length = 0; await j.fn(p); if (p.bad.length) throw new Error(p.bad.join(' | ')); is(clicks <= j.most, `${clicks} clicks, ${j.most} at most`); console.log('ok  ', `${clicks} clicks`, j.name)
+      if (!p) { const c = await b.newContext({ viewport: { width: 1360, height: 860 }, deviceScaleFactor: 2, timezoneId: 'Europe/Berlin' }); c.setDefaultTimeout(10000); p = people[j.who] = await c.newPage(); p.bad = []; p.on('pageerror', (e) => p.bad.push(e.message)); p.on('response', (r) => r.status() >= 500 && p.bad.push(`${r.status()} ${r.url()}`)); await p.goto(`${d.url}/login`); await act(p, 'auth.parts.submit').and(p.locator(':enabled')).waitFor(); await p.getByLabel(/email/i).fill(d[j.who]); await p.getByLabel(/password/i).first().fill(d.password); await p.keyboard.press('Enter'); await p.waitForURL(/home|portal/) }
+      else await p.goto(`${d.url}/${j.who === 'client' ? 'portal' : 'home'}`)
+      await (j.who === 'client' ? p.getByText('Your projects') : act(p, 'shell.new')).waitFor(); clicks = 0; p.bad.length = 0; await j.fn(p); if (p.bad.length) throw new Error(p.bad.join(' | ')); is(clicks <= j.most, `${clicks} clicks, ${j.most} at most`); console.log('ok  ', `${clicks} clicks`, j.name)
     } catch (e) { failed++; console.log('FAIL', j.name, '\n     ', e.message.split('\n').slice(0, 5).join('\n      ').slice(0, 700)); if (p) await shot(p, `fail-${jobs.indexOf(j)}`) }
   }
   await b.close(); process.exit(failed ? 1 : 0)

@@ -61,6 +61,8 @@ impl Person {
         let email: Option<Option<String>> = sqlx::query_scalar("select lower(email) from contacts where id = $1").bind(id).fetch_optional(&mut *tx.c).await?;
         match email.flatten().filter(|e| valid_email(e)) { Some(e) => Self::by_email(tx, &e).await, None => Self { contacts: vec![id], ..Default::default() }.complete(tx).await }
     }
+    /// Somebody of whom only ids and addresses are known.
+    pub async fn of(tx: &mut Tx, emails: Vec<String>, users: Vec<Uuid>, contacts: Vec<Uuid>) -> Result<Self> { Self { emails, users, contacts, ..Default::default() }.complete(tx).await }
     async fn complete(mut self, tx: &mut Tx) -> Result<Self> {
         self.member = sqlx::query_scalar("select exists(select 1 from memberships where org_id = cur_org() and active and user_id = any($1))").bind(&self.users).fetch_one(&mut *tx.c).await?;
         // Records merged into theirs were theirs too, under whatever address they had.

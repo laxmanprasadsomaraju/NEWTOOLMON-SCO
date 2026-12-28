@@ -373,3 +373,9 @@ A kept formula changes figures without touching the page, so links and mails to 
 
 ## [2026-12-28] safety | A stop is a layer of its own
 `org_stops` says what is off; nothing that is paused one by one is touched, so it stays as it was afterwards. `Who::enter` reads it with every change of identity, which is why it counts at once on every server. A project is hidden by restrictive row policies called `stopped…`; a new table with `project_id` or `board_id` needs one (`tests/stops.rs` says so). Workers leave out what is held when they claim it: something that is claimed and then hidden from the worker comes up for ever.
+
+## [2026-12-28] safety | Who was erased is known outside the database
+The erasure and its line in `erasures` are one transaction; the line is appended to `ERASED_LIST` right after and then emptied in the database. An erasure whose id is in the restored database was made before that backup, so it isn't repeated: somebody who came back later keeps their new record. `deploy/restore.sh` refuses to call itself done when the list can't be gone through.
+
+## [2026-12-28] deploy | The scripts write down what they did
+`server_runs` holds backups, practice restores, updates and looks for updates. The app shows only that. `deploy/update.sh` is one function, because it replaces itself while it runs, and starts the engine before the pages so that nobody writes into a version that may be taken back.

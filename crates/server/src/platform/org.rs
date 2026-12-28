@@ -120,7 +120,7 @@ async fn remove_member(ctx: Ctx, Path(user): Path<Uuid>) -> Result<StatusCode> {
     Ok(StatusCode::NO_CONTENT)
 }
 /// Takes somebody whose access has ended out of every list. What they made keeps their name.
-pub(super) async fn remove_everywhere(tx: &mut Tx, user: Uuid) -> Result<()> {
+pub(crate) async fn remove_everywhere(tx: &mut Tx, user: Uuid) -> Result<()> {
     for t in ["team_members", "board_members", "workspace_members", "subscriptions", "bundle_holders", "portal_people", "notification_mail", "sso_identities", "directory_members", "directory_people"] { sqlx::query(&format!("delete from {t} where user_id = $1")).bind(user).execute(&mut *tx.c).await?; }
     sqlx::query("delete from alerts where owner_id = $1 and not shared").bind(user).execute(&mut *tx.c).await?;
     sqlx::query("delete from memberships where org_id = cur_org() and user_id = $1").bind(user).execute(&mut *tx.c).await?;

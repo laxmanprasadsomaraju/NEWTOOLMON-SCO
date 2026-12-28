@@ -23,12 +23,14 @@ pub fn spawn(app: &App) {
     tokio::spawn(async move { for tick in 0u64.. {
         // Clearing out can wait; the copy of the log shouldn't.
         let r = if tick.is_multiple_of(180) { run_due(&app).await } else { log::stream(&app).await };
+        // Who was erased is written down outside the database within seconds, whichever way it happened.
+        if let Err(e) = crate::privacy::again::flush(&app).await { tracing::error!(error = ?e, "the list of erased people can't be written"); }
         if let Err(e) = r { tracing::error!(error = ?e, "security jobs failed"); }
         tokio::time::sleep(Duration::from_secs(5)).await;
     } });
 }
 /// Everything due right now, once. Safe on several servers: each piece of work is claimed first.
-pub async fn run_due(app: &App) -> Result<()> { log::stream(app).await?; log::prune(app).await?; sweep(app).await }
+pub async fn run_due(app: &App) -> Result<()> { log::stream(app).await?; log::prune(app).await?; crate::platform::server::run_due(app).await?; sweep(app).await }
 /// Sign-ins nobody finished and sessions that ran out.
 async fn sweep(app: &App) -> Result<()> {
     let mut c = Tx::all_orgs(&app.pool).await?;
@@ -122,14 +124,14 @@ async fn show(ctx: Ctx) -> Result<Json<Value>> {
         'outside_domains', (select count(*) from memberships m join users u on u.id = m.user_id where m.org_id = cur_org() and m.active and m.role not in ('guest','owner') and not exists (select 1 from org_domains d where d.verified_at is not null and d.domain = lower(split_part(u.email, '@', 2))) and not exists (select 1 from sso_identities i where i.user_id = u.id)),
         'require_2fa', (select require_2fa from orgs where id = cur_org()), 'sso', (select jsonb_build_object('enabled', enabled, 'required', required, 'tested', tested_at is not null) from sso_connections),
         'scim', (select scim_hash is not null from org_security), 'log', (select jsonb_build_object('entries', seq, 'since', first_seq, 'error', (select log_error from org_security)) from security_log_heads))").fetch_one(&mut *tx.c).await?;
-    tx.commit().await?;
+    let late = crate::platform::server::late(&mut tx, ctx.app.cfg.backup_every_hours).await?; tx.commit().await?;
     let n = |k: &str| counts[k].as_i64().unwrap_or(0); let is = |v: &Value| v.as_bool().unwrap_or(false);
     let item = |id: &str, ok: bool, count: i64| json!({"id": id, "ok": ok, "count": count});
     let checklist = json!([
         item("two_factor", is(&counts["require_2fa"]) || n("without_2fa") == 0, n("without_2fa")), item("owners_two_factor", n("owners_without_2fa") == 0, n("owners_without_2fa")), item("second_owner", n("owners") > 1, n("owners")),
         item("domains", n("domains") > 0, n("domains")), item("sso", is(&counts["sso"]["enabled"]), 0), item("sso_required", counts["sso"]["required"].as_str().is_some_and(|r| r != "off"), n("outside_domains")), item("provisioning", is(&counts["scim"]), 0),
         item("tokens", n("tokens_forever") == 0 || !policy["token_max_days"].is_null(), n("tokens_forever")), item("links", n("links") + n("rooms") == 0, n("links") + n("rooms")), item("guests", n("guests") == 0, n("guests")),
-        item("sessions", !policy["idle_minutes"].is_null() || !policy["session_hours"].is_null(), 0), item("log_copy", !policy["log_url"].is_null() && counts["log"]["error"].is_null(), 0)]);
+        item("sessions", !policy["idle_minutes"].is_null() || !policy["session_hours"].is_null(), 0), item("backups", !late, 0), item("log_copy", !policy["log_url"].is_null() && counts["log"]["error"].is_null(), 0)]);
     Ok(Json(json!({"policy": policy, "counts": counts, "checklist": checklist, "your_ip": ctx.client.ip, "knows_addresses": knows_addresses(&ctx.client), "can_change": ctx.who.role == "owner"})))
 }
 

@@ -56,7 +56,7 @@ fn t(name: &'static str, label: &'static str, rows: Rows, cols: &'static str) ->
 }
 
 /// Lists, settings and counters that aren't about people.
-pub const NOTHING: &[&str] = &["counters", "ai_settings", "exchange_rates", "taxes", "ledger_accounts", "job_roles", "work_types", "holidays", "holiday_calendars", "time_policies", "leave_policies", "pipelines", "deal_stages", "link_types", "rate_cards", "file_orphans", "restricted_records", "duplicate_index", "duplicate_keys", "org_domains", "security_log_heads", "agent_days", "agent_marks"];
+pub const NOTHING: &[&str] = &["counters", "ai_settings", "exchange_rates", "server_runs", "taxes", "ledger_accounts", "job_roles", "work_types", "holidays", "holiday_calendars", "time_policies", "leave_policies", "pipelines", "deal_stages", "link_types", "rate_cards", "file_orphans", "restricted_records", "duplicate_index", "duplicate_keys", "org_domains", "security_log_heads", "agent_days", "agent_marks"];
 /// Added to tenant tables by `std()`, so not repeated in every line below.
 pub const STANDARD: &[(&str, K)] = &[("custom", K::Json), ("created_by", K::User)];
 
@@ -92,7 +92,8 @@ pub static MAP: LazyLock<Vec<Table>> = LazyLock::new(|| { use Rows::*; vec![
     t("directory_groups", "Directory groups", Scrub, "source name:text external_id"),
     t("security_log", "Security log", Apart, "actor_id:trace source action object_type detail:json detail_hash prev_hash hash"),
     t("sso_connections", "Single sign-on settings", Apart, "name issuer client_id client_secret:secret scopes groups_claim required default_role default_bundles:computed test:json"),
-    t("org_security", "Security settings", Apart, "ip_ranges tokens links guests exports stop_by log_url log_secret:secret log_error scim_hash:secret scim_prefix scim_old_hash:secret"),
+    t("org_security", "Security settings", Apart, "ip_ranges tokens links guests exports stop_by look_for_updates log_url log_secret:secret log_error scim_hash:secret scim_prefix scim_old_hash:secret"),
+    t("erasures", "Erasures to write down outside the database", Apart, "keys:secret"),
     t("org_stops", "Emergency stops", Scrub, "kind note:text started_by:user"),
     t("people_profiles", "People profiles", Delete, "user_id:who skills:own department:own manager_id:user location:own bio:own"),
     t("teams", "Teams", Scrub, "name description:text color icon"),

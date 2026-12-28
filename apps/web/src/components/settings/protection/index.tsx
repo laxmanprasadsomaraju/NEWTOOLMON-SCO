@@ -30,6 +30,7 @@ export const POINTS: Record<string, { title: string; done: string; todo: (n: num
   links: { title: 'Public links', done: 'Nothing is shared by a public link.', todo: (n) => `${num(n)} public ${n === 1 ? 'link is' : 'links are'} open to anyone who has the address. Check that each is still wanted.`, go: '?tab=access' },
   guests: { title: 'People from outside', done: 'There are no guests.', todo: (n) => `${n === 1 ? 'One guest has' : `${num(n)} guests have`} access to what you shared. Check that each still needs it.`, go: '/settings/members' },
   sessions: { title: 'Sessions end by themselves', done: 'People are signed out after a while.', todo: () => 'A forgotten browser stays signed in for up to 30 days.', go: '?tab=rules' },
+  backups: { title: 'Backups are recent', done: 'A backup was made in time.', todo: () => 'No recent backup was reported by this server.', go: '/settings/server' },
   log_copy: { title: 'The security log is copied elsewhere', done: 'A copy is sent to your own system.', todo: () => 'With a copy outside, not even somebody with access to this server can quietly shorten the log.', go: '?tab=log' },
 }
 const TABS = [{ value: 'overview', label: 'Checklist' }, { value: 'sign-in', label: 'Single sign-on' }, { value: 'rules', label: 'Rules' }, { value: 'access', label: 'Open access' }, { value: 'log', label: 'Security log' }]

@@ -24,11 +24,13 @@ services:
       SSO_PRIVATE_HOSTS: ${SSO_PRIVATE_HOSTS:-}
       AI_PRIVATE_HOSTS: ${AI_PRIVATE_HOSTS:-}
       METRICS_TOKEN: ${METRICS_TOKEN:-}
+      BACKUP_EVERY_HOURS: ${BACKUP_EVERY_HOURS:-}
+      RELEASES_URL: ${RELEASES_URL:-}
       IMPORT_SPACE_GB: ${IMPORT_SPACE_GB:-}
       LOG_FORMAT: ${LOG_FORMAT:-}
       SMTP_URL: ${SMTP_URL:-}
       MAIL_FROM: ${MAIL_FROM:-keystead@localhost}
-    volumes: [files:/data]
+    volumes: [files:/data, erased:/erased]
   web:
     build: { context: ., dockerfile: deploy/web.Dockerfile }
     restart: unless-stopped
@@ -81,4 +83,5 @@ services:
     # Only this machine reaches the port; put your TLS proxy in front for everyone else.
     ports: ["127.0.0.1:${KEYCLOAK_PORT:-8180}:${KEYCLOAK_PORT:-8180}"]
     healthcheck: { test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q 200 <&3"], interval: 10s, timeout: 5s, retries: 30, start_period: 60s }
-volumes: { db: {}, files: {}, media: {} }
+# `erased` is apart on purpose: a restore replaces the others, and this one says who has to be erased again.
+volumes: { db: {}, files: {}, media: {}, erased: {} }

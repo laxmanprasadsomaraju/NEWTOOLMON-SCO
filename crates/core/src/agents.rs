@@ -261,6 +261,9 @@ GET /org/notification-settings settings:view
 PUT /org/notification-settings settings:change !settings
 GET /org/security access:view
 GET /org/stops access:view
+GET /org/server access:view
+PATCH /org/server never
+POST /org/server/look never
 POST /org/stops never
 POST /org/stops/end never
 PATCH /org/security never

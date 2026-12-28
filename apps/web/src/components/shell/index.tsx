@@ -70,7 +70,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const client = me.data?.role === 'guest', home = client && (path === '/home' || path === '/my-work'); useEffect(() => { if (home) router.replace('/portal') }, [home]) // eslint-disable-line react-hooks/exhaustive-deps
   const open = useOpen(), pages = useRef<Set<string>>(new Set()); pages.current = new Set([...nav.flatMap((g) => g.links.map((l) => l.href)), '/home', '/settings', ...(can('work') ? ['/boards'] : [])])
   useGoKeys(useCallback((to: string) => { if (pages.current.has(to)) open.tab(to) }, []), !!me.data && !client) // eslint-disable-line react-hooks/exhaustive-deps
-  if (me.error instanceof ApiError && me.error.code === 'stopped') return <Closed message={me.error.message} retry={() => void me.refetch()} busy={me.isFetching} />
+  if (me.error instanceof ApiError && me.error.code === 'stopped') return <Closed message={me.error.message} busy={me.isFetching} />
   if (!me.data || home) return <div className="grid h-dvh place-items-center"><Spinner /></div>
   const { user, org, orgs } = me.data, foot = FOOT.filter((l) => shows(l, can) && !off.includes(l.href)), manage = foot.filter((l) => !LAST.has(l.href)); const s = slim && !mobile
   return <div className="flex h-dvh overflow-hidden" onClickCapture={links.onClickCapture} onContextMenu={links.onContextMenu}><a data-action="shell.skip-to-content" href="#main" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-surface focus:p-2">Skip to content</a>

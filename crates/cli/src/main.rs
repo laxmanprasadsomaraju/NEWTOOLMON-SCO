@@ -68,6 +68,10 @@ enum Cmd {
     Assistant { #[command(subcommand)] cmd: assistant::Assistant },
     /// Agents: helpers with limits of their own, what they did and what they ask
     Agents { #[command(subcommand)] cmd: agents::Agents },
+    /// What is switched off for now in an emergency. An owner switches it in the app
+    Stops,
+    /// The running version, backups, practice restores and updates. For owners
+    Server,
     /// Somebody leaves: what they have here, and with --yes the end of all of it at once
     #[command(after_help = "keystead leave ann@example.com\nkeystead leave ann@example.com --to bob@example.com --yes")]
     Leave { /// Name, address or id
@@ -299,6 +303,9 @@ async fn run(cli: Cli) -> Res<()> {
         },
         Cmd::Ask { question, chat } => assistant::ask(&c, question.join(" "), chat, cli.json).await?,
         Cmd::Assistant { cmd } => assistant::run(&c, cmd, cli.json).await?,
+        Cmd::Stops => { let v = c.get("/org/stops").await?; if cli.json { show::json(&v) } else if list(&v["on"]).is_empty() { show::out("Nothing is switched off.") } else { show::any(&v["on"], &["kind", "project", "started_by", "started_at", "note"].map(String::from)) } }
+        Cmd::Server => { let v = c.get("/org/server").await?; if cli.json { show::json(&v) } else { let at = |r: &serde_json::Value| if r.is_null() { "never".to_string() } else { format!("{}{}", show::cell(&r["finished_at"]), if r["ok"] == true { "" } else { ", failed" }) };
+            show::record(&json!({"version": v["version"], "newest": v["look"]["newest"], "last_backup": at(&v["backup"]["last"]), "last_good_backup": at(&v["backup"]["good"]), "backup_is_late": v["backup"]["late"], "practice_restore": at(&v["practice"]), "last_update": at(&v["update"])})) } }
         Cmd::Leave { who, to, remove, yes } => leave::run(&c, &who, to.as_deref(), remove, yes, cli.json).await?,
         Cmd::Agents { cmd } => agents::run(&c, cmd, cli.json).await?,
         Cmd::Charts { cmd } => charts::run(&c, cmd, cli.json).await?,

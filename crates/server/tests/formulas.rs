@@ -171,7 +171,7 @@ async fn nobody_learns_what_they_may_not_see() {
 #[tokio::test]
 async fn every_option_of_a_formula_has_its_way() {
     let t = boot().await; let read = |p: &str| std::fs::read_to_string(format!("{}/../../{p}", env!("CARGO_MANIFEST_DIR"))).unwrap(); let (doc, ids, cli) = (read("docs/CHARTS.md"), read("crates/server/src/ui-map.json"), read("crates/cli/src/formulas.rs") + &read("crates/cli/src/main.rs"));
-    let ticked = |s: &str| s.split('`').skip(1).step_by(2).map(String::from).collect::<Vec<_>>(); let rows: Vec<Vec<String>> = doc.lines().skip_while(|l| !l.starts_with("| Option |")).skip(2).take_while(|l| l.starts_with('|')).map(|l| l.trim_matches('|').split('|').map(|c| c.trim().to_string()).collect()).collect(); assert!(rows.len() > 9);
+    let ticked = |s: &str| s.split('`').skip(1).step_by(2).map(String::from).collect::<Vec<_>>(); let rows: Vec<Vec<String>> = doc.lines().skip_while(|l| !l.starts_with("| Option | Screen | API | MCP | CLI |")).skip(2).take_while(|l| l.starts_with('|')).map(|l| l.trim_matches('|').split('|').map(|c| c.trim().to_string()).collect()).collect(); assert!(rows.len() > 9);
     let id = kept(&t).await; let mut seen = vec![];
     for r in &rows {
         let (options, screen, api, tool, command) = (ticked(&r[0]), ticked(&r[1]), ticked(&r[2]).remove(0), ticked(&r[3]), ticked(&r[4]).remove(0)); let (method, path) = api.split_once(' ').unwrap(); seen.push(api.clone());

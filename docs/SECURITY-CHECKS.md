@@ -26,6 +26,10 @@ Last updated: 27 December 2026. How the protection works is in [SECURITY.md](../
 | Every route without signing in (560 asked) | All closed, except eight that are open on purpose: steps of signing in, health checks and a chart guide. Most of them were described wrongly in the API description; corrected. Passed |
 | Another company tries nearly every route with real ids (about 16,000 tries) | Passed: nothing leaked, nothing changed, no crash. 937 of the tries in the first run were stopped by the limits on how often |
 | A guest invited to nothing tries to read, change and delete | Passed |
+| Every role inside a company: member, viewer and manager ask every route with real ids | Passed: no money for people without that right, nothing private for anybody else, no change to rights or to money. A counter-check makes sure the search would notice a leak |
+| Somebody limited to one client looks for another | Passed on every route: no name, number or note of the other client, no change to it |
+| Keys that may only read, and agents that only look | Passed: thousands of attempts to change something, nothing changed |
+| The same moment: six requests at once for one invoice number, payment, acceptance, project, invitation, timer and week, and two owners who demote each other | Passed. One gap on the screens: a payment whose answer got lost could be booked twice with a second click. Closed: payments, sending and converting now carry a key and happen once |
 | Links from one company's records to another's (73 fields) | One gap: a list of people accepted somebody from another company. Fixed for every such list, with a test. Passed |
 | Known weaknesses in web packages | All serious ones fixed by updates. One moderate one left in a developer tool, no fix exists |
 | Known weaknesses in engine packages | Four listed. Two are never built in, two are in a part our documents don't use. Reasons in `.cargo/audit.toml` |
@@ -46,26 +50,23 @@ Last updated: 27 December 2026. How the protection works is in [SECURITY.md](../
 ## Still to do, in this order
 
 1. Security review of the dashboard builder (formula fields: done). The review of the report builder is done: linked tables, saved layouts, approval checks and its database change. Public links and mails to people outside: done. Still to decide: named metrics keep no history, so a link doesn't notice when somebody else changes one.
-2. The same attack with **every role** and with limited people inside one company, not only from outside.
-3. The same attack with **agent keys**, and with keys that may only read.
-4. **Public links**: guess, reuse, expired, taken back; for shares, forms, bookings, signing and rooms.
-5. **Uploads**: disguised files, very large ones, archives that unpack to a huge size, pictures and PDFs made to break the reader, file names that try to leave their folder.
-6. **Text that carries code** in every field that shows on a page, in a PDF, in an email or in a spreadsheet, formulas in exported cells included.
-7. **Addresses the server opens** (webhooks, imports, previews, AI): the own network, redirects, names that change their address.
-8. **Sessions**: taken over, kept after a password change or after leaving a company, several companies at once.
-9. **Same moment**: two requests at once for approvals, payments, invoice numbers, invitations and limits.
-10. **Random input** to everything that reads text: filters, formulas, imports, rich text, documents.
-11. **Overload**: slow and huge requests, expensive reports, many sign-ins from many addresses.
-12. **Backup**: restore one on an empty machine; check who can read it.
-13. **Page rules**: scripts written into the page are still allowed; see whether they can be closed off.
-14. Automatic search for weak code and for leaked keys on GitHub.
-15. Go through the lists of the OWASP project (web application standard, API top ten, top ten for language models) line by line, and write down a threat model.
-16. A test by an **outside specialist** before real client data goes in.
+2. **Public links**: guess, reuse, expired, taken back; for shares, forms, bookings, signing and rooms.
+3. **Uploads**: disguised files, very large ones, archives that unpack to a huge size, pictures and PDFs made to break the reader, file names that try to leave their folder.
+4. **Text that carries code** in every field that shows on a page, in a PDF, in an email or in a spreadsheet, formulas in exported cells included.
+5. **Addresses the server opens** (webhooks, imports, previews, AI): the own network, redirects, names that change their address.
+6. **Sessions**: taken over, kept after a password change or after leaving a company, several companies at once.
+7. **Random input** to everything that reads text: filters, formulas, imports, rich text, documents.
+8. **Overload**: slow and huge requests, expensive reports, many sign-ins from many addresses.
+9. **Backup**: restore one on an empty machine; check who can read it.
+10. **Page rules**: scripts written into the page are still allowed; see whether they can be closed off.
+11. Automatic search for weak code and for leaked keys on GitHub.
+12. Go through the lists of the OWASP project (web application standard, API top ten, top ten for language models) line by line, and write down a threat model.
+13. A test by an **outside specialist** before real client data goes in.
 
 ## Run it yourself
 
 ```bash
-cargo test -p keystead-server --test attack_sweep
+cargo test -p keystead-server --test attack_sweep --test attack_inside --test attack_moment
 ```
 
 ```bash

@@ -370,3 +370,6 @@ A kept formula changes figures without touching the page, so links and mails to 
 
 ## [2026-12-28] work | A task needs a name and nothing else
 `POST /tasks` finds the board, the people column and the date column by itself, for people, agents and scripts alike; it falls back on the place the person used last and asks when there is none, never guesses. The New menu opens with what people make every day, typed text becomes a task with Enter, and lists of own work finish a task in one click with undo. `e2e/clicks.cjs` does the daily jobs of each role and fails when one takes more clicks than it says. Dropdowns without a search box answer to arrows and typing.
+
+## [2026-12-28] security | Attacked from inside, and in the same moment
+`attack_inside` asks every route as each role, as somebody limited to one client and with keys that only look; `attack_moment` sends the same request many times at once. The screens now give payments, sending and converting an `Idempotency-Key` that stays the same until an answer came (`once` in `lib/api.ts`), since a lost answer and a second click would have booked a payment twice.

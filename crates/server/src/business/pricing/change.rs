@@ -5,6 +5,9 @@ use axum::extract::Path;
 use chrono::{Days, NaiveDate};
 use std::collections::BTreeMap;
 
+/// A rate card: id, name, first and last day, currency and how many prices it holds.
+type CardRow = (Uuid, String, Option<NaiveDate>, Option<NaiveDate>, Option<String>, i64);
+
 /// One of the three.
 #[derive(Debug, Clone, Default, Deserialize)] #[serde(deny_unknown_fields, default)] pub struct Move { pub pct: Option<Decimal>, pub add: Option<Decimal>, pub to: Option<Decimal> }
 impl Move {
@@ -19,9 +22,13 @@ pub struct Ask { #[serde(default)] pub name: Option<String>, pub starts_on: Naiv
 struct Plan { view: Value, key: String, rows: Vec<Value>, cards: Vec<(Uuid, Option<NaiveDate>)>, name: String, step: Decimal }
 
 async fn plan(tx: &mut Tx, a: &Ask) -> Result<Plan> {
-    let today = org(tx).await?.today; if a.starts_on < today { return field("starts_on", "Choose today or a later day. What people already logged doesn't change"); } if a.starts_on > today + Days::new(3660) { return field("starts_on", "Choose a day in the next ten years"); }
-    if a.price.is_none() && a.cost.is_none() { return field("price", "Say what changes: price, cost or both"); } if let Some(m) = &a.price { m.check("price")?; } if let Some(m) = &a.cost { m.check("cost")?; } step(a.round)?; let step = a.round.unwrap_or(Decimal::new(1, 2));
-    let w = &a.who; let some = !(w.user_ids.is_empty() && w.job_level_ids.is_empty() && w.job_role_ids.is_empty()); if w.everybody && some { return field("who", "Choose everybody, or some people, levels or roles"); } if !w.everybody && !some && a.rate_card_ids.is_empty() { return field("who", "Choose everybody, some people, levels, roles, or a rate card"); }
+    let today = org(tx).await?.today; if a.starts_on < today { return field("starts_on", "Choose today or a later day. What people already logged doesn't change"); }
+    if a.starts_on > today + Days::new(3660) { return field("starts_on", "Choose a day in the next ten years"); }
+    if a.price.is_none() && a.cost.is_none() { return field("price", "Say what changes: price, cost or both"); }
+    if let Some(m) = &a.price { m.check("price")?; }
+    if let Some(m) = &a.cost { m.check("cost")?; } step(a.round)?; let step = a.round.unwrap_or(Decimal::new(1, 2));
+    let w = &a.who; let some = !(w.user_ids.is_empty() && w.job_level_ids.is_empty() && w.job_role_ids.is_empty()); if w.everybody && some { return field("who", "Choose everybody, or some people, levels or roles"); }
+    if !w.everybody && !some && a.rate_card_ids.is_empty() { return field("who", "Choose everybody, some people, levels, roles, or a rate card"); }
     let has = |l: &[Uuid], v: &Value| id(&v["id"]).is_some_and(|i| l.contains(&i)); let mut rows = vec![]; let mut left = vec![];
     for p in people::all(tx, a.starts_on, None).await? {
         let user = id(&p["user_id"]).unwrap_or_default(); if !(w.everybody || w.user_ids.contains(&user) || has(&w.job_level_ids, &p["level"]) || has(&w.job_role_ids, &p["role"])) { continue; }
@@ -39,8 +46,9 @@ async fn plan(tx: &mut Tx, a: &Ask) -> Result<Plan> {
     let mut cards = vec![]; let mut shown = vec![];
     for c in &a.rate_card_ids {
         let Some(m) = &a.price else { return field("rate_card_ids", "Rate cards hold prices. Say how the price changes") }; if m.to.is_some() { return field("rate_card_ids", "Use a percentage or an amount on top for rate cards"); }
-        let c: Option<(Uuid, String, Option<NaiveDate>, Option<NaiveDate>, Option<String>, i64)> = sqlx::query_as("select id, name, valid_from, valid_to, currency, (select count(*) from rates where rate_card_id = k.id and deleted_at is null) from rate_cards k where id = $1 and deleted_at is null for no key update").bind(c).fetch_optional(&mut *tx.c).await?; let Some(c) = c else { return field("rate_card_ids", "One of the rate cards isn't there any more") };
-        if c.2.is_some_and(|f| f >= a.starts_on) || c.3.is_some_and(|z| z < a.starts_on) { return field("rate_card_ids", format!("{} doesn't count on the day before {}", c.1, a.starts_on)); } if cards.iter().any(|x: &(Uuid, _)| x.0 == c.0) { continue; }
+        let c: Option<CardRow> = sqlx::query_as("select id, name, valid_from, valid_to, currency, (select count(*) from rates where rate_card_id = k.id and deleted_at is null) from rate_cards k where id = $1 and deleted_at is null for no key update").bind(c).fetch_optional(&mut *tx.c).await?; let Some(c) = c else { return field("rate_card_ids", "One of the rate cards isn't there any more") };
+        if c.2.is_some_and(|f| f >= a.starts_on) || c.3.is_some_and(|z| z < a.starts_on) { return field("rate_card_ids", format!("{} doesn't count on the day before {}", c.1, a.starts_on)); }
+        if cards.iter().any(|x: &(Uuid, _)| x.0 == c.0) { continue; }
         cards.push((c.0, c.3)); let sample: Vec<(Decimal,)> = sqlx::query_as("select hourly from rates where rate_card_id = $1 and deleted_at is null order by created_at, id").bind(c.0).fetch_all(&mut *tx.c).await?; shown.push(json!({"id": c.0, "name": c.1, "currency": c.4, "prices": c.5, "changes": sample.iter().map(|s| json!({"from": num(s.0), "to": num(m.on(s.0, step))})).collect::<Vec<_>>()}));
     }
     let view = json!({"starts_on": a.starts_on, "people": rows, "left_alone": left, "rate_cards": shown}); let key = key(&view);
@@ -100,7 +108,8 @@ pub async fn apply_h(ctx: Ctx, Json(a): Json<Ask>) -> Result<(axum::http::Status
 /// Back to what stood there before, as long as its day hasn't come. What somebody has set by hand since stays theirs.
 pub async fn undo_h(ctx: Ctx, Path(change): Path<Uuid>) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?; may_set(&tx)?; let row: Option<(String, String, NaiveDate, Value, bool)> = sqlx::query_as("select name, kind, starts_on, result, undone_at is not null from rate_changes where id = $1 and deleted_at is null for update").bind(change).fetch_optional(&mut *tx.c).await?;
-    let Some((name, kind, on, result, undone)) = row else { return Err(crate::error::not_found("price change")) }; if undone { return Err(Error::Conflict("This was already undone".into())); } if kind != "raise" { return Err(Error::Conflict("New prices on logged time can't be undone. Work them out again after changing the prices back".into())); }
+    let Some((name, kind, on, result, undone)) = row else { return Err(crate::error::not_found("price change")) }; if undone { return Err(Error::Conflict("This was already undone".into())); }
+    if kind != "raise" { return Err(Error::Conflict("New prices on logged time can't be undone. Work them out again after changing the prices back".into())); }
     if on <= org(&mut tx).await?.today { return Err(Error::Conflict("This has begun, and people may have logged time with it. Set new prices from a later day instead".into())); }
     let mut kept = vec![];
     for r in result["people"].as_array().into_iter().flatten() {

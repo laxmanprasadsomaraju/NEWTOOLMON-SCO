@@ -3,6 +3,9 @@ use super::*;
 use chrono::NaiveDate;
 use crate::business::rates::{self, Work};
 
+/// Entries, minutes, and value and cost before and after, for each person on each project.
+type Totals = std::collections::BTreeMap<(Option<Uuid>, Uuid), (i64, i64, [Decimal; 4])>;
+
 #[derive(Deserialize)] #[serde(deny_unknown_fields)] pub struct Ask { from: NaiveDate, #[serde(default)] to: Option<NaiveDate>, #[serde(default)] user_ids: Vec<Uuid>, #[serde(default)] project_id: Option<Uuid>, #[serde(default)] company_id: Option<Uuid>, #[serde(default)] key: Option<String> }
 #[derive(sqlx::FromRow)] struct Entry { id: Uuid, user_id: Uuid, project_id: Option<Uuid>, company_id: Option<Uuid>, work_type_id: Option<Uuid>, date: NaiveDate, minutes: i32, billable: bool, bill_rate: Decimal, cost_rate: Decimal }
 const MOST: usize = 50_000;
@@ -17,7 +20,7 @@ async fn plan(tx: &mut Tx, a: &Ask, lock: bool) -> Result<(Value, Vec<New>)> {
     if l.len() > MOST { return field("from", format!("That is more than {MOST} entries. Choose a shorter period or fewer people")); }
     let closed: i64 = sqlx::query_scalar(&format!("select count(*) from time_entries t where {ASKED} and coalesce({CLOSED}, false)")).bind(a.from).bind(a.to).bind(&a.user_ids).bind(a.project_id).bind(a.company_id).fetch_one(&mut *tx.c).await?;
     let asks: Vec<Work> = l.iter().map(|e| Work { user: Some(e.user_id), role: None, project: e.project_id, company: e.company_id, work_type: e.work_type_id, on: e.date }).collect(); let got = rates::resolve_many(tx, &asks).await?;
-    let mut by: std::collections::BTreeMap<(Option<Uuid>, Uuid), (i64, i64, [Decimal; 4])> = Default::default(); let mut new = vec![]; let sixty = Decimal::from(60);
+    let mut by: Totals = Default::default(); let mut new = vec![]; let sixty = Decimal::from(60);
     for (e, (bill, cost)) in l.iter().zip(got) { if bill == e.bill_rate && cost == e.cost_rate { continue; } new.push((e.id, bill, cost)); let h = Decimal::from(e.minutes) / sixty; let x = by.entry((e.project_id, e.user_id)).or_default(); x.0 += 1; x.1 += i64::from(e.minutes); let v = |r: Decimal| if e.billable { money::round2(h * r) } else { Decimal::ZERO }; for (s, d) in x.2.iter_mut().zip([v(e.bill_rate), v(bill), money::round2(h * e.cost_rate), money::round2(h * cost)]) { *s += d; } }
     let (projects, people): (Vec<Uuid>, Vec<Uuid>) = (by.keys().filter_map(|k| k.0).collect(), by.keys().map(|k| k.1).collect()); let names: std::collections::HashMap<Uuid, String> = sqlx::query_as::<_, (Uuid, String)>("select id, name from projects where id = any($1) union all select id, name from users where id = any($2)").bind(projects).bind(people).fetch_all(&mut *tx.c).await?.into_iter().collect();
     let mut sum = [Decimal::ZERO; 4]; let lines: Vec<Value> = by.iter().map(|((p, u), (n, minutes, s))| { for (a, b) in sum.iter_mut().zip(s) { *a += b; } json!({"project": p.map(|p| json!({"id": p, "name": names.get(&p)})), "person": {"id": u, "name": names.get(u)}, "entries": n, "minutes": minutes, "value": {"from": num(s[0]), "to": num(s[1])}, "cost": {"from": num(s[2]), "to": num(s[3])}}) }).collect();

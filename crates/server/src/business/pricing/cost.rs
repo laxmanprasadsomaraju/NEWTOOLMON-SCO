@@ -7,7 +7,8 @@ use chrono::{Datelike, Months, NaiveDate};
 
 /// Whoever looks after finance: owners, admins, and people given all of finance by name. Not every manager, and never an agent.
 pub fn opens(w: &Who) -> bool { w.agent.is_none() && !w.system && (matches!(w.role.as_str(), "owner" | "admin") || w.grants.iter().any(|g| g == "finance:write")) }
-fn need(tx: &Tx) -> Result<()> { if tx.who.agent.is_some() { return Err(Error::Forbidden("Salaries are only shown to people".into())); } if opens(&tx.who) { Ok(()) } else { Err(Error::Forbidden("Only finance admins see salaries".into())) } }
+fn need(tx: &Tx) -> Result<()> { if tx.who.agent.is_some() { return Err(Error::Forbidden("Salaries are only shown to people".into())); }
+    if opens(&tx.who) { Ok(()) } else { Err(Error::Forbidden("Only finance admins see salaries".into())) } }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Deserialize)] #[serde(rename_all = "snake_case")] pub enum Over { /** Every hour worked carries the same: right when non-billable hours are logged and costed too. */ #[default] Worked, /** Only billable hours carry it all. */ Billable }
 #[derive(Deserialize, Default)] #[serde(deny_unknown_fields, default)]

@@ -19,7 +19,9 @@ pub(super) async fn all(tx: &mut Tx, on: NaiveDate, only: Option<Uuid>) -> Resul
             (select to_jsonb(r) - 'org_id' from job_roles r where r.id = role_on(u.id, $1)), m.role
         from {FROM} cross join lateral work_rates(u.id, null, null, null, null, $1) z cross join lateral target_on(u.id, $1) t where {WHERE} and ($2::uuid is null or u.id = $2) order by u.name, u.id")).bind(on).bind(only).fetch_all(&mut *tx.c).await?;
     Ok(rows.into_iter().map(|(user, name, about, why, price, cost, hours, target, next, projects, role, org_role)| {
-        let t = told(&why, &name); let q = &why["person"]; let mut gaps = vec![]; if cost.is_zero() { gaps.push("no_cost"); } if price.is_zero() { gaps.push("no_price"); } if !cost.is_zero() && !price.is_zero() && price < cost { gaps.push("below_cost"); }
+        let t = told(&why, &name); let q = &why["person"]; let mut gaps = vec![]; if cost.is_zero() { gaps.push("no_cost"); }
+        if price.is_zero() { gaps.push("no_price"); }
+        if !cost.is_zero() && !price.is_zero() && price < cost { gaps.push("below_cost"); }
         let level = &why["level"]; let role = role.unwrap_or(Value::Null); let brief = |x: &Value| if x.is_null() { Value::Null } else { json!({"id": x["id"], "name": x["name"]}) };
         let own = |k: &str| dec(&q[k]).filter(|d| !d.is_zero()).map(num); let next = next.map(|mut n| { for k in ["cost_rate", "bill_rate"] { n[k] = num(dec(&n[k]).unwrap_or_default()); } n });
         json!({"user_id": user, "name": name, "color": about["color"], "avatar_url": about["avatar_url"], "department": about["department"], "employment": about["employment"], "outside": org_role.as_deref() == Some("guest"), "level": brief(level), "role": brief(&role), "weekly_hours": num(hours), "billable_target": target.map(num),

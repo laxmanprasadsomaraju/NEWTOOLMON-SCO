@@ -23,7 +23,10 @@ pub fn told(v: &Value, who: &str) -> Told {
         rules.push(rule("project", format!("Agreed for {who} on {project}{per}"), d(&v["agreed"]), ("project_member", &m["id"]), team.clone(), x));
     }
     for k in v["cards"].as_array().into_iter().flatten() {
-        let mut on = vec![]; if !k["user_id"].is_null() { on.push(who.to_string()); } if !k["job_role_id"].is_null() { on.push(named(&v["role"])); } if !k["job_level_id"].is_null() { on.push(named(&v["level"])); } if !k["work_type_id"].is_null() { on.push(named(&v["work_type"])); }
+        let mut on = vec![]; if !k["user_id"].is_null() { on.push(who.to_string()); }
+        if !k["job_role_id"].is_null() { on.push(named(&v["role"])); }
+        if !k["job_level_id"].is_null() { on.push(named(&v["level"])); }
+        if !k["work_type_id"].is_null() { on.push(named(&v["work_type"])); }
         let on = if on.is_empty() { "everybody".into() } else { on.join(", ") };
         rules.push(rule(if k["company_id"].is_null() { "card" } else { "client_card" }, format!("Rate card {} for {on}", k["card"].as_str().unwrap_or_default()), d(&k["rate"]), ("rate_card", &k["card_id"]), format!("/products?tab=rates&card={}", k["card_id"].as_str().unwrap_or_default()), json!({"rate_id": k["id"], "currency": k["currency"], "for_work_type": !k["work_type_id"].is_null()})));
     }
@@ -74,7 +77,7 @@ pub async fn explain_h(ctx: Ctx, Query(mut q): Query<Q>) -> Result<Json<Value>> 
     // The amount in the project's own money, as the client reads it.
     if let (Some(c), Some(fx)) = (v["project"]["currency"].as_str().filter(|c| *c != o.base), dec(&v["project"]["fx"]).filter(|f| !f.is_zero())) { out["project_price"] = json!({"amount": num(money::round2(price / fx)), "currency": c}); }
     if money_too { out["cost"] = num(cost); out["cost_source"] = json!(t.cost_source); out["cost_rules"] = json!(t.cost_rules); out["margin_pct"] = margin(price, cost); if cost.is_zero() { out["gaps"] = json!(["no_cost"]); } }
-    else { for r in out["rules"].as_array_mut().into_iter().flatten() { if let Some(r) = r.as_object_mut() { r.shift_remove("url"); } } out["rules"].as_array_mut().map(|r| r.retain(|x| x["wins"] == true)); }
+    else { for r in out["rules"].as_array_mut().into_iter().flatten() { if let Some(r) = r.as_object_mut() { r.shift_remove("url"); } } if let Some(r) = out["rules"].as_array_mut() { r.retain(|x| x["wins"] == true); } }
     if !entry.is_null() && money_too { let kept = dec(&entry["bill_rate"]).unwrap_or_default(); let kept_cost = dec(&entry["cost_rate"]).unwrap_or_default(); out["kept"] = json!({"time_entry_id": entry["id"], "price": num(money::round2(kept)), "cost": num(kept_cost), "status": entry["status"], "same": money::round2(kept) == money::round2(price) && kept_cost == cost}); }
     Ok(Json(out))
 }

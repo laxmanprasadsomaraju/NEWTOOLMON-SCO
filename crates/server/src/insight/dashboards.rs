@@ -55,6 +55,7 @@ const SETTINGS: &[(&str, &str, &str, &[Shape])] = &[
     ("date_field", "text", "Field that the dashboard's period applies to. Left out, the source's own date", &[Measure, Records]), ("person_field", "text", "Field that the dashboard's people apply to", &[Measure, Records]),
     ("board_id", "text", "Id of a board", &[Board, MaybeBoard]), ("goal_id", "text", "Id of a goal", &[Goal]), ("text", "text", "Plain text, one paragraph per line; `# ` starts a heading", &[Text]), ("content", "object", "Rich text, instead of `text`", &[Text]), ("url", "text", "Address that starts with https://", &[Url, Shape::Picture]), ("file_id", "text", "Id of an uploaded picture, instead of `url`. Upload it with object_type `dashboard` and the dashboard's id, so whoever opens the dashboard sees it", &[Shape::Picture]), ("alt", "text", "What the picture shows, for people who can't see it", &[Shape::Picture]), ("fit", "text", "contain: all of it. cover: fills the widget, edges may be cut", &[Shape::Picture]), ("date", "text", "YYYY-MM-DD", &[Date]), ("label", "text", "What happens on that day, or a caption", &[Date, Measure, Records]),
     ("records", "object", "How the records behind a figure are laid out: {columns: [fields, also linked ones], sort: \"-due,name\", filter}. Left out, a new widget starts with the way you kept last for this table", &[Measure, Report, Records]),
+    ("change", "object", "Whether people can change values where it shows records: {on: true, fields: [only these]}. Everybody changes only what they may change anyway. Left out, only those who may change the report itself can", &[Measure, Report, Records]),
     ("look", "object", "How it is drawn: colours, labels, axes, order, names of columns. Its settings are under `look` in this answer", &[Measure, Report, Records]), ("unit", "text", "A word after the figure", &[Measure]),
 ];
 /// Marks a formula worked out on totals among the fields.
@@ -121,7 +122,7 @@ pub fn together(l: &[String]) -> String { match l { [] => String::new(), [a] => 
 pub fn most(kind: &str) -> usize { match kind { "table" => 40, "combo" => 2, "scatter" => 3, "bar" | "hbar" | "stacked_bar" | "grouped_bar" | "share_bar" | "line" | "area" | "multiples" | "radar" => 8, _ => 1 } }
 /// What must hold for any widget, however it is saved. `widgets` written record by record are held to this.
 fn sane(b: &Body) -> Result<()> {
-    if let Some(r) = b.get("settings").map(|s| &s["records"]) { super::records::Records::read("settings.records", r)?; }
+    if let Some(s) = b.get("settings") { super::records::Records::read("settings.records", &s["records"])?; super::change::read("settings.change", &s["change"])?; }
     if let Some(t) = b.get("type").and_then(Value::as_str) && kind(t).is_none() { let all: Vec<&str> = KINDS.iter().map(|k| k.key).collect(); let mut r = Notes::default(); r.pick("type", t, "kind of widget", &all); return field("type", format!("{}. Choose from {}", r.found[0].message, all.join(", "))); }
     if let Some(s) = b.get("settings") { if !(s.is_object() || s.is_null()) { return field("settings", "Send settings as an object"); }
         if s.to_string().len() > 200_000 { return field("settings", "That widget holds too much"); }

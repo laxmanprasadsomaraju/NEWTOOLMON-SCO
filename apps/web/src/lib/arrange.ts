@@ -1,5 +1,5 @@
 /** What a reader does with a table: search, narrow columns, order by several, group with subtotals, hide and pin. The engine does the same for files (`crates/charts/src/arrange.rs`). */
-export type ColumnFilter = { /** Values as written; null is an empty cell. */ any?: (string | number | null)[]; from?: string | number; to?: string | number }
+export type ColumnFilter = { /** Values as written; null is an empty cell. */ any?: (string | number | null)[]; from?: string | number; to?: string | number; /** Words it contains, or doesn't. */ has?: string; not?: string }
 export type TableView = { q?: string; /** Keys, `-` in front for largest first; the first one counts most. */ sort?: string[]; group?: string; /** Columns that stay in sight at the left. */ pin?: number; hide?: string[]; filters?: Record<string, ColumnFilter> }
 export type Part = { title: string | null; rows: number[] }
 
@@ -16,6 +16,7 @@ export function byName(a: string, b: string): number {
 const empty = (v: unknown) => v === null || v === undefined || v === '', numberOf = (v: unknown) => { const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() ? Number(v) : NaN; return Number.isNaN(n) ? null : n }
 function fits(f: ColumnFilter, v: unknown, text: string, numeric: boolean): boolean {
   if (f.any?.length && !f.any.some((x) => (x === null ? empty(v) : !empty(v) && (String(x) === text || String(x) === String(v))))) return false
+  const low = text.toLowerCase(); if ((f.has?.trim() && !low.includes(f.has.trim().toLowerCase())) || (f.not?.trim() && low.includes(f.not.trim().toLowerCase()))) return false
   if (empty(f.from) && empty(f.to)) return true; if (empty(v)) return false
   if (numeric) { const n = numberOf(v), a = numberOf(f.from), z = numberOf(f.to); return n !== null && (a === null || n >= a) && (z === null || n <= z) }
   // Periods and days compare as far as both are written: March 2026 lies within 1 March to 31 March.
@@ -31,9 +32,9 @@ export function arrange(cols: { key: string; numeric?: boolean }[], n: number, v
   if (!t.group || !by.has(t.group)) return [{ title: null, rows }]
   const out = new Map<string, number[]>(); for (const i of rows) { const s = say(t.group, i) || 'None'; const l = out.get(s); if (l) l.push(i); else out.set(s, [i]) } return [...out].map(([title, rows]) => ({ title, rows }))
 }
-export const narrows = (t: TableView) => !!t.q?.trim() || Object.values(t.filters ?? {}).some((f) => f.any?.length || !empty(f.from) || !empty(f.to))
+export const narrows = (t: TableView) => !!t.q?.trim() || Object.values(t.filters ?? {}).some((f) => f.any?.length || f.has?.trim() || f.not?.trim() || !empty(f.from) || !empty(f.to))
 /** Without what says nothing, so an untouched table keeps nothing. */
 export function tidy(t: TableView): TableView | undefined {
-  const filters = Object.fromEntries(Object.entries(t.filters ?? {}).map(([k, f]) => [k, { ...(f.any?.length && { any: f.any }), ...(!empty(f.from) && { from: f.from }), ...(!empty(f.to) && { to: f.to }) }] as const).filter(([, f]) => Object.keys(f).length))
+  const filters = Object.fromEntries(Object.entries(t.filters ?? {}).map(([k, f]) => [k, { ...(f.any?.length && { any: f.any }), ...(f.has?.trim() && { has: f.has }), ...(f.not?.trim() && { not: f.not }), ...(!empty(f.from) && { from: f.from }), ...(!empty(f.to) && { to: f.to }) }] as const).filter(([, f]) => Object.keys(f).length))
   const o: TableView = { ...(t.q?.trim() && { q: t.q }), ...(t.sort?.length && { sort: t.sort }), ...(t.group && { group: t.group }), ...(t.pin && { pin: t.pin }), ...(t.hide?.length && { hide: t.hide }), ...(Object.keys(filters).length && { filters }) }; return Object.keys(o).length ? o : undefined
 }

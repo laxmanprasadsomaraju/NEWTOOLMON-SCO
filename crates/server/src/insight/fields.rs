@@ -78,6 +78,11 @@ impl Source {
         }
         let mut src = Source { of, links, worked: Worked::default() }; src.worked = Worked::out(tx, &src, set).await?; Ok(src)
     }
+    /// The table that holds a field, the links that lead there, and its name in it.
+    pub fn place(&self, tx: &Tx, name: &str) -> Option<(String, Vec<String>, String)> {
+        if self.of.field(tx, name).is_some() { return Some((match &self.of { Base::Resource(r, _) => r.key.to_string(), Base::Board(b, ..) => format!("board:{b}"), Base::Tasks(_) => "tasks".into() }, vec![], name.into())); }
+        let (l, c) = self.through(name)?; let (table, mut via, rest) = l.src.place(tx, &c.rest)?; via.insert(0, l.via.clone()); Some((table, via, rest))
+    }
     /// The records a field leads to, one at most: `company_id` of a project leads to `companies`.
     pub fn link(&self, tx: &Tx, name: &str) -> Option<&'static str> { self.of.link(tx, name).map(|l| l.0) }
     fn through(&self, name: &str) -> Option<(&Link, &Via)> { self.links.iter().find_map(|l| { let rest = name.strip_prefix(l.via.as_str())?.strip_prefix('.')?; l.cols.iter().find(|c| c.rest == rest).map(|c| (l, c)) }) }

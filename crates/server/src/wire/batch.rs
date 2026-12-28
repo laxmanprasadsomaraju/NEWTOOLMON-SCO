@@ -15,7 +15,7 @@ impl To {
     pub async fn board(tx: &mut Tx, id: Uuid) -> Result<To> { let b = Board::load(tx, id).await?; b.need_items()?; Ok(To::Items(Box::new(b))) }
     fn kind(&self) -> &'static str { match self { To::Records(r) => r.singular, To::Items(_) => "item" } }
     async fn create(&mut self, tx: &mut Tx, v: Value) -> Result<Value> { match self { To::Records(r) => crud::insert(tx, r, v).await, To::Items(b) => { let r = items::insert(tx, b, v).await?; Ok(r.json(b, &|c| c.visible)) } } }
-    async fn update(&mut self, tx: &mut Tx, id: Uuid, v: Value) -> Result<Value> { match self { To::Records(r) => crud::update(tx, r, id, v).await, To::Items(b) => { items::apply(tx, b, id, v).await?; let r = crate::boards::model::Row::find(tx, id, false).await?; Ok(r.json(b, &|c| c.visible)) } } }
+    pub async fn update(&mut self, tx: &mut Tx, id: Uuid, v: Value) -> Result<Value> { match self { To::Records(r) => crud::update(tx, r, id, v).await, To::Items(b) => { items::apply(tx, b, id, v).await?; let r = crate::boards::model::Row::find(tx, id, false).await?; Ok(r.json(b, &|c| c.visible)) } } }
     async fn delete(&mut self, tx: &mut Tx, id: Uuid) -> Result<()> { match self { To::Records(r) => crud::delete(tx, r, id).await, To::Items(b) => { if crate::boards::model::Row::find(tx, id, false).await?.board_id != b.id { return Err(not_found("item")); } items::remove(tx, b, id).await } } }
 
     /// Which of these the caller may open. Row security alone doesn't say: some rules, such as "only one's own", live in the engine.

@@ -1,5 +1,5 @@
 //! `keystead`: the API from a terminal, a script or an agent.
-mod agents; mod agreements; mod assistant; mod automate; mod catalogue; mod charts; mod client; mod dashboards; mod pages; mod duplicates; mod formulas; mod graph; mod import; mod mcp; mod show;
+mod agents; mod agreements; mod assistant; mod automate; mod catalogue; mod charts; mod client; mod dashboards; mod pages; mod duplicates; mod formulas; mod graph; mod import; mod mcp; mod show; mod values;
 use clap::{Args, CommandFactory, Parser, Subcommand};
 use client::{Client, Fail, Res, Saved, usage};
 use keystead_core::tools::{self, Effect, TOOLS, encode};
@@ -72,6 +72,8 @@ enum Cmd {
     Charts { #[command(subcommand)] cmd: charts::Charts },
     /// Dashboards and reports in one list, their folders and who may open them
     Pages { #[command(subcommand)] cmd: pages::Pages },
+    /// Values in the lines of a report: which can be changed, changing one or many, taking it back
+    Values { #[command(subcommand)] cmd: values::Values },
     /// Dashboards: read, make from a template or a definition, share
     Dashboards { #[command(subcommand)] cmd: dashboards::Dashboards },
     /// Run a report: `keystead report profitability --from 2026-01-01 --group-by project`
@@ -295,6 +297,7 @@ async fn run(cli: Cli) -> Res<()> {
         Cmd::Catalogue { cmd } => catalogue::run(&c, cmd, cli.json).await?,
         Cmd::Graph { cmd } => graph::run(&c, cmd, cli.json).await?,
         Cmd::Pages { cmd } => pages::run(&c, cmd, cli.json).await?,
+        Cmd::Values { cmd } => values::run(&c, cmd, cli.json).await?,
         Cmd::Dashboards { cmd } => dashboards::run(&c, cmd, cli.json).await?,
         Cmd::Duplicates { cmd } => duplicates::run(&c, cmd, cli.json).await?,
         Cmd::Agreements { cmd } => agreements::run(&c, cmd, cli.json).await?,

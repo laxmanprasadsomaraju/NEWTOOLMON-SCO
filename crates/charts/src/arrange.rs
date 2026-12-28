@@ -17,6 +17,7 @@ fn number(v: &Value) -> Option<f64> { v.as_f64().or_else(|| v.as_str().and_then(
 fn word(v: &Value) -> String { match v { Value::String(s) => s.clone(), Value::Null => String::new(), v => v.to_string() } }
 fn fits(f: &Value, v: &Value, text: &str, numeric: bool) -> bool {
     if let Some(l) = f["any"].as_array().filter(|l| !l.is_empty()) && !l.iter().any(|x| if x.is_null() { empty(v) } else { let x = word(x); !empty(v) && (x == text || x == word(v)) }) { return false; }
+    let holds = |k: &str| f[k].as_str().map(|w| w.trim().to_lowercase()).filter(|w| !w.is_empty()).map(|w| text.to_lowercase().contains(&w)); if holds("has") == Some(false) || holds("not") == Some(true) { return false; }
     let (from, to) = (&f["from"], &f["to"]); if empty(from) && empty(to) { return true; }
     if empty(v) { return false; }
     if numeric { let Some(n) = number(v) else { return false }; return number(from).is_none_or(|a| n >= a) && number(to).is_none_or(|z| n <= z); }
@@ -37,11 +38,12 @@ pub fn arrange(cols: &[(&str, bool)], n: usize, val: &dyn Fn(&str, usize) -> Val
     let mut out: Vec<Part> = vec![]; for i in rows { let s = say(g, i); let s = if s.is_empty() { "None".to_string() } else { s }; match out.iter_mut().find(|p| p.title.as_deref() == Some(&s)) { Some(p) => p.rows.push(i), None => out.push(Part { title: Some(s), rows: vec![i] }) } } out
 }
 /// Whether it leaves rows out, so that totals from elsewhere no longer hold.
-pub fn narrows(t: &Value) -> bool { t["q"].as_str().is_some_and(|q| !q.trim().is_empty()) || t["filters"].as_object().is_some_and(|f| f.values().any(|f| f["any"].as_array().is_some_and(|a| !a.is_empty()) || !empty(&f["from"]) || !empty(&f["to"]))) }
+pub fn narrows(t: &Value) -> bool { t["q"].as_str().is_some_and(|q| !q.trim().is_empty()) || t["filters"].as_object().is_some_and(|f| f.values().any(|f| f["any"].as_array().is_some_and(|a| !a.is_empty()) || ["has", "not"].iter().any(|k| f[*k].as_str().is_some_and(|w| !w.trim().is_empty())) || !empty(&f["from"]) || !empty(&f["to"]))) }
 /// In words, for under a table.
 pub fn in_words(t: &Value, name: &dyn Fn(&str) -> Option<String>) -> Vec<String> {
     let mut out = vec![]; if let Some(q) = t["q"].as_str().map(str::trim).filter(|q| !q.is_empty()) { out.push(format!("Rows with “{q}”.")); }
     for (k, f) in t["filters"].as_object().into_iter().flatten() { let Some(n) = name(k) else { continue }; let any: Vec<String> = f["any"].as_array().into_iter().flatten().map(|x| if x.is_null() { "None".into() } else { word(x) }).collect(); if !any.is_empty() { out.push(format!("{n}: {}{}.", any.iter().take(6).cloned().collect::<Vec<_>>().join(", "), if any.len() > 6 { format!(" and {} more", any.len() - 6) } else { String::new() })); }
+        for (k, how) in [("has", "contains"), ("not", "doesn’t contain")] { if let Some(w) = f[k].as_str().map(str::trim).filter(|w| !w.is_empty()) { out.push(format!("{n} {how} “{w}”.")); } }
         match (empty(&f["from"]), empty(&f["to"])) { (false, false) => out.push(format!("{n}: {} to {}.", word(&f["from"]), word(&f["to"]))), (false, _) => out.push(format!("{n}: from {}.", word(&f["from"]))), (_, false) => out.push(format!("{n}: up to {}.", word(&f["to"]))), _ => {} } }
     out
 }

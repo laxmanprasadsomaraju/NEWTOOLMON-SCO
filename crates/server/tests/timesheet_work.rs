@@ -120,11 +120,11 @@ async fn a_week_without_hours_has_rows_at_once() {
     let kai = &j.kai; let w = kai.get(&of(next)).await; kai.post(&format!("/time/tasks/{}/done", id(&must(&w, "Kai's part")["item"])), Value::Null).await;
     let w = kai.get(&of(next)).await; assert!(list(&w["rows"]).is_empty(), "{}", w["rows"]);
     let (own, shut) = (j.lead.post("/r/projects", json!({"name": "Care", "manager_id": j.lead.user, "status": "active"})).await, j.lead.post("/r/projects", json!({"name": "Shut", "manager_id": j.lead.user, "status": "active"})).await);
-    for (p, back) in [(&own, 0), (&own, 1), (&shut, 0), (&j.project, 60)] { j.t.sql(&format!("insert into time_entries (user_id, project_id, date, minutes, status) values ('{}', '{}', '{}', 60, 'open')", kai.user, id(p), j.mon - Days::new(back))).await; }
+    for (p, back) in [(&own, 0), (&own, 1), (&shut, 0), (&j.project, 60)] { j.t.sql(&format!("insert into time_entries (user_id, project_id, date, minutes) values ('{}', '{}', '{}', 60)", kai.user, id(p), j.mon - Days::new(back))).await; }
     j.lead.patch(&format!("/r/projects/{}", id(&shut)), json!({"status": "completed"})).await;
     let w = kai.get(&of(next)).await; let r = must(&w, "Care"); assert_eq!(why(r), ["recent"]); assert!(blank(&w)); assert!(row(&w, "Shut").is_none() && row(&w, "Rollout").is_none(), "{}", w["rows"]);
     // Logging on one of them doesn't take the others away.
-    let two = j.lead.post("/r/projects", json!({"name": "Advice", "manager_id": j.lead.user, "status": "active"})).await; j.t.sql(&format!("insert into time_entries (user_id, project_id, date, minutes, status) values ('{}', '{}', '{}', 60, 'open')", kai.user, id(&two), j.mon)).await;
+    let two = j.lead.post("/r/projects", json!({"name": "Advice", "manager_id": j.lead.user, "status": "active"})).await; j.t.sql(&format!("insert into time_entries (user_id, project_id, date, minutes) values ('{}', '{}', '{}', 60)", kai.user, id(&two), j.mon)).await;
     kai.post("/r/time_entries", json!({"project_id": own["id"], "date": next, "minutes": 30})).await; let w = kai.get(&of(next)).await; must(&w, "Care"); must(&w, "Advice");
     // Whoever may not see a project isn't told of it here either, and somebody else's weeks count for nobody.
     assert!(row(&j.mia.get(&of(next)).await, "Care").is_none()); let (code, _) = j.mia.req(Method::GET, &format!("/time/week?start={next}&user_id={}", kai.user), Value::Null).await; assert!(code.as_u16() >= 400);

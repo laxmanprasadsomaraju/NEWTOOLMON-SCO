@@ -42,6 +42,8 @@ Your own fields and record types appear in the API, the command line, imports an
 
 ## Run it
 
+**[Step-by-step installation](INSTALL.md)**, with sample data, updates and what to do when something doesn’t work. In short:
+
 You need Docker with Compose.
 
 ```bash

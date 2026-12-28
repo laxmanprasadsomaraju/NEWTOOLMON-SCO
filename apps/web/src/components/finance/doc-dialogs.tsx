@@ -1,4 +1,5 @@
 'use client'
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { Copy, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
@@ -33,6 +34,7 @@ function SendForm({ full, onClose, remind, letter }: P & { remind?: boolean; let
   const d = full.document, info = kindInfo(d.kind), act = useDocAction(d.id, true), start = (letter?.message ?? '').trim()
   const [to, setTo] = useState<string>(letter?.to ?? ''), [cc, setCc] = useState(''), [bcc, setBcc] = useState(''), [more, setMore] = useState(false), [subject, setSubject] = useState(letter?.subject ?? ''), [message, setMessage] = useState(start), [link, setLink] = useState(!info.purchase), [files, setFiles] = useState<string[]>(['pdf']), [quiet, setQuiet] = useState(false), [busy, setBusy] = useState(false), [linkError, setLinkError] = useState<unknown>(null), [look, setLook] = useState(false)
   const err = linkError instanceof ApiError ? linkError : null, unnumbered = letter?.missing.includes('document.number')
+  const role = useMe().data?.role, mute = ['invoice', 'prepayment_invoice'].includes(d.kind) && !full.org.settings?.branding?.bank_details
   const go = async () => {
     setBusy(true); setLinkError(null)
     try {
@@ -45,6 +47,7 @@ function SendForm({ full, onClose, remind, letter }: P & { remind?: boolean; let
     } catch (e) { setLinkError(e) } finally { setBusy(false) }
   }
   return <Frame title={remind ? 'Send a reminder' : `Send ${info.one}`} description={remind ? `${money(d.balance, d.currency)} is outstanding${d.last_reminded_at ? `. Last reminder ${shortDate(d.last_reminded_at)}.` : '.'}` : d.kind.includes('invoice') || d.kind === 'credit_note' ? 'It gets its final number and can no longer be edited.' : undefined} action={quiet ? 'Mark as sent' : remind ? 'Send reminder' : `Send ${info.one}`} busy={busy} error={['cc', 'bcc', 'to'].includes(err?.field ?? '') ? null : linkError} disabled={!quiet && !to.trim()} onClose={onClose} onSubmit={go}>
+    {mute && <p role="status" className="rounded-md bg-sunken px-3 py-2 text-sm">This invoice doesn’t say how to pay. {role === 'owner' || role === 'admin' ? <Link data-action="finance.doc-dialogs.payment-details" className="link" href="/settings/company">Add your payment details</Link> : 'Ask an administrator to add your payment details.'}</p>}
     {!quiet && <><FormField label="To" required error={err?.field === 'to' ? err.message : undefined}>{(p) => <Input data-action="finance.doc-dialogs.to" {...p} type="email" autoFocus value={to} onChange={(e) => setTo(e.target.value)} placeholder="name@company.com" />}</FormField>
       {more ? <div className="grid gap-3 sm:grid-cols-2"><FormField label="Copy to" hint="Several with a comma" error={err?.field === 'cc' ? err.message : undefined}>{(p) => <Input data-action="finance.doc-dialogs.cc" {...p} value={cc} onChange={(e) => setCc(e.target.value)} />}</FormField><FormField label="Hidden copy to" error={err?.field === 'bcc' ? err.message : undefined}>{(p) => <Input data-action="finance.doc-dialogs.bcc" {...p} value={bcc} onChange={(e) => setBcc(e.target.value)} />}</FormField></div> : <Button data-action="finance.doc-dialogs.add-copy" type="button" size="sm" variant="ghost" className="-mt-1 w-fit" onClick={() => setMore(true)}>Add copies</Button>}
       <FormField label="Subject" hint={unnumbered ? '[number] becomes the final number when it is sent.' : undefined}>{(p) => <Input data-action="finance.doc-dialogs.subject" {...p} value={subject} onChange={(e) => setSubject(e.target.value)} placeholder={`${info.one[0]!.toUpperCase()}${info.one.slice(1)} from ${full.org.name}`} />}</FormField>

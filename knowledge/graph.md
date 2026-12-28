@@ -91,12 +91,14 @@ graph LR
   personal["Favorites & tags"]
   demo["Demo data & browser journeys"]
   paper["PDF pages, stamping, sealing and checking"]
+  server-state["Backups, practice restores and updates as owners see them; erased people stay erased after a restore"]
   account["Accounts, 2FA, tokens & invitations"]
   access-bundles["Access bundles and reach (who may do what, and to which clients and projects)"]
   client-portal["Client portal: one view for people outside"]
   guides["Setup status, page guides and use cases"]
   ui-map["Permanent ids for every control, what each does, and a map to search"]
   handover["Handing over someone's open work"]
+  leaving["Somebody leaves: every way in ends in one action"]
   organisation["Organisation, members, teams, audit & export"]
   calendar-feed["Personal calendar address"]
   rate-limits["Rate limits & client address"]
@@ -125,6 +127,7 @@ graph LR
   privacy-places["Deadlines per place, breach log, register & outside services"]
   sealed-secrets["Secrets at rest"]
   file-cleanup["Removing stored bytes nobody refers to"]
+  emergency-stop["Emergency stop: public pages, agents and tokens, automations and outgoing messages, everybody but owners, or one project"]
   security-policy["Security policy, checklist, everyone's sessions, tokens and links"]
   security-log["Security log: hash chain, export, copy to a webhook, retention"]
   domains["Verified email domains"]
@@ -414,6 +417,8 @@ graph LR
   demo --> time
   demo --> expenses
   demo --> share
+  server-state --> security-policy
+  server-state --> tenancy
   account --> auth
   account --> tenancy
   account --> email
@@ -434,6 +439,12 @@ graph LR
   handover --> organisation
   handover --> registry
   handover --> items
+  leaving --> organisation
+  leaving --> handover
+  leaving --> agents
+  leaving --> share
+  leaving --> sso
+  leaving --> scim
   organisation --> account
   organisation --> tenancy
   organisation --> events
@@ -509,6 +520,12 @@ graph LR
   privacy-places --> tenancy
   sealed-secrets --> tenancy
   file-cleanup --> legal-holds
+  emergency-stop --> security-policy
+  emergency-stop --> tenancy
+  emergency-stop --> agents
+  emergency-stop --> automations
+  emergency-stop --> webhooks
+  emergency-stop --> email
   security-policy --> auth
   security-policy --> tenancy
   security-policy --> organisation
@@ -786,7 +803,7 @@ graph LR
 | **Finding, merging and unmerging duplicates** (`duplicates`) | registry, tenancy, events, crm | ui-duplicates, import, bulk | `crates/core/src/dedupe.rs`<br>`crates/server/src/duplicates`<br>`crates/server/migrations/0016_duplicates.sql` |
 | **Duplicates screen and the warning on create** (`ui-duplicates`) | duplicates, ui-kit-platform | — | `apps/web/src/components/duplicates`<br>`apps/web/src/lib/duplicates.ts`<br>`apps/web/src/app/(app)/(main)/duplicates` |
 | **Resource registry & generic CRUD** (`registry`) | tenancy, events, filters | agreements, boards, agile, files, search, crm, projects, people, saved-reports, query, ontology, lookups, duplicates, values, dashboards, goals, personal, handover, visibility, docs, custom-fields, openapi, automations, workflows, recurring-items, import, wire, try-api, agent-tools, agents, cli, ui-board-core, ui-board-index, ui-business-kit, ui-kit-platform, ui-browse | `crates/core/src/registry.rs`<br>`crates/server/src/crud.rs`<br>`crates/server/src/hooks.rs` |
-| **Tenant isolation & permissions** (`tenancy`) | — | boards, money, duplicates, registry, events, auth, account, access-bundles, organisation, visibility, email, personal-data-map, privacy-places, sealed-secrets, security-policy, operations, import, wire, assistant, mcp, content-cms | `crates/server/src/ctx.rs`<br>`crates/core/src/caps.rs` |
+| **Tenant isolation & permissions** (`tenancy`) | — | boards, money, duplicates, registry, events, auth, server-state, account, access-bundles, organisation, visibility, email, personal-data-map, privacy-places, sealed-secrets, emergency-stop, security-policy, operations, import, wire, assistant, mcp, content-cms | `crates/server/src/ctx.rs`<br>`crates/core/src/caps.rs` |
 | **Event spine** (`events`) | tenancy | boards, items, agile, files, documents, duplicates, registry, organisation, updates, activity, automations, webhooks, privacy-person, security-log, import, agents, assistant | `crates/server/src/events.rs` |
 | **Filter language** (`filters`) | — | column_types, items, query, registry, share, automations, ui-board-core, ui-kit-platform | `crates/core/src/filter.rs`<br>`crates/server/src/sqlfilter.rs` |
 | **Sign-in & sessions** (`auth`) | tenancy | account, activity, security-policy, passkeys, wire, agents, assistant, mcp, content-cms | `crates/server/src/auth.rs` |
@@ -805,30 +822,32 @@ graph LR
 | **Favorites & tags** (`personal`) | registry | — | `crates/core/src/registry.rs` |
 | **Demo data & browser journeys** (`demo`) | boards, documents, time, expenses, share | — | `tools/demo.mjs` |
 | **PDF pages, stamping, sealing and checking** (`paper`) | — | agreement-send, evidence, exports | `crates/paper/src/certs.rs`<br>`crates/paper/src/csc.rs`<br>`crates/paper/src/der.rs`<br>`crates/paper/src/fonts.rs`<br>`crates/paper/src/identity.rs`<br>`crates/paper/src/image.rs`<br>`crates/paper/src/labels.rs`<br>`crates/paper/src/lib.rs`<br>`crates/paper/src/pdf/inspect.rs`<br>`crates/paper/src/pdf/merge.rs`<br>`crates/paper/src/pdf/mod.rs`<br>`crates/paper/src/pdf/object.rs`<br>`crates/paper/src/pdf/read.rs`<br>`crates/paper/src/pdf/write.rs`<br>`crates/paper/src/render.rs`<br>`crates/paper/src/seal.rs`<br>`crates/paper/src/stamp.rs`<br>`crates/paper/src/template.typ`<br>`crates/paper/src/tsa.rs`<br>`crates/paper/src/types.rs`<br>`crates/paper/src/verify.rs`<br>`crates/paper/data/labels.json`<br>`crates/paper/fonts/README.md` |
+| **Backups, practice restores and updates as owners see them; erased people stay erased after a restore** (`server-state`) | security-policy, tenancy | — | `crates/server/src/platform/server.rs`<br>`crates/server/src/privacy/again.rs`<br>`crates/server/migrations/0042_server.sql`<br>`apps/web/src/components/settings/server.tsx`<br>`deploy/backup.sh`<br>`deploy/restore.sh`<br>`deploy/practice.sh`<br>`deploy/update.sh`<br>`deploy/record.sh` |
 | **Accounts, 2FA, tokens & invitations** (`account`) | auth, tenancy, email, rate-limits | guides, ui-map, organisation, calendar-feed, sso, passkeys, ui-auth, ui-settings | `crates/server/src/platform/account.rs` |
 | **Access bundles and reach (who may do what, and to which clients and projects)** (`access-bundles`) | tenancy, organisation | client-portal, directory-groups, agents | `crates/server/src/platform/access.rs`<br>`crates/server/migrations/0010_access_bundles.sql` |
 | **Client portal: one view for people outside** (`client-portal`) | access-bundles, projects, documents, share, email, boards, agreements | ui-portal | `crates/server/src/portal.rs`<br>`crates/server/migrations/0011_client_portal.sql` |
 | **Setup status, page guides and use cases** (`guides`) | account, ui-map | ui-help | `crates/server/src/platform/guide.rs`<br>`apps/web/src/content/guides.json`<br>`apps/web/src/content/use-cases.json`<br>`apps/web/e2e/use-cases.cjs` |
 | **Permanent ids for every control, what each does, and a map to search** (`ui-map`) | account, agent-tools | guides | `crates/server/src/platform/ui_map.rs`<br>`crates/server/src/ui-map.json`<br>`tools/ui-ids.mjs`<br>`tools/ui-calls.mjs`<br>`tools/ui-reasons.json` |
-| **Handing over someone's open work** (`handover`) | organisation, registry, items | — | `crates/server/src/platform/handover.rs` |
-| **Organisation, members, teams, audit & export** (`organisation`) | account, tenancy, events, visibility, email | outside-people, access-bundles, handover, security-policy, domains, directory-groups, ui-settings | `crates/server/src/platform/org.rs`<br>`crates/server/src/platform/takeaway.rs` |
+| **Handing over someone's open work** (`handover`) | organisation, registry, items | leaving | `crates/server/src/platform/handover.rs` |
+| **Somebody leaves: every way in ends in one action** (`leaving`) | organisation, handover, agents, share, sso, scim | — | `crates/server/src/platform/leave.rs`<br>`apps/web/src/components/settings/leave.tsx` |
+| **Organisation, members, teams, audit & export** (`organisation`) | account, tenancy, events, visibility, email | outside-people, access-bundles, handover, leaving, security-policy, domains, directory-groups, ui-settings | `crates/server/src/platform/org.rs`<br>`crates/server/src/platform/takeaway.rs` |
 | **Personal calendar address** (`calendar-feed`) | account, visibility, search, rate-limits | — | `crates/server/src/platform/calendar.rs`<br>`crates/server/migrations/0019_assigned_and_objects.sql` |
 | **Rate limits & client address** (`rate-limits`) | — | account, calendar-feed, share, automations, privacy-requests, security-policy | `crates/server/src/platform/limits.rs`<br>`apps/web/src/instrumentation-node.ts`<br>`apps/web/src/lib/visitor.ts` |
 | **Who may see which object** (`visibility`) | tenancy, registry | organisation, calendar-feed, notifications, updates, activity, share, automations, workflows, alerts, webhooks | `crates/server/src/platform/mod.rs` |
-| **Email outbox & SMTP** (`email`) | tenancy | designs, saved-reports, exports, account, client-portal, organisation, notifications, automations, privacy-person, privacy-requests, privacy-restriction, ui-settings | `crates/server/src/platform/mail.rs` |
+| **Email outbox & SMTP** (`email`) | tenancy | designs, saved-reports, exports, account, client-portal, organisation, notifications, automations, privacy-person, privacy-requests, privacy-restriction, emergency-stop, ui-settings | `crates/server/src/platform/mail.rs` |
 | **Rich text sanitising** (`rich-text`) | — | updates, docs | `crates/server/src/platform/richtext.rs` |
 | **Notifications & subscriptions** (`notifications`) | visibility, email | updates, share, automations, workflows, alerts, webhooks, ui-home | `crates/server/src/platform/notify.rs`<br>`crates/server/src/platform/delivery.rs` |
 | **Comments, mentions & reactions** (`updates`) | visibility, notifications, rich-text, events | automations, ui-docs, ui-goals, ui-browse | `crates/server/src/platform/updates.rs` |
 | **Activity feed & realtime stream** (`activity`) | events, visibility, auth | webhooks, ui-home, ui-browse | `crates/server/src/platform/feed.rs` |
 | **Docs, versions & conflict detection** (`docs`) | registry, rich-text | share, automations, ui-docs, ui-canvas | `crates/server/src/platform/docs.rs` |
-| **Public share links** (`share`) | visibility, notifications, rate-limits, docs, filters | demo, client-portal, ui-docs, ui-dashboards | `crates/server/src/platform/share.rs` |
+| **Public share links** (`share`) | visibility, notifications, rate-limits, docs, filters | demo, client-portal, leaving, ui-docs, ui-dashboards | `crates/server/src/platform/share.rs` |
 | **Custom field validation** (`custom-fields`) | registry | data-model, ui-custom-fields | `crates/server/src/platform/custom.rs` |
 | **OpenAPI description** (`openapi`) | registry | — | `crates/server/src/platform/openapi.rs` |
 | **Safe requests to user-supplied addresses** (`egress`) | — | signing-provider, alerts, webhooks | `crates/server/src/egress.rs` |
-| **Automations** (`automations`) | events, filters, visibility, notifications, email, updates, docs, registry, webhooks, rate-limits | workflows, alerts, recurring-items, ui-automations | `crates/server/src/automation/mod.rs`<br>`crates/server/src/automation/catalog.rs`<br>`crates/server/src/automation/validate.rs`<br>`crates/server/src/automation/engine.rs`<br>`crates/server/src/automation/actions.rs`<br>`crates/server/src/automation/worker.rs`<br>`crates/server/src/automation/items.rs` |
+| **Automations** (`automations`) | events, filters, visibility, notifications, email, updates, docs, registry, webhooks, rate-limits | workflows, alerts, recurring-items, emergency-stop, ui-automations | `crates/server/src/automation/mod.rs`<br>`crates/server/src/automation/catalog.rs`<br>`crates/server/src/automation/validate.rs`<br>`crates/server/src/automation/engine.rs`<br>`crates/server/src/automation/actions.rs`<br>`crates/server/src/automation/worker.rs`<br>`crates/server/src/automation/items.rs` |
 | **Workflows: waits, branches, repeats and approvals** (`workflows`) | automations, notifications, visibility, registry | ui-home, ui-automations | `crates/server/src/automation/flow.rs`<br>`crates/server/src/automation/workflow.rs`<br>`crates/server/src/automation/approvals.rs`<br>`crates/server/src/automation/templates.rs`<br>`crates/server/src/automation/manage.rs`<br>`crates/cli/src/automate.rs` |
 | **Alerts on changes, figures and schedules** (`alerts`) | automations, notifications, webhooks, egress, visibility, reports | ui-automations | `crates/server/src/automation/alerts.rs` |
-| **Outgoing webhooks** (`webhooks`) | events, egress, visibility, activity, notifications | automations, alerts, security-log, ui-automations | `crates/server/src/automation/webhooks.rs` |
+| **Outgoing webhooks** (`webhooks`) | events, egress, visibility, activity, notifications | automations, alerts, emergency-stop, security-log, ui-automations | `crates/server/src/automation/webhooks.rs` |
 | **Recurring items** (`recurring-items`) | automations, registry | ui-settings | `crates/server/src/automation/recurring.rs` |
 | **Map of personal data** (`personal-data-map`) | tenancy | privacy-person, privacy-restriction, legal-holds | `crates/server/src/privacy/map.rs` |
 | **Find, export and erase a person** (`privacy-person`) | personal-data-map, legal-holds, events, email | privacy-requests, retention | `crates/server/src/privacy/person.rs`<br>`crates/server/src/privacy/export.rs`<br>`crates/server/src/privacy/erase.rs`<br>`crates/server/src/privacy/mod.rs` |
@@ -839,12 +858,13 @@ graph LR
 | **Deadlines per place, breach log, register & outside services** (`privacy-places`) | tenancy | privacy-requests | `crates/server/src/privacy/places.rs`<br>`crates/server/data/privacy_places.json` |
 | **Secrets at rest** (`sealed-secrets`) | tenancy | — | `crates/server/src/sealed.rs` |
 | **Removing stored bytes nobody refers to** (`file-cleanup`) | legal-holds | — | `crates/server/src/privacy/files.rs` |
-| **Security policy, checklist, everyone's sessions, tokens and links** (`security-policy`) | auth, tenancy, organisation, rate-limits | security-log, sso, ui-security | `crates/server/src/security/mod.rs`<br>`crates/server/migrations/0018_enterprise.sql` |
+| **Emergency stop: public pages, agents and tokens, automations and outgoing messages, everybody but owners, or one project** (`emergency-stop`) | security-policy, tenancy, agents, automations, webhooks, email | — | `crates/server/src/security/stops.rs`<br>`crates/server/migrations/0040_safety.sql`<br>`apps/web/src/components/settings/emergency.tsx`<br>`apps/web/src/components/shell/stopped.tsx` |
+| **Security policy, checklist, everyone's sessions, tokens and links** (`security-policy`) | auth, tenancy, organisation, rate-limits | server-state, emergency-stop, security-log, sso, ui-security | `crates/server/src/security/mod.rs`<br>`crates/server/migrations/0018_enterprise.sql` |
 | **Security log: hash chain, export, copy to a webhook, retention** (`security-log`) | events, webhooks, security-policy | exports, domains, scim, ui-security | `crates/server/src/security/log.rs` |
 | **Verified email domains** (`domains`) | organisation, security-log | sso, scim, ui-security | `crates/server/src/security/domains.rs` |
-| **Single sign-on with OpenID Connect** (`sso`) | domains, account, security-policy, directory-groups | ui-security | `crates/server/src/security/sso.rs`<br>`crates/server/src/security/oidc.rs`<br>`deploy/keycloak-realm.json`<br>`deploy/keycloak-db.sh`<br>`deploy/keycloak-start.sh` |
+| **Single sign-on with OpenID Connect** (`sso`) | domains, account, security-policy, directory-groups | leaving, ui-security | `crates/server/src/security/sso.rs`<br>`crates/server/src/security/oidc.rs`<br>`deploy/keycloak-realm.json`<br>`deploy/keycloak-db.sh`<br>`deploy/keycloak-start.sh` |
 | **Groups from the provider give teams and bundles** (`directory-groups`) | access-bundles, organisation | sso, scim, ui-security | `crates/server/src/security/directory.rs` |
-| **SCIM 2.0 provisioning** (`scim`) | domains, directory-groups, security-log | ui-security | `crates/server/src/security/scim.rs` |
+| **SCIM 2.0 provisioning** (`scim`) | domains, directory-groups, security-log | leaving, ui-security | `crates/server/src/security/scim.rs` |
 | **Passkeys** (`passkeys`) | auth, account | ui-security | `crates/server/src/security/passkeys.rs` |
 | **Readiness, metrics, backup and restore** (`operations`) | tenancy | — | `crates/server/src/ops.rs`<br>`deploy/backup.sh`<br>`deploy/restore.sh`<br>`docker-compose.yml` |
 | **Screens: Settings, Security; signing in with a passkey or a provider** (`ui-security`) | security-policy, security-log, domains, sso, directory-groups, scim, passkeys | — | `apps/web/src/components/settings/protection/index.tsx`<br>`apps/web/src/components/auth/login.tsx`<br>`apps/web/src/lib/passkey.ts`<br>`apps/web/src/lib/sso.ts` |
@@ -853,7 +873,7 @@ graph LR
 | **Files of any size in, whole lists out** (`bulk`) | wire, import, boards, time, duplicates | — | `crates/server/src/bulk/mod.rs`<br>`crates/server/src/bulk/read.rs`<br>`crates/server/src/bulk/load.rs`<br>`crates/server/src/bulk/dump.rs` |
 | **The API tried from the app** (`try-api`) | registry, agent-tools, wire | — | `crates/server/src/platform/shapes.json`<br>`tools/openapi-shapes.mjs`<br>`apps/web/src/lib/snippets.ts`<br>`apps/web/src/components/settings/try-api.tsx` |
 | **Agent tool table** (`agent-tools`) | registry | ui-map, try-api, agents, assistant, mcp, cli | `crates/core/src/tools.rs` |
-| **Agents with limits of their own, asking first** (`agents`) | registry, agent-tools, auth, access-bundles, events, mcp | ui-agents, assistant, cli | `crates/core/src/agents.rs`<br>`crates/server/src/agents/mod.rs`<br>`crates/server/src/agents/later.rs`<br>`crates/server/src/agents/manage.rs`<br>`crates/server/src/agents/preview.rs`<br>`crates/server/src/agents/requests.rs` |
+| **Agents with limits of their own, asking first** (`agents`) | registry, agent-tools, auth, access-bundles, events, mcp | leaving, emergency-stop, ui-agents, assistant, cli | `crates/core/src/agents.rs`<br>`crates/server/src/agents/mod.rs`<br>`crates/server/src/agents/later.rs`<br>`crates/server/src/agents/manage.rs`<br>`crates/server/src/agents/preview.rs`<br>`crates/server/src/agents/requests.rs` |
 | **Agents screens: gallery, limits, activity, connecting, answering** (`ui-agents`) | agents | ui-assistant | `apps/web/src/components/agents`<br>`apps/web/src/lib/agents.ts` |
 | **Assistant that answers with sources, on the organisation's own key** (`assistant`) | agents, agent-tools, tenancy, auth, events, dashboards | ui-assistant, cli | `crates/server/src/assistant`<br>`crates/server/migrations/0034_assistant.sql` |
 | **Assistant beside every page, its page and settings** (`ui-assistant`) | assistant, ui-agents | — | `apps/web/src/components/assistant`<br>`apps/web/src/lib/assistant.ts`<br>`apps/web/e2e/model.cjs` |

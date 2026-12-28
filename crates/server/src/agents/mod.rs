@@ -46,6 +46,7 @@ impl Agent {
         let (name, person, approver, rules, status, expires_at, assistant) = row.ok_or(Error::Unauthorized)?;
         let off = |code, why: &str| Err(Error::Agent { code, status: 403, message: format!("The agent “{name}” {why}. {person} can change that under Settings → Agents.") });
         match status.as_str() { "active" => {} "paused" => return off("agent_paused", "is paused"), "expired" => return off("agent_ended", "has reached its end date"), _ => return off("agent_ended", "was ended") }
+        if sqlx::query_scalar::<_, bool>("select exists(select 1 from org_stops where org_id = cur_org() and kind = 'agents')").fetch_one(&mut *tx.c).await? { return Err(Error::Agent { code: "stopped", status: 403, message: "All agents are switched off for now. An owner can switch them back on.".into() }); }
         // Rules nobody can read are no rules to go by.
         let rules: Rules = serde_json::from_value(rules).map_err(|e| anyhow::anyhow!("rules of agent {id}: {e}"))?;
         // Somebody said yes to this one call, so it isn't held back by the limits it asked to go beyond.

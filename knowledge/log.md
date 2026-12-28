@@ -392,6 +392,17 @@ A line is known by a fingerprint of day, amount and words, counted within a day 
 
 ## [2026-12-28] banking | Bank details never travel
 They are sealed in a column called `secret`, which every export leaves out. The hash that finds changes is keyed, since account numbers are few enough to try them all. Statements keep only a masked number of the other side.
+## [2026-12-28] safety | Access ends in one place
+`platform/leave.rs::cut` ends everything that lets somebody in or acts in their name, whether they were removed in the dialog, by an older call, or by the company's directory. What it knows is one table, `KINDS`: a new thing that works in a person's name gets a line there. Links whose address the leaver knows are only handed on when somebody says so. Access ends and is saved before open work moves, so a failure there never brings it back.
+
+## [2026-12-28] safety | A stop is a layer of its own
+`org_stops` says what is off; nothing that is paused one by one is touched, so it stays as it was afterwards. `Who::enter` reads it with every change of identity, which is why it counts at once on every server. A project is hidden by restrictive row policies called `stopped…`; a new table with `project_id` or `board_id` needs one (`tests/stops.rs` says so). Workers leave out what is held when they claim it: something that is claimed and then hidden from the worker comes up for ever.
+
+## [2026-12-28] safety | Who was erased is known outside the database
+The erasure and its line in `erasures` are one transaction; the line is appended to `ERASED_LIST` right after and then emptied in the database. An erasure whose id is in the restored database was made before that backup, so it isn't repeated: somebody who came back later keeps their new record. `deploy/restore.sh` refuses to call itself done when the list can't be gone through.
+
+## [2026-12-28] deploy | The scripts write down what they did
+`server_runs` holds backups, practice restores, updates and looks for updates. The app shows only that. `deploy/update.sh` is one function, because it replaces itself while it runs, and starts the engine before the pages so that nobody writes into a version that may be taken back.
 ## [2026-12-28] work | A task needs a name and nothing else
 `POST /tasks` finds the board, the people column and the date column by itself, for people, agents and scripts alike; it falls back on the place the person used last and asks when there is none, never guesses. The New menu opens with what people make every day, typed text becomes a task with Enter, and lists of own work finish a task in one click with undo. `e2e/clicks.cjs` does the daily jobs of each role and fails when one takes more clicks than it says. Dropdowns without a search box answer to arrows and typing.
 

@@ -1,5 +1,5 @@
 //! What an organisation decides about signing in and handing things out: policy, sessions, tokens and links in one place.
-pub mod directory; pub mod domains; pub mod log; pub mod oidc; pub mod passkeys; pub mod scim; pub mod sso;
+pub mod directory; pub mod domains; pub mod log; pub mod oidc; pub mod passkeys; pub mod scim; pub mod sso; pub mod stops;
 
 use crate::{ctx::{App, Ctx, Tx}, error::{Error, Result, field, not_found}, platform::{self, limits::Client, org::{may_manage, target_role}}, sealed};
 use axum::{Json, Router, extract::{ConnectInfo, Path, Request}, http::StatusCode, middleware::Next, response::Response, routing::{delete, get, post}};
@@ -16,19 +16,21 @@ pub fn routes() -> Router<App> {
         .route("/org/sessions", get(sessions)).route("/org/sessions/{id}", delete(end_session)).route("/org/members/{user_id}/sign-out", post(sign_out))
         .route("/org/tokens", get(tokens)).route("/org/tokens/{id}", delete(revoke_token))
         .route("/org/share-links", get(links)).route("/org/share-links/{id}", delete(revoke_link))
-        .merge(domains::routes()).merge(sso::routes()).merge(directory::routes()).merge(scim::routes()).merge(passkeys::routes()).merge(log::routes())
+        .merge(domains::routes()).merge(sso::routes()).merge(directory::routes()).merge(scim::routes()).merge(passkeys::routes()).merge(log::routes()).merge(stops::routes())
 }
 pub fn spawn(app: &App) {
     let app = app.clone();
     tokio::spawn(async move { for tick in 0u64.. {
         // Clearing out can wait; the copy of the log shouldn't.
         let r = if tick.is_multiple_of(180) { run_due(&app).await } else { log::stream(&app).await };
+        // Who was erased is written down outside the database within seconds, whichever way it happened.
+        if let Err(e) = crate::privacy::again::flush(&app).await { tracing::error!(error = ?e, "the list of erased people can't be written"); }
         if let Err(e) = r { tracing::error!(error = ?e, "security jobs failed"); }
         tokio::time::sleep(Duration::from_secs(5)).await;
     } });
 }
 /// Everything due right now, once. Safe on several servers: each piece of work is claimed first.
-pub async fn run_due(app: &App) -> Result<()> { log::stream(app).await?; log::prune(app).await?; sweep(app).await }
+pub async fn run_due(app: &App) -> Result<()> { log::stream(app).await?; log::prune(app).await?; crate::platform::server::run_due(app).await?; sweep(app).await }
 /// Sign-ins nobody finished and sessions that ran out.
 async fn sweep(app: &App) -> Result<()> {
     let mut c = Tx::all_orgs(&app.pool).await?;
@@ -45,7 +47,8 @@ tokio::task_local! { static ORIGIN: OnceLock<Origin>; static PEER: Option<Connec
 pub async fn as_agent<F: Future>(f: F) -> F::Output { AGENT.scope(true, f).await }
 pub async fn origin(r: Request, next: Next) -> Response {
     let peer = r.extensions().get::<ConnectInfo<SocketAddr>>().copied();
-    ORIGIN.scope(OnceLock::new(), PEER.scope(peer, next.run(r))).await
+    let path = r.uri().path().to_string();
+    ORIGIN.scope(OnceLock::new(), PEER.scope(peer, stops::marked(&path, next.run(r)))).await
 }
 pub fn peer() -> Option<ConnectInfo<SocketAddr>> { PEER.try_with(|p| *p).ok().flatten() }
 pub fn remember(c: &Client, token: Option<&str>) { let _ = ORIGIN.try_with(|o| o.set(Origin { ip: c.ip.clone(), agent: c.agent.clone(), token: token.map(Into::into) })); }
@@ -61,6 +64,8 @@ fn here() -> Option<Origin> { ORIGIN.try_with(|o| o.get().cloned()).ok().flatten
 pub struct Policy {
     ip_ranges: Vec<String>, pub session_hours: Option<i64>, idle_minutes: Option<i64>, pub token_max_days: Option<i64>,
     tokens: String, links: String, guests: String, exports: String,
+    /// What is switched off for now, apart from single projects.
+    #[serde(default)] pub(crate) stops: Vec<String>,
     /// Single sign-on is on; this person may not sign in any other way.
     pub sso: bool, pub must_sso: bool,
 }
@@ -97,7 +102,7 @@ pub fn refused(app: &App, org: &Uuid, user: Uuid, client: &Client, why: &'static
 
 pub fn owner(ctx: &Ctx) -> Result<()> { if ctx.who.role == "owner" && ctx.session.is_some() { Ok(()) } else if ctx.who.role == "owner" { Err(Error::Forbidden("Sign in to change this; an access token can't".into())) } else { Err(Error::Forbidden("Only owners can change how people sign in".into())) } }
 
-const RULES: &str = "jsonb_build_object('password_min', s.password_min, 'session_hours', s.session_hours, 'idle_minutes', s.idle_minutes, 'ip_ranges', s.ip_ranges, 'tokens', s.tokens, 'token_max_days', s.token_max_days, 'links', s.links, 'guests', s.guests, 'exports', s.exports, 'log_keep_days', s.log_keep_days, 'log_url', s.log_url)";
+const RULES: &str = "jsonb_build_object('password_min', s.password_min, 'session_hours', s.session_hours, 'idle_minutes', s.idle_minutes, 'ip_ranges', s.ip_ranges, 'tokens', s.tokens, 'token_max_days', s.token_max_days, 'links', s.links, 'guests', s.guests, 'exports', s.exports, 'stop_by', s.stop_by, 'log_keep_days', s.log_keep_days, 'log_url', s.log_url)";
 async fn rules(tx: &mut Tx) -> Result<Value> {
     sqlx::query("insert into org_security default values on conflict do nothing").execute(&mut *tx.c).await?;
     Ok(sqlx::query_scalar(&format!("select {RULES} from org_security s where org_id = cur_org()")).fetch_one(&mut *tx.c).await?)
@@ -119,14 +124,14 @@ async fn show(ctx: Ctx) -> Result<Json<Value>> {
         'outside_domains', (select count(*) from memberships m join users u on u.id = m.user_id where m.org_id = cur_org() and m.active and m.role not in ('guest','owner') and not exists (select 1 from org_domains d where d.verified_at is not null and d.domain = lower(split_part(u.email, '@', 2))) and not exists (select 1 from sso_identities i where i.user_id = u.id)),
         'require_2fa', (select require_2fa from orgs where id = cur_org()), 'sso', (select jsonb_build_object('enabled', enabled, 'required', required, 'tested', tested_at is not null) from sso_connections),
         'scim', (select scim_hash is not null from org_security), 'log', (select jsonb_build_object('entries', seq, 'since', first_seq, 'error', (select log_error from org_security)) from security_log_heads))").fetch_one(&mut *tx.c).await?;
-    tx.commit().await?;
+    let late = crate::platform::server::late(&mut tx, ctx.app.cfg.backup_every_hours).await?; tx.commit().await?;
     let n = |k: &str| counts[k].as_i64().unwrap_or(0); let is = |v: &Value| v.as_bool().unwrap_or(false);
     let item = |id: &str, ok: bool, count: i64| json!({"id": id, "ok": ok, "count": count});
     let checklist = json!([
         item("two_factor", is(&counts["require_2fa"]) || n("without_2fa") == 0, n("without_2fa")), item("owners_two_factor", n("owners_without_2fa") == 0, n("owners_without_2fa")), item("second_owner", n("owners") > 1, n("owners")),
         item("domains", n("domains") > 0, n("domains")), item("sso", is(&counts["sso"]["enabled"]), 0), item("sso_required", counts["sso"]["required"].as_str().is_some_and(|r| r != "off"), n("outside_domains")), item("provisioning", is(&counts["scim"]), 0),
         item("tokens", n("tokens_forever") == 0 || !policy["token_max_days"].is_null(), n("tokens_forever")), item("links", n("links") + n("rooms") == 0, n("links") + n("rooms")), item("guests", n("guests") == 0, n("guests")),
-        item("sessions", !policy["idle_minutes"].is_null() || !policy["session_hours"].is_null(), 0), item("log_copy", !policy["log_url"].is_null() && counts["log"]["error"].is_null(), 0)]);
+        item("sessions", !policy["idle_minutes"].is_null() || !policy["session_hours"].is_null(), 0), item("backups", !late, 0), item("log_copy", !policy["log_url"].is_null() && counts["log"]["error"].is_null(), 0)]);
     Ok(Json(json!({"policy": policy, "counts": counts, "checklist": checklist, "your_ip": ctx.client.ip, "knows_addresses": knows_addresses(&ctx.client), "can_change": ctx.who.role == "owner"})))
 }
 
@@ -142,6 +147,7 @@ async fn update(ctx: Ctx, Json(mut b): Json<Map<String, Value>>) -> Result<Json<
             "token_max_days" => if !whole(v, 1, 3650) { return field(k, "Use 1 to 3650 days"); },
             "log_keep_days" => if !whole(v, 90, 3650) { return field(k, "Keep entries for 90 to 3650 days"); },
             "tokens" | "links" | "guests" | "exports" => if !matches!(v.as_str(), Some("anyone" | "admins" | "nobody")) { return field(k, "Use anyone, admins or nobody"); },
+            "stop_by" => if !matches!(v.as_str(), Some("owners" | "admins")) { return field(k, "Use owners or admins"); },
             "ip_ranges" => {
                 let Some(list) = v.as_array().filter(|a| a.len() <= 200) else { return field(k, "Send a list of up to 200 ranges") };
                 let mut out = vec![];
@@ -163,7 +169,7 @@ async fn update(ctx: Ctx, Json(mut b): Json<Map<String, Value>>) -> Result<Json<
     // The secret belongs to the address: a new address gets a new one, the same address keeps its own.
     if b.get("log_url").is_some_and(|u| *u == old["log_url"]) { secret = None; }
     let sealed = secret.as_deref().map(|s| sealed::seal(&ctx.app, s)).transpose()?;
-    let new: Value = sqlx::query_scalar(&format!("update org_security s set password_min = p.password_min, session_hours = p.session_hours, idle_minutes = p.idle_minutes, ip_ranges = p.ip_ranges, tokens = p.tokens, token_max_days = p.token_max_days, links = p.links, guests = p.guests, exports = p.exports, log_keep_days = p.log_keep_days,
+    let new: Value = sqlx::query_scalar(&format!("update org_security s set password_min = p.password_min, session_hours = p.session_hours, idle_minutes = p.idle_minutes, ip_ranges = p.ip_ranges, tokens = p.tokens, token_max_days = p.token_max_days, links = p.links, guests = p.guests, exports = p.exports, stop_by = p.stop_by, log_keep_days = p.log_keep_days,
         log_url = p.log_url, log_secret = case when p.log_url is null then null else coalesce($2, s.log_secret) end, log_failures = 0, log_error = null, log_next_at = now(),
         -- A new receiver starts with today's entries, not with everything there ever was.
         log_sent = case when $2 is null then s.log_sent else coalesce((select seq from security_log_heads), 0) end
@@ -238,9 +244,10 @@ pub async fn unlock(app: &App, slug: &str) -> anyhow::Result<String> {
     let Some(org) = org else { let all: Vec<String> = sqlx::query_scalar("select slug || '  ' || name from orgs order by name limit 100").fetch_all(&mut *c).await?; anyhow::bail!("No organisation is called {slug}. There are:\n{}", all.join("\n")) };
     sqlx::query("update org_security set ip_ranges = '{}' where org_id = $1").bind(org).execute(&mut *c).await?;
     sqlx::query("update sso_connections set required = 'off' where org_id = $1").bind(org).execute(&mut *c).await?;
+    sqlx::query("delete from org_stops where org_id = $1 and kind = 'people'").bind(org).execute(&mut *c).await?;
     log::write(&mut c, org, log::Line::new("unlocked", "security_policy", Some(org))).await?;
     c.commit().await?;
-    Ok(format!("{slug}: network ranges removed, and single sign-on is no longer required"))
+    Ok(format!("{slug}: network ranges removed, single sign-on is no longer required, and it is open to everybody again"))
 }
 
 /// The origin of the current request, for entries written on its behalf.

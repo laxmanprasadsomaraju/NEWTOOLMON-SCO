@@ -11,6 +11,8 @@ pub enum Error {
     #[error("{message}")] Agent { code: &'static str, status: u16, message: String },
     /// An agent may do this only after a person said yes to this act.
     #[error("This agent has to ask before it does that: {}", keystead_core::agents::act_label(.0))] Ask(&'static str),
+    /// An owner switched this off for now: what, and what to say about it.
+    #[error("{1}")] Stopped(&'static str, &'static str),
     #[error("{0} not found")] NotFound(String),
     #[error("{0}")] Conflict(String),
     /// Time that can't be submitted until these are settled.
@@ -40,6 +42,8 @@ impl Error {
             Error::Forbidden(m) => (S::FORBIDDEN, "forbidden", m.clone(), None),
             Error::Agent { code, status, message } => (S::from_u16(*status).unwrap_or(S::FORBIDDEN), code, message.clone(), None),
             Error::Ask(act) => (S::FORBIDDEN, "needs_approval", self.to_string(), Some((*act).into())),
+            // Whoever comes from outside, a calendar program for one, should try again rather than give the address up.
+            Error::Stopped(k, _) => (if *k == "outside" { S::SERVICE_UNAVAILABLE } else { S::FORBIDDEN }, "stopped", self.to_string(), Some((*k).into())),
             Error::NotFound(_) => (S::NOT_FOUND, "not_found", self.to_string(), None),
             Error::Conflict(m) => (S::CONFLICT, "conflict", m.clone(), None),
             Error::Unsettled(_) => (S::CONFLICT, "unsettled", self.to_string(), None),

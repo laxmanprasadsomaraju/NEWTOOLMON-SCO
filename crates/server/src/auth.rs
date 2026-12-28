@@ -48,6 +48,7 @@ pub async fn land(app: &App, user: Uuid, org: Uuid, client: &Client, how: Method
     let (role, slug): (String, String) = sqlx::query_as("select m.role, o.slug from memberships m join orgs o on o.id = m.org_id where m.user_id = $1 and m.org_id = $2").bind(user).bind(org).fetch_one(&app.pool).await?;
     let p = security::policy(&mut *app.pool.acquire().await?, org, Some(user)).await?;
     if !p.admits(&client.ip, &role) { security::refused(app, &org, user, client, "network"); return Ok(Err(Error::Forbidden(security::NETWORK.into()))); }
+    if let Err(e) = p.halts(&role, Via::Password) { return Ok(Err(e)); }
     Ok(if p.must_sso && how != Method::Sso && role != "owner" { Err(Error::Sso(slug)) } else { Ok(()) })
 }
 /// Signs somebody in who has proven who they are, into the organisation they used last among those that let them in.
@@ -154,6 +155,7 @@ pub async fn me(ctx: Ctx) -> Result<Json<Value>> {
     let mut v = v; v["policy"] = ctx.policy.allows(&ctx.who.role); v["signed_in_with"] = match ctx.via { Via::Token => "token", Via::Password => "password", Via::Passkey => "passkey", Via::Sso => "sso" }.into(); { let mut tx = ctx.tx().await?; v["portal"] = sqlx::query_scalar::<_, bool>("select exists(select 1 from portal_people where user_id = cur_user())").fetch_one(&mut *tx.c).await?.into(); }
     // An agent is told what it is and what it may do, in the same words its person chose from.
     if let Some(g) = &ctx.who.agent { v["agent"] = json!({"id": g.id, "name": g.name, "works_for": g.person, "limits": g.rules.words(), "only_some_records": g.rules.scoped(), "daily_calls": g.rules.daily_calls, "daily_changes": g.rules.daily_changes, "expires_at": g.expires_at}); }
+    { let mut tx = ctx.tx().await?; v["stops"] = if ctx.who.role == "guest" { json!([]) } else { security::stops::on(&mut tx).await? }; }
     v["modules"] = crate::crud::schema_h(ctx).await.0["modules"].take();
     Ok(Json(v))
 }

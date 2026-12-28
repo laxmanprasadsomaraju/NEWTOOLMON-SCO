@@ -96,6 +96,9 @@ With a proxy on the same machine, publish the port to that machine only: `PORT=1
 | `LOG_FORMAT`, `RUST_LOG` | api | `json` for one JSON object a line. `RUST_LOG=debug` says more. |
 | `SECURE_COOKIES` | api | Follows `PUBLIC_URL`. |
 | `BIND`, `DATA_DIR`, `API_URL`, `MEDIA_DIR` | | Set inside the images. `API_URL` counts when the web image is **built**. |
+| `BACKUP_EVERY_HOURS` | api | How often you back up. Only decides when owners are told that a backup is late. 24 if left out. |
+| `RELEASES_URL` | api | Where to look for newer versions, or `off`. |
+| `ERASED_LIST` | | Set inside the image: who has to be erased again after a restore. |
 | `IMPORT_SPACE_GB` | api | How much disk one organisation's large files may take while they wait to be loaded. 20 if left out. |
 | `ALLOW_PRIVATE_EGRESS` | api | Lets webhooks and importers call private addresses. For development only: with it, any administrator can reach your internal network. |
 
@@ -107,11 +110,15 @@ deploy/restore.sh /srv/backups/keystead-20260101T020000Z
 docker compose up -d
 ```
 
+`deploy/backup.sh` also writes down in the database when it ran, how big the backup is and whether it worked. Owners see that under **Settings, Backups and updates**, with a warning when the last good one is older than one and a half times `BACKUP_EVERY_HOURS` (24 if left out). Backups made in another way aren't seen there.
+
 A backup holds the database, the uploaded files with `secret.key`, the media files, checksums, and the sign-in server's database if you run it. It runs while people work. `.env` isn't in it: keep a copy somewhere safe, above all when you set `SECRET_KEY`.
 
 Restoring checks the checksums first, loads the dump beside the current database and only then swaps the two, so a damaged backup changes nothing. The files are replaced afterwards. It also works on an empty new machine with the same `.env`: clone, copy `.env`, `docker compose build`, restore, start.
 
-Run it every night from cron, copy the folder to another place, encrypted, because it can be read without any password, and **practise a restore** on a second machine now and then.
+Run it every night from cron, copy the folder to another place, encrypted, because it can be read without any password.
+
+**Practise a restore.** `deploy/practice.sh [backup]` compares the checksums, loads the backup into a throwaway database beside the real one, counts what is in it, reads through the file archives, and drops it again. Nothing in use is touched; it needs as much free disk as the database takes. `PRACTICE=1 deploy/backup.sh …` does it after a backup, once a week for example. The result is shown to owners too. It doesn't start the app on that data, and doesn't try the sign-in server's database or your copy of `.env`, so a real restore on a second machine is still worth doing now and then.
 
 ```
 15 2 * * * cd /srv/keystead && deploy/backup.sh /srv/backups >> /var/log/keystead-backup.log 2>&1
@@ -119,7 +126,27 @@ Run it every night from cron, copy the folder to another place, encrypted, becau
 
 To lose less than a day, add Postgres' own continuous archiving, or use a managed Postgres that has it.
 
+## Erased stays erased
+
+A backup from last week still holds the person you erased yesterday. So each erasure is also written to a small list outside the database: the volume `erased`, file `list` (`ERASED_LIST`). It holds the time, ids, and addresses as hashes made with this server's key. No names, no addresses. It is written within seconds of the erasure.
+
+- `deploy/backup.sh` copies the list to `erased.list` **beside** the backup folders, never into one. When you copy backups to another place, copy that file every time as well: an old backup needs the newest list.
+- `deploy/restore.sh` puts both lists together and erases everybody on them again who is in the backup, before anything is started, and says how many. If that fails it says so and stops; don't start the app then.
+- Every start of the engine goes through the list too, in case a database came back in another way.
+
+If you restore a dump by hand: `docker compose run --rm api keystead-server erase-again`, before `up`. Without the list, or with another `SECRET_KEY` or `secret.key`, people known only by an address can't be found again; accounts and contacts are found by their id. The sign-in server's own database isn't covered: remove people there yourself. If an organisation was deleted as a whole, a backup from before brings it back.
+
 ## Upgrade
+
+```bash
+deploy/update.sh            # the newest release; or a version: deploy/update.sh v0.2.0
+```
+
+It builds the new version while people go on working, stops, makes a backup, starts the engine, waits until it is ready (`WAIT=300` seconds), then starts the pages and looks whether they open. If anything fails it goes back by itself: the old version, and the backup from just before. If it can't be built, nothing is touched. It needs a clone made with git, without changes by hand, and an app that has been started once. People see an error page from the backup until the end; what somebody saves in the seconds between the pages starting and the last check is lost if that check fails. The result is shown to owners. The sign-in server isn't updated.
+
+Owners can see under **Settings, Backups and updates** whether there is a newer version, if they look or switch on looking once a day. The server then asks the address in `RELEASES_URL`. The question names neither your organisation nor your version; whoever runs that list sees your server's address. `RELEASES_URL=off` switches it off for everybody.
+
+By hand:
 
 ```bash
 deploy/backup.sh && git pull && docker compose build && docker compose up -d
@@ -217,7 +244,7 @@ If an owner locked everybody out with allowed networks or a provider that stoppe
 docker compose exec api keystead-server unlock <short name of the organisation>
 ```
 
-It removes the allowed networks and the rule that single sign-on is the only way in, and says so in the security log. Without a name it lists the names there are.
+It removes the allowed networks and the rule that single sign-on is the only way in, and says so in the security log. It also opens an organisation again that was closed to everybody except owners. Without a name it lists the names there are.
 
 ## The security log
 

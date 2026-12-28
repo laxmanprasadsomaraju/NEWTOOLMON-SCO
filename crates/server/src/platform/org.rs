@@ -1,5 +1,5 @@
 //! The organisation: settings, people and their roles, teams, invitations, audit trail, export.
-use super::mail::{self, Mail};
+use super::{leave, mail::{self, Mail}};
 use crate::{auth::valid_email, ctx::{App, Ctx, Tx, hash_token, new_token}, error::{Error, Result, field, not_found}};
 use axum::{Json, Router, extract::{Path, Query}, http::{StatusCode, header}, response::{IntoResponse, Response}, routing::{delete, get, patch, put}};
 use keystead_core::caps::{Access, Module};
@@ -86,13 +86,6 @@ pub(crate) async fn keep_an_owner(tx: &mut Tx, leaving: Uuid) -> Result<()> {
     let others: bool = sqlx::query_scalar("select exists(select 1 from memberships where org_id = cur_org() and role = 'owner' and active and user_id <> $1)").bind(leaving).fetch_one(&mut *tx.c).await?;
     if others { Ok(()) } else { Err(Error::Conflict("An organisation needs at least one owner. Make someone else an owner first.".into())) }
 }
-/// Ends access through this organisation only: the person's account and other organisations are not ours to touch.
-pub(crate) async fn cut_access(tx: &mut Tx, user: Uuid) -> Result<()> {
-    sqlx::query("delete from sessions where user_id = $1 and org_id = cur_org()").bind(user).execute(&mut *tx.c).await?;
-    sqlx::query("update api_tokens set revoked_at = now() where user_id = $1 and org_id = cur_org() and revoked_at is null").bind(user).execute(&mut *tx.c).await?;
-    Ok(())
-}
-
 #[derive(Deserialize)] #[serde(deny_unknown_fields)] struct MemberPatch { role: Option<String>, grants: Option<Vec<String>>, active: Option<bool> }
 async fn update_member(ctx: Ctx, Path(user): Path<Uuid>, Json(b): Json<MemberPatch>) -> Result<Json<Value>> {
     ctx.who.admin()?;
@@ -105,9 +98,10 @@ async fn update_member(ctx: Ctx, Path(user): Path<Uuid>, Json(b): Json<MemberPat
     let stays = b.active.unwrap_or(active);
     if role == "owner" && active && (next != "owner" || !stays) { keep_an_owner(&mut tx, user).await?; }
     let grants: Vec<String> = sqlx::query_scalar("update memberships set role = $2, grants = coalesce($3, grants), active = $4 where org_id = cur_org() and user_id = $1 returning grants").bind(user).bind(&next).bind(&b.grants).bind(stays).fetch_one(&mut *tx.c).await?;
-    if !stays { cut_access(&mut tx, user).await?; }
+    let mut data = json!({"changes": {"role": {"from": role, "to": next}, "active": {"from": active, "to": stays}}, "grants": grants});
+    if !stays { leave::merge(&mut data, leave::cut(&mut tx, user, None, &[]).await?.note()); }
     let name: String = sqlx::query_scalar("select name from users where id = $1").bind(user).fetch_one(&mut *tx.c).await?;
-    super::audit(&mut tx, "updated", "member", user, &name, json!({"changes": {"role": {"from": role, "to": next}, "active": {"from": active, "to": stays}}, "grants": grants})).await?;
+    super::audit(&mut tx, "updated", "member", user, &name, data).await?;
     tx.commit().await?;
     Ok(Json(json!({"user_id": user, "role": next, "active": stays, "grants": grants})))
 }
@@ -118,14 +112,19 @@ async fn remove_member(ctx: Ctx, Path(user): Path<Uuid>) -> Result<StatusCode> {
     let (role, active) = target_role(&mut tx, user).await?;
     may_manage(&ctx.who.role, &role)?;
     if role == "owner" && active { keep_an_owner(&mut tx, user).await?; }
-    cut_access(&mut tx, user).await?;
+    let mut data = json!({"role": role}); leave::merge(&mut data, leave::cut(&mut tx, user, None, &[]).await?.note());
+    remove_everywhere(&mut tx, user).await?;
+    let name: String = sqlx::query_scalar("select name from users where id = $1").bind(user).fetch_one(&mut *tx.c).await?;
+    super::audit(&mut tx, "deleted", "member", user, &name, data).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+/// Takes somebody whose access has ended out of every list. What they made keeps their name.
+pub(crate) async fn remove_everywhere(tx: &mut Tx, user: Uuid) -> Result<()> {
     for t in ["team_members", "board_members", "workspace_members", "subscriptions", "bundle_holders", "portal_people", "notification_mail", "sso_identities", "directory_members", "directory_people"] { sqlx::query(&format!("delete from {t} where user_id = $1")).bind(user).execute(&mut *tx.c).await?; }
     sqlx::query("delete from alerts where owner_id = $1 and not shared").bind(user).execute(&mut *tx.c).await?;
     sqlx::query("delete from memberships where org_id = cur_org() and user_id = $1").bind(user).execute(&mut *tx.c).await?;
-    let name: String = sqlx::query_scalar("select name from users where id = $1").bind(user).fetch_one(&mut *tx.c).await?;
-    super::audit(&mut tx, "deleted", "member", user, &name, json!({"role": role})).await?;
-    tx.commit().await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(())
 }
 
 #[derive(Deserialize)] struct TeamMembers { user_ids: Vec<Uuid>, #[serde(default)] lead_ids: Vec<Uuid> }

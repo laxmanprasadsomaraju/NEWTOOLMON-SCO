@@ -25,6 +25,6 @@ async fn every_table_says_where_personal_data_can_be() {
     }
     // Every table without row security needs a reason.
     let shared: Vec<String> = sqlx::query_scalar("select relname::text from pg_class where relnamespace = 'core'::regnamespace and relkind = 'r' and not relrowsecurity order by 1").fetch_all(&mut *x.c).await.unwrap();
-    for s in shared { if !["_sqlx_migrations", "users", "orgs", "memberships", "sessions", "api_tokens", "invites", "password_resets", "file_orphans", "exchange_rates"].contains(&s.as_str()) { wrong.push(format!("{s} has no row security")); } }
+    for s in shared { if !["_sqlx_migrations", "users", "orgs", "memberships", "sessions", "api_tokens", "invites", "password_resets", "file_orphans", "exchange_rates", "server_runs"].contains(&s.as_str()) { wrong.push(format!("{s} has no row security")); } }
     assert!(wrong.is_empty(), "Declare these in crates/server/src/privacy/map.rs:\n{}", wrong.join("\n"));
 }

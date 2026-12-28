@@ -85,7 +85,7 @@ async fn run(app: &App, org: Uuid, r: &Rule) -> Result<i64> {
             let mut one = begin().await?;
             let p = Person::by_contact(&mut one, id).await?;
             match erase::erase(&mut one, &p).await {
-                Ok(_) => { if r.action == "erase" { sqlx::query("select set_config('app.privacy', 'on', true)").execute(&mut *one.c).await?; sqlx::query("delete from contacts where id = $1").bind(id).execute(&mut *one.c).await?; } one.commit().await?; n += 1; }
+                Ok(done) => { if r.action == "erase" { if let Some(x) = done.noted { super::again::dropped(&mut one, x).await?; } sqlx::query("select set_config('app.privacy', 'on', true)").execute(&mut *one.c).await?; sqlx::query("delete from contacts where id = $1").bind(id).execute(&mut *one.c).await?; } one.commit().await?; n += 1; }
                 // Someone who is also a member, or is held under another address, stays.
                 Err(Error::Conflict(_)) => {}
                 Err(e) => return Err(e),

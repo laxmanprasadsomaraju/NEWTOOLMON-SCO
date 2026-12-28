@@ -30,7 +30,7 @@ type Rule = (Uuid, Uuid, String, Value, Value, NaiveDate, Option<NaiveDate>, Opt
 async fn one(app: &App) -> Result<bool> {
     let mut c = Tx::all_orgs(&app.pool).await?;
     let row: Option<Rule> = sqlx::query_as("select r.id, r.org_id, r.name, r.template, r.rrule, r.next_run, r.end_date, r.created_by, (now() at time zone o.timezone)::date from recurring_rules r join orgs o on o.id = r.org_id
-        where r.kind = 'item' and r.active and r.deleted_at is null and r.next_run <= (now() at time zone o.timezone)::date order by r.next_run limit 1 for update of r skip locked").fetch_optional(&mut *c).await?;
+        where r.kind = 'item' and r.active and r.deleted_at is null and r.next_run <= (now() at time zone o.timezone)::date and not org_held(r.org_id, case when pg_input_is_valid(r.template->>'board_id', 'uuid') then (r.template->>'board_id')::uuid end) order by r.next_run limit 1 for update of r skip locked").fetch_optional(&mut *c).await?;
     let Some((id, org, name, template, rule, due, end, by, today)) = row else { return Ok(false) };
     let mut tx = super::worker::enter(c, Who::system(org, "system")).await?;
     // After downtime the rule makes one item and moves on, rather than one for every day missed.

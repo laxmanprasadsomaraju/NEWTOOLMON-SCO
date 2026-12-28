@@ -44,6 +44,24 @@ pub(crate) async fn confirm_password(ctx: &Ctx, p: String, name: &str) -> Result
     Ok(())
 }
 
+/// How this person can show again that it is them: `password`, `code`, or `recent` when a fresh sign-in through the company has to do.
+pub(crate) async fn ways(ctx: &Ctx) -> Result<Value> {
+    let (password, code, fresh): (bool, bool, bool) = sqlx::query_as("select password_hash <> '!', totp_enabled, exists(select 1 from sessions where token_hash = $2 and user_id = u.id and created_at > now() - interval '10 minutes') from users u where id = $1").bind(ctx.user).bind(&ctx.session).fetch_one(&ctx.app.pool).await?;
+    Ok(json!({"password": password, "code": code, "recent": !password && !code, "fresh": fresh}))
+}
+/// Before something that touches everybody: the password or a code of the second step, or for people who have neither, a sign-in of the last ten minutes.
+pub(crate) async fn confirm(ctx: &Ctx, password: Option<String>, code: Option<String>) -> Result<()> {
+    if let Some(c) = code.filter(|c| !c.trim().is_empty()) {
+        let key = ctx.user.to_string(); ctx.app.limits.take("confirm", &key, 10, 900)?;
+        if !second_factor(&ctx.app, ctx.user, &c).await? { return field("code", "That code is incorrect or expired"); }
+        ctx.app.limits.refund("confirm", &key); return Ok(());
+    }
+    if let Some(p) = password.filter(|p| !p.is_empty()) { return confirm_password(ctx, p, "password").await; }
+    let w = ways(ctx).await?;
+    if w["recent"] == true { return if w["fresh"] == true { Ok(()) } else { Err(Error::Forbidden("Sign out and in again, then do this within ten minutes".into())) }; }
+    field("password", "Enter your password to confirm")
+}
+
 pub fn valid_color(s: &str) -> bool { s.strip_prefix('#').is_some_and(|h| h.len() == 6 && h.chars().all(|c| c.is_ascii_hexdigit())) }
 /// A picture may come from our own origin or over https; nothing else belongs in an `img src`.
 pub fn valid_image(s: &str) -> bool { s.len() < 2000 && ((s.starts_with('/') && !s.starts_with("//") && !s.contains('\\')) || s.starts_with("https://")) }

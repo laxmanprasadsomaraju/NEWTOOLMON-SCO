@@ -1,6 +1,6 @@
 //! Reading the event spine: activity feeds and the realtime stream, both filtered to what the caller may see.
 use crate::{ctx::{App, Ctx, Tx}, error::Result};
-use axum::{Json, Router, extract::{FromRequestParts, Query, State}, http::request::Parts, response::sse::{Event, KeepAlive, Sse}, routing::get};
+use axum::{Json, Router, extract::{Query, State}, http::request::Parts, response::sse::{Event, KeepAlive, Sse}, routing::get};
 use keystead_core::caps::{Access, Module};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -83,7 +83,8 @@ async fn stream(State(app): State<App>, ctx: Ctx, parts: Parts) -> impl axum::re
     let s = futures::stream::unfold(live, |mut l| async move {
         loop {
             if Instant::now() >= l.recheck {
-                match Ctx::from_request_parts(&mut l.parts, &l.app).await { Ok(c) if c.who.org == l.ctx.who.org => l.ctx = c, _ => return None }
+                // Asked afresh, not from what was worked out when the stream began.
+                match crate::ctx::resolve(&mut l.parts, &l.app).await { Ok(c) if c.who.org == l.ctx.who.org => l.ctx = c, _ => return None }
                 l.recheck = Instant::now() + RECHECK;
             }
             let v = match timeout_at(l.recheck, l.rx.recv()).await {
@@ -93,6 +94,12 @@ async fn stream(State(app): State<App>, ctx: Ctx, parts: Parts) -> impl axum::re
                 Ok(Err(RecvError::Lagged(_))) => return Some((Ok::<_, std::convert::Infallible>(Event::default().event("resync").data("{}")), l)),
                 Ok(Ok(v)) => v,
             };
+            // A door was shut or opened, or this person's access ended: that counts now, not in half a minute, and the page asks for everything again.
+            let (kind, ours) = (v["object_type"].as_str().unwrap_or(""), uuid(&v["org_id"]) == Some(l.ctx.who.org));
+            if ours && (kind == "org_stop" || kind == "member" && uuid(&v["object_id"]) == Some(l.ctx.user)) {
+                match crate::ctx::resolve(&mut l.parts, &l.app).await { Ok(c) if c.who.org == l.ctx.who.org => l.ctx = c, _ => return None }
+                return Some((Ok(Event::default().event("resync").data("{}")), l));
+            }
             match admit(&l.ctx, &v).await {
                 Ok(Some(out)) => return Some((Ok(Event::default().data(out.to_string())), l)),
                 Ok(None) => {}

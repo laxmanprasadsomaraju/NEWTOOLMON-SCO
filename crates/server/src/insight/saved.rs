@@ -138,7 +138,7 @@ async fn send_h(ctx: Ctx, Path(id): Path<Uuid>) -> Result<Json<Value>> {
 /// Mails what is due. Each report is one transaction that moves its date first, so it goes out once however many servers run.
 pub async fn run_due(app: &App) -> Result<usize> {
     let mut all = Tx::all_orgs(&app.pool).await?; let mut n = 0;
-    let due: Vec<(Uuid, Uuid)> = sqlx::query_as("select org_id, id from saved_reports where every <> 'never' and deleted_at is null and next_send <= current_date + 1 order by next_send limit 500").fetch_all(&mut *all).await?; drop(all);
+    let due: Vec<(Uuid, Uuid)> = sqlx::query_as("select org_id, id from saved_reports where every <> 'never' and deleted_at is null and next_send <= current_date + 1 and not org_held(org_id) order by next_send limit 500").fetch_all(&mut *all).await?; drop(all);
     for (o, id) in due {
         let r = async {
             let mut tx = Tx::begin(&app.pool, Who::system(o, "system")).await?; let org = org(&mut tx).await?;

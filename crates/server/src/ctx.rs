@@ -60,8 +60,12 @@ impl Who {
     /// Tells Postgres who is asking. Every change of identity inside a transaction goes through here.
     pub(crate) async fn enter(&self, c: &mut sqlx::PgConnection) -> Result<()> {
         // Row security stays on for system work: it is scoped to one org like everything else. `app.trusted` only opens that org's private boards to it.
-        sqlx::query("select set_config('app.system','',true), set_config('app.org_id',$1,true), set_config('app.user_id',$2,true), set_config('app.role',$3,true), set_config('app.trusted',$4,true), set_config('app.reach','',true), set_config('app.partial','',true), set_config('app.agent','',true), set_config('app.agent_scope','',true)")
+        sqlx::query("select set_config('app.system','',true), set_config('app.org_id',$1,true), set_config('app.user_id',$2,true), set_config('app.role',$3,true), set_config('app.trusted',$4,true), set_config('app.reach','',true), set_config('app.partial','',true), set_config('app.agent','',true), set_config('app.agent_scope','',true), set_config('app.stops','',true)")
             .bind(self.org.to_string()).bind(self.user.map(|u| u.to_string()).unwrap_or_default()).bind(self.sql_role()).bind(if self.system { "on" } else { "" }).execute(&mut *c).await?;
+        // What an owner has switched off for now. A project that is off is there for owners in person, and for the server's own housekeeping.
+        let outside = crate::security::stops::outside(); let spare = !outside && (self.system && !matches!(self.source, "form" | "automation" | "portal" | "calendar" | "api") || self.role == "owner" && self.source == "user" && self.agent.is_none());
+        let off: Vec<String> = sqlx::query_scalar("select enter_stops($1, $2)").bind(self.org).bind(spare).fetch_one(&mut *c).await?;
+        if outside && off.iter().any(|k| k == "outside") { return Err(crate::security::stops::closed("outside")); }
         if self.role == "guest" && !self.system { sqlx::query("select enter_outside()").execute(&mut *c).await?; }
         if self.limited() { sqlx::query("select enter_reach($1, $2, $3)").bind(&self.reach.kind).bind(&self.reach.companies).bind(&self.reach.projects).execute(&mut *c).await?; }
         if let Some(g) = &self.agent {
@@ -216,6 +220,7 @@ pub(crate) async fn resolve<S>(parts: &mut Parts, state: &S) -> Result<Ctx> wher
             crate::security::refused(&app, &seat.org_id, seat.user_id, &client, "network");
             return Err(Error::Forbidden(crate::security::NETWORK.into()));
         }
+        if !leaving { seat.gate.halts(&seat.role, via)?; }
         // Once single sign-on is required, other sessions end. Owners keep a way in for the day the provider is down.
         let glass = seat.gate.must_sso && matches!(via, Via::Password | Via::Passkey);
         if glass && seat.role != "owner" && !leaving { return Err(Error::Unauthorized); }

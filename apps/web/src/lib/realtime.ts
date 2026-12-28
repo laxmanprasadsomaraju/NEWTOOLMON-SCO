@@ -8,17 +8,24 @@ export function useRealtime() {
   const qc = useQueryClient(); const { data } = useSchema()
   useEffect(() => {
     if (!data) return
-    const table = new Map(data.resources.map((r) => [r.singular, r.key])); const dirty = new Set<string>(); let timer: ReturnType<typeof setTimeout> | undefined; let opened = false
+    const table = new Map(data.resources.map((r) => [r.singular, r.key])); const dirty = new Set<string>(); let timer: ReturnType<typeof setTimeout> | undefined; let opened = false, es: EventSource, again: ReturnType<typeof setTimeout> | undefined
     const flush = () => { timer = undefined; for (const k of dirty) { const [head, id] = k.split(':'); void qc.invalidateQueries({ queryKey: id ? [head, id] : [head] }) } dirty.clear() }
-    const es = new EventSource('/api/v1/events/stream')
-    es.onopen = () => { if (opened) void qc.invalidateQueries(); opened = true } // catch up on anything missed while disconnected
-    es.onmessage = (m) => {
-      const e = JSON.parse(m.data) as LiveEvent
-      if (e.board_id) dirty.add(`board:${e.board_id}`)
-      if (e.object_type === 'item') { dirty.add(`item:${e.object_id}`); dirty.add('my-work') } else dirty.add(table.get(e.object_type) ?? `${e.object_type}s`)
-      dirty.add('notifications'); dirty.add('events')
-      timer ??= setTimeout(flush, 250)
+    const connect = () => {
+      es = new EventSource('/api/v1/events/stream')
+      // Turned away rather than cut off: signed out, or closed for now. Ask which it is, and knock again; the browser doesn't by itself.
+      es.onerror = () => { if (es.readyState !== EventSource.CLOSED) return; void qc.invalidateQueries({ queryKey: ['me'] }); clearTimeout(again); again = setTimeout(connect, 15_000) }
+      es.onopen = () => { if (opened) void qc.invalidateQueries(); opened = true } // catch up on anything missed while disconnected
+      // A door was shut or opened, for everybody or for this person: ask for everything again.
+      es.addEventListener('resync', () => void qc.invalidateQueries())
+      es.onmessage = (m) => {
+        const e = JSON.parse(m.data) as LiveEvent
+        if (e.board_id) dirty.add(`board:${e.board_id}`)
+        if (e.object_type === 'item') { dirty.add(`item:${e.object_id}`); dirty.add('my-work') } else dirty.add(table.get(e.object_type) ?? `${e.object_type}s`)
+        dirty.add('notifications'); dirty.add('events')
+        timer ??= setTimeout(flush, 250)
+      }
     }
-    return () => { clearTimeout(timer); es.close() }
+    connect()
+    return () => { clearTimeout(timer); clearTimeout(again); es.close() }
   }, [data, qc])
 }

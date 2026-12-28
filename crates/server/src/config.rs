@@ -19,6 +19,12 @@ pub struct Config {
     pub allow_private_egress: bool,
     /// Bytes one organisation's large files may take up while they wait to be loaded.
     pub import_space: u64,
+    /// Who was erased, as ids and keyed hashes. Kept away from the database and its backups; see `privacy/again.rs`.
+    pub erased_list: String,
+    /// How often this server is meant to be backed up. Only decides when the app says that a backup is late.
+    pub backup_every_hours: u32,
+    /// Where the list of releases is. `None` switches looking for updates off for everybody.
+    pub releases_url: Option<String>,
 }
 impl Config {
     pub fn from_env() -> Result<Self> {
@@ -26,10 +32,14 @@ impl Config {
         let flag = |k: &str, d: bool| var(k).map(|v| v == "1" || v == "true").unwrap_or(d);
         let hosts = |k: &str| var(k).map(|v| v.split(',').map(|h| h.trim().to_lowercase()).filter(|h| !h.is_empty()).collect()).unwrap_or_default();
         let public_url = var("PUBLIC_URL").unwrap_or_else(|| "http://localhost:3000".into());
+        let data_dir = var("DATA_DIR").unwrap_or_else(|| "./data".into());
         Ok(Self {
+            erased_list: var("ERASED_LIST").unwrap_or_else(|| format!("{data_dir}/erased.list")),
+            backup_every_hours: var("BACKUP_EVERY_HOURS").map(|v| v.parse::<u32>().ok().filter(|h| (1..=8760).contains(h)).context("BACKUP_EVERY_HOURS is a whole number of hours")).transpose()?.unwrap_or(24),
+            releases_url: crate::platform::server::releases(var("RELEASES_URL"))?,
             database_url: var("DATABASE_URL").context("DATABASE_URL is required")?,
             bind: var("BIND").unwrap_or_else(|| "127.0.0.1:8080".into()),
-            data_dir: var("DATA_DIR").unwrap_or_else(|| "./data".into()),
+            data_dir,
             secure_cookies: flag("SECURE_COOKIES", public_url.starts_with("https://")),
             open_signup: flag("OPEN_SIGNUP", false),
             smtp_url: var("SMTP_URL"), mail_from: var("MAIL_FROM").unwrap_or_else(|| "keystead@localhost".into()),

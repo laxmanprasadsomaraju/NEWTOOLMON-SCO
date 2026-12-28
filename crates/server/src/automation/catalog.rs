@@ -61,6 +61,10 @@ pub static TRIGGERS: LazyLock<Vec<Spec>> = LazyLock::new(|| vec![
     on("record_commented", "Comment on a record", "When someone comments on a record", "Business", "global", vec![f("resource", "resource", "Record type").req()]),
     on("cover_started", "Cover starts", "When colleagues take over the work of somebody who is away or leaves", "Business", "global", vec![]),
     on("cover_ended", "Cover ends", "When somebody is back and unfinished work returns to them", "Business", "global", vec![]),
+    on("onboarding_started", "Onboarding starts", "When somebody's plan for the first weeks begins", "Business", "global", vec![]),
+    on("onboarding_finished", "Onboarding is finished", "When somebody has done every step they need", "Business", "global", vec![]),
+    on("onboarding_step_done", "Onboarding step is done", "When a step is finished, and approved where that is needed", "Business", "global", vec![]),
+    on("onboarding_step_late", "Onboarding step is late", "Once, the morning after a needed step should have been done", "Business", "global", vec![]),
     on("webhook_received", "Webhook is received", "When another system calls this automation's address", "Integrations", "any", vec![]),
 ]);
 
@@ -91,6 +95,7 @@ pub static ACTIONS: LazyLock<Vec<Spec>> = LazyLock::new(|| vec![
     act_free("update_record", "Update a record", "Change the record that triggered this, or another one", "Business", vec![f("resource", "resource", "Record type").req(), f("record_id", "text", "Record id"), f("values", "fields", "Values").req()]),
     act_free("remind_invoice", "Send a payment reminder", "Email the client about an unpaid invoice", "Business", vec![f("record_id", "text", "Invoice id").help("Leave empty for the invoice that triggered this"), f("subject", "text", "Subject"), f("message", "long", "Message").help("Leave empty for the usual text. The outstanding amount and due date are added")]),
     act_free("call_webhook", "Call a webhook", "Send the data to another system", "Integrations", vec![f("url", "url", "Address").req(), f("method", "enum", "Method").of(&["POST", "PUT", "PATCH", "GET", "DELETE"]), f("body", "json", "Body").help("Leave empty to send the item")]),
+    act_free("start_onboarding", "Start a plan for a person", "Begin onboarding, a new role or leaving, with everything planned", "Business", vec![f("person", "text", "Person").help("Leave empty for the person the record is about"), f("plan_ids", "plans", "Plans").help("Leave empty for the plans that fit their role"), f("purpose", "enum", "What for").of(&["onboarding", "new_role", "project", "leaving"])]),
 ]);
 
 /// Steps only workflows have: they decide what happens next instead of doing something.

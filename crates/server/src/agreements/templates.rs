@@ -55,6 +55,11 @@ pub async fn start(tx: &mut Tx, t: &Value, s: &Start) -> Result<Uuid> {
     let fs = copy_fields(t["fields"].as_array().cloned().unwrap_or_default(), |f| f["role_key"].as_str().and_then(|k| by_role.get(k)).copied());
     fields::put_fields(tx, &a, fs).await?; Ok(aid)
 }
+/// A draft from a template for a colleague, who takes the first role that isn't ours.
+pub async fn for_person(tx: &mut Tx, template: Uuid, user: Uuid) -> Result<Uuid> {
+    let t = load(tx, template).await?; let role = t["roles"].as_array().into_iter().flatten().find(|r| r["key"] != "us").map(|r| r["key"].clone()); let mut p = json!({"user_id": user}); if let Some(k) = role { p["role_key"] = k; }
+    start(tx, &t, &Start { recipients: vec![p], ..Default::default() }).await
+}
 /// Fields under new ids, with conditions still pointing at each other.
 fn copy_fields(fs: Vec<Value>, owner: impl Fn(&Value) -> Option<Uuid>) -> Vec<Value> {
     let ids: HashMap<String, Uuid> = fs.iter().filter_map(|f| Some((f["id"].as_str()?.to_string(), Uuid::new_v4()))).collect();

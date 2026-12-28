@@ -26,13 +26,13 @@ pub const AREAS: &[(&str, &str, &str)] = &[
     ("work", "Boards and docs", "Boards, items, comments, files, docs, goals and sprints"), ("crm", "Clients and deals", "Companies, contacts, deals and activities"),
     ("projects", "Projects", "Projects, phases, members and the risk log"), ("resourcing", "Planning", "Who is booked on what, capacity and holidays"),
     ("time", "Time and expenses", "Time entries, timesheets, time off and expenses"), ("finance", "Quotes, invoices and money", "Quotes, invoices, bills, payments, rates and retainers"),
-    ("agreements", "Agreements", "Contracts, proposals, signing and deal rooms"), ("reports", "Reports and dashboards", "Reports, dashboards, metrics and totals"),
+    ("agreements", "Agreements", "Contracts, proposals, signing and deal rooms"), ("onboarding", "Bringing people on board", "Plans for new people, who is under way, and how long it takes"), ("reports", "Reports and dashboards", "Reports, dashboards, metrics and totals"),
     ("ontology", "Business vocabulary", "Object types, how things link, and definitions"), ("automation", "Automations", "Automations, workflows, alerts, webhooks and recurring items"),
     ("settings", "Settings", "Organisation settings, custom fields and signing setup"), ("access", "People and access", "Members, invitations, bundles, agents and the security log"),
     ("privacy", "Privacy", "Requests, retention and what is held about people"),
 ];
 /// Where records people work with live. A call on "any" area is about one of these, and the engine finds out which.
-const RECORDS: &[&str] = &["work", "crm", "projects", "resourcing", "time", "finance", "agreements", "reports", "ontology"];
+const RECORDS: &[&str] = &["work", "crm", "projects", "resourcing", "time", "finance", "agreements", "onboarding", "reports", "ontology"];
 /// (key, name, what it covers)
 pub const ACTS: &[(&str, &str, &str)] = &[
     ("send", "Contact people outside", "Email quotes, invoices, reminders and agreements, or write to clients"), ("share", "Share outside", "Public links, pages embedded in other websites, client portal access, public forms and webhooks"),
@@ -519,6 +519,52 @@ DELETE /calendar/meetings/* crm:delete !delete
 GET /calendar/resources resourcing:view
 GET /bookings/preview resourcing:view
 POST /bookings/*/split resourcing:change
+GET /onboarding/plans onboarding:view
+GET /onboarding/ready onboarding:view
+GET /onboarding/plans/* onboarding:view
+GET /onboarding/plans/*/versions onboarding:view
+GET /onboarding/plans/*/versions/* onboarding:view
+GET /onboarding/plans/*/compare onboarding:view
+GET /onboarding/plans/*/along onboarding:view
+GET /onboarding/plans/*/export onboarding:view !export
+POST /onboarding/plans onboarding:create
+POST /onboarding/plans/import onboarding:create
+POST /onboarding/plans/write never
+PATCH /onboarding/plans/* onboarding:change
+DELETE /onboarding/plans/* onboarding:delete !delete
+POST /onboarding/plans/*/bring-back onboarding:change
+PUT /onboarding/plans/*/draft onboarding:change
+POST /onboarding/plans/*/edit onboarding:change
+POST /onboarding/plans/*/steps-from-table onboarding:change
+POST /onboarding/plans/*/open onboarding:change !access
+POST /onboarding/plans/*/publish onboarding:change !approve
+POST /onboarding/plans/*/versions/*/restore onboarding:change !delete
+POST /onboarding/plans/*/along onboarding:change !bulk
+POST /onboarding/plans/*/ask-again onboarding:change !bulk
+GET /onboarding/suggest onboarding:view
+POST /onboarding/preview onboarding:view
+POST /onboarding/journeys onboarding:change !automation
+GET /onboarding/reports onboarding:view
+GET /onboarding/questions work:view
+POST /onboarding/questions work:change
+PATCH /onboarding/questions/* work:change
+DELETE /onboarding/questions/* work:delete !delete
+GET /onboarding/journeys work:view
+GET /onboarding/mine work:view
+GET /onboarding/journeys/* work:view
+PATCH /onboarding/journeys/* work:change
+POST /onboarding/journeys/*/end work:change !delete
+POST /onboarding/journeys/*/reopen work:change
+POST /onboarding/journeys/*/steps work:change
+GET /onboarding/steps/* work:view
+PATCH /onboarding/steps/* work:change
+POST /onboarding/steps/*/done work:change
+POST /onboarding/steps/*/undo work:change
+POST /onboarding/steps/*/skip work:change
+POST /onboarding/steps/*/approve work:change !approve
+POST /onboarding/steps/*/meeting work:change
+POST /onboarding/steps/*/agreement agreements:change
+POST /onboarding/steps/*/ask work:change
 GET /cover resourcing:view
 GET /cover/work work:view resourcing:view
 GET /cover/needs work:view resourcing:view
@@ -863,7 +909,7 @@ pub const BUNDLES: &[(&str, &str, &str, &str, &str, &str)] = &[
     ("finance-viewer", "Finance, look only", "Sees invoices and money without changing anything.", "accountant external review", "finance:read crm:read projects:read time:read", "all"),
     ("analyst", "Analyst", "Opens reports on sales, time and money without opening the records behind them.", "analytics numbers reports dashboards", "crm:analytics finance:analytics time:analytics projects:read work:read ontology:read", "all"),
     ("legal", "Legal", "Writes and manages agreements, clauses and rooms.", "contracts", "agreements:write crm:read finance:read work:write", "all"),
-    ("people-lead", "People lead", "Time off, planning and capacity.", "hr staff hiring", "time:write resourcing:write work:write projects:read", "all"),
+    ("people-lead", "People lead", "New people, time off, planning and capacity.", "hr staff hiring onboarding", "onboarding:write time:write resourcing:write work:write projects:read", "all"),
     ("support", "Support", "Works on boards and looks up clients.", "helpdesk service", "work:write crm:read projects:read agreements:read", "all"),
     ("observer", "Observer", "Follows the work without changing it.", "stakeholder sponsor viewer read only", "work:read projects:read crm:read", "team"),
     ("freelancer", "Freelancer", "Only their own projects, tasks and hours.", "contractor external", "work:edit projects:read time:edit", "assigned"),

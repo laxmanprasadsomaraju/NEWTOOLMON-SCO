@@ -1,0 +1,1957 @@
+[
+{
+"key": "everybody",
+"name": "Everybody",
+"description": "What every new person needs, whatever their role. Put your own handbook and links into it, then combine it with the plan for the role.",
+"purpose": "onboarding",
+"icon": "hand",
+"roles": [],
+"everybody": true,
+"content": {
+"phases": [
+{
+"id": "d7dfdeba-e1d8-5fca-bfd8-e61577845fda",
+"name": "Before the first day",
+"day": -14,
+"until": -1,
+"steps": [
+{
+"title": "Order laptop and equipment",
+"kind": "do",
+"who": {
+"kind": "manager"
+},
+"text": "Ask the new person what they prefer: keyboard, screen, headset. Send it so that it arrives a few days early.",
+"minutes": 20,
+"due": {
+"n": -10,
+"unit": "workdays"
+},
+"id": "fa036a7a-e5e6-5421-bc9b-c1239b6fb156"
+},
+{
+"title": "Set up accounts and access",
+"kind": "do",
+"who": {
+"kind": "manager"
+},
+"text": "Email, calendar, chat and this workspace. Only what the role needs on the first day; the rest can follow.",
+"minutes": 30,
+"due": {
+"n": -3,
+"unit": "workdays"
+},
+"id": "eb5d83a9-788c-5b4b-abe9-8aac3c8cf47e"
+},
+{
+"title": "Plan the first week",
+"kind": "do",
+"who": {
+"kind": "manager"
+},
+"text": "Put a few short meetings into the calendar, and leave free time between them. Ask the people who matter for the role for half an hour each.",
+"minutes": 30,
+"due": {
+"n": -5,
+"unit": "workdays"
+},
+"id": "f75d3984-a218-5bc9-ba85-0448a4fc9a5d"
+},
+{
+"title": "Write a short welcome",
+"kind": "do",
+"who": {
+"kind": "buddy"
+},
+"text": "Say hello, what the first day looks like, where to be and when, and whom to call if something goes wrong.",
+"minutes": 15,
+"due": {
+"n": -4,
+"unit": "workdays"
+},
+"id": "81f92edb-7d86-57fd-8d3d-522d35e04e4f"
+},
+{
+"title": "Send us what we need for payroll",
+"kind": "do",
+"who": {
+"kind": "newcomer"
+},
+"text": "Bank account, tax and insurance details. Ask your manager where to hand them in: they don't belong in a comment.",
+"minutes": 15,
+"due": {
+"n": -5,
+"unit": "workdays"
+},
+"id": "c6e42dc9-86e3-5009-b6ca-55ca3f07468a"
+}
+]
+},
+{
+"id": "6f2f5849-63cc-5fbd-a5b3-a927a3b052f7",
+"name": "First day",
+"day": 0,
+"until": 0,
+"steps": [
+{
+"title": "Meet your buddy",
+"kind": "meet",
+"who": {
+"kind": "newcomer"
+},
+"text": "Your buddy answers every question, also the small ones. Agree on when you talk in the first week.",
+"minutes": 30,
+"id": "98c084ee-4e51-5bc8-b4c0-acedb218527d"
+},
+{
+"title": "Get your equipment running",
+"kind": "do",
+"who": {
+"kind": "newcomer"
+},
+"text": "Sign in everywhere once, set up two-step sign-in and check sound and camera. Write down whatever doesn't work and tell your buddy.",
+"minutes": 60,
+"id": "23a0287f-ba5d-5143-9009-ac3b3774bddd"
+},
+{
+"title": "Meet your manager",
+"kind": "meet",
+"who": {
+"kind": "newcomer"
+},
+"text": "What the first weeks are for, what is expected and what isn't yet. Ask what a good first month looks like.",
+"minutes": 45,
+"id": "541069cb-8a5f-58b9-b085-56d19caab327"
+},
+{
+"title": "Complete your profile",
+"kind": "do",
+"who": {
+"kind": "newcomer"
+},
+"text": "A picture, your role and how you like to be reached. It helps everybody else to find you.",
+"minutes": 10,
+"id": "a22db772-d5a0-5490-a386-52409e4839be"
+},
+{
+"title": "Say hello to the team",
+"kind": "do",
+"who": {
+"kind": "newcomer"
+},
+"text": "Two or three sentences in the team's channel are enough.",
+"minutes": 10,
+"required": false,
+"id": "71ca3d7d-4e3c-50d8-a844-fcd3fb5d8772"
+}
+]
+},
+{
+"id": "7f0eb3c1-96aa-5cb3-a56b-85705ccc91ad",
+"name": "First week",
+"day": 1,
+"until": 6,
+"steps": [
+{
+"title": "Read how we work",
+"kind": "read",
+"who": {
+"kind": "newcomer"
+},
+"text": "Working hours, meetings, holidays, being ill, working from elsewhere. Add your handbook to this step.",
+"minutes": 30,
+"id": "7eeb5951-ec9e-5ac6-99a5-2d47678b37b4"
+},
+{
+"title": "Confirm the rules for safety and data",
+"kind": "confirm",
+"who": {
+"kind": "newcomer"
+},
+"text": "Read the rules for passwords, devices and client data, then confirm that you understood them. If something isn't clear, ask before you confirm.",
+"minutes": 20,
+"id": "5f9bb225-0a1d-5c4c-8d83-e7e7675b2940"
+},
+{
+"title": "Check what you remember",
+"kind": "questions",
+"who": {
+"kind": "newcomer"
+},
+"text": "Four short questions. You can try again as often as you like.",
+"minutes": 5,
+"pass": 75,
+"questions": [
+{
+"text": "You receive a mail that asks you to sign in urgently. What do you do?",
+"kind": "one",
+"options": [
+{
+"text": "Don't click, and tell somebody who looks after IT",
+"right": true,
+"id": "0208f714-8757-52dc-aff3-2ee851617e15"
+},
+{
+"text": "Forward it to the whole team",
+"id": "d636c716-8e48-55d5-a1be-74b76a30e197"
+},
+{
+"text": "Sign in quickly",
+"id": "22e5f903-0a54-554d-a289-5f7979591ab4"
+}
+],
+"id": "a023fb01-1120-5768-a912-d0f4c0f550ad"
+},
+{
+"text": "You lose your laptop on a train. When do you report it?",
+"kind": "one",
+"options": [
+{
+"text": "At once, also in the evening",
+"right": true,
+"id": "3e78ae8a-4af7-5b4c-be35-41669415afb2"
+},
+{
+"text": "On the next working day",
+"id": "10ad7ddb-7ca0-5764-bf45-8b314c75c262"
+},
+{
+"text": "When it hasn't turned up after a week",
+"id": "0027e4db-a8fb-5a03-b225-b67336e52730"
+}
+],
+"id": "3c986632-db72-5b6c-9a06-380bdbccc85f"
+},
+{
+"text": "A client sends you a file with personal data. Where does it go?",
+"kind": "one",
+"options": [
+{
+"text": "Into a private folder, to be safe",
+"id": "b4abe6e9-d1cb-584c-b879-34ba27df5b73"
+},
+{
+"text": "Into the team chat, so that everybody has it",
+"id": "291da278-081c-553d-998b-feecd62613f4"
+},
+{
+"text": "Only where the project keeps such files",
+"right": true,
+"id": "416a73d5-f985-5474-8e3b-ae54a614023e"
+}
+],
+"id": "2e107ce7-168e-50e0-92d2-890412852628"
+},
+{
+"text": "You are ill in the morning. Who has to know?",
+"kind": "one",
+"options": [
+{
+"text": "Nobody, if it is only one day",
+"id": "7c906d08-e3fa-508b-b62f-7eafca5d34ce"
+},
+{
+"text": "Only the client",
+"id": "862853ec-d2ee-5d8a-a840-fe527696ca22"
+},
+{
+"text": "Your manager, before your first meeting",
+"right": true,
+"id": "4dd4bbdd-11ff-55eb-b8c4-e79e8a0812ee"
+}
+],
+"id": "f9e679a5-f83c-5405-acc7-edeb11835367"
+}
+],
+"id": "6b4b808e-5dd0-5212-96bc-acb7013ab07f"
+},
+{
+"title": "Track your first hours",
+"kind": "do",
+"who": {
+"kind": "newcomer"
+},
+"text": "Put down what you did each day, also learning and meetings. A few minutes every evening is easier than an hour on Friday.",
+"minutes": 15,
+"id": "a9449f61-3b07-5615-a0b0-763849015880"
+},
+{
+"title": "Look back at the first week",
+"kind": "meet",
+"who": {
+"kind": "newcomer"
+},
+"text": "What went well, what was missing, what comes next?",
+"minutes": 30,
+"due": {
+"n": 4,
+"unit": "workdays"
+},
+"id": "7221243f-53e3-5525-8cf2-ec8cbd8c3c04"
+}
+]
+},
+{
+"id": "5f3d0c75-fe80-543a-8b11-167c9287cd68",
+"name": "First month",
+"day": 7,
+"until": 30,
+"steps": [
+{
+"title": "Check the first time sheet together",
+"kind": "do",
+"who": {
+"kind": "manager"
+},
+"text": "Look at it with the new person after the first full week: right project, right kind of work, short clear notes.",
+"minutes": 20,
+"due": {
+"n": 6,
+"unit": "workdays"
+},
+"id": "c5bbe51d-db14-5c70-8cf0-fddf0299be66"
+},
+{
+"title": "Meet three people outside your team",
+"kind": "do",
+"who": {
+"kind": "newcomer"
+},
+"text": "Ask what they do and what they need from you.",
+"minutes": 90,
+"required": false,
+"id": "effeb2bc-592d-5005-bc2b-635bdb9f25b6"
+},
+{
+"title": "Check in after 30 days",
+"kind": "meet",
+"who": {
+"kind": "newcomer"
+},
+"text": "Talk about how it goes, what is still unclear and what the next month is for.",
+"minutes": 45,
+"due": {
+"n": 21,
+"unit": "workdays"
+},
+"id": "90c3ff23-8905-53c1-8465-a6a55711164d"
+},
+{
+"title": "How are your first 30 days?",
+"kind": "questions",
+"who": {
+"kind": "newcomer"
+},
+"text": "Your answers are read by you, your manager and whoever runs onboarding. Everybody else only sees averages of at least three people.",
+"minutes": 5,
+"survey": true,
+"questions": [
+{
+"text": "I know what is expected of me",
+"kind": "scale",
+"id": "efc79f35-a813-5973-846a-59043afea683"
+},
+{
+"text": "I have what I need to do my work",
+"kind": "scale",
+"id": "5898ecae-a721-512e-bead-8ed892aa2a11"
+},
+{
+"text": "I feel welcome",
+"kind": "scale",
+"id": "b46fcafd-594c-5b89-8b51-4e35987c7ffb"
+},
+{
+"text": "My first weeks were well prepared",
+"kind": "scale",
+"id": "d328122a-3aef-5eea-90d7-7736cb578ba7"
+},
+{
+"text": "What should we change for the next person?",
+"kind": "text",
+"optional": true,
+"id": "07c04384-831d-5eba-8752-d569ee402b6d"
+}
+],
+"id": "927e4c09-e608-55b7-831d-bbe0ea75e5f8"
+}
+]
+},
+{
+"id": "97ccca8b-e5d6-54ba-940b-3249a2a623ed",
+"name": "Days 31–60",
+"day": 31,
+"until": 60,
+"steps": [
+{
+"title": "Check in after 60 days",
+"kind": "meet",
+"who": {
+"kind": "newcomer"
+},
+"text": "What do you do without help by now, and where do you still want support?",
+"minutes": 45,
+"due": {
+"n": 42,
+"unit": "workdays"
+},
+"id": "1f5498ca-b291-5b94-9dc0-ca9446551a33"
+},
+{
+"title": "How are your first 60 days?",
+"kind": "questions",
+"who": {
+"kind": "newcomer"
+},
+"text": "Your answers are read by you, your manager and whoever runs onboarding. Everybody else only sees averages of at least three people.",
+"minutes": 5,
+"survey": true,
+"questions": [
+{
+"text": "I can do most of my work without help",
+"kind": "scale",
+"id": "b6df0803-fac2-561d-954e-63b53eb9d478"
+},
+{
+"text": "I get feedback that helps me",
+"kind": "scale",
+"id": "29a4534a-e800-58c0-8602-c21e8851a3f3"
+},
+{
+"text": "The amount of work is right",
+"kind": "scale",
+"id": "34ac56a0-ab81-5c38-ad67-46d00963b9e1"
+},
+{
+"text": "What should we change for the next person?",
+"kind": "text",
+"optional": true,
+"id": "88b9fbcf-ea91-5708-846a-4db20e86bb83"
+}
+],
+"id": "c847cb67-03f9-5a5e-bed3-0c4f5b7c7262"
+}
+]
+},
+{
+"id": "8cddcf3f-c7f4-5258-91ce-50acb1e1a89b",
+"name": "Days 61–90",
+"day": 61,
+"until": 90,
+"steps": [
+{
+"title": "Agree on goals for the next half year",
+"kind": "meet",
+"who": {
+"kind": "newcomer"
+},
+"text": "Two or three goals that both of you find worthwhile.",
+"minutes": 60,
+"due": {
+"n": 60,
+"unit": "workdays"
+},
+"id": "060b523d-54af-56d2-a6b3-e1ba4e978fcf"
+},
+{
+"title": "Check in after 90 days",
+"kind": "meet",
+"who": {
+"kind": "newcomer"
+},
+"text": "Look back at everything together. This is a good moment to say what you would like to do more of.",
+"minutes": 45,
+"due": {
+"n": 62,
+"unit": "workdays"
+},
+"id": "e1060c87-b70d-5c50-a4fa-19986fef448f"
+},
+{
+"title": "How were your first 90 days?",
+"kind": "questions",
+"who": {
+"kind": "newcomer"
+},
+"text": "Your answers are read by you, your manager and whoever runs onboarding. Everybody else only sees averages of at least three people.",
+"minutes": 5,
+"survey": true,
+"questions": [
+{
+"text": "I would recommend working here",
+"kind": "scale",
+"id": "931a9ad3-f34b-5dc7-b485-fdaa5c15b10d"
+},
+{
+"text": "The onboarding helped me to get going",
+"kind": "scale",
+"id": "39f154a5-2920-57e6-816a-5879e202d18d"
+},
+{
+"text": "I see how my work matters",
+"kind": "scale",
+"id": "df87983a-be74-53b8-a923-5738da974a61"
+},
+{
+"text": "What should we change for the next person?",
+"kind": "text",
+"optional": true,
+"id": "a7ef0e45-b849-56f2-9626-15b2c7f662f8"
+}
+],
+"id": "95ba28ba-cf14-5089-9200-b7bf01d2c6db"
+}
+]
+}
+]
+}
+},
+{
+"key": "consultant",
+"name": "Consultant",
+"description": "From watching a project to the first own client work, with a colleague at your side.",
+"purpose": "onboarding",
+"icon": "briefcase",
+"roles": [
+"consultant"
+],
+"content": {
+"phases": [
+{
+"id": "4c97932a-f7c8-5dc4-bf95-5ae3fb8d55be",
+"name": "First week",
+"day": 1,
+"until": 6,
+"steps": [
+{
+"title": "Learn how our projects run",
+"kind": "read",
+"who": {
+"kind": "newcomer"
+},
+"text": "From the offer to the last invoice: who decides what, where files are, how we name things. Add your guide to projects here.",
+"minutes": 40,
+"id": "efe9db3b-0ccd-5b44-b10a-9912f879fa48"
+},
+{
+"title": "Shadow a project",
+"kind": "do",
+"who": {
+"kind": "newcomer"
+},
+"text": "Join a running project for a week. Listen in meetings, read the last three reports, and note what surprises you.",
+"minutes": 480,
+"due": {
+"n": 5,
+"unit": "workdays"
+},
+"id": "46faea5c-73ea-5ea0-acf2-48c12df64d1e"
+},
+{
+"title": "Choose a project to shadow",
+"kind": "do",
+"who": {
+"kind": "manager"
+},
+"text": "A calm one with a friendly client. Tell the team and the client who joins and why.",
+"minutes": 20,
+"due": {
+"n": 1,
+"unit": "workdays"
+},
+"id": "4814c590-6f78-5877-82a1-0545962d1a82"
+}
+]
+},
+{
+"id": "572b9585-52b9-587a-9d09-72739e26df4d",
+"name": "First month",
+"day": 7,
+"until": 30,
+"steps": [
+{
+"title": "Do a first piece of work",
+"kind": "do",
+"who": {
+"kind": "newcomer"
+},
+"text": "Something real but small, such as an analysis or a part of a report.",
+"minutes": 480,
+"due": {
+"n": 12,
+"unit": "workdays"
+},
+"id": "44662cd0-0f34-5ea6-ae3d-f0755c28cf01"
+},
+{
+"title": "Have your first work reviewed",
+"kind": "upload",
+"who": {
+"kind": "newcomer"
+},
+"text": "A colleague reads it before the client sees anything. Hand it in here.",
+"minutes": 30,
+"yes": "buddy",
+"due": {
+"n": 14,
+"unit": "workdays"
+},
+"id": "f9aa8121-7963-5bdc-b642-64fa05dbe056"
+},
+{
+"title": "Join a client meeting and write the notes",
+"kind": "do",
+"who": {
+"kind": "newcomer"
+},
+"text": "Decisions, who does what until when. Send them to a colleague first.",
+"minutes": 60,
+"due": {
+"n": 15,
+"unit": "workdays"
+},
+"id": "24cfee4e-fdd9-5cf0-bc59-6ee73aa7bb30"
+},
+{
+"title": "Learn what is billable",
+"kind": "read",
+"who": {
+"kind": "newcomer"
+},
+"text": "What counts as billable work, what doesn't, and what to do when something takes longer than sold.",
+"minutes": 20,
+"due": {
+"n": 8,
+"unit": "workdays"
+},
+"id": "35fac8d2-2615-522b-9bc9-29b16cb46958"
+},
+{
+"title": "Learn how to speak about money with clients",
+"kind": "read",
+"who": {
+"kind": "newcomer"
+},
+"text": "You don't talk about prices yet, but you should know when to pass a question on.",
+"minutes": 20,
+"required": false,
+"id": "b2b5338f-d988-51b7-871b-fa41e6730cba"
+}
+]
+},
+{
+"id": "2f34f82d-6e02-5af6-8d02-1ca786b550a4",
+"name": "Days 31–60",
+"day": 31,
+"until": 60,
+"steps": [
+{
+"title": "Start on your first client project",
+"kind": "do",
+"who": {
+"kind": "newcomer"
+},
+"text": "With a clear part of your own and somebody to ask.",
+"due": {
+"n": 25,
+"unit": "workdays"
+},
+"id": "6b810046-5ec1-5f44-a50a-68b79dfeab30"
+},
+{
+"title": "Present something to a client",
+"kind": "do",
+"who": {
+"kind": "newcomer"
+},
+"text": "It may be short. Practise once with your buddy.",
+"minutes": 90,
+"yes": "manager",
+"due": {
+"n": 40,
+"unit": "workdays"
+},
+"id": "b771c5b5-584a-50ec-a12c-2ce973066dbf"
+}
+]
+},
+{
+"id": "5c31a016-f70d-55f2-aa9f-ca75584b7379",
+"name": "Days 61–90",
+"day": 61,
+"until": 90,
+"steps": [
+{
+"title": "Lead a part of a project",
+"kind": "do",
+"who": {
+"kind": "newcomer"
+},
+"text": "Plan it, keep an eye on hours and say early when something slips.",
+"due": {
+"n": 55,
+"unit": "workdays"
+},
+"id": "76282f54-e5d7-55ae-bc6a-43bc175dc376"
+},
+{
+"title": "Write down something the next person should know",
+"kind": "do",
+"who": {
+"kind": "newcomer"
+},
+"text": "A page is enough. Add it to the plan as an answer or a document.",
+"minutes": 45,
+"required": false,
+"due": {
+"n": 60,
+"unit": "workdays"
+},
+"id": "43f61853-668f-5fe8-98b1-12dd61bc9ec9"
+}
+]
+}
+]
+}
+},
+{
+"key": "project-manager",
+"name": "Project manager",
+"description": "Take over a project well: plan, people, budget and client.",
+"purpose": "onboarding",
+"icon": "clipboard-check",
+"roles": [
+"project manager",
+"project lead",
+"delivery lead"
+],
+"content": {
+"phases": [
+{
+"id": "fc4a77ea-d998-5fda-bfa1-a96353d67ea1",
+"name": "First week",
+"day": 1,
+"until": 6,
+"steps": [
+{
+"title": "Learn how we plan projects",
+"kind": "read",
+"who": {
+"kind": "newcomer"
+},
+"text": "Phases, milestones, budgets and who may change them.",
+"minutes": 40,
+"id": "c43f86d1-0ef7-5a50-8839-ff67a381e737"
+},
+{
+"title": "Walk through a finished project",
+"kind": "do",
+"who": {
+"kind": "newcomer"
+},
+"text": "Compare what was planned with what happened, hours and money included. What would you have seen earlier?",
+"minutes": 90,
+"due": {
+"n": 4,
+"unit": "workdays"
+},
+"id": "ed432512-6d39-5e15-9975-8d63afc4b5c0"
+},
+{
+"title": "Meet the people who plan capacity",
+"kind": "meet",
+"who": {
+"kind": "newcomer"
+},
+"text": "How do you get people for a project, and how early do you have to ask?",
+"minutes": 30,
+"id": "377f5f4f-105d-5043-ba2b-775fa7910053"
+}
+]
+},
+{
+"id": "2a9e4a72-1c55-5f78-af90-7bc28d592d86",
+"name": "First month",
+"day": 7,
+"until": 30,
+"steps": [
+{
+"title": "Shadow a project lead",
+"kind": "do",
+"who": {
+"kind": "newcomer"
+},
+"text": "Join the weekly meeting, the report to the client and the look at the budget.",
+"minutes": 240,
+"due": {
+"n": 10,
+"unit": "workdays"
+},
+"id": "c5ca31d6-7d94-5442-a186-d339c6b8bca6"
+},
+{
+"title": "Prepare a status report",
+"kind": "upload",
+"who": {
+"kind": "newcomer"
+},
+"text": "Use a real project. The project's lead looks at it before anybody else does.",
+"minutes": 90,
+"yes": "buddy",
+"due": {
+"n": 14,
+"unit": "workdays"
+},
+"id": "3dffff0b-3f7f-5a6b-9a87-d40e5f29abd2"
+},
+{
+"title": "Check your knowledge of budgets",
+"kind": "questions",
+"who": {
+"kind": "newcomer"
+},
+"minutes": 10,
+"pass": 66,
+"questions": [
+{
+"text": "A client asks for something extra in a meeting. What comes first?",
+"kind": "one",
+"options": [
+{
+"text": "Do it and bring it up with the invoice",
+"id": "c8bd4a3c-bba0-5bce-ba3e-27039d386254"
+},
+{
+"text": "Say yes, to be friendly",
+"id": "b52e3611-219a-51ff-beaa-a2be3787218c"
+},
+{
+"text": "Write it down and check what it means for time and budget",
+"right": true,
+"id": "7619b586-36ae-5085-8124-ba076931b44a"
+}
+],
+"id": "6c417c83-ade3-5109-8f37-d4ebc9fa0241"
+},
+{
+"text": "When do you speak up about a budget that gets tight?",
+"kind": "one",
+"options": [
+{
+"text": "As soon as you see it coming",
+"right": true,
+"id": "9871ae9e-e680-5092-8be8-50af6d72d42f"
+},
+{
+"text": "At the end of the project",
+"id": "60471241-8839-5344-b7b3-e3edea2b34bb"
+},
+{
+"text": "When it is used up",
+"id": "c44c7e63-ec6e-547f-b3ec-e6180d964219"
+}
+],
+"id": "98e4885c-0317-54f7-8d18-39f53a8c76ff"
+},
+{
+"text": "Which of these belong in a weekly report?",
+"kind": "many",
+"options": [
+{
+"text": "Everybody's private holidays",
+"id": "a54ad580-948b-5e2e-b618-a3d5859e02fc"
+},
+{
+"text": "What is at risk",
+"right": true,
+"id": "45964a6b-173d-5193-9bb2-c007b1d57285"
+},
+{
+"text": "What the client has to decide",
+"right": true,
+"id": "63df6eff-aec2-5b57-a8aa-dd06c75a5120"
+},
+{
+"text": "What was done",
+"right": true,
+"id": "73eeb5f6-65a2-5c50-be1b-bde207ba6dbd"
+}
+],
+"id": "745d595f-3b2a-58be-b4e8-f8ba17e44e80"
+}
+],
+"id": "ff07a5d5-c56e-5e39-a465-da46969ef1f7"
+}
+]
+},
+{
+"id": "15417a9d-22b6-5459-9757-e2cc174a8939",
+"name": "Days 31–60",
+"day": 31,
+"until": 60,
+"steps": [
+{
+"title": "Take over your first project",
+"kind": "meet",
+"who": {
+"kind": "newcomer"
+},
+"text": "Go through scope, plan, budget, open questions and people with whoever had it before.",
+"minutes": 90,
+"due": {
+"n": 24,
+"unit": "workdays"
+},
+"id": "7ded6b94-542a-5978-8b62-b7ded29f4c1a"
+},
+{
+"title": "Introduce yourself to the client",
+"kind": "meet",
+"who": {
+"kind": "newcomer"
+},
+"text": "Together with somebody they know already.",
+"minutes": 45,
+"due": {
+"n": 26,
+"unit": "workdays"
+},
+"id": "9b0a4dd1-a547-59f3-ba9c-c78ff47abdf1"
+},
+{
+"title": "Run a full reporting month",
+"kind": "do",
+"who": {
+"kind": "newcomer"
+},
+"text": "Time approved, report sent, invoice prepared.",
+"minutes": 180,
+"yes": "manager",
+"due": {
+"n": 42,
+"unit": "workdays"
+},
+"id": "4896dbe5-5a1a-58dd-8d6b-529c7e1bb38a"
+}
+]
+},
+{
+"id": "6844532c-f85f-5760-8eb0-50bcb7dd096e",
+"name": "Days 61–90",
+"day": 61,
+"until": 90,
+"steps": [
+{
+"title": "Hold a look back with your project team",
+"kind": "meet",
+"who": {
+"kind": "newcomer"
+},
+"text": "What helped, what got in the way, what will you change?",
+"minutes": 60,
+"due": {
+"n": 58,
+"unit": "workdays"
+},
+"id": "46b28e2a-954f-54e8-bb5f-9f87436dc882"
+}
+]
+}
+]
+}
+},
+{
+"key": "sales",
+"name": "Sales",
+"description": "Know what we do, for whom, and how a conversation becomes a project.",
+"purpose": "onboarding",
+"icon": "handshake",
+"roles": [
+"sales",
+"account manager",
+"business development"
+],
+"content": {
+"phases": [
+{
+"id": "93c9b1ea-ab22-5f75-b7cf-bad7e77411a0",
+"name": "First week",
+"day": 1,
+"until": 6,
+"steps": [
+{
+"title": "Learn what we offer",
+"kind": "read",
+"who": {
+"kind": "newcomer"
+},
+"text": "For each service: what the client gets, how long it takes, what makes it worth its price.",
+"minutes": 60,
+"id": "9b8c9fd4-b978-5cb8-a384-88ef03dcc51f"
+},
+{
+"title": "Listen to three client conversations",
+"kind": "do",
+"who": {
+"kind": "newcomer"
+},
+"text": "Live or recorded. Note the questions clients ask again and again.",
+"minutes": 180,
+"due": {
+"n": 5,
+"unit": "workdays"
+},
+"id": "8eef03c6-d20e-5bbe-bf22-a6bbfb57edee"
+},
+{
+"title": "Learn how we keep deals up to date",
+"kind": "read",
+"who": {
+"kind": "newcomer"
+},
+"text": "What each stage means, and what has to be there before a deal moves on.",
+"minutes": 20,
+"id": "573d860e-4649-511b-8580-620392af1025"
+}
+]
+},
+{
+"id": "3c2dfb5e-9897-5a47-b15e-78d57922a2c0",
+"name": "First month",
+"day": 7,
+"until": 30,
+"steps": [
+{
+"title": "Practise the first conversation",
+"kind": "meet",
+"who": {
+"kind": "newcomer"
+},
+"text": "With your buddy as the client. Swap roles once.",
+"minutes": 45,
+"due": {
+"n": 8,
+"unit": "workdays"
+},
+"id": "1748d68c-0546-5aa5-8118-f02ff39faed9"
+},
+{
+"title": "Take over a few existing contacts",
+"kind": "do",
+"who": {
+"kind": "newcomer"
+},
+"text": "Read their history first, then write to them.",
+"minutes": 120,
+"due": {
+"n": 12,
+"unit": "workdays"
+},
+"id": "ea485a1b-cf7a-5d08-bc73-92089cb2fcdc"
+},
+{
+"title": "Write your first proposal",
+"kind": "upload",
+"who": {
+"kind": "newcomer"
+},
+"text": "Use one of our templates. Your manager reads it before it goes out.",
+"minutes": 120,
+"yes": "manager",
+"due": {
+"n": 18,
+"unit": "workdays"
+},
+"id": "507db16c-dd2f-5907-b3d0-c917a4ffb392"
+},
+{
+"title": "Learn who may agree to which discount",
+"kind": "confirm",
+"who": {
+"kind": "newcomer"
+},
+"text": "And whom to ask for more.",
+"minutes": 10,
+"id": "431e69b9-89af-5220-9715-52a9d1146d4a"
+}
+]
+},
+{
+"id": "56a20977-4efc-5473-bd90-a3bca7f3282a",
+"name": "Days 31–60",
+"day": 31,
+"until": 60,
+"steps": [
+{
+"title": "Lead a first conversation yourself",
+"kind": "do",
+"who": {
+"kind": "newcomer"
+},
+"text": "Somebody listens and tells you afterwards what worked.",
+"minutes": 60,
+"yes": "manager",
+"due": {
+"n": 28,
+"unit": "workdays"
+},
+"id": "42f391a1-0ba7-5c18-ba78-957baf1868b4"
+},
+{
+"title": "Hand a won deal to delivery",
+"kind": "do",
+"who": {
+"kind": "newcomer"
+},
+"text": "Say what was promised, what the client worries about and who decides on their side.",
+"minutes": 45,
+"due": {
+"n": 40,
+"unit": "workdays"
+},
+"id": "0ea5a2c0-feb1-59bb-b840-d05fe509d95f"
+}
+]
+},
+{
+"id": "b92db8a4-8827-5b87-b955-de5dbe937cac",
+"name": "Days 61–90",
+"day": 61,
+"until": 90,
+"steps": [
+{
+"title": "Look at your pipeline together",
+"kind": "meet",
+"who": {
+"kind": "newcomer"
+},
+"text": "What is real, what is hope, and where do you need help?",
+"minutes": 45,
+"due": {
+"n": 58,
+"unit": "workdays"
+},
+"id": "2be7f2ec-b0b1-523e-ae11-71f00794e28c"
+}
+]
+}
+]
+}
+},
+{
+"key": "finance",
+"name": "Finance",
+"description": "Invoices, bills, months and years: how money moves here.",
+"purpose": "onboarding",
+"icon": "receipt",
+"roles": [
+"finance",
+"accountant",
+"bookkeeper",
+"controller"
+],
+"content": {
+"phases": [
+{
+"id": "555b53eb-3abb-5752-846d-1e91058c4127",
+"name": "First week",
+"day": 1,
+"until": 6,
+"steps": [
+{
+"title": "Learn how our invoices come about",
+"kind": "read",
+"who": {
+"kind": "newcomer"
+},
+"text": "From tracked hours and milestones to a sent invoice. Who checks what?",
+"minutes": 45,
+"id": "e723f0cc-778e-5db5-b075-bfccdfd44766"
+},
+{
+"title": "Get to know our accounts and programs",
+"kind": "meet",
+"who": {
+"kind": "newcomer"
+},
+"text": "Bank, accounting, payroll, tax adviser. What is done where?",
+"minutes": 60,
+"id": "6ddb8146-37b7-5067-90a5-63639f46ca7b"
+},
+{
+"title": "Confirm who may approve what",
+"kind": "confirm",
+"who": {
+"kind": "newcomer"
+},
+"text": "Limits, second pairs of eyes, and what is never paid without a call back.",
+"minutes": 15,
+"id": "511eaf88-fd67-5c9c-a179-c24955ce8ef7"
+}
+]
+},
+{
+"id": "3510dd96-449b-52ae-a185-87a40bd44b69",
+"name": "First month",
+"day": 7,
+"until": 30,
+"steps": [
+{
+"title": "Prepare invoices for one client",
+"kind": "do",
+"who": {
+"kind": "newcomer"
+},
+"text": "Somebody checks them before they are sent.",
+"minutes": 120,
+"yes": "buddy",
+"due": {
+"n": 10,
+"unit": "workdays"
+},
+"id": "690752b5-6953-508b-a860-2e34dd32539a"
+},
+{
+"title": "Go through a month's closing",
+"kind": "do",
+"who": {
+"kind": "newcomer"
+},
+"text": "Watch it once and note the order of things.",
+"minutes": 240,
+"due": {
+"n": 18,
+"unit": "workdays"
+},
+"id": "909db0c4-ae94-5f89-b977-19d35884ea24"
+},
+{
+"title": "Learn how we remind about late payments",
+"kind": "read",
+"who": {
+"kind": "newcomer"
+},
+"text": "Tone, days, and who calls whom.",
+"minutes": 20,
+"id": "45ae4cbd-263e-5ae4-928a-c66a3d1de0a1"
+}
+]
+},
+{
+"id": "c785fc15-dce8-5766-bf35-b6bf4ae5f3cb",
+"name": "Days 31–60",
+"day": 31,
+"until": 60,
+"steps": [
+{
+"title": "Close a month yourself",
+"kind": "do",
+"who": {
+"kind": "newcomer"
+},
+"text": "With somebody to ask next to you.",
+"minutes": 300,
+"yes": "manager",
+"due": {
+"n": 40,
+"unit": "workdays"
+},
+"id": "c44889e0-e06e-5954-85f2-037becccbf97"
+}
+]
+},
+{
+"id": "633f6635-26be-52e9-8270-f16638a1eeb1",
+"name": "Days 61–90",
+"day": 61,
+"until": 90,
+"steps": [
+{
+"title": "Suggest one thing that should be easier",
+"kind": "do",
+"who": {
+"kind": "newcomer"
+},
+"text": "You still see it with fresh eyes.",
+"minutes": 30,
+"required": false,
+"due": {
+"n": 55,
+"unit": "workdays"
+},
+"id": "b2e76d6e-724d-5e16-9139-7c2fe5f9555a"
+}
+]
+}
+]
+}
+},
+{
+"key": "maker",
+"name": "Designer or developer",
+"description": "Get the tools running, make something small, then something that matters.",
+"purpose": "onboarding",
+"icon": "code",
+"roles": [
+"designer",
+"developer",
+"engineer"
+],
+"content": {
+"phases": [
+{
+"id": "d0f0f6af-e32d-5914-95a8-a6ec59b3c7ff",
+"name": "Before the first day",
+"day": -14,
+"until": -1,
+"steps": [
+{
+"title": "Prepare access to code and design files",
+"kind": "do",
+"who": {
+"kind": "manager"
+},
+"text": "The repositories, design files and test systems the role needs.",
+"minutes": 30,
+"due": {
+"n": -3,
+"unit": "workdays"
+},
+"id": "432cc905-e529-576c-a4bd-aad2d6662cb9"
+}
+]
+},
+{
+"id": "d165551f-79eb-5ffb-934b-2cf8606b1202",
+"name": "First day",
+"day": 0,
+"until": 0,
+"steps": [
+{
+"title": "Get the project running on your machine",
+"kind": "do",
+"who": {
+"kind": "newcomer"
+},
+"text": "Follow the guide word by word. Where it is wrong or unclear, correct it: that is your first contribution.",
+"minutes": 180,
+"id": "729f370d-fccd-512f-b1a2-1613b72f140f"
+}
+]
+},
+{
+"id": "405da260-41b3-5514-b7a0-384628eed3d6",
+"name": "First week",
+"day": 1,
+"until": 6,
+"steps": [
+{
+"title": "Read how we make things",
+"kind": "read",
+"who": {
+"kind": "newcomer"
+},
+"text": "Names, reviews, tests, how work gets to clients. Add your guides here.",
+"minutes": 45,
+"id": "f0529ec3-dd89-5d1d-bed2-c6f7d83d924b"
+},
+{
+"title": "Finish something small",
+"kind": "do",
+"who": {
+"kind": "newcomer"
+},
+"text": "A small fix or a small screen, from start to release.",
+"minutes": 240,
+"yes": "buddy",
+"due": {
+"n": 4,
+"unit": "workdays"
+},
+"id": "763001d5-3f14-54d9-b408-9e9e89797c4a"
+},
+{
+"title": "Sit in on a review",
+"kind": "meet",
+"who": {
+"kind": "newcomer"
+},
+"text": "Listen to how people give and take feedback.",
+"minutes": 45,
+"id": "02bb3814-0760-599f-871e-79502ac881dd"
+}
+]
+},
+{
+"id": "a1c9b3c2-6346-57de-ab07-78712f14712c",
+"name": "First month",
+"day": 7,
+"until": 30,
+"steps": [
+{
+"title": "Watch how a client uses our work",
+"kind": "watch",
+"who": {
+"kind": "newcomer"
+},
+"text": "A recording or a live session. Note where they hesitate.",
+"minutes": 45,
+"due": {
+"n": 12,
+"unit": "workdays"
+},
+"id": "a37ad4c2-8843-578e-ad5a-66574b3f5cba"
+},
+{
+"title": "Review a colleague's work",
+"kind": "do",
+"who": {
+"kind": "newcomer"
+},
+"text": "Ask questions rather than giving orders.",
+"minutes": 45,
+"due": {
+"n": 14,
+"unit": "workdays"
+},
+"id": "fc217d89-08fb-54d8-aca2-ee9416e0f98b"
+},
+{
+"title": "Learn the rules for client systems",
+"kind": "confirm",
+"who": {
+"kind": "newcomer"
+},
+"text": "What you may touch, what needs a second person, whom to call when something breaks.",
+"minutes": 15,
+"due": {
+"n": 8,
+"unit": "workdays"
+},
+"id": "a4955e57-3a94-51ee-bd0f-7ba109a8df40"
+}
+]
+},
+{
+"id": "61155d34-c751-57d2-b746-5a36a75460c9",
+"name": "Days 31–60",
+"day": 31,
+"until": 60,
+"steps": [
+{
+"title": "Build something a client sees",
+"kind": "do",
+"who": {
+"kind": "newcomer"
+},
+"text": "A clear part with a date. Show it early.",
+"yes": "manager",
+"due": {
+"n": 40,
+"unit": "workdays"
+},
+"id": "9cf1e609-9a1c-5ede-8813-249caf74fa9e"
+}
+]
+},
+{
+"id": "80d954d5-b653-51c1-a3d2-09363d44def3",
+"name": "Days 61–90",
+"day": 61,
+"until": 90,
+"steps": [
+{
+"title": "Look after a part of a product or project",
+"kind": "do",
+"who": {
+"kind": "newcomer"
+},
+"text": "Others come to you with questions about it.",
+"due": {
+"n": 60,
+"unit": "workdays"
+},
+"id": "2318ab21-81ae-5ed0-88c1-8e395c63647a"
+}
+]
+}
+]
+}
+},
+{
+"key": "manager",
+"name": "Manager of people",
+"description": "For new leads, and for people who lead others for the first time.",
+"purpose": "onboarding",
+"icon": "users",
+"roles": [
+"team lead",
+"head of",
+"manager of"
+],
+"content": {
+"phases": [
+{
+"id": "fc42b649-2b85-53ae-b46c-4a5b2b172724",
+"name": "First week",
+"day": 1,
+"until": 6,
+"steps": [
+{
+"title": "Meet everybody in your team one by one",
+"kind": "do",
+"who": {
+"kind": "newcomer"
+},
+"text": "Half an hour each. Ask what works, what should change and what they need from you.",
+"minutes": 240,
+"due": {
+"n": 5,
+"unit": "workdays"
+},
+"id": "90cf8684-64e3-5e31-858d-e7d5c37abf9f"
+},
+{
+"title": "Learn what you decide and what you don't",
+"kind": "read",
+"who": {
+"kind": "newcomer"
+},
+"text": "Time off, hours, expenses, salaries, hiring.",
+"minutes": 30,
+"id": "c3947bfb-2d43-5a34-b3dd-2c521cf1d52e"
+},
+{
+"title": "Learn how to keep personal matters private",
+"kind": "confirm",
+"who": {
+"kind": "newcomer"
+},
+"text": "What you may write down, where, and who may read it.",
+"minutes": 15,
+"id": "82924e0d-393a-542a-adcb-fc8614253737"
+}
+]
+},
+{
+"id": "7f2cd301-7754-5116-ab8e-6ecc8813a23a",
+"name": "First month",
+"day": 7,
+"until": 30,
+"steps": [
+{
+"title": "Plan regular talks",
+"kind": "do",
+"who": {
+"kind": "newcomer"
+},
+"text": "Every two weeks with everybody in your team works well at the start.",
+"minutes": 20,
+"due": {
+"n": 8,
+"unit": "workdays"
+},
+"id": "a0923c33-0fcb-5651-9b6d-51d15613852f"
+},
+{
+"title": "Approve your first time sheets and time off",
+"kind": "do",
+"who": {
+"kind": "newcomer"
+},
+"text": "Look for somebody who works too much, not only for mistakes.",
+"minutes": 30,
+"due": {
+"n": 10,
+"unit": "workdays"
+},
+"id": "b4ef6498-7369-52df-a9e3-36c70b4bdbd3"
+},
+{
+"title": "Look at the plan for the next weeks",
+"kind": "meet",
+"who": {
+"kind": "newcomer"
+},
+"text": "Who has too much, who too little, and who is away?",
+"minutes": 45,
+"due": {
+"n": 14,
+"unit": "workdays"
+},
+"id": "9527eb62-6373-5ae0-a1b7-bcadf67fc5db"
+}
+]
+},
+{
+"id": "6b0dade1-73a1-5d4f-af4a-614a346082c4",
+"name": "Days 31–60",
+"day": 31,
+"until": 60,
+"steps": [
+{
+"title": "Practise a difficult conversation",
+"kind": "meet",
+"who": {
+"kind": "newcomer"
+},
+"text": "With your own manager, before you need it.",
+"minutes": 45,
+"required": false,
+"due": {
+"n": 35,
+"unit": "workdays"
+},
+"id": "e5847153-42b5-569b-abb2-d1d2636c5dd1"
+},
+{
+"title": "Give everybody in your team honest feedback once",
+"kind": "do",
+"who": {
+"kind": "newcomer"
+},
+"text": "One thing that is good, one that could be better, with an example.",
+"minutes": 120,
+"due": {
+"n": 40,
+"unit": "workdays"
+},
+"id": "24838d21-e7a1-596d-9dd9-7a0db266d104"
+}
+]
+},
+{
+"id": "595ca2e5-2fbe-500f-83e3-955c1c82a386",
+"name": "Days 61–90",
+"day": 61,
+"until": 90,
+"steps": [
+{
+"title": "Ask your team how you are doing",
+"kind": "do",
+"who": {
+"kind": "newcomer"
+},
+"text": "And tell them what you will change.",
+"minutes": 60,
+"due": {
+"n": 58,
+"unit": "workdays"
+},
+"id": "52f39534-9339-5673-93f4-cd1155d50972"
+}
+]
+}
+]
+}
+},
+{
+"key": "freelancer",
+"name": "Freelancer",
+"description": "A short start for somebody who joins for a project. Nothing they don't need.",
+"purpose": "onboarding",
+"icon": "user-check",
+"roles": [
+"freelancer",
+"contractor"
+],
+"freelancers": true,
+"content": {
+"phases": [
+{
+"id": "0699bfea-e71c-5f68-b24a-04309b003ed6",
+"name": "Before the first day",
+"day": -14,
+"until": -1,
+"steps": [
+{
+"title": "Agree on scope, days and price in writing",
+"kind": "do",
+"who": {
+"kind": "manager"
+},
+"text": "The agreement has to be signed before the work begins.",
+"minutes": 30,
+"due": {
+"n": -5,
+"unit": "workdays"
+},
+"id": "5f92764d-9620-5dd2-bbd8-8f3f04e09c71"
+},
+{
+"title": "Send your details for invoices",
+"kind": "do",
+"who": {
+"kind": "newcomer"
+},
+"text": "Address, tax number, bank account. Ask your contact where to hand them in.",
+"minutes": 10,
+"due": {
+"n": -3,
+"unit": "workdays"
+},
+"id": "190e9b33-8aa5-5946-8fd5-d20632c8987a"
+}
+]
+},
+{
+"id": "ffca5df6-1061-5855-95f2-874bea6b1fa8",
+"name": "First day",
+"day": 0,
+"until": 0,
+"steps": [
+{
+"title": "Meet your contact",
+"kind": "meet",
+"who": {
+"kind": "newcomer"
+},
+"text": "What the project is about, who is who, and when you talk.",
+"minutes": 30,
+"id": "a3290f4e-c05c-5c14-8428-f349ce88844f"
+},
+{
+"title": "Confirm the rules for client data",
+"kind": "confirm",
+"who": {
+"kind": "newcomer"
+},
+"text": "What you may keep, where, and what you delete at the end.",
+"minutes": 10,
+"id": "c0d46210-d89a-5350-8516-9ab99e49ee95"
+},
+{
+"title": "Get into the project",
+"kind": "do",
+"who": {
+"kind": "newcomer"
+},
+"text": "Open the board, the files and the last notes. Say what you can't open.",
+"minutes": 45,
+"id": "1c99feb9-1499-54ee-b5c5-3fe9f3a86d42"
+}
+]
+},
+{
+"id": "2ccc52ef-8c4a-5aa2-bc49-6b197b079076",
+"name": "First week",
+"day": 1,
+"until": 6,
+"steps": [
+{
+"title": "Track your first hours",
+"kind": "do",
+"who": {
+"kind": "newcomer"
+},
+"text": "On the right project and with a short note, because the client may read it.",
+"minutes": 10,
+"id": "ca221424-eaba-53b6-a38f-74d3813558e0"
+},
+{
+"title": "Show a first result",
+"kind": "do",
+"who": {
+"kind": "newcomer"
+},
+"text": "Better early and rough than late and polished.",
+"minutes": 30,
+"yes": "manager",
+"due": {
+"n": 4,
+"unit": "workdays"
+},
+"id": "065b4212-527c-5706-b579-e5578d75df1f"
+}
+]
+},
+{
+"id": "dbcf7deb-212d-5fde-844b-68ccdab66b48",
+"name": "First month",
+"day": 7,
+"until": 30,
+"steps": [
+{
+"title": "Send your first invoice",
+"kind": "do",
+"who": {
+"kind": "newcomer"
+},
+"text": "Take over the hours you tracked.",
+"minutes": 20,
+"due": {
+"n": 20,
+"unit": "workdays"
+},
+"id": "ca3ac22d-8a22-55c9-a2af-49e43f3359f1"
+}
+]
+}
+]
+}
+},
+{
+"key": "leaving",
+"name": "Leaving well",
+"description": "For the last weeks of somebody who leaves: hand over knowledge, thank people, close doors properly. Ending their access is a separate step in the member list.",
+"purpose": "leaving",
+"icon": "door-open",
+"roles": [],
+"content": {
+"phases": [
+{
+"id": "de66ff86-7f20-5321-acc6-9f70040cb1f5",
+"name": "Before the last day",
+"day": -14,
+"until": -1,
+"steps": [
+{
+"title": "Tell the team and the clients",
+"kind": "do",
+"who": {
+"kind": "manager"
+},
+"text": "Agree with the person what is said, and when.",
+"minutes": 30,
+"due": {
+"n": -10,
+"unit": "workdays"
+},
+"id": "2834cefc-ba63-5d27-9076-12a03985f464"
+},
+{
+"title": "Write down what only you know",
+"kind": "do",
+"who": {
+"kind": "newcomer"
+},
+"text": "Open matters, shared passwords, unwritten rules, whom to ask.",
+"minutes": 120,
+"due": {
+"n": -7,
+"unit": "workdays"
+},
+"id": "da92b5de-87a1-50c5-8a56-c4a3ed6374ec"
+},
+{
+"title": "Hand over your projects",
+"kind": "meet",
+"who": {
+"kind": "newcomer"
+},
+"text": "Go through open tasks, promises and files with whoever takes over.",
+"minutes": 90,
+"due": {
+"n": -5,
+"unit": "workdays"
+},
+"id": "cc6728da-4831-5856-bc92-b6f5d56ac3b1"
+},
+{
+"title": "Plan who takes over",
+"kind": "do",
+"who": {
+"kind": "manager"
+},
+"text": "Decide for every project, client and routine. The dialog for leaving can hand open work over in one go.",
+"minutes": 45,
+"due": {
+"n": -8,
+"unit": "workdays"
+},
+"id": "163720cf-2df1-5fe4-8c77-5f69237548ee"
+},
+{
+"title": "Track your last hours and hand in expenses",
+"kind": "do",
+"who": {
+"kind": "newcomer"
+},
+"minutes": 20,
+"due": {
+"n": -1,
+"unit": "workdays"
+},
+"id": "18064854-05c8-57e7-9597-b75302804525"
+}
+]
+},
+{
+"id": "293fe7e0-bce8-5349-8fef-2e54ce9b132c",
+"name": "Last day",
+"day": 0,
+"until": 0,
+"steps": [
+{
+"title": "Give back equipment",
+"kind": "do",
+"who": {
+"kind": "newcomer"
+},
+"text": "Laptop, keys, cards, phone. Take your private files with you first.",
+"minutes": 30,
+"id": "5507bd3a-d561-5047-abfb-96a99cac8945"
+},
+{
+"title": "Talk about how it was",
+"kind": "meet",
+"who": {
+"kind": "newcomer"
+},
+"text": "What should stay, what should change? Honest words help the next person.",
+"minutes": 45,
+"id": "4e7616a0-2774-5dfb-bdda-9a7910db0528"
+},
+{
+"title": "End access",
+"kind": "do",
+"who": {
+"kind": "manager"
+},
+"text": "Open the person in the member list and choose Leave. It ends every way in and hands open work over.",
+"minutes": 15,
+"id": "62801b38-c412-56d4-adbc-00b82dbc76f7"
+}
+]
+},
+{
+"id": "170bcff5-9d37-59bb-8065-23c9caf15cf7",
+"name": "Afterwards",
+"day": 1,
+"until": 14,
+"steps": [
+{
+"title": "Send the last papers",
+"kind": "do",
+"who": {
+"kind": "manager"
+},
+"text": "Certificate, last payslip, what has to be confirmed in writing.",
+"minutes": 45,
+"due": {
+"n": 5,
+"unit": "workdays"
+},
+"id": "883768d1-51ce-51b9-afc0-2a44c9c09a4e"
+},
+{
+"title": "Ask clients how the change went",
+"kind": "do",
+"who": {
+"kind": "manager"
+},
+"text": "A short call is enough.",
+"minutes": 20,
+"required": false,
+"due": {
+"n": 10,
+"unit": "workdays"
+},
+"id": "ef53b4a4-aa12-5f40-83f0-bdfa3e5a54eb"
+}
+]
+}
+]
+}
+}
+]

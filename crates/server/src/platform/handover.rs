@@ -14,9 +14,9 @@ pub(crate) const KINDS: &[(&str, &str, &str)] = &[
     ("projects", "manager_id", "status in ('planned','active','on_hold')"), ("companies", "owner_id", "true"), ("contacts", "owner_id", "true"), ("deals", "owner_id", "closed_at is null"),
     ("activities", "owner_id", "not done"), ("goals", "owner_id", "status <> 'done'"), ("key_results", "owner_id", "true"), ("risks", "owner_id", "status <> 'closed'"),
     ("documents", "owner_id", "status in ('draft','pending_approval')"), ("agreements", "owner_id", "status not in ('completed','declined','expired','voided')"),
-    ("obligations", "owner_id", "status <> 'done'"), ("rooms", "owner_id", "status = 'open'"), ("people_profiles", "manager_id", "true"),
+    ("obligations", "owner_id", "status <> 'done'"), ("rooms", "owner_id", "status = 'open'"), ("onboarding_journeys", "buddy_id", "status in ('waiting','active','paused')"), ("people_profiles", "manager_id", "true"),
 ];
-pub(crate) fn label(kind: &str) -> &'static str { match kind { "items" => "Board items", "people_profiles" => "People they manage", k => registry::get(k).map_or("", |r| r.label) } }
+pub(crate) fn label(kind: &str) -> &'static str { match kind { "items" => "Board items", "people_profiles" => "People they manage", "onboarding_journeys" => "New people they are the buddy of", k => registry::get(k).map_or("", |r| r.label) } }
 pub(crate) async fn rows(tx: &mut Tx, user: Uuid, (table, col, open): (&str, &str, &str)) -> Result<Vec<Uuid>> {
     Ok(sqlx::query_scalar(&format!("select id from {table} where {col} = $1 and deleted_at is null and {open} order by created_at")).bind(user).fetch_all(&mut *tx.c).await?)
 }
@@ -73,7 +73,7 @@ pub(super) async fn hand(tx: &mut Tx, user: Uuid, to: Uuid, only: Option<&[Strin
     for k in KINDS.iter().filter(|k| wanted(k.0)) {
         let r = crud::resource(k.0)?; let mut n = 0;
         for id in rows(tx, user, *k).await? {
-            let whose = if k.0 == "people_profiles" { sqlx::query_scalar::<_, Uuid>("select user_id from people_profiles where id = $1").bind(id).fetch_one(&mut *tx.c).await? } else { Uuid::nil() };
+            let whose = if matches!(k.0, "people_profiles" | "onboarding_journeys") { sqlx::query_scalar::<_, Option<Uuid>>(&format!("select user_id from {} where id = $1", k.0)).bind(id).fetch_one(&mut *tx.c).await?.unwrap_or_default() } else { Uuid::nil() };
             // Nobody becomes their own manager.
             let new = if whose == to { Value::Null } else { json!(to) };
             match attempt(tx, async |tx| crud::update(tx, r, id, json!({k.1: new})).await).await? { None => n += 1, Some(e) => left.push(json!({"kind": k.0, "id": id, "why": e})) }

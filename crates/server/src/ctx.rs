@@ -189,7 +189,7 @@ pub(crate) async fn resolve<S>(parts: &mut Parts, state: &S) -> Result<Ctx> wher
             if s.gate.token_max_days.is_some_and(|d| s.age > d as f64 * 86400.0) { return Err(Error::Unauthorized); }
             // MCP is always POSTed; its tools re-enter the router with the real method, which is checked there.
             // The queries and the check for duplicates are reads that need a body.
-            let reads = safe || (parts.method == Method::POST && (["/mcp", "/query", "/query/check", "/formulas/check", "/drill", "/items/query", "/dashboards/check", "/dashboards/preview", "/figures", "/duplicates/check", "/model/preview", "/rates/cost", "/rates/changes/preview", "/rates/reprice/preview", "/charts/suggest", "/charts/findings", "/exports"].iter().any(|p| path.ends_with(p)) || path.starts_with("/columns/") && path.ends_with("/preview")));
+            let reads = safe || (parts.method == Method::POST && (["/mcp", "/query", "/query/check", "/formulas/check", "/drill", "/items/query", "/dashboards/check", "/dashboards/preview", "/figures", "/duplicates/check", "/model/preview", "/rates/cost", "/onboarding/preview", "/rates/changes/preview", "/rates/reprice/preview", "/charts/suggest", "/charts/findings", "/exports"].iter().any(|p| path.ends_with(p)) || path.starts_with("/columns/") && path.ends_with("/preview")));
             // Everything at once leaves only through a token made for that, and such a token opens nothing else.
             let backup = safe && path == "/org/export";
             if s.kind == "backup" && !backup { return Err(Error::Forbidden("This token can only download the full export".into())); }

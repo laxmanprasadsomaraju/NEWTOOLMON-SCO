@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 /// Columns that go on naming the merged record, and why.
 pub const STAYS: &[(&str, &str)] = &[
-    ("agent_requests.*", "what somebody was shown and answered"), ("assistant_turns.*", "what was asked and answered then"), ("ai_uses.*", "a log"), ("ai_connections.limits", "what a model takes, not a record"), ("agent_marks.*", "tasks and schedules, which are never merged"), ("cover_plans.*", "names colleagues, boards and projects as they were opened"), ("cover_pieces.to_ids", "names colleagues"), ("cover_pieces.hours", "numbers"),
+    ("agent_requests.*", "what somebody was shown and answered"), ("assistant_turns.*", "what was asked and answered then"), ("ai_uses.*", "a log"), ("ai_connections.limits", "what a model takes, not a record"), ("agent_marks.*", "tasks and schedules, which are never merged"), ("onboarding_plans.*", "names documents, roles and people, which are never merged"), ("onboarding_versions.*", "published versions stay as they were"), ("onboarding_journeys.*", "names plans and colleagues"), ("onboarding_steps.*", "names documents and colleagues"), ("onboarding_answers.*", "what somebody answered"), ("onboarding_faq.*", "names a page"), ("cover_plans.*", "names colleagues, boards and projects as they were opened"), ("cover_pieces.to_ids", "names colleagues"), ("cover_pieces.hours", "numbers"),
     ("events.*", "history: read together with the kept record's through with_merged()"),
     ("agreement_versions.*", "what was sent is covered by a hash"), ("agreement_events.*", "evidence can't change"),
     ("agreements.content", "text that may be signed"), ("agreements.variables", "text that may be signed"), ("agreement_fields.*", "part of what is signed"), ("agreement_progress.*", "answers of a signer"),

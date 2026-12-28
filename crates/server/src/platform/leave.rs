@@ -38,6 +38,8 @@ const KINDS: &[Kind] = &[
         end: Some("delete from calendar_sources where user_id = $1 and id <> all($2)") },
     Kind { key: "ai", label: "Their own AI key", by_default: false, hand: None, find: "select id, provider, null, null, null::uuid from ai_connections where user_id = $1 and deleted_at is null",
         end: Some("delete from ai_connections where user_id = $1 and id <> all($2)") },
+    Kind { key: "onboarding", label: "Their own onboarding", by_default: false, hand: None, find: "select id, null, null, null, null::uuid from onboarding_journeys where user_id = $1 and purpose <> 'leaving' and status in ('active','paused') and deleted_at is null",
+        end: Some("update onboarding_journeys set status = 'ended', ended_on = org_today(), why = 'They left' where user_id = $1 and purpose <> 'leaving' and status in ('active','paused') and id <> all($2)") },
     Kind { key: "invites", label: "Invitations they sent", by_default: false, hand: None, find: "select id, email, null, null, null::uuid from invites where invited_by = $1 and org_id = cur_org() and accepted_at is null and expires_at > now()",
         end: Some("delete from invites where invited_by = $1 and org_id = cur_org() and accepted_at is null and id <> all($2)") },
     // The address of a link stays the same when a colleague takes it, so whoever leaves still knows it. That has to be a choice.

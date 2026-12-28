@@ -91,7 +91,7 @@ fn nearest<'a>(got: &str, from: &[&'a str]) -> Option<&'a str> {
     let far = |a: &str, b: &str| { let b: Vec<char> = b.chars().collect(); let mut row: Vec<usize> = (0..=b.len()).collect(); for (i, x) in a.chars().enumerate() { let mut last = row[0]; row[0] = i + 1; for (j, y) in b.iter().enumerate() { let next = (row[j + 1] + 1).min(row[j] + 1).min(last + (x != *y) as usize); last = row[j + 1]; row[j + 1] = next; } } row[b.len()] };
     from.iter().map(|w| (if w.starts_with(&g) || g.starts_with(w) || w.trim_end_matches("_id") == g { 1 } else { far(&g, w) }, *w)).filter(|(d, w)| *d <= 1 + w.len() / 3).min_by_key(|x| x.0).map(|x| x.1)
 }
-pub const SOURCES: &[&str] = &["tasks", "projects", "time_entries", "deals", "documents", "expenses", "payments", "companies", "contacts", "activities", "agreements", "obligations", "risks", "project_phases", "bookings", "time_off", "goals", "key_results", "retainers", "budget_targets", "rooms", "document_lines", "products"];
+pub const SOURCES: &[&str] = &["tasks", "projects", "time_entries", "deals", "documents", "expenses", "payments", "companies", "contacts", "activities", "agreements", "obligations", "risks", "project_phases", "bookings", "time_off", "goals", "key_results", "retainers", "budget_targets", "rooms", "document_lines", "products", "onboarding_journeys", "onboarding_steps"];
 
 /// A filter written with letters is kept as what it stands for, the same as one built by clicks. A wrong one stays, for the check to name.
 fn in_full(f: &mut Value) { if let Ok(v) = keystead_core::filter::spelled(f) { *f = v; } }

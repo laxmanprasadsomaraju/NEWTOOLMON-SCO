@@ -13,7 +13,7 @@ pub async fn use_invite(tx: &mut Tx, invite: Uuid, user: Uuid) -> Result<()> {
     sqlx::query("insert into bundle_holders (bundle_id, user_id) select b.id, $2 from invites i join access_bundles b on b.id = any(i.bundle_ids) and b.deleted_at is null where i.id = $1 on conflict do nothing").bind(invite).bind(user).execute(&mut *tx.c).await?;
     sqlx::query("insert into portal_people (user_id, company_id, finance, decide, project_ids, invited_by) select $2, c.id, coalesce((i.portal->>'finance')::boolean, false), coalesce((i.portal->>'decide')::boolean, false), case when jsonb_typeof(i.portal->'project_ids') = 'array' then array(select jsonb_array_elements_text(i.portal->'project_ids')::uuid) end, i.invited_by
         from invites i join companies c on c.id::text = i.portal->>'company_id' where i.id = $1 on conflict (org_id, user_id, company_id) do nothing").bind(invite).bind(user).execute(&mut *tx.c).await?;
-    crate::boards::outside::use_invite(tx, invite, user).await
+    crate::boards::outside::use_invite(tx, invite, user).await?; crate::business::onboarding::joined(tx, user).await
 }
 /// Brings somebody the provider vouched for into the organisation. A waiting invitation decides the role; otherwise the default does.
 pub async fn join(tx: &mut Tx, user: Uuid, email: &str, active: bool, how: &str) -> Result<()> {
@@ -23,7 +23,7 @@ pub async fn join(tx: &mut Tx, user: Uuid, email: &str, active: bool, how: &str)
     sqlx::query("insert into memberships (org_id, user_id, role, active) values (cur_org(), $1, $2, $3)").bind(user).bind(&role).bind(active).execute(&mut *tx.c).await?;
     sqlx::query("insert into people_profiles (user_id) values ($1) on conflict do nothing").bind(user).execute(&mut *tx.c).await?;
     match invite { Some((id, _)) => use_invite(tx, id, user).await?,
-        None => { sqlx::query("insert into bundle_holders (bundle_id, user_id) select id, $2 from access_bundles where id = any($1) and deleted_at is null on conflict do nothing").bind(bundles).bind(user).execute(&mut *tx.c).await?; } }
+        None => { sqlx::query("insert into bundle_holders (bundle_id, user_id) select id, $2 from access_bundles where id = any($1) and deleted_at is null on conflict do nothing").bind(bundles).bind(user).execute(&mut *tx.c).await?; crate::business::onboarding::joined(tx, user).await?; } }
     platform::audit(tx, "joined", "member", user, email, json!({"role": role, "through": how})).await.map(|_| ())
 }
 /// A new account without a password. Its address was vouched for by an organisation that owns the domain, and no one else can already be inside.

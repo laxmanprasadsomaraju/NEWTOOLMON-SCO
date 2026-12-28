@@ -8,6 +8,7 @@ use tokio::sync::mpsc;
 /// One row as it came. `body` is an explanation when it can't even be read.
 pub struct Raw { pub no: u64, /** The file in a zip, without its ending. */ pub part: Arc<str>, /** Every value is text. */ pub flat: bool, pub body: std::result::Result<Map<String, Value>, String>, pub shown: Value }
 pub struct Source { pub path: PathBuf, pub format: String, pub sheet: Option<String>, /** Dots in headings are names of nested fields; on a board they are just dots. */ pub nested: bool, /** Rows dealt with before. */ pub skip: u64, /** Bytes read so far, for showing progress. */ pub read: Arc<AtomicU64>, /** The first heading, in its own order. */ pub head: Arc<std::sync::OnceLock<Vec<String>>> }
+impl Source { /** The first sheet of a small workbook, read from its start. */ pub fn sheet(path: PathBuf) -> Source { Source { path, format: "xlsx".into(), sheet: None, nested: false, skip: 0, read: Default::default(), head: Default::default() } } }
 pub const BATCH: usize = 500;
 /// What a zip may unpack to. Far beyond any honest export, and short of filling a disk.
 const UNPACKED: u64 = 50 * 1024 * 1024 * 1024;

@@ -250,7 +250,7 @@ async fn inviting_guests_to_a_meeting_is_writing_to_them() {
 /// The context of a company: an agent drafts it and changes many texts, a person agrees to them.
 #[tokio::test]
 async fn the_context_is_drafted_by_agents_and_agreed_by_people() {
-    let t = boot().await; let (_, k) = rules(&t, json!({"areas": {"ontology": "change"}, "acts": {"bulk": "ask"}})).await;
+    let t = boot().await; let (_, k) = rules(&t, json!({"areas": {"ontology": "change", "crm": "view", "finance": "view"}, "acts": {"bulk": "ask"}})).await;
     let made = async |n: &str, a: Value| { let v = tool(&t, &k, n, a).await; assert_eq!(v["isError"], false, "{n}: {v}"); v["structuredContent"].clone() };
     assert_eq!(made("context_questions", json!({})).await["begun"], false); let d = made("draft_context", json!({"does": "We plan energy supply", "names": {"companies": "Members"}, "words": [{"word": "Mandate", "means": "Work for one client"}]})).await; assert!(d["content"].as_str().unwrap().contains("Mandate"), "{d}");
     let x = made("draft_context_from_text", json!({"text": "Travel is never billed.\nHello"})).await; assert!(x["left"] == 1 && x["content"].as_str().unwrap().contains("Travel is never billed."), "{x}"); assert_eq!(t.get("/context/start").await["begun"], false, "a draft keeps nothing");

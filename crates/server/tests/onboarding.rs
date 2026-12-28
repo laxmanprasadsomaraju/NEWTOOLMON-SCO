@@ -1,6 +1,7 @@
 //! Bringing people on board: plans in versions, somebody's way through them, who sees what, and what comes out as figures.
 mod common; mod kit;
 #[path = "common/biz.rs"] mod biz;
+#[path = "common/sign.rs"] mod sign;
 use axum::http::Method;
 use biz::id;
 use chrono::{Days, NaiveDate};
@@ -194,4 +195,16 @@ async fn an_agreement_is_prepared_for_the_new_person_and_never_sent_from_here() 
     let j = f.t.post("/onboarding/journeys", json!({"people": [{"user_id": f.new.user}], "plan_ids": [plan["id"]], "start_date": today, "manager_id": f.boss.user})).await["data"][0].clone(); let v = way(&f.t, &j).await;
     f.new.fails(Method::POST, &at(&v, "Sign", "/agreement"), Value::Null, 403).await; f.new.fails(Method::POST, &at(&v, "Sign", "/done"), json!({}), 409).await;
     let r = f.t.post(&at(&v, "Sign", "/agreement"), Value::Null).await; assert_eq!(r["agreement"]["status"], "draft", "{r}"); assert_eq!(r["status"], "open"); f.t.fails(Method::POST, &at(&v, "Sign", "/agreement"), Value::Null, 409).await;
+}
+
+/// The last signature finishes the step, and with it the whole way when nothing else is open.
+#[tokio::test]
+async fn a_step_to_sign_is_done_once_everybody_has_signed() {
+    let f = firm().await; let today = f.t.today().await; let tpl = f.t.get("/r/agreement_templates?limit=1").await["data"][0].clone();
+    let plan = plan(&f.t, "Papers", json!({"phases": [{"name": "First day", "day": 0, "until": 0, "steps": [{"title": "Sign", "kind": "sign", "materials": [{"kind": "agreement_template", "of": tpl["id"]}]}]}]})).await;
+    let j = f.t.post("/onboarding/journeys", json!({"people": [{"user_id": f.new.user}], "plan_ids": [plan["id"]], "start_date": today, "manager_id": f.boss.user})).await["data"][0].clone(); let v = way(&f.t, &j).await;
+    let a = f.t.sent(json!({"title": "Confidentiality"}), &[sign::person("Nia", 1), sign::person("Mia", 2)]).await; let mut tx = f.t.system().await;
+    sqlx::query("update onboarding_steps set agreement_id = $1 where id = $2").bind(biz::uid(id(&a["agreement"]))).bind(biz::uid(id(step(&v, "Sign")))).execute(&mut *tx.c).await.unwrap(); tx.commit().await.unwrap();
+    f.t.jobs().await; f.t.mailed("Nia").await.unwrap().sign().await; f.t.jobs().await; let v = way(&f.t, &j).await; assert_eq!((&step(&v, "Sign")["status"], &v["status"]), (&json!("open"), &json!("active")), "one name is still missing");
+    f.t.mailed("Mia").await.unwrap().sign().await; f.t.jobs().await; let v = way(&f.t, &j).await; assert_eq!((&step(&v, "Sign")["status"], &v["status"]), (&json!("done"), &json!("done")));
 }

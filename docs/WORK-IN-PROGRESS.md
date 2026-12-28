@@ -23,7 +23,7 @@ The whole picture is in [STATUS.md](STATUS.md). Here: what is being built, on wh
 | `wip/bank` | Bank statements, supplier payments, client statements, tax overview, mileage (migration 0041) | Done, tested | On `main` |
 | `wip/cover` | Cover for holidays: tasks and booked hours to one or several colleagues, and back. Migration 0043 | Done, tested | On `main` |
 | `wip/rates` | Rates per person: level, history, project, cost from salary, why a price applies. Migration 0044 | Done, tested | On `main` |
-| `wip/onboarding` | Bringing people on board: plans per role, numbered steps with documents and videos, questions, versions, progress, reports. Migration 0045 | Being built | Review, merge when finished |
+| `wip/onboarding` | Bringing people on board: plans per role, numbered steps with documents and videos, questions, versions, progress, reports. Migration 0045 | Done, engine tests passed | Browser checks, then `main` |
 | `wip/security` | Security pass, first and second part | Done, tested | On `main`. [What is left](SECURITY-CHECKS.md) |
 | `wip/agents` | Agents with their own access, templates per role | Done, tested | On `main` |
 
@@ -60,6 +60,9 @@ What comes next, and in which order: [STATUS.md](STATUS.md).
 | `automation_webhooks` | Two deliveries go out at once, the test expected an order | Fixed, and said in the API documentation |
 | Cover, booked hours | They stayed with the helper when the helper took a day off or had passed them on | Found in review, fixed, with tests |
 | Planner, prices, timesheets | Open pages did not follow what a colleague changed | Fixed |
+| Invoices, quotes and contracts | Address, logo, tax number and how to pay could only be set through the API; no screen asked for them | Found by looking as a client. Settings, Company details, with checks, a word to the other admins, and a warning before an invoice goes out without them |
+| Supplier bills | An approved bill past its day never became overdue | Fixed, with a test |
+| Panel of a deal | Ran off the screen, so “Lost” could not be reached | Fixed; a walk now measures all side panels |
 | Payment runs | Whoever changed a run somebody else had prepared could approve it | Found in review, closed, with a test |
 
 ## Bringing people on board (`wip/onboarding`, migration 0045)
@@ -89,7 +92,7 @@ Being built, in this order:
 
 ## Fewer clicks for everybody
 
-On `main`. `apps/web/e2e/clicks.cjs` does the daily jobs as consultant and project manager, counts the clicks and fails when a job takes more than it says. Still to count: finance, sales, client and contractor.
+On `main`. `apps/web/e2e/clicks.cjs` does the daily jobs as consultant and project manager, counts the clicks and fails when a job takes more than it says. Finance, sales and the client are counted too. Still to count: the contractor.
 
 ## Looking after the application
 
@@ -98,7 +101,7 @@ Everything planned is on `main`: leavers in one action, the emergency stop, a li
 ## Where it stands (28 December)
 
 - On `main`: everything above marked so.
-- Next: the remaining [security checks](SECURITY-CHECKS.md), the daily jobs of finance, sales, clients and contractors, connectors for mail.
+- Next: the remaining [security checks](SECURITY-CHECKS.md), the daily jobs of contractors, connectors for mail.
 - Not tried yet: a payment file at a real bank, statements of real banks, an update from an older release.
 - A full engine run needs about 20 GB of disk, so it runs in batches that clear up after themselves. Not more than two compile at once, or memory runs out.
 - Browser checks: `security.cjs` tightens the sign-in rules of its company, so nothing can follow it in the same one; `workflows.cjs` needs a company the use cases haven't touched.

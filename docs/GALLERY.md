@@ -120,6 +120,18 @@ Taken from the running app with a made-up company. `tools/pictures.cjs` takes th
 
 ![Somebody is away: tasks and booked hours go to colleagues, and come back](pictures/cover.webp)
 
+**Somebody is new: one page with what to do now, what comes later and who helps**
+
+![Somebody is new: one page with what to do now, what comes later and who helps](pictures/onboarding.webp)
+
+**A plan per role: numbered steps with documents, recordings and questions, in versions**
+
+![A plan per role: numbered steps with documents, recordings and questions, in versions](pictures/onboarding-plan.webp)
+
+**Your company on its papers: logo, address, tax number and how clients pay**
+
+![Your company on its papers: logo, address, tax number and how clients pay](pictures/company-details.webp)
+
 **Somebody leaves: everything they could open ends in one step**
 
 ![Somebody leaves: everything they could open ends in one step](pictures/leaving.webp)

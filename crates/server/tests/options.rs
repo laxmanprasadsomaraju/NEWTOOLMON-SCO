@@ -19,8 +19,8 @@ fn every_option_in_the_table_is_real() {
 }
 #[test]
 fn no_button_does_what_no_tool_can() {
-    // Files are added by their own upload, and opening a page is only counted.
-    const APART: &[&str] = &["POST /files", "POST /saved_reports/{}/opens"];
+    // Files are added by their own upload, and opening a page is only counted. An agent writes a formula itself and tries it with check_formula; asking another model for it would only cost.
+    const APART: &[&str] = &["POST /files", "POST /saved_reports/{}/opens", "POST /formulas/describe"];
     let map: Vec<Value> = serde_json::from_str(MAP).unwrap(); let can: std::collections::HashSet<String> = TOOLS.iter().map(|t| format!("{} {}", t.method, plain(t.path))).collect(); let mut miss = vec![];
     for u in map.iter().filter(|u| ["dashboards.", "reports.", "pages.", "charts."].iter().any(|p| u["id"].as_str().unwrap().starts_with(p))) {
         for c in u["calls"].as_array().into_iter().flatten().filter_map(Value::as_str) {

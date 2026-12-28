@@ -188,7 +188,7 @@ impl Catalogue {
     }
     pub fn json(&self, full: bool) -> Value {
         let tables: Vec<Value> = self.tables.iter().map(|t| { let mut v = json!(t); if !full && let Some(o) = v.as_object_mut() { o.shift_remove("fields"); o.insert("field_count".into(), t.fields.len().into()); } v }).collect();
-        json!({"organisation": self.org, "everywhere": EVERYWHERE, "systems": self.systems, "tables": tables, "links": self.links, "metrics": self.metrics, "words": self.words(), "rules": self.notes.iter().filter(|n| matches!(n.kind.as_str(), "rule" | "caution")).collect::<Vec<_>>(), "examples": self.notes.iter().filter(|n| n.kind == "example").collect::<Vec<_>>(), "can_edit": self.writes})
+        json!({"organisation": self.org, "everywhere": EVERYWHERE, "systems": self.systems, "tables": tables, "links": self.links, "metrics": self.metrics, "words": self.words(), "rules": self.notes.iter().filter(|n| matches!(n.kind.as_str(), "rule" | "caution")).map(super::notes::Note::view).collect::<Vec<_>>(), "examples": self.notes.iter().filter(|n| n.kind == "example").map(super::notes::Note::view).collect::<Vec<_>>(), "can_edit": self.writes})
     }
     /// The words people use and what each one means here.
     pub fn words(&self) -> Vec<Value> {

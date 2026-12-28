@@ -12,7 +12,7 @@ pub struct Raw { pub name: String, at: Option<String>, text: String, row: Option
 pub struct Made { pub n: usize, pub what: &'static str, pub name: String, pub at: String, pub then: String, pub why: String }
 
 /// The words we add to a description when it leaves in a format with one text for everything.
-fn parted(t: &str) -> (String, Option<String>) { match t.split_once("One row is ") { Some((a, b)) => (a.trim().into(), b.split(". ").next().map(|r| r.trim_end_matches('.').to_string()).filter(|r| !r.is_empty())), None => (t.into(), None) } }
+pub fn parted(t: &str) -> (String, Option<String>) { match t.split_once("One row is ") { Some((a, b)) => (a.trim().into(), b.split(". ").next().map(|r| r.trim_end_matches('.').to_string()).filter(|r| !r.is_empty())), None => (t.into(), None) } }
 fn column(name: &str, key: Option<&str>, ty: &str, text: &str) -> Value { let mut v = json!({"key": key.map(String::from).unwrap_or_else(|| key_of(name)), "name": if name.contains([' ', '-']) || name.chars().any(char::is_uppercase) && !name.contains('_') { name.to_string() } else { humanise(name) }, "type": kind_of(ty)}); if !text.is_empty() { v["meaning"] = text.into(); } v }
 
 pub fn read(v: &Value, found: &[Incoming]) -> Vec<Raw> {
@@ -53,7 +53,7 @@ pub async fn take(tx: &mut Tx, c: &Catalogue, v: &Value, l: &[Raw], found: &mut 
         if is_ours(c, r) {
             // Fields that are new to a table outside are added to it. Ours only change in their own place.
             let t = r.at.as_deref().and_then(|a| c.table(a)).or_else(|| c.table(&r.name).filter(|_| !away)).or_else(|| { if away { return None; } let m = matching(c.tables.iter(), &r.name, table_names).0; (m.len() == 1).then(|| m[0]) }); let Some(t) = t.filter(|t| t.kind == "outside") else { continue };
-            let new: Vec<Value> = r.fields.iter().filter(|f| !t.fields.iter().any(|x| f["key"] == *x.key)).cloned().collect(); if new.is_empty() || !c.writes { continue; } n += 1; let names = names(&new); if !skip.contains(&n) { if let Some(id) = t.id { outside::change_table(tx, id, &t.at, &TableB { fields: new.clone(), ..Default::default() }, Some(from)).await?; } }
+            let new: Vec<Value> = r.fields.iter().filter(|f| !t.fields.iter().any(|x| f["key"] == *x.key || f["name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case(&x.name)))).cloned().collect(); if new.is_empty() || !c.writes { continue; } n += 1; let names = names(&new); if !skip.contains(&n) { if let Some(id) = t.id { outside::change_table(tx, id, &t.at, &TableB { fields: new.clone(), ..Default::default() }, Some(from)).await?; } }
             found.retain(|i| !(i.kind == "field" && i.table.as_deref() == Some(&r.name) && i.also.is_empty() && new.iter().any(|f| f["key"] == key_of(&i.name)))); out.push(Made { n, what: "fields", name: t.name.clone(), at: t.at.clone(), then: names, why: if new.len() == 1 { "A new field".into() } else { format!("{} new fields", new.len()) } }); continue;
         }
         let Some(want) = theirs.and_then(|a| a.split(':').nth(1)).map(String::from).or_else(|| system.map(String::from)) else { continue }; if !c.writes { continue; }

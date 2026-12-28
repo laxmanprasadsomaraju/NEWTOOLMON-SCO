@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Learns what requests and answers look like from the ones the tests really make, so openapi.json has schemas and examples nobody has to write.
 //   KEYSTEAD_RECORD=/some/dir cargo test -p keystead-server      the test client notes every call
-//   node tools/openapi-shapes.mjs /some/dir                      writes crates/server/src/platform/shapes.json
+//   node tools/openapi-shapes.mjs /some/dir [--fresh]            adds to crates/server/src/platform/shapes.json
+// One test file is enough after a change: what it did not call stays as it was, and calls that no longer exist go. --fresh forgets the rest, for a recording of every test.
 import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { createReadStream } from 'node:fs'
@@ -61,5 +62,9 @@ for (const f of readdirSync(dir).filter((f) => f.endsWith('.ndjson')).sort()) fo
 const out = Object.fromEntries(Object.entries(seen).sort(([a], [b]) => a < b ? -1 : 1).map(([k, o]) => [k, { ...(o.b && { body: schema('', o.b), sent: o.ex }), answers: Object.fromEntries(Object.entries(o.s).map(([s, a]) => [s, a.shape ? { schema: schema('', a.shape), example: a.ex } : {}])) }]))
 const top = (s) => { if (Array.isArray(s?.type)) s.type = s.type[0]; return s }
 for (const o of Object.values(out)) { top(o.body); for (const a of Object.values(o.answers)) top(a.schema) }
-const file = join(src, 'platform/shapes.json'); writeFileSync(file, '{\n' + Object.entries(out).map(([k, v]) => `${JSON.stringify(k)}:${JSON.stringify(v)}`).join(',\n') + '\n}\n')
+const file = join(src, 'platform/shapes.json')
+// A recording of a few tests sees fewer fields than all of them did, so fields add up; what both know, the new one says.
+const obj = (x) => !!x && typeof x === 'object' && !Array.isArray(x), both = (a, b) => (!obj(a) || !obj(b) ? b : Object.fromEntries([...new Set([...Object.keys(a), ...Object.keys(b)])].map((k) => [k, !(k in b) ? a[k] : !(k in a) || k === 'example' || k === 'sent' ? b[k] : both(a[k], b[k])])))
+if (!process.argv.includes('--fresh')) { const old = JSON.parse(readFileSync(file, 'utf8')), all = both(old, out), live = new Set(routes.map((r) => r.r)); for (const k of Object.keys(out)) delete out[k]; for (const k of Object.keys(all).sort()) if (live.has(k.slice(k.indexOf(' ') + 1))) out[k] = all[k] }
+writeFileSync(file, '{\n' + Object.entries(out).map(([k, v]) => `${JSON.stringify(k)}:${JSON.stringify(v)}`).join(',\n') + '\n}\n')
 console.log(`${Object.keys(out).length} operations, ${(statSync(file).size / 1024).toFixed(0)} KB`)

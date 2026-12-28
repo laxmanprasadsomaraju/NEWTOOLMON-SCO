@@ -361,6 +361,8 @@ POST /sprints/*/* work:change
 PUT /sprints/*/items work:change
 GET /sprints/*/report work:view
 GET /my-work work:view
+POST /tasks work:create
+GET /tasks/places work:view
 GET /docs/*/versions work:view
 GET /docs/*/versions/* work:view
 POST /docs/*/versions/*/restore work:change

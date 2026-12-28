@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use uuid::Uuid;
 
 /// Every open board the caller can see, with columns.
-async fn open_boards(tx: &mut Tx) -> Result<HashMap<Uuid, Board>> { let ids: Vec<Uuid> = sqlx::query_scalar(&format!("select b.id from boards b where b.deleted_at is null and b.archived_at is null and {}", sees(tx, "b.id"))).fetch_all(&mut *tx.c).await?; Board::load_many(tx, &ids).await }
+pub(super) async fn open_boards(tx: &mut Tx) -> Result<HashMap<Uuid, Board>> { let ids: Vec<Uuid> = sqlx::query_scalar(&format!("select b.id from boards b where b.deleted_at is null and b.archived_at is null and {}", sees(tx, "b.id"))).fetch_all(&mut *tx.c).await?; Board::load_many(tx, &ids).await }
 
 /// For each board the caller can open: which column says its status, its people and its date, and which statuses mean done.
 pub async fn roles(tx: &mut Tx) -> Result<Value> {

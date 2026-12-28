@@ -3,7 +3,7 @@
 //! `model` loads a board with the caller's rights; `items` is the only writer of cells; `compute`
 //! fills calculated cells; `query` finds items. Other modules use the functions re-exported here.
 #![allow(clippy::possible_missing_else, clippy::type_complexity)] // guards read best one per phrase, on one line
-mod agile; pub(crate) mod board; pub(crate) mod column; pub mod compute; pub(crate) mod export; pub mod files; mod forms; mod groups; pub mod items; pub mod links; pub mod lookup; pub mod model; pub mod query; pub mod outside; pub mod schedule; pub mod search; pub use search::roles; mod templates; pub mod transfer; mod views;
+mod agile; pub(crate) mod board; pub(crate) mod column; pub mod compute; pub(crate) mod export; pub mod files; mod forms; mod groups; pub mod items; pub mod links; pub mod lookup; pub mod model; pub mod query; pub mod outside; mod quick; pub mod schedule; pub mod search; pub use search::roles; mod templates; pub mod transfer; mod views;
 
 use crate::ctx::App;
 use axum::{Router, extract::DefaultBodyLimit, routing::{get, patch, post, put}};
@@ -64,6 +64,8 @@ pub fn routes() -> Router<App> {
         .route("/public/forms/{token}", get(forms::public_h).post(forms::submit_h).layer(DefaultBodyLimit::max(forms::MAX_BYTES)))
         .route("/search", get(search::search_h))
         .route("/my-work", get(search::my_work_h))
+        .route("/tasks", post(quick::create_h))
+        .route("/tasks/places", get(quick::places_h))
         .route("/trash", get(search::trash_h))
 }
 /// Whoever changes what a board holds has to be allowed to change its structure.

@@ -309,6 +309,26 @@ amount_base < expenses.amount expenses.fx_rate = How much before tax in the orga
 markup_pct = What is added when it is billed on, in percent
 status = Draft, submitted, approved, rejected or paid back
 document_line_id = The invoice line it was billed on; empty until billed
+kind = A receipt, a drive, or days away at a daily rate
+rate_id = The mileage or daily rate it was claimed with; empty for a receipt
+quantity = Kilometres, miles or days claimed
+unit_rate < expense_rates.rate = The rate of that day, kept as it was
+route = From where to where, or where someone was
+paid_by = Whether a person paid and is owed it, or the organisation paid it itself
+[expense_rates] What a kilometre, mile or day away is worth | Turns a drive or days away into an expense; an admin enters the figures | mileage, per diem, daily allowance, kilometre rate
+kind = For driving, or for days away
+unit = Kilometre, mile or day
+rate = What one is worth
+starts_on = First day it counts
+ends_on = Last day it counts; empty while it goes on
+[bank_accounts] A bank account of the organisation | Statements are taken in for it and suppliers are paid from it | IBAN, bank, current account
+iban = Its international account number
+bic = The code of its bank
+holder = In whose name it is
+[bank_rules] What a text on a bank statement means | Proposes a client or a category for lines with that text; a person still confirms | matching rules, saved texts
+contains = The words a line has to contain
+direction = Whether it holds for money coming in, going out or both
+name = What the expense made from such a line is called
 [products] Something you sell or buy | The price list that quotes and invoices draw from | services, price list, catalogue, rate items
 code = Its code
 kind = Service, product or expense

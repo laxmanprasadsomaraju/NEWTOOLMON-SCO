@@ -1,0 +1,46 @@
+// The daily jobs of each role, done as a person would, with every click counted. A job that takes more clicks than it says here fails. Run it like core.cjs:
+//   node apps/web/e2e/clicks.cjs demo.json [screenshot-dir]
+const { chromium } = require('playwright')
+const d = JSON.parse(require('node:fs').readFileSync(process.argv[2], 'utf8')), shots = process.argv[3], T = Date.now().toString(36)
+const jobs = []; const job = (name, who, most, fn) => jobs.push({ name, who, most, fn })
+const act = (p, id, item) => p.locator(`[data-action="${id}"]${item ? `[data-item="${item}"]` : ''}`)
+const is = (ok, why) => { if (!ok) throw new Error(why) }
+const api = (p, m, u, x) => p.evaluate(async ([m, u, x]) => { const r = await fetch(`/api/v1${u}`, { method: m, headers: { 'x-keystead': '1', 'content-type': 'application/json' }, body: x && JSON.stringify(x) }); const b = await r.json().catch(() => null); if (!r.ok) throw new Error(`${u} ${r.status} ${JSON.stringify(b)}`); return b }, [m, u, x])
+const shot = async (p, n) => { if (shots) { await p.waitForTimeout(300); await p.screenshot({ path: `${shots}/${n}.png` }) } }
+let clicks = 0; const press = async (l) => { await l.click(); clicks++ }
+const menu = async (p, what) => { await press(act(p, 'shell.new')); await press(act(p, 'palette.make', what)) }
+const mine = (w) => Object.values(w.buckets).flat()
+
+job('put a task on my list, typing only', 'member', 1, async (p) => {
+  const site = (await api(p, 'GET', '/tasks/places')).data.find((x) => x.people && x.date); await api(p, 'POST', '/tasks', { name: `First ${T}`, board_id: site.board_id }); await p.reload(); await act(p, 'shell.new').waitFor()
+  await press(act(p, 'shell.new')); await act(p, 'palette.search').fill(`Call the printer ${T}`); await act(p, 'palette.quick-task').getByText(site.project?.name ?? site.name).waitFor(); await shot(p, 'quick-task'); await p.keyboard.press('Enter'); await p.getByText(`Call the printer ${T} is on`).waitFor(); is(mine(await api(p, 'GET', '/my-work')).some((i) => i.name === `Call the printer ${T}`), 'not on my list')
+})
+job('a task with a day for a colleague', 'manager', 6, async (p) => {
+  await menu(p, 'task'); await act(p, 'boards.new-task.name').fill(`Check the copy ${T}`)
+  if (!(await act(p, 'boards.new-task.where').innerText()).match(/website/i)) { await press(act(p, 'boards.new-task.where')); await p.keyboard.type('Harbour website'); await p.keyboard.press('Enter') }
+  await press(act(p, 'boards.new-task.day').nth(1)); await press(act(p, 'boards.new-task.who')); await p.keyboard.type('Kai'); await p.keyboard.press('Enter'); await shot(p, 'new-task'); await press(act(p, 'boards.new-task.add')); await p.getByText(`Check the copy ${T} is on`).waitFor()
+}); job('and the colleague has it', 'member', 1, async (p) => { await press(p.locator('aside a[href="/my-work"]')); await p.getByText(`Check the copy ${T}`).first().waitFor() })
+job('finish a task from Home', 'member', 1, async (p) => {
+  const me = (await api(p, 'GET', '/auth/me')).user.id, day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin' }).format(new Date()), t = await api(p, 'POST', '/tasks', { name: `Send the file ${T}`, project_id: d.ids.project, due: day, people: [me] }); await p.reload(); await act(p, 'boards.finish.done', t.id).first().waitFor(); await shot(p, 'home-member')
+  await press(act(p, 'boards.finish.done', t.id).first()); await p.getByText(`Send the file ${T} is done`).first().waitFor(); is(!mine(await api(p, 'GET', '/my-work')).some((i) => i.id === t.id), 'still open'); await p.getByRole('button', { name: 'Undo' }).click(); await p.waitForTimeout(800); is(mine(await api(p, 'GET', '/my-work')).some((i) => i.id === t.id), 'undo does nothing')
+})
+job('log an hour that just ended', 'member', 3, async (p) => { await menu(p, 'time'); await act(p, 'calendar.create-dialog.title').fill(`Phone call ${T}`); await shot(p, 'log'); await press(act(p, 'calendar.create-dialog.save')); await p.getByRole('dialog').waitFor({ state: 'detached' }) })
+job('invite a colleague to a meeting', 'manager', 5, async (p) => { await menu(p, 'meeting'); const box = p.getByRole('dialog'); await box.getByLabel(/subject/i).fill(`Kick-off ${T}`); await press(box.getByText('Kai Lindqvist')); await shot(p, 'meeting'); await press(act(p, 'calendar.create-dialog.save')); await box.waitFor({ state: 'detached' }) })
+job('ask for a day off', 'member', 3, async (p) => { await menu(p, 'off'); await act(p, 'calendar.create-dialog.date').fill('2031-06-02'); await press(act(p, 'calendar.create-dialog.save')); await p.getByRole('dialog').waitFor({ state: 'detached' }) })
+job('start a quote', 'manager', 5, async (p) => { await menu(p, 'quote'); await press(act(p, 'finance.new-document.supplier')); await p.keyboard.type('Harbour'); await p.waitForTimeout(700); await p.keyboard.press('Enter'); await act(p, 'finance.new-document.title').fill(`Offer ${T}`); await press(act(p, 'finance.new-document.create')); await p.waitForURL(/documents\//) })
+job('nobody is offered what they may not make', 'member', 1, async (p) => { await press(act(p, 'shell.new')); await act(p, 'palette.make', 'task').waitFor(); await shot(p, 'menu-member'); is((await act(p, 'palette.make', 'invoice').count()) + (await act(p, 'palette.make', 'project').count()) === 0, 'offered'); is((await act(p, 'palette.make').first().getAttribute('data-item')) === 'task', 'a task comes first'); await p.keyboard.press('Escape') })
+job('a deal by its name', 'manager', 1, async (p) => { await press(act(p, 'shell.new')); await act(p, 'palette.search').fill('deal'); await p.keyboard.press('Enter'); await p.getByRole('dialog', { name: /deal/i }).waitFor(); await p.keyboard.press('Escape') })
+job('all of it on a phone', 'member', 9, async (p) => { await p.setViewportSize({ width: 390, height: 844 }); await menu(p, 'task'); await act(p, 'boards.new-task.name').waitFor(); await shot(p, 'phone'); is(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'scrolls sideways'); await p.keyboard.press('Escape'); await p.setViewportSize({ width: 1360, height: 860 }) })
+
+;(async () => {
+  const b = await chromium.launch(), people = {}; let failed = 0
+  for (const j of jobs) {
+    let p = people[j.who]
+    try {
+      if (!p) { const c = await b.newContext({ viewport: { width: 1360, height: 860 }, deviceScaleFactor: 2, timezoneId: 'Europe/Berlin' }); c.setDefaultTimeout(10000); p = people[j.who] = await c.newPage(); p.bad = []; p.on('pageerror', (e) => p.bad.push(e.message)); p.on('response', (r) => r.status() >= 500 && p.bad.push(`${r.status()} ${r.url()}`)); await p.goto(`${d.url}/login`); await act(p, 'auth.parts.submit').and(p.locator(':enabled')).waitFor(); await p.getByLabel(/email/i).fill(d[j.who]); await p.getByLabel(/password/i).first().fill(d.password); await p.keyboard.press('Enter'); await p.waitForURL(/home/) }
+      else await p.goto(`${d.url}/home`)
+      await act(p, 'shell.new').waitFor(); clicks = 0; p.bad.length = 0; await j.fn(p); if (p.bad.length) throw new Error(p.bad.join(' | ')); is(clicks <= j.most, `${clicks} clicks, ${j.most} at most`); console.log('ok  ', `${clicks} clicks`, j.name)
+    } catch (e) { failed++; console.log('FAIL', j.name, '\n     ', e.message.split('\n').slice(0, 5).join('\n      ').slice(0, 700)); if (p) await shot(p, `fail-${jobs.indexOf(j)}`) }
+  }
+  await b.close(); process.exit(failed ? 1 : 0)
+})()

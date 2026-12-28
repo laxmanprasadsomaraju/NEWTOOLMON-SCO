@@ -376,3 +376,5 @@ A line is known by a fingerprint of day, amount and words, counted within a day 
 
 ## [2026-12-28] banking | Bank details never travel
 They are sealed in a column called `secret`, which every export leaves out. The hash that finds changes is keyed, since account numbers are few enough to try them all. Statements keep only a masked number of the other side.
+## [2026-12-28] work | A task needs a name and nothing else
+`POST /tasks` finds the board, the people column and the date column by itself, for people, agents and scripts alike; it falls back on the place the person used last and asks when there is none, never guesses. The New menu opens with what people make every day, typed text becomes a task with Enter, and lists of own work finish a task in one click with undo. `e2e/clicks.cjs` does the daily jobs of each role and fails when one takes more clicks than it says. Dropdowns without a search box answer to arrows and typing.

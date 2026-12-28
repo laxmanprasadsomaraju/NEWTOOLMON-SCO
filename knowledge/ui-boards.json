@@ -172,11 +172,14 @@
         "apps/web/src/components/boards/board-index.tsx",
         "apps/web/src/components/boards/new-board.tsx",
         "apps/web/src/components/boards/my-work.tsx",
+        "apps/web/src/components/boards/new-task.tsx",
+        "apps/web/src/components/boards/finish.tsx",
         "apps/web/src/components/boards/trash.tsx"
       ],
       "routes": [],
       "tables": [],
       "tests": [
+        "apps/web/src/components/boards/new-task.test.ts",
         "apps/web/src/lib/boards/boards.test.ts"
       ]
     },

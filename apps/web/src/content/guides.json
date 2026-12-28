@@ -534,6 +534,52 @@
    "invoice-design"
   ]
  },
+ "/bank": {
+  "title": "Bank",
+  "what": "What came in and went out, matched to your invoices, bills and expenses. Nothing here talks to a bank: you bring the statement and take the payment file yourself.",
+  "steps": [
+   {
+    "text": "Upload a statement from your bank. You see what is in it before anything is taken in.",
+    "at": "finance.bank-page.upload"
+   },
+   {
+    "text": "Book every line where number and amount agree, in one go. You can undo each one.",
+    "at": "finance.bank-lines.confirm-all"
+   },
+   {
+    "text": "For the others, choose what the line pays for, make an expense, or leave it out.",
+    "at": "finance.bank-lines.choose"
+   },
+   {
+    "text": "Under To pay, choose bills and expenses, and have a second person approve them. Then take the file to your bank."
+   }
+  ],
+  "cases": [
+   "get-paid",
+   "supplier-costs"
+  ]
+ },
+ "/tax-overview": {
+  "title": "Tax overview",
+  "what": "Tax collected and paid by rate for a period, with the documents behind each figure. An overview to hand to your accountant.",
+  "steps": [
+   {
+    "text": "Choose the period, and whether the date of the invoice or of the payment counts.",
+    "at": "finance.tax-overview.basis"
+   },
+   {
+    "text": "Open a rate to see what is behind it.",
+    "at": "finance.tax-overview.rate"
+   },
+   {
+    "text": "Download it for your accountant.",
+    "at": "finance.tax-overview.excel"
+   }
+  ],
+  "cases": [
+   "get-paid"
+  ]
+ },
  "/purchasing": {
   "title": "Purchasing",
   "what": "Orders to suppliers and the bills they send you.",
@@ -554,6 +600,10 @@
    {
     "text": "Claim an expense with its receipt.",
     "at": "records.new"
+   },
+   {
+    "text": "Drove to a client or were away for a day? Choose Drive or Daily allowance and enter the distance or the days.",
+    "at": "finance.mileage.kind"
    },
    {
     "text": "Show only yours.",

@@ -367,3 +367,12 @@ A public link and a mail to people outside work with the rights of whoever set t
 
 ## [2026-12-27] reports | Whoever shares a page stands by its formulas too
 A kept formula changes figures without touching the page, so links and mails to people outside look at `formula_authors` the way they look at `report_authors`. Formulas are found through the widget, the report it follows, its metric, the page's filters, other formulas and links between tables, and with the engine's own eyes, because a maker who can't open a formula still has to hear that others changed it. Versions of formulas stand beside those of pages in `stood` and `held`, under the formula's id.
+
+## [2026-12-28] banking | A proposal is only booked as it was shown
+Two lines can claim one invoice, and one booked in between changes what the other would do. Every proposal has a `key` over the line, its parts and what is open on them. Confirming with a key that no longer fits is a 409, and the bulk confirm leaves such a line alone and says why.
+
+## [2026-12-28] banking | The same line, and one that only looks the same
+A line is known by a fingerprint of day, amount and words, counted within a day so that two equal ones both stay. Files of one bank word a line differently by format, so a line of the same day and amount with other words is `alike`: left out unless somebody ticks it.
+
+## [2026-12-28] banking | Bank details never travel
+They are sealed in a column called `secret`, which every export leaves out. The hash that finds changes is keyed, since account numbers are few enough to try them all. Statements keep only a masked number of the other side.

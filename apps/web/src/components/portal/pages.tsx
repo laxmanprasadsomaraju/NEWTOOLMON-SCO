@@ -10,6 +10,8 @@ import { api } from '@/lib/api'
 import { fromRow, totals } from '@/lib/billing'
 import { useAction, useMe } from '@/lib/data'
 import { kindInfo } from '@/lib/documents'
+import { useParam } from '@/components/business'
+import { ClientStatement } from '@/components/finance/client-statement'
 import { ago, date, money, shortDate } from '@/lib/format'
 import { DocumentPaper, type Paper } from '@/components/finance/document-paper'
 import { Avatar, Button, Checkbox, Confirm, Empty, ErrorState, Menu, Meter, Skeleton, Pill, StatusPill } from '@/components/ui'
@@ -50,7 +52,12 @@ export function PortalHome() {
     <Tasks />
     {h.boards.length > 0 && <section><h2 className="mb-3 text-lg">Boards you work on</h2><ul className="card divide-y divide-line">{h.boards.map((b) => <li key={b.id} data-item={b.id}><Link data-action="portal.pages.item" href={`/boards/${b.id}`} className="flex min-h-14 items-center gap-3 px-4 py-2 hover:bg-hover"><KanbanSquare className="size-4.5 shrink-0 text-ink-3" /><span className="min-w-0 flex-1 truncate font-medium">{b.name}</span><span className="text-sm text-ink-2">{b.items} {b.items === 1 ? 'item' : 'items'}</span><ChevronRight className="size-4 text-ink-3" /></Link></li>)}</ul></section>}
     {signed.length > 0 && <section><h2 className="mb-3 text-lg">Agreements</h2><ul className="card divide-y divide-line overflow-hidden">{signed.map((a) => <AgreementRow key={a.id} a={a} />)}</ul></section>}
-    {rest.length > 0 && <section><h2 className="mb-3 text-lg">Earlier quotes and invoices</h2><ul className="card divide-y divide-line">{rest.map((d) => <DocRow key={d.id} d={d} href={`/portal/documents/${d.id}`} />)}</ul></section>}</div>
+    {rest.length > 0 && <section><h2 className="mb-3 text-lg">Earlier quotes and invoices</h2><ul className="card divide-y divide-line">{rest.map((d) => <DocRow key={d.id} d={d} href={`/portal/documents/${d.id}`} />)}</ul></section>}
+    {h.companies.filter((c) => c.finance).map((c) => <p key={c.id} data-item={c.id}><Link data-action="portal.pages.statement" className="link text-sm" href={`/portal/statement?company=${c.id}`}>Statement of account{h.companies.length > 1 && ` for ${c.name}`}</Link></p>)}</div>
+}
+export function PortalStatement() {
+  const h = useHome().data, [at] = useParam('company'), c = h?.companies.find((x) => x.id === at) ?? h?.companies.find((x) => x.finance); if (!h) return <Skeleton className="h-96" />
+  return <><Back />{c?.finance ? <><h1 className="mb-6 text-2xl">Statement of account{h.companies.length > 1 && `, ${c.name}`}</h1><ClientStatement portal company={c.id} /></> : <Empty title="There is no statement here" />}</>
 }
 const Back = () => <Link data-action="portal.pages.all-projects" href="/portal" className="no-print mb-5 inline-flex items-center gap-1.5 text-sm text-ink-2 hover:text-ink"><ArrowLeft className="size-4" />All projects</Link>
 export function PortalProject({ id }: { id: string }) {

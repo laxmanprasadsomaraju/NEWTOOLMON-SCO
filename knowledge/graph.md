@@ -64,6 +64,11 @@ graph LR
   lookups["Lookups and roll-ups across links"]
   object-graph["Object graph"]
   context-catalogue["Context catalogue"]
+  bank-statements["Bank statements and what their lines pay for"]
+  payment-runs["Paying suppliers and staff, bank details"]
+  client-statement["A client's statement of account"]
+  tax-overview["Tax by rate for an accountant"]
+  mileage["Mileage and daily allowances"]
   duplicates["Finding, merging and unmerging duplicates"]
   ui-duplicates["Duplicates screen and the warning on create"]
   registry["Resource registry & generic CRUD"]
@@ -345,6 +350,14 @@ graph LR
   lookups --> registry
   object-graph --> ontology
   context-catalogue --> ontology
+  bank-statements --> money
+  bank-statements --> documents
+  bank-statements --> expenses
+  payment-runs --> bank-statements
+  client-statement --> documents
+  tax-overview --> documents
+  tax-overview --> expenses
+  mileage --> expenses
   duplicates --> registry
   duplicates --> tenancy
   duplicates --> events
@@ -725,7 +738,7 @@ graph LR
 | **Files** (`files`) | items, boards, registry, events | agreements, rooms, board_export, forms, search | `crates/server/src/boards/files.rs` |
 | **Public forms** (`forms`) | items, boards, files, column_types | — | `crates/server/src/boards/forms.rs` |
 | **Search, my work & trash** (`search`) | items, boards, files, registry | calendar-feed | `crates/server/src/boards/search.rs` |
-| **Exact money maths & exchange rates** (`money`) | tenancy | crm, projects, rates, documents, expenses, ui-documents | `crates/core/src/money.rs`<br>`crates/server/src/business/util.rs`<br>`crates/server/migrations/0003_business.sql` |
+| **Exact money maths & exchange rates** (`money`) | tenancy | crm, projects, rates, documents, expenses, bank-statements, ui-documents | `crates/core/src/money.rs`<br>`crates/server/src/business/util.rs`<br>`crates/server/migrations/0003_business.sql` |
 | **Companies, contacts, deals** (`crm`) | registry, money | agreements, projects, documents, meetings, metrics, duplicates, ui-crm | `crates/server/src/business/crm.rs` |
 | **Projects, phases, financials** (`projects`) | registry, crm, money | billing-plan, client-orders, quote-grid, caps, rates, project-kickoff, time, meetings, calendar, expenses, planner, reports, client-portal, ui-projects | `crates/server/src/business/crm.rs`<br>`crates/server/src/business/financials.rs` |
 | **People, roles, calendars** (`people`) | registry | rates, time, utilisation, leave, calendar, planner, ui-settings | `crates/server/src/business/people.rs`<br>`crates/server/src/business/holidays.rs` |
@@ -736,7 +749,7 @@ graph LR
 | **Agreed maximums on work billed by time** (`caps`) | work-billing, projects, documents | approval-rules | `crates/server/src/business/caps.rs` |
 | **Rate cards** (`rates`) | people, projects, money | time, ui-documents, ui-catalog, ui-settings | `crates/server/src/business/rates.rs` |
 | **Designs of documents: PDF, Word and web page, and the email that goes with them** (`designs`) | documents, email | ui-designs | `crates/server/src/business/designs.rs`<br>`crates/server/src/business/design_words.json`<br>`crates/paper/src/office.rs` |
-| **Quotes, orders, invoices, bills** (`documents`) | crm, money, events | agreements, billing-plan, client-orders, quote-grid, approval-rules, caps, designs, payments, conversions, project-kickoff, chase, work-billing, retainers, recurring, metrics, demo, client-portal, ui-documents | `crates/server/src/business/documents.rs`<br>`crates/server/src/business/lines.rs`<br>`crates/server/src/business/actions.rs` |
+| **Quotes, orders, invoices, bills** (`documents`) | crm, money, events | agreements, billing-plan, client-orders, quote-grid, approval-rules, caps, designs, payments, conversions, project-kickoff, chase, work-billing, retainers, recurring, metrics, bank-statements, client-statement, tax-overview, demo, client-portal, ui-documents | `crates/server/src/business/documents.rs`<br>`crates/server/src/business/lines.rs`<br>`crates/server/src/business/actions.rs` |
 | **Payments, credit & overdue** (`payments`) | documents | conversions, reports, ui-documents | `crates/server/src/business/payments.rs`<br>`crates/server/src/business/jobs.rs` |
 | **Converting documents** (`conversions`) | documents, payments | ui-documents | `crates/server/src/business/convert.rs` |
 | **Quote to project** (`project-kickoff`) | documents, projects | — | `crates/server/src/business/kickoff.rs` |
@@ -747,7 +760,7 @@ graph LR
 | **Utilisation targets** (`utilisation`) | time, people, planner | — | `crates/server/src/business/utilisation.rs` |
 | **Leave: allowance, balance and rules** (`leave`) | planner, people | — | `crates/server/src/business/leave.rs` |
 | **Calendar, connected calendars, what to log** (`calendar`) | time, people, planner, projects, boards | my-week, meetings, ui-calendar | `crates/server/src/business/calendar.rs`<br>`crates/server/src/business/feeds.rs`<br>`crates/server/src/business/suggest.rs`<br>`crates/server/src/business/tasks.rs`<br>`crates/server/src/business/free.rs`<br>`crates/server/src/business/booking.rs`<br>`crates/core/src/slots.rs`<br>`crates/core/src/ical.rs` |
-| **Expenses** (`expenses`) | projects, money | work-billing, reports, demo, ui-from-work, ui-expenses | `crates/server/src/business/expenses.rs` |
+| **Expenses** (`expenses`) | projects, money | work-billing, reports, bank-statements, tax-overview, mileage, demo, ui-from-work, ui-expenses | `crates/server/src/business/expenses.rs` |
 | **Invoicing tracked work** (`work-billing`) | time, expenses, documents | billing-plan, caps, ui-from-work | `crates/server/src/business/billing.rs`<br>`crates/server/src/business/fixed.rs`<br>`crates/server/src/business/ready.rs` |
 | **Planner, bookings, time off** (`planner`) | people, projects | utilisation, leave, calendar, reports, ui-planner | `crates/server/src/business/planner.rs` |
 | **Retainers** (`retainers`) | time, documents | reports, ui-retainers | `crates/server/src/business/retainers.rs`<br>`crates/server/src/business/jobs.rs` |
@@ -765,6 +778,11 @@ graph LR
 | **Lookups and roll-ups across links** (`lookups`) | boards, column_types, registry | — | `crates/server/src/boards/lookup.rs` |
 | **Object graph** (`object-graph`) | ontology | ui-ontology, ui-graph | `crates/server/src/insight/graph.rs`<br>`crates/server/src/insight/explore.rs`<br>`crates/cli/src/graph.rs` |
 | **Context catalogue** (`context-catalogue`) | ontology | ui-context | `crates/server/src/context`<br>`crates/cli/src/catalogue.rs` |
+| **Bank statements and what their lines pay for** (`bank-statements`) | money, documents, expenses | payment-runs | `crates/server/src/business/banking/mod.rs`<br>`crates/server/src/business/banking/lines.rs`<br>`crates/core/src/bank/read.rs`<br>`crates/core/src/bank/suggest.rs`<br>`crates/cli/src/banking.rs` |
+| **Paying suppliers and staff, bank details** (`payment-runs`) | bank-statements | — | `crates/server/src/business/banking/runs.rs`<br>`crates/server/src/business/banking/details.rs`<br>`crates/core/src/bank/iban.rs`<br>`crates/core/src/bank/sepa.rs` |
+| **A client's statement of account** (`client-statement`) | documents | — | `crates/server/src/business/client_statement.rs`<br>`crates/server/src/business/papers.rs` |
+| **Tax by rate for an accountant** (`tax-overview`) | documents, expenses | — | `crates/server/src/business/tax.rs` |
+| **Mileage and daily allowances** (`mileage`) | expenses | — | `crates/server/src/business/expenses.rs` |
 | **Finding, merging and unmerging duplicates** (`duplicates`) | registry, tenancy, events, crm | ui-duplicates, import, bulk | `crates/core/src/dedupe.rs`<br>`crates/server/src/duplicates`<br>`crates/server/migrations/0016_duplicates.sql` |
 | **Duplicates screen and the warning on create** (`ui-duplicates`) | duplicates, ui-kit-platform | — | `apps/web/src/components/duplicates`<br>`apps/web/src/lib/duplicates.ts`<br>`apps/web/src/app/(app)/(main)/duplicates` |
 | **Resource registry & generic CRUD** (`registry`) | tenancy, events, filters | agreements, boards, agile, files, search, crm, projects, people, saved-reports, query, ontology, lookups, duplicates, values, dashboards, goals, personal, handover, visibility, docs, custom-fields, openapi, automations, workflows, recurring-items, import, wire, try-api, agent-tools, agents, cli, ui-board-core, ui-board-index, ui-business-kit, ui-kit-platform, ui-browse | `crates/core/src/registry.rs`<br>`crates/server/src/crud.rs`<br>`crates/server/src/hooks.rs` |

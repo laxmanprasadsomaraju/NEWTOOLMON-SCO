@@ -1,5 +1,5 @@
 //! `keystead`: the API from a terminal, a script or an agent.
-mod agents; mod agreements; mod assistant; mod automate; mod catalogue; mod charts; mod client; mod dashboards; mod pages; mod duplicates; mod formulas; mod graph; mod import; mod mcp; mod show; mod values;
+mod agents; mod agreements; mod assistant; mod automate; mod banking; mod catalogue; mod charts; mod client; mod dashboards; mod pages; mod duplicates; mod formulas; mod graph; mod import; mod mcp; mod show; mod values;
 use clap::{Args, CommandFactory, Parser, Subcommand};
 use client::{Client, Fail, Res, Saved, usage};
 use keystead_core::tools::{self, Effect, TOOLS, encode};
@@ -54,6 +54,16 @@ enum Cmd {
     Catalogue { #[command(subcommand)] cmd: catalogue::Catalogue },
     /// Records and what connects them
     Graph { #[command(subcommand)] cmd: graph::Graph },
+    /// Bank statements: take them in and book what their lines pay for
+    Bank { #[command(subcommand)] cmd: banking::Bank },
+    /// Pay suppliers and staff: prepare a run, have it approved, take the file to the bank
+    Payments { #[command(subcommand)] cmd: banking::Payments },
+    /// A client's statement of account
+    Statement(banking::Statement),
+    /// Tax collected and paid by rate, to hand to an accountant
+    Tax(banking::Tax),
+    /// Claim a drive, or days away
+    Mileage(banking::Mileage),
     /// Track time
     Time { #[command(subcommand)] cmd: Time },
     /// Find anything by name or content
@@ -296,6 +306,7 @@ async fn run(cli: Cli) -> Res<()> {
         Cmd::Charts { cmd } => charts::run(&c, cmd, cli.json).await?,
         Cmd::Catalogue { cmd } => catalogue::run(&c, cmd, cli.json).await?,
         Cmd::Graph { cmd } => graph::run(&c, cmd, cli.json).await?,
+        Cmd::Bank { cmd } => banking::bank(&c, cmd, cli.json).await?, Cmd::Payments { cmd } => banking::payments(&c, cmd, cli.json).await?, Cmd::Statement(s) => banking::statement(&c, s, cli.json).await?, Cmd::Tax(t) => banking::tax(&c, t, cli.json).await?, Cmd::Mileage(m) => banking::mileage(&c, m, cli.json).await?,
         Cmd::Pages { cmd } => pages::run(&c, cmd, cli.json).await?,
         Cmd::Values { cmd } => values::run(&c, cmd, cli.json).await?,
         Cmd::Dashboards { cmd } => dashboards::run(&c, cmd, cli.json).await?,

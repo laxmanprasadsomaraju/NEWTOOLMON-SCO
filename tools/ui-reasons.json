@@ -117,5 +117,15 @@
   "calls": [
    "POST /boards/{id}/items/values"
   ]
+ },
+ "finance.tax-overview.excel": {
+  "calls": [
+   "GET /tax-overview/file"
+  ]
+ },
+ "finance.tax-overview.pdf": {
+  "calls": [
+   "GET /tax-overview/file"
+  ]
  }
 }

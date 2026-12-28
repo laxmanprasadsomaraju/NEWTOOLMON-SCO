@@ -38,7 +38,7 @@ function Body({ j, mine, back }: { j: FullJourney; mine: boolean; back: boolean 
   const line = j.status === 'done' ? `Finished${j.days != null ? ` after ${plural(j.days, 'day')}` : ''}` : j.status === 'ended' ? `Ended${j.ended_on ? ` on ${date(j.ended_on)}` : ''}${j.why ? `: ${j.why}` : ''}` : j.status === 'paused' ? 'Paused for now' : j.status === 'waiting' ? `Starts ${date(j.start_date)}. Begins as soon as ${j.email ?? 'they'} joined.` : `${dayWords(j)}${mine ? due.length ? `. ${plural(due.length, 'step')} for today${minutes ? `, about ${time(minutes)}` : ''}.` : next ? '. Nothing due today, but you can go on.' : '. Nothing for you right now.' : `, ${date(j.start_date)}`}`
   return <PageFrame title={title} crumbs={back ? [{ label: 'Onboarding', href: '/onboarding' }] : undefined} actions={<Actions j={j} />}>
     <div className="mx-auto grid max-w-5xl gap-8 lg:grid-cols-[minmax(0,1fr)_16rem]"><div className="grid min-w-0 content-start gap-6">
-      {j.me.whole && <div className="flex items-center gap-4"><Ring value={share(j)} size={52} /><div className="min-w-0"><p className="text-base">{line}</p><p className="text-sm text-ink-2">{j.steps_done} of {plural(j.steps_total, 'step')} done{j.late > 0 && !mine && <span className="text-danger">, {j.late} late</span>}{!mine && j.plans.length > 0 && `. ${j.plans.map((p) => p.name).join(' and ')}`}</p></div></div>}
+      {j.me.whole && <div className="flex items-center gap-4"><Ring value={share(j)} size={52} /><div className="min-w-0"><p className="text-base">{line}</p><p className="text-sm text-ink-2">{j.steps_done} of {plural(j.steps_total, 'step')} done{j.late > 0 && !mine && <span className="text-danger">, {j.late} late</span>}{!mine && j.plans.length > 0 && `. ${j.plans.map((p) => p.name).join(', ')}`}</p></div></div>}
       {!j.me.whole && <p className="text-ink-2">{dayWords(j)}. These steps are for you; the rest is between {first(j.name)} and their buddy and manager.</p>}
       {live && !mine && j.gaps.length > 0 && <Gaps j={j} />}
       {j.status === 'done' && mine && <p className="flex items-center gap-2.5 rounded-lg bg-ok-soft px-3.5 py-3 text-sm"><PartyPopper aria-hidden className="size-4.5 shrink-0 text-ok" />That was everything. This page stays here if you want to look something up.</p>}
@@ -50,7 +50,7 @@ function Body({ j, mine, back }: { j: FullJourney; mine: boolean; back: boolean 
       {!j.steps.length && <Empty title="No steps" body="Nothing here is for you." />}
       {j.can.lead && live && <AddStep j={j} />}
     </div>
-    <aside className="grid content-start gap-6 max-lg:order-first max-lg:grid-cols-2 max-sm:grid-cols-1">
+    <aside className="grid content-start gap-6 lg:sticky lg:top-0 lg:self-start max-lg:order-first max-lg:grid-cols-2 max-sm:grid-cols-1">
       {j.me.whole && (['buddy', 'manager'] as const).map((k) => j[k] && <Contact key={k} as={mine ? `Your ${k}` : k === 'buddy' ? 'Buddy' : 'Manager'} who={j[k]!} me={mine} />)}
       {!mine && j.me.whole && <div className="grid content-start gap-1.5 text-sm"><h2 className="text-sm">Plan</h2>{j.plans.map((p) => <p key={p.id} className="text-ink-2">{p.name}, version {p.version}{p.newer && <span className="block text-xs">A newer version is out. Whoever looks after the plan can bring {first(j.name)} along.</span>}</p>)}{(j.role || j.level) && <p className="text-ink-2">{[j.role, j.level].filter(Boolean).join(', ')}</p>}{j.note && <p className="text-ink-2 whitespace-pre-wrap">{j.note}</p>}</div>}
     </aside></div></PageFrame>

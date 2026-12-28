@@ -370,3 +370,6 @@ A kept formula changes figures without touching the page, so links and mails to 
 
 ## [2026-12-28] safety | Access ends in one place
 `platform/leave.rs::cut` ends everything that lets somebody in or acts in their name, whether they were removed in the dialog, by an older call, or by the company's directory. What it knows is one table, `KINDS`: a new thing that works in a person's name gets a line there. Links whose address the leaver knows are only handed on when somebody says so. Access ends and is saved before open work moves, so a failure there never brings it back.
+
+## [2026-12-28] safety | A stop is a layer of its own
+`org_stops` says what is off; nothing that is paused one by one is touched, so it stays as it was afterwards. `Who::enter` reads it with every change of identity, which is why it counts at once on every server. A project is hidden by restrictive row policies called `stopped…`; a new table with `project_id` or `board_id` needs one (`tests/stops.rs` says so). Workers leave out what is held when they claim it: something that is claimed and then hidden from the worker comes up for ever.

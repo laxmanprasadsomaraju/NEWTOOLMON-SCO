@@ -107,7 +107,7 @@ async fn resolve(app: &App, client: &Client, token: &str, password: Option<Strin
 #[derive(Deserialize, Default)] struct Open { #[serde(default)] password: Option<String>, /** Shown inside another website. */ #[serde(default)] embedded: bool }
 /// Which websites may show this link's page. The web app puts them in that page's header; no link and no website look the same.
 async fn frame_h(State(app): State<App>, Path(token): Path<String>) -> Result<Json<Value>> {
-    let mut c = Tx::all_orgs(&app.pool).await?; let l: Option<Vec<String>> = sqlx::query_scalar("select embed from share_links where token = $1 and deleted_at is null and object_type in ('dashboard', 'saved_report') and org_gate(org_id, null)->>'links' <> 'nobody' and (expires_at is null or expires_at > now())").bind(token).fetch_optional(&mut *c).await?;
+    let mut c = Tx::all_orgs(&app.pool).await?; let l: Option<Vec<String>> = sqlx::query_scalar("select embed from share_links where token = $1 and deleted_at is null and object_type in ('dashboard', 'saved_report') and org_gate(org_id, null)->>'links' <> 'nobody' and not org_gate(org_id, null)->'stops' ? 'outside' and (expires_at is null or expires_at > now())").bind(token).fetch_optional(&mut *c).await?;
     Ok(Json(json!({"sites": l.unwrap_or_default()})))
 }
 async fn open(State(app): State<App>, client: Client, Path(token): Path<String>, body: Option<Json<Open>>) -> Result<Json<Value>> {

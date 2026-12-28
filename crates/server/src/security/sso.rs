@@ -177,7 +177,7 @@ async fn enter(app: &App, c: &Connection, m: &Map<String, Value>, client: &Clien
     if let Some(g) = groups(c, m) { directory::signed_in_with(&mut tx, user, &g).await?; }
     sqlx::query("update users set last_seen_at = now() where id = $1").bind(user).execute(&mut *tx.c).await?;
     tx.commit().await?;
-    Ok(match land(app, user, c.org_id, client, Method::Sso).await? { Ok(()) => Ok(user), Err(_) => Err("network") })
+    Ok(match land(app, user, c.org_id, client, Method::Sso).await? { Ok(()) => Ok(user), Err(Error::Stopped(..)) => Err("stopped"), Err(_) => Err("network") })
 }
 
 // ── the connection ──

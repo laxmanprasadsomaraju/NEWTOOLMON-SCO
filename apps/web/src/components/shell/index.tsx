@@ -5,7 +5,7 @@ import { useTheme } from 'next-themes'
 import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { useEffect, useMemo, useState, type ReactNode, useCallback, useRef } from 'react'
-import { api, type Row } from '@/lib/api'
+import { api, ApiError, type Row } from '@/lib/api'
 import { useAction, useCan, useList, useMe } from '@/lib/data'
 import { cn, hm } from '@/lib/format'
 import { useRealtime } from '@/lib/realtime'
@@ -17,6 +17,7 @@ import { AssistantButton, AssistantPanel } from '@/components/assistant/panel'
 import type { NavSettings } from '@/lib/user-settings'
 import { useDesktopNotices } from '@/lib/desktop'
 import { FOOT, inSidebar, NAV, type NavLink, shows } from './nav'
+import { Closed, StopBanner } from './stopped'
 import { Names } from './names'
 import { SavedPages, SavePage, useSavedCount } from './saved-pages'
 import { arrive, forget, inNewTab, restore } from '@/lib/panes'
@@ -69,6 +70,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const client = me.data?.role === 'guest', home = client && (path === '/home' || path === '/my-work'); useEffect(() => { if (home) router.replace('/portal') }, [home]) // eslint-disable-line react-hooks/exhaustive-deps
   const open = useOpen(), pages = useRef<Set<string>>(new Set()); pages.current = new Set([...nav.flatMap((g) => g.links.map((l) => l.href)), '/home', '/settings', ...(can('work') ? ['/boards'] : [])])
   useGoKeys(useCallback((to: string) => { if (pages.current.has(to)) open.tab(to) }, []), !!me.data && !client) // eslint-disable-line react-hooks/exhaustive-deps
+  if (me.error instanceof ApiError && me.error.code === 'stopped') return <Closed message={me.error.message} retry={() => void me.refetch()} busy={me.isFetching} />
   if (!me.data || home) return <div className="grid h-dvh place-items-center"><Spinner /></div>
   const { user, org, orgs } = me.data, foot = FOOT.filter((l) => shows(l, can) && !off.includes(l.href)), manage = foot.filter((l) => !LAST.has(l.href)); const s = slim && !mobile
   return <div className="flex h-dvh overflow-hidden" onClickCapture={links.onClickCapture} onContextMenu={links.onContextMenu}><a data-action="shell.skip-to-content" href="#main" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-surface focus:p-2">Skip to content</a>
@@ -79,7 +81,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <nav className="min-h-0 flex-1 overflow-y-auto px-2.5 pb-3">{client && me.data.portal && <NavItem l={{ href: '/portal', label: 'Everything shared with me', icon: FolderOpen }} slim={s} />}{nav.map((g) => <Section key={g.title} title={g.title} slim={s}>{inSidebar(g.links).map((l) => <NavItem key={l.href} l={l} slim={s} badge={l.href === '/inbox' ? unread.data : undefined} />)}</Section>)}{!s && saved > 0 && <Section title="Saved pages" slim={false}><SavedPages linkCls={linkCls} /></Section>}{!s && can('work') && <><Objects /><WorkspaceTree linkCls={linkCls} /></>}{manage.length > 0 && <Section title="Manage" slim={s}>{manage.map((l) => <NavItem key={l.href} l={l} slim={s} />)}</Section>}</nav>
       <div className="grid gap-px border-t border-rail-line p-2.5">{foot.filter((l) => LAST.has(l.href)).map((l) => <NavItem key={l.href} l={l} slim={s} />)}</div>
     </aside>
-    <div className="flex min-w-0 flex-1 flex-col"><header data-region="shell.top-bar" className="no-print flex h-11 shrink-0 items-center gap-1.5 border-b border-line bg-surface px-3"><Button data-action="shell.open-menu" variant="ghost" size="icon" className="md:hidden" aria-label="Open menu" onClick={() => setMobile(true)}><MenuIcon /></Button><Button data-action="shell.expand-sidebar" variant="ghost" size="icon" className="max-md:hidden" aria-label={slim ? 'Expand sidebar' : 'Collapse sidebar'} onClick={() => setSlim(!slim)}>{slim ? <PanelLeftOpen /> : <PanelLeftClose />}</Button><TabStrip /><TimerChip />{me.data.modules.some((m) => m.write) && <Button data-action="shell.new" variant="ghost" icon={Plus} onClick={() => openPalette('create')}>New</Button>}<SavePage /><AssistantButton /><PageHelp />
+    <div className="flex min-w-0 flex-1 flex-col"><StopBanner me={me.data} /><header data-region="shell.top-bar" className="no-print flex h-11 shrink-0 items-center gap-1.5 border-b border-line bg-surface px-3"><Button data-action="shell.open-menu" variant="ghost" size="icon" className="md:hidden" aria-label="Open menu" onClick={() => setMobile(true)}><MenuIcon /></Button><Button data-action="shell.expand-sidebar" variant="ghost" size="icon" className="max-md:hidden" aria-label={slim ? 'Expand sidebar' : 'Collapse sidebar'} onClick={() => setSlim(!slim)}>{slim ? <PanelLeftOpen /> : <PanelLeftClose />}</Button><TabStrip /><TimerChip />{me.data.modules.some((m) => m.write) && <Button data-action="shell.new" variant="ghost" icon={Plus} onClick={() => openPalette('create')}>New</Button>}<SavePage /><AssistantButton /><PageHelp />
       <Menu align="end" trigger={<button data-action="shell.your-account" aria-label="Your account" className="ml-1 rounded-full"><Avatar name={user.name} src={user.avatar_url} color={user.color} size={26} /></button>} items={[{ heading: user.email }, { act: 'shell.set-status', label: 'Set your status', icon: Smile, onSelect: () => router.push('/settings/profile') }, { act: 'shell.profile-and-security', label: 'Profile & security', icon: User, onSelect: () => router.push('/settings/profile') }, 'separator', { act: 'shell.light', label: 'Light', icon: Sun, checked: theme === 'light', onSelect: () => setTheme('light') }, { act: 'shell.dark', label: 'Dark', icon: Moon, checked: theme === 'dark', onSelect: () => setTheme('dark') }, { act: 'shell.match-system', label: 'Match system', icon: Monitor, checked: theme === 'system', onSelect: () => setTheme('system') }, 'separator', { act: 'shell.sign-out', label: 'Sign out', icon: LogOut, onSelect: () => logout.mutate(undefined, { onSettled: () => { forget(); location.assign('/login') } }) }]} /></header><PageTip />
       <Panes href={href}>{children}</Panes></div><AssistantPanel />{links.node}<CommandPalette /><Tour /><Names /></div>
 }

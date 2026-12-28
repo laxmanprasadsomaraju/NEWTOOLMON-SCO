@@ -12,6 +12,8 @@ export function useRealtime() {
     const flush = () => { timer = undefined; for (const k of dirty) { const [head, id] = k.split(':'); void qc.invalidateQueries({ queryKey: id ? [head, id] : [head] }) } dirty.clear() }
     const es = new EventSource('/api/v1/events/stream')
     es.onopen = () => { if (opened) void qc.invalidateQueries(); opened = true } // catch up on anything missed while disconnected
+    // A door was shut or opened, for everybody or for this person: ask for everything again.
+    es.addEventListener('resync', () => void qc.invalidateQueries())
     es.onmessage = (m) => {
       const e = JSON.parse(m.data) as LiveEvent
       if (e.board_id) dirty.add(`board:${e.board_id}`)

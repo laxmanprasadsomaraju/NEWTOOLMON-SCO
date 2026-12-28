@@ -43,7 +43,8 @@ async fn events(app: &App) -> Result<()> {
         let Some(ev) = ev else { return Ok(()) };
         let mut tx = enter(c, Who { depth: ev.depth + 1, ..Who::system(ev.org_id, "automation") }).await?;
         let done = match handle(app, &mut tx, &ev).await {
-            Ok(()) => { sqlx::query("update events set processed_at = now() where id = $1").bind(ev.id).execute(&mut *tx.c).await?; tx.commit().await }
+            // Ticking it off is the server's own housekeeping: an event of a project that is switched off is out of sight here, and would come up for ever.
+            Ok(()) => { sqlx::query("select set_config('app.stops', '', true)").execute(&mut *tx.c).await?; sqlx::query("update events set processed_at = now() where id = $1").bind(ev.id).execute(&mut *tx.c).await?; tx.commit().await }
             Err(e) => { drop(tx); Err(e) }
         };
         if let Err(e) = done {
@@ -56,19 +57,21 @@ async fn events(app: &App) -> Result<()> {
 }
 
 async fn handle(app: &App, tx: &mut Tx, ev: &Event) -> Result<()> {
+    // A project that is switched off is as if nothing happened there. With everything off, webhooks are written down and wait, and nothing starts.
+    let off = crate::security::stops::held(tx, None).await?; if !off && ev.board_id.is_some() && crate::security::stops::held(tx, ev.board_id).await? { return Ok(()); }
     webhooks::enqueue(tx, ev).await?;
     // An import moves thousands of rows that already have a history; reacting to each would flood everyone.
     if ev.source == "import" { return Ok(()); }
     let item = if ev.object_type == "item" && !matches!(ev.verb.as_str(), "deleted" | "archived") { found(items::fetch(tx, ev.object_id).await)? } else { None };
     assigned(tx, ev, item.as_ref()).await?;
-    alerts::changed(app, tx, ev, item.as_ref()).await?;
+    if !off { alerts::changed(app, tx, ev, item.as_ref()).await?; }
     if ev.depth >= MAX_DEPTH { return Ok(()); }
     let (subject, board) = if ev.object_type == "time_entry" && ev.verb == "created" && ev.data["after"]["running"] != true && let Some(id) = uuid(&ev.data["after"]["item_id"]) {
         let i = found(items::fetch(tx, id).await)?; let b = i.as_ref().and_then(|i| uuid(&i["board_id"])); (i, b)
     } else { let b = item.as_ref().and_then(|i| uuid(&i["board_id"])); (item, b) };
     let autos: Vec<Auto> = sqlx::query_as(&format!("select {AUTO} from automations a where a.enabled and a.deleted_at is null and (a.board_id = $1 or a.board_id is null or a.id = $2) and a.id is distinct from $3 order by a.created_at, a.id")).bind(board).bind(ev.object_id).bind(ev.cause_id).fetch_all(&mut *tx.c).await?;
     let cols = match board { Some(b) => validate::columns(tx, b).await?, None => vec![] };
-    workflow::wake(tx, ev, subject.as_ref(), &cols).await?;
+    workflow::wake(tx, ev, subject.as_ref(), &cols).await?; if off { return Ok(()); }
     for auto in autos {
         // Several triggers may fit one event; it still starts one run.
         let mut hits = vec![];
@@ -247,7 +250,7 @@ pub async fn next_slot(tx: &mut Tx, trigger: &Value, after: DateTime<Utc>) -> Re
 async fn schedules(app: &App) -> Result<()> {
     loop {
         let mut c = Tx::all_orgs(&app.pool).await?;
-        let row: Option<(Uuid, Uuid, DateTime<Utc>)> = sqlx::query_as("select org_id, id, next_run_at from automations where enabled and deleted_at is null and next_run_at <= now() order by next_run_at limit 1 for update skip locked").fetch_optional(&mut *c).await?;
+        let row: Option<(Uuid, Uuid, DateTime<Utc>)> = sqlx::query_as("select org_id, id, next_run_at from automations where enabled and deleted_at is null and next_run_at <= now() and not org_held(org_id, board_id) order by next_run_at limit 1 for update skip locked").fetch_optional(&mut *c).await?;
         let Some((org, id, slot)) = row else { return Ok(()) };
         let mut tx = enter(c, Who { depth: 1, ..Who::system(org, "automation") }).await?;
         let auto = engine::load(&mut tx, id).await?;
@@ -314,7 +317,7 @@ async fn tick(app: &App, tx: &mut Tx, auto: Auto, slot: DateTime<Utc>) -> Result
 }
 
 async fn dates(app: &App) -> Result<()> {
-    let autos: Vec<(Uuid, Uuid)> = { let mut c = Tx::all_orgs(&app.pool).await?; sqlx::query_as("select org_id, id from automations where enabled and deleted_at is null and (trigger->>'type' in ('date_arrives','record_date_arrives') or triggers @> '[{\"type\":\"date_arrives\"}]' or triggers @> '[{\"type\":\"record_date_arrives\"}]')").fetch_all(&mut *c).await? };
+    let autos: Vec<(Uuid, Uuid)> = { let mut c = Tx::all_orgs(&app.pool).await?; sqlx::query_as("select org_id, id from automations where enabled and deleted_at is null and not org_held(org_id, board_id) and (trigger->>'type' in ('date_arrives','record_date_arrives') or triggers @> '[{\"type\":\"date_arrives\"}]' or triggers @> '[{\"type\":\"record_date_arrives\"}]')").fetch_all(&mut *c).await? };
     for (org, id) in autos {
         let mut tx = Tx::begin(&app.pool, Who { depth: 1, ..Who::system(org, "automation") }).await?;
         match arrived(app, &mut tx, id).await { Ok(()) => tx.commit().await?, Err(e) => tracing::error!(error = ?e, automation = %id, "date automation") }

@@ -284,7 +284,7 @@ async fn written(tx: &mut Tx, s: &Value) -> Result<String> {
 pub async fn run_due(app: &App) -> Result<()> {
     loop {
         let mut c = Tx::all_orgs(&app.pool).await?;
-        let row: Option<(Uuid, Uuid)> = sqlx::query_as("select org_id, id from alerts where enabled and deleted_at is null and next_check_at <= now() order by next_check_at limit 1 for update skip locked").fetch_optional(&mut *c).await?;
+        let row: Option<(Uuid, Uuid)> = sqlx::query_as("select org_id, id from alerts where enabled and deleted_at is null and next_check_at <= now() and not org_held(org_id) order by next_check_at limit 1 for update skip locked").fetch_optional(&mut *c).await?;
         let Some((org, id)) = row else { return Ok(()) };
         let mut tx = worker::enter(c, Who { depth: 1, ..Who::system(org, "system") }).await?;
         let a: Alert = sqlx::query_as(&format!("select {COLS} from alerts where id = $1")).bind(id).fetch_one(&mut *tx.c).await?;

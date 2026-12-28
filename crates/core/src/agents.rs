@@ -260,6 +260,9 @@ GET /org/outbox settings:view
 GET /org/notification-settings settings:view
 PUT /org/notification-settings settings:change !settings
 GET /org/security access:view
+GET /org/stops access:view
+POST /org/stops never
+POST /org/stops/end never
 PATCH /org/security never
 GET /org/sessions access:view
 DELETE /org/sessions/* access:change !access

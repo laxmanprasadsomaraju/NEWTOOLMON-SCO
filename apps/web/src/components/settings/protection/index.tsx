@@ -13,7 +13,7 @@ import { Rules } from './rules'
 import { SignIn } from './sign-in'
 
 export type Who = 'anyone' | 'admins' | 'nobody'
-export type Policy = { password_min: number; session_hours: number | null; idle_minutes: number | null; ip_ranges: string[]; tokens: Who; token_max_days: number | null; links: Who; guests: Who; exports: Who; log_keep_days: number | null; log_url: string | null }
+export type Policy = { password_min: number; session_hours: number | null; idle_minutes: number | null; ip_ranges: string[]; tokens: Who; token_max_days: number | null; links: Who; guests: Who; exports: Who; stop_by: 'owners' | 'admins'; log_keep_days: number | null; log_url: string | null }
 export type Overview = { policy: Policy; counts: Record<string, number> & { log: { entries: number; since: number; error: string | null } | null }; checklist: { id: string; ok: boolean; count: number }[]; your_ip: string; knows_addresses: boolean; can_change: boolean }
 export const useOverview = () => useQuery({ queryKey: ['protection'], queryFn: () => api.get<Overview>('/org/security') })
 const people = (n: number) => `${num(n)} ${n === 1 ? 'person' : 'people'}`

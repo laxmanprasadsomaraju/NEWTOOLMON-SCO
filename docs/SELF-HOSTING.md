@@ -217,7 +217,7 @@ If an owner locked everybody out with allowed networks or a provider that stoppe
 docker compose exec api keystead-server unlock <short name of the organisation>
 ```
 
-It removes the allowed networks and the rule that single sign-on is the only way in, and says so in the security log. Without a name it lists the names there are.
+It removes the allowed networks and the rule that single sign-on is the only way in, and says so in the security log. It also opens an organisation again that was closed to everybody except owners. Without a name it lists the names there are.
 
 ## The security log
 

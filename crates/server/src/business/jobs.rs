@@ -29,7 +29,7 @@ pub async fn run_due(app: &App) -> Result<Done> {
     let mut all = Tx::all_orgs(&app.pool).await?;
     let orgs: Vec<Uuid> = sqlx::query_scalar("select distinct org_id from documents where deleted_at is null and balance > 0 and due_date <= current_date + 1 and status in ('sent','viewed','partially_paid','received')").fetch_all(&mut *all).await?;
     let retainers: Vec<(Uuid, Uuid)> = sqlx::query_as("select org_id, id from retainers where active and deleted_at is null and start_date <= current_date + 1").fetch_all(&mut *all).await?;
-    let rules: Vec<(Uuid, Uuid)> = sqlx::query_as("select org_id, id from recurring_rules where kind = 'document' and active and deleted_at is null and next_run <= current_date + 1 order by next_run").fetch_all(&mut *all).await?;
+    let rules: Vec<(Uuid, Uuid)> = sqlx::query_as("select org_id, id from recurring_rules where kind = 'document' and active and deleted_at is null and next_run <= current_date + 1 and not org_held(org_id) order by next_run").fetch_all(&mut *all).await?;
     drop(all);
     let begin = async |org: Uuid| Tx::begin(&app.pool, Who::system(org, "system")).await;
     for org in orgs {

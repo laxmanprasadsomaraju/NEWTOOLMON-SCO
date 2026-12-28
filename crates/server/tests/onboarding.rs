@@ -168,3 +168,30 @@ async fn rules_start_people_and_hear_of_it() {
     profile(&f.t, &f.new, json!({"job_role_id": role["id"]})).await; kit::run(&f.t).await; kit::run(&f.t).await;
     let l = f.t.get("/onboarding/journeys").await; assert_eq!((l["total"].as_i64(), l["data"][0]["role"].as_str()), (Some(1), Some("Lead")), "{l} {:?}", kit::runs(&f.t, &a).await); assert_eq!(kit::runs(&f.t, &b).await.len(), 1); assert!(f.t.get("/notifications").await.to_string().contains("nia has begun"));
 }
+
+#[tokio::test]
+async fn plans_come_back_and_a_way_is_ended_reopened_and_added_to() {
+    let f = firm().await; let today = f.t.today().await; let p = format!("/onboarding/plans/{}", id(&f.plan));
+    // A whole draft is saved in one go, and a plan that was deleted comes back as it was.
+    let d = f.t.get(&p).await; let mut c = d["draft"].clone(); c["phases"][0]["name"] = json!("Before you come"); let s = f.t.put(&format!("{p}/draft"), json!({"rev": d["rev"], "content": c})).await; assert_eq!(s["changed"], true, "{s}");
+    f.t.del(&p).await; assert_eq!(f.t.get("/onboarding/plans").await["data"], json!([])); f.boss.fails(Method::DELETE, &p, Value::Null, 403).await; f.t.post(&format!("{p}/bring-back"), Value::Null).await; assert_eq!(f.t.get("/onboarding/plans").await["data"][0]["name"], "Everybody");
+    f.new.fails(Method::PUT, &format!("{p}/draft"), json!({"rev": 1, "content": c}), 403).await; f.new.fails(Method::GET, "/onboarding/choices", Value::Null, 403).await; assert!(f.t.get("/onboarding/choices").await["roles"].is_array());
+    f.t.patch(&p, json!({"everybody": true})).await; let l = f.t.get(&format!("/onboarding/suggest?user_id={}", f.new.user)).await; assert_eq!(l["plans"][0]["name"], "Everybody", "{l}");
+    // One more step, for this person alone.
+    let j = start(&f, today).await; let w = format!("/onboarding/journeys/{}", id(&j)); f.new.fails(Method::POST, &format!("{w}/steps"), json!({"title": "Mine"}), 403).await; f.boss.post(&format!("{w}/steps"), json!({"title": "Meet the night shift"})).await; assert_eq!(way(&f.new, &j).await["steps_total"], 7);
+    // Ended: nothing can be ticked until it is reopened.
+    f.new.fails(Method::POST, &format!("{w}/end"), json!({}), 403).await; f.boss.post(&format!("{w}/end"), json!({"why": "Starts next year"})).await; let v = way(&f.boss, &j).await; assert_eq!(v["status"], "ended"); f.boss.fails(Method::POST, &at(&v, "Order a laptop", "/done"), json!({}), 409).await;
+    f.boss.post(&format!("{w}/reopen"), Value::Null).await; f.boss.post(&at(&v, "Order a laptop", "/done"), json!({})).await; assert_eq!(way(&f.boss, &j).await["steps_done"], 1);
+    // A kept answer is corrected by whoever leads, and taken away again.
+    let s = id(step(&v, "Coffee")).to_string(); f.boss.post("/onboarding/questions", json!({"step_id": s, "question": "Where?", "answer": "Downstairs"})).await; let k = f.boss.get("/onboarding/questions").await["kept"][0].clone(); let q = format!("/onboarding/questions/{}", id(&k));
+    f.new.fails(Method::PATCH, &q, json!({"answer": "Nowhere"}), 403).await; f.boss.patch(&q, json!({"answer": "Upstairs"})).await; assert_eq!(f.boss.get("/onboarding/questions").await["kept"][0]["answer"], "Upstairs"); f.boss.del(&q).await; assert_eq!(f.boss.get("/onboarding/questions").await["kept"], json!([]));
+}
+
+#[tokio::test]
+async fn an_agreement_is_prepared_for_the_new_person_and_never_sent_from_here() {
+    let f = firm().await; let today = f.t.today().await; let l = f.t.get("/r/agreement_templates?limit=50").await; let tpl = l["data"].as_array().unwrap().iter().find(|x| x["name"].as_str().unwrap().to_lowercase().contains("confidential") || x["name"].as_str().unwrap().contains("NDA")).unwrap_or(&l["data"][0]).clone();
+    let plan = plan(&f.t, "Papers", json!({"phases": [{"name": "First day", "day": 0, "until": 0, "steps": [{"title": "Sign", "kind": "sign", "materials": [{"kind": "agreement_template", "of": tpl["id"]}]}]}]})).await;
+    let j = f.t.post("/onboarding/journeys", json!({"people": [{"user_id": f.new.user}], "plan_ids": [plan["id"]], "start_date": today, "manager_id": f.boss.user})).await["data"][0].clone(); let v = way(&f.t, &j).await;
+    f.new.fails(Method::POST, &at(&v, "Sign", "/agreement"), Value::Null, 403).await; f.new.fails(Method::POST, &at(&v, "Sign", "/done"), json!({}), 409).await;
+    let r = f.t.post(&at(&v, "Sign", "/agreement"), Value::Null).await; assert_eq!(r["agreement"]["status"], "draft", "{r}"); assert_eq!(r["status"], "open"); f.t.fails(Method::POST, &at(&v, "Sign", "/agreement"), Value::Null, 409).await;
+}

@@ -23,7 +23,7 @@ The whole picture is in [STATUS.md](STATUS.md). Here: what is being built, on wh
 | `wip/bank` | Bank statements, supplier payments, client statements, tax overview, mileage (migration 0041) | Done, tested | On `main` |
 | `wip/cover` | Cover for holidays: tasks and booked hours to one or several colleagues, and back. Migration 0043 | Done, tested | On `main` |
 | `wip/rates` | Rates per person: level, history, project, cost from salary, why a price applies. Migration 0044 | Done, tested | On `main` |
-| `wip/onboarding` | Bringing people on board: plans per role, numbered steps with documents and videos, questions, versions, progress, reports. Migration 0045 | Done, engine tests passed | Browser checks, then `main` |
+| `wip/onboarding` | Bringing people on board: plans per role, numbered steps with documents and videos, questions, versions, progress, reports. Migration 0045 | Done, tested | On `main` |
 | `wip/security` | Security pass, first and second part | Done, tested | On `main`. [What is left](SECURITY-CHECKS.md) |
 | `wip/agents` | Agents with their own access, templates per role | Done, tested | On `main` |
 
@@ -65,7 +65,7 @@ What comes next, and in which order: [STATUS.md](STATUS.md).
 | Panel of a deal | Ran off the screen, so “Lost” could not be reached | Fixed; a walk now measures all side panels |
 | Payment runs | Whoever changed a run somebody else had prepared could approve it | Found in review, closed, with a test |
 
-## Bringing people on board (`wip/onboarding`, migration 0045)
+## Bringing people on board (migration 0045, on `main`)
 
 A company writes a plan once per role; a journey is one person going through one or several plans.
 

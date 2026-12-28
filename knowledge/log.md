@@ -408,3 +408,6 @@ The erasure and its line in `erasures` are one transaction; the line is appended
 
 ## [2026-12-28] security | Attacked from inside, and in the same moment
 `attack_inside` asks every route as each role, as somebody limited to one client and with keys that only look; `attack_moment` sends the same request many times at once. The screens now give payments, sending and converting an `Idempotency-Key` that stays the same until an answer came (`once` in `lib/api.ts`), since a lost answer and a second click would have booked a payment twice.
+
+## [2026-12-28] security | Odd input, files, links, page rules
+`attack_input` sends 10,000 odd values to every route and tries disguised files, huge archives, guessed links and text that carries code. A route that panics now answers 500 (`CatchPanicLayer`) instead of dropping the connection. Every statement ends after two minutes (`LONGEST` in `lib.rs`); updates run on a connection of their own without that limit. Pages get a nonce per view from `src/proxy.ts`, so the root layout is dynamic; `page-rules.cjs` opens every page and plants a script. A script tag of our own needs the nonce from the `x-nonce` header. Locks that only keep others from writing use `for no key update`: `for update` on `orgs` or `users` waits for everybody who refers to them.

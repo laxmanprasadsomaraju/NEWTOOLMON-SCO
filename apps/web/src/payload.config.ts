@@ -16,7 +16,8 @@ export default buildConfig({
   secret: process.env.PAYLOAD_SECRET ?? 'build-time-only',
   routes: { admin: '/admin', api: '/cms-api' },
   graphQL: { disable: true },
-  admin: { user: Users.slug, importMap: { baseDir: dir }, meta: { titleSuffix: ' · Keystead content' } },
+  admin: { user: Users.slug, // The usual pictures come from an outside service, which would get a fingerprint of the address.
+    avatar: 'default', importMap: { baseDir: dir }, meta: { titleSuffix: ' · Keystead content' } },
   collections: [Users, Media, Articles, TemplateGallery, Announcements],
   globals: [Branding],
   editor: lexicalEditor(),

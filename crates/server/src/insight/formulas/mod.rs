@@ -74,7 +74,7 @@ impl Worked {
     /// Only what this reader may see: a formula that reads anything else isn't there, whatever it is asked for.
     pub async fn out(tx: &mut Tx, src: &Source, set: Set) -> Result<Worked> {
         if set.list.is_empty() { return Ok(Worked::default()); }
-        sqlx::query("select set_config('statement_timeout', '30000', true) where current_setting('statement_timeout') = '0'").execute(&mut *tx.c).await?;
+        sqlx::query("select set_config('statement_timeout', '30000', true) where current_setting('statement_timeout') in ('0', $1)").bind(crate::LONGEST).execute(&mut *tx.c).await?;
         let clock = Clock::load(tx).await?; let mut w = Worked::default(); let tx = &*tx;
         let field = |n: &str| src.plain_field(tx, n); let label = |l: &super::fields::Label, id: &str| super::fields::label_sql(tx, l, id);
         for r in set.list {

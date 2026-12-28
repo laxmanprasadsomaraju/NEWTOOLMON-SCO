@@ -35,6 +35,8 @@ use sqlx::postgres::{PgConnectOptions, PgListener, PgPoolOptions};
 use std::{str::FromStr, sync::Arc};
 use tower_http::{compression::CompressionLayer, set_header::SetResponseHeaderLayer, trace::TraceLayer};
 
+/// No single statement runs longer. Imports and exports work in portions that are far below.
+pub const LONGEST: &str = "2min";
 pub async fn connect(cfg: config::Config) -> Result<App> {
     let base = PgConnectOptions::from_str(&cfg.database_url)?;
     let boot = PgPoolOptions::new().max_connections(1).connect_with(base.clone()).await.context("connecting to Postgres")?;
@@ -44,8 +46,11 @@ pub async fn connect(cfg: config::Config) -> Result<App> {
     if bypass { bail!("DATABASE_URL uses a role that bypasses row-level security. Use a non-superuser role."); }
     boot.close().await;
     // Our statements are many-branched and return few rows: compiling them took 15 seconds where running them took half of one.
-    let pool = PgPoolOptions::new().max_connections(20).connect_with(base.options([("search_path", "core,public"), ("jit", "off")])).await?;
-    sqlx::migrate!("./migrations").run(&pool).await?;
+    let base = base.options([("search_path", "core,public"), ("jit", "off")]);
+    // An update may have to rewrite large tables, so it takes the time it needs.
+    let update = PgPoolOptions::new().max_connections(1).connect_with(base.clone()).await?; sqlx::migrate!("./migrations").run(&update).await?; update.close().await;
+    // Everything after that has a limit, or a few very expensive questions would hold every connection and stop the work of all the others.
+    let pool = PgPoolOptions::new().max_connections(20).connect_with(base.options([("statement_timeout", LONGEST)])).await?;
     let _ = platform::mail::PUBLIC_URL.set(cfg.public_url.clone());
     let key = sealed::key(cfg.secret_key.as_deref(), &cfg.data_dir)?;
     let _ = platform::mail::KEY.set(key);
@@ -109,6 +114,8 @@ pub fn router(app: App) -> Router {
     let api = mcp::attach(app, inner, gate).layer(axum::middleware::from_fn(security::origin));
     // Around the router rather than on it: a body with many rows is led to another route than the one it was sent to.
     let api = tower::ServiceBuilder::new().layer(axum::middleware::from_fn_with_state(all, wire::layer)).service(api);
+    // A fault in one route answers like any other error instead of dropping the connection. What went wrong stays in the server's own log.
+    let api = tower::ServiceBuilder::new().layer(tower_http::catch_panic::CatchPanicLayer::custom(|_: Box<dyn std::any::Any + Send>| axum::response::IntoResponse::into_response(error::Error::Internal(anyhow::anyhow!("a route panicked"))))).service(api);
     Router::new().nest_service("/api/v1", api)
         .layer(DefaultBodyLimit::max(10 * 1024 * 1024))
         .layer(SetResponseHeaderLayer::if_not_present(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff")))

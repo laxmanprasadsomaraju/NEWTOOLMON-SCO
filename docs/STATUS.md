@@ -14,7 +14,7 @@ Last updated: 27 December 2026. This is the page to start from when picking the 
 |---|---|---|---|
 | **Dashboard builder** (migration 0037) | `wip/dashboards` | Written in good part, being tested: Add panel, linked reports, pictures, locked filters, live figures, folders, lists with trash, access for reports | Pass the tests; then preview, changing values behind a figure, option table for agents |
 | **Formula fields** (migration 0036) | `wip/formulas` | Written in good part, being tested: new functions, translation to the database, live check, formula box with list, kept for a table, suggestions | Pass the tests; then describe in words, option table for agents |
-| **Security pass** | `main` | First part done | See [SECURITY-CHECKS.md](SECURITY-CHECKS.md) |
+| **Security pass** | `main` | Two parts done | See [SECURITY-CHECKS.md](SECURITY-CHECKS.md) |
 
 ## Next: reporting
 

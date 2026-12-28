@@ -21,7 +21,7 @@ The whole picture is in [STATUS.md](STATUS.md). Here: what is being built, on wh
 | `wip/formulas` (next) | The company's context: formulas, outside systems, links, guided start (migration 0039) | Done, tested | On `main` |
 | `wip/safety` | Leavers, emergency stop, erased stays erased, backups and updates (migrations 0040, 0042) | Done, tested | On `main` |
 | `wip/bank` | Bank statements, supplier payments, client statements, tax overview, mileage (migration 0041) | Done, tested | On `main` |
-| `wip/security` | Security pass, first part | Done, tested | On `main`. [What is left](SECURITY-CHECKS.md) |
+| `wip/security` | Security pass, first and second part | Done, tested | On `main`. [What is left](SECURITY-CHECKS.md) |
 | `wip/agents` | Agents with their own access, templates per role | Done, tested | On `main` |
 
 What comes next, and in which order: [STATUS.md](STATUS.md).
@@ -79,7 +79,7 @@ Everything planned is on `main`: leavers in one action, the emergency stop, a li
 ## Where it stands (28 December)
 
 - On `main`: everything above marked so.
-- Next: new pictures for the gallery, the remaining [security checks](SECURITY-CHECKS.md), the daily jobs of finance, sales, clients and contractors, connectors for mail.
+- Next: the remaining [security checks](SECURITY-CHECKS.md), the daily jobs of finance, sales, clients and contractors, connectors for mail.
 - Not tried yet: a payment file at a real bank, statements of real banks, an update from an older release.
 - A full engine run needs about 20 GB of disk, so it runs in batches that clear up after themselves. Not more than two compile at once, or memory runs out.
 - Browser checks: `security.cjs` tightens the sign-in rules of its company, so nothing can follow it in the same one; `workflows.cjs` needs a company the use cases haven't touched.

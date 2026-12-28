@@ -60,6 +60,7 @@ pub async fn before_write(tx: &mut Tx, b: &mut Body) -> Result<()> {
     Ok(())
 }
 fn read(v: &Value) -> Result<Design> {
+    if !v.is_object() { return Err(Error::Bad("Send the design as an object".into())); }
     settings(&v["settings"])?;
     let mut v = v.clone(); if v["settings"].is_null() { v["settings"] = json!({}); }
     if v["name"].is_null() { v["name"] = "".into(); }

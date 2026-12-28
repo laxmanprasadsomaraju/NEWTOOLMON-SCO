@@ -308,7 +308,7 @@ pub(crate) async fn validate(tx: &mut Tx, r: &Resource, body: &mut Map<String, V
                 let id = v.as_str().and_then(|s| Uuid::parse_str(s).ok());
                 match id { Some(id) if check_ref(tx, to, id).await? => { if let Some(now) = merged(tx, to, id).await? { body.insert(k, now.to_string().into()); } }, _ => return field(&k, format!("`{k}` doesn't match an existing record")) }
             }
-            Kind::Text | Kind::Long => match v { Value::String(s) if f.required && s.trim().is_empty() => return field(&k, format!("`{k}` can't be empty")), Value::String(_) => {}, _ => return field(&k, format!("`{k}` must be text")) },
+            Kind::Text | Kind::Long => match v { Value::String(s) if f.required && s.trim().is_empty() => return field(&k, format!("`{k}` can't be empty")), Value::String(s) if f.name == "website" && !opens_a_page(s) => return field(&k, format!("`{k}` must be a web address")), Value::String(_) => {}, _ => return field(&k, format!("`{k}` must be text")) },
             Kind::Bool => if !v.is_boolean() { return field(&k, format!("`{k}` must be true or false")); },
             Kind::Int | Kind::Num | Kind::Money | Kind::Pct => {
                 let ok = v.is_number() || v.as_str().is_some_and(|s| s.parse::<rust_decimal::Decimal>().is_ok());
@@ -443,4 +443,16 @@ async fn guard(tx: &mut Tx, r: &Resource, id: Uuid, h: &axum::http::HeaderMap) -
 pub async fn schema_h(ctx: Ctx) -> Json<Value> {
     let rs: Vec<Value> = REGISTRY.iter().filter(|r| may_read(&ctx.who, r).is_ok()).map(|r| { let mut v = serde_json::to_value(r).unwrap(); if let Some(f) = v["fields"].as_array_mut() { f.retain(|f| !hides(&ctx.who, r, f["name"].as_str().unwrap_or_default())); } v["can_write"] = may_write(&ctx.who, r).is_ok().into(); v["can_delete"] = ctx.who.can_on(r, Access::Full).into(); v }).collect();
     Json(json!({"resources": rs, "modules": Module::ALL.iter().map(|m| json!({"key": m.key(), "read": ctx.who.can(*m, Access::Read), "write": ctx.who.can(*m, Access::Write), "delete": ctx.who.can(*m, Access::Full), "analytics": ctx.who.can(*m, Access::Analytics)})).collect::<Vec<_>>()}))
+}
+
+/// A website may be written without https://, but may not be an address that runs something or opens another program.
+fn opens_a_page(s: &str) -> bool {
+    let s: String = s.chars().filter(|c| !c.is_control() && !c.is_whitespace()).collect::<String>().to_lowercase();
+    let Some((scheme, rest)) = s.split_once(':') else { return true };
+    matches!(scheme, "http" | "https") || (scheme.contains('.') && rest.starts_with(|c: char| c.is_ascii_digit())) || scheme.contains('/')
+}
+#[cfg(test)]
+mod website {
+    #[test]
+    fn only_pages() { for (u, ok) in [("acme.com", true), ("https://acme.com", true), ("acme.com:8080/a", true), ("acme.com/a:b", true), ("", true), ("javascript:alert(1)", false), ("java\tScript:x", false), ("data:text/html,x", false), ("file:///etc", false), ("x.y:alert", false)] { assert_eq!(super::opens_a_page(u), ok, "{u}"); } }
 }

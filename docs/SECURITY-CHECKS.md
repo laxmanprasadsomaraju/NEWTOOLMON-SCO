@@ -40,33 +40,46 @@ Last updated: 27 December 2026. How the protection works is in [SECURITY.md](../
 | Automatic check of packages | New, every week and when packages change. Runs on GitHub |
 | Building blocks of the automatic checks | Pinned to an exact version |
 
+## This pass, second part
+
+| Check | Result |
+|---|---|
+| Odd input to every route that takes any: 10,000 tries with broken text, extreme numbers, impossible dates, deep nesting and wrong kinds of values | One route stopped without an answer when it got a list instead of a design. Fixed. A fault in any route now answers like other errors. Passed |
+| Files that are not what they say: pages named as pictures, names that try to leave their folder, a new name afterwards | Passed: what a browser could run is only ever downloaded |
+| Archives of a few MB that unpack to more than a GB | Passed: turned away |
+| Guessed, cut, changed and revoked links on every public route, and a link of one kind tried on every other | Passed |
+| Text that carries code: in names, web addresses and spreadsheet cells | A client's website could be saved as an address that runs something. Our own pages never opened it, exports would have passed it on. Now refused. Passed |
+| Addresses the server opens | Read through: one place checks all of them, against the own network, redirects and names that change their address. Tested there |
+| Sessions: password changed or reset, signed out everywhere, somebody leaves | Passed, tests were there |
+| Very expensive questions to the database | Most had no time limit. Now two minutes at the longest, half a minute for formulas |
+| Scripts written into a page | Were allowed by the page rules. Now every view of a page has a code of its own, and a script without it doesn't run. A browser opens all 97 pages, plants a script on each and none runs |
+| What our pages load from others | The content admin asked an outside service for profile pictures, which told it a fingerprint of the address. Switched off |
+| Somebody loses access while calls to other systems are failing | The two could block each other, and access stayed. Fixed, with a test |
+
 ## Found and closed in this pass
 
 - Lists of people, teams and projects accepted entries of another company
 - People limited to certain clients saw approval rules of other clients
 - Limits of an order, an agreed maximum or a billing plan were not checked when the sender could not see what sets them
 - The full export of a company held private conversations with the assistant
+- Scripts written into a page were allowed to run
+- Database questions without a time limit
+- Ending access could get stuck
 
 ## Still to do, in this order
 
-1. Security review of the dashboard builder (formula fields: done). The review of the report builder is done: linked tables, saved layouts, approval checks and its database change. Public links and mails to people outside: done. Still to decide: named metrics keep no history, so a link doesn't notice when somebody else changes one.
-2. **Public links**: guess, reuse, expired, taken back; for shares, forms, bookings, signing and rooms.
-3. **Uploads**: disguised files, very large ones, archives that unpack to a huge size, pictures and PDFs made to break the reader, file names that try to leave their folder.
-4. **Text that carries code** in every field that shows on a page, in a PDF, in an email or in a spreadsheet, formulas in exported cells included.
-5. **Addresses the server opens** (webhooks, imports, previews, AI): the own network, redirects, names that change their address.
-6. **Sessions**: taken over, kept after a password change or after leaving a company, several companies at once.
-7. **Random input** to everything that reads text: filters, formulas, imports, rich text, documents.
-8. **Overload**: slow and huge requests, expensive reports, many sign-ins from many addresses.
-9. **Backup**: restore one on an empty machine; check who can read it.
-10. **Page rules**: scripts written into the page are still allowed; see whether they can be closed off.
-11. Automatic search for weak code and for leaked keys on GitHub.
-12. Go through the lists of the OWASP project (web application standard, API top ten, top ten for language models) line by line, and write down a threat model.
-13. A test by an **outside specialist** before real client data goes in.
+1. Security review of the dashboard builder (formula fields, report builder, public links and mails to people outside: done). Still to decide: named metrics keep no history, so a link doesn't notice when somebody else changes one.
+2. **PDFs and pictures made to break the reader**, and text that carries code inside a finished PDF and an email.
+3. **Overload** from many addresses at once, and very slow requests. The limits per address are tested; the rest needs a server like the real one.
+4. **Backup**: the fresh install on GitHub makes one, practises and restores it. Still open: who can read it.
+5. Automatic search for weak code on GitHub. The search for leaked keys is switched on there.
+6. Go through the lists of the OWASP project (web application standard, API top ten, top ten for language models) line by line, and write down a threat model.
+7. A test by an **outside specialist** before real client data goes in.
 
 ## Run it yourself
 
 ```bash
-cargo test -p keystead-server --test attack_sweep --test attack_inside --test attack_moment
+cargo test -p keystead-server --test attack_sweep --test attack_inside --test attack_moment --test attack_input
 ```
 
 ```bash

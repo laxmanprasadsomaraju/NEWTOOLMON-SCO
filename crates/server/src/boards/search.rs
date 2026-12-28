@@ -99,6 +99,31 @@ pub async fn open_with(tx: &mut Tx, user: Uuid) -> Result<Vec<(Uuid, Vec<(String
     let rows: Vec<Row> = sqlx::query_as(&format!("select {ROW} from items t left join groups g on g.id = t.group_id where t.cells @> any($1) and t.board_id = any($2) and t.deleted_at is null and t.archived_at is null order by t.created_at")).bind(&probes).bind(&bids).fetch_all(&mut *tx.c).await?;
     Ok(rows.into_iter().filter(|r| !boards[&r.board_id].is_done(r)).map(|r| { let sub = r.parent_id.is_some(); let cells = boards[&r.board_id].cols.iter().filter(|c| c.ty == T::People && c.sub == sub && ids(r.cell(&c.key)).contains(&user)).map(|c| (c.key.clone(), r.cell(&c.key).clone())).collect::<Vec<_>>(); (r.id, cells) }).filter(|x| !x.1.is_empty()).collect())
 }
+/// A task as a list of work needs it: when it is due, how long it should take, and whether the reader may finish it.
+pub struct Task { pub id: Uuid, pub name: String, pub board_id: Uuid, pub due: Option<NaiveDate>, pub done: bool, pub assigned: bool, pub can_finish: bool, /** The board's estimate in hours. */ pub hours: Option<f64> }
+/// The option that means a task is done, on the column that says its status.
+fn finish(b: &Board, sub: bool) -> Option<(&Column, String)> { let c = b.status(sub, None)?; let o = c.settings["options"].as_array()?.iter().filter_map(|o| o["id"].as_str()).find(|o| keystead_core::columns::is_done(&c.settings, o))?; Some((c, o.to_string())) }
+/// What this person, or a team of theirs, is on, and the tasks in `ids`: on boards the reader may open, as far as the reader sees who is on them.
+pub async fn tasks_of(tx: &mut Tx, user: Uuid, ids_: &[Uuid]) -> Result<Vec<Task>> {
+    let boards = open_boards(tx).await?; let bids: Vec<Uuid> = boards.keys().copied().collect();
+    let mut on: Vec<Uuid> = sqlx::query_scalar("select m.team_id from team_members m join teams t on t.id = m.team_id and t.deleted_at is null where m.user_id = $1").bind(user).fetch_all(&mut *tx.c).await?; on.push(user);
+    let mut keys: Vec<&str> = boards.values().flat_map(|b| b.cols.iter()).filter(|c| c.visible && c.ty == T::People).map(|c| c.key.as_str()).collect(); keys.sort(); keys.dedup();
+    let probes: Vec<Value> = keys.iter().flat_map(|k| on.iter().map(move |i| json!({*k: [{"id": i}]}))).collect();
+    let rows: Vec<Row> = sqlx::query_as(&format!("select {ROW} from items t left join groups g on g.id = t.group_id where (t.cells @> any($1) or t.id = any($3)) and t.board_id = any($2) and t.deleted_at is null and t.archived_at is null order by t.created_at, t.id")).bind(&probes).bind(&bids).bind(ids_).fetch_all(&mut *tx.c).await?;
+    Ok(rows.into_iter().filter_map(|r| {
+        let b = &boards[&r.board_id]; let sub = r.parent_id.is_some(); let done = b.is_done(&r); let assigned = b.seen(sub).any(|c| c.ty == T::People && ids(r.cell(&c.key)).iter().any(|i| on.contains(i)));
+        let hours = b.seen(sub).find(|c| c.ty == T::Number && matches!(c.settings["unit"].as_str().map(str::to_lowercase).as_deref(), Some("h" | "hour" | "hours"))).and_then(|c| r.cell(&c.key).as_f64()).filter(|h| *h > 0.0);
+        (assigned || ids_.contains(&r.id)).then(|| Task { id: r.id, due: due(b, &r, sub), done, assigned, can_finish: !done && b.need_items().is_ok() && finish(b, sub).is_some(), hours, board_id: r.board_id, name: r.name })
+    }).collect())
+}
+/// Marks a task as done, with the rights the caller has on its board. Returns the label of the status it got.
+pub async fn set_done(tx: &mut Tx, id: Uuid) -> Result<Value> {
+    let b = super::items::board_for(tx, id).await?; let row = Row::find(tx, id, true).await?; b.need_items()?;
+    if b.is_done(&row) { return Err(Error::Conflict("This task is done already".into())); }
+    let Some((c, o)) = finish(&b, row.parent_id.is_some()) else { return crate::error::field("status", format!("{} has no status that means done", b.name)) };
+    let label = keystead_core::columns::option(&c.settings, &o).map(|o| o["label"].clone()); super::items::update(tx, id, json!({"cells": {c.key.clone(): o}})).await?;
+    Ok(json!({"id": id, "done": true, "status": label}))
+}
 /// Unfinished items the caller, or a team of theirs, is on.
 pub async fn my_work_h(ctx: Ctx) -> Result<Json<Value>> { let mut tx = ctx.tx().await?; Ok(Json(my_work(&mut tx).await?)) }
 /// Open items assigned to the reader or a team of theirs, sorted into when they are due.

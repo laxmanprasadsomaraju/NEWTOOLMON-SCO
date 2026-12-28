@@ -448,6 +448,11 @@ GET /projects/*/financials projects:view
 GET /projects/*/expected projects:view
 POST /time/start time:create
 POST /time/stop time:create
+PATCH /calendar/meetings/* crm:change
+DELETE /calendar/meetings/* crm:delete !delete
+GET /calendar/resources resourcing:view
+GET /bookings/preview resourcing:view
+POST /bookings/*/split resourcing:change
 GET /time/* time:view
 POST /time/log time:create
 POST /time/skip time:change
@@ -457,6 +462,7 @@ PATCH /time/rules/* time:change
 DELETE /time/rules/* time:delete !delete
 POST /time/tasks/*/plan time:create work:view
 PUT /time/tasks/*/due work:change
+POST /time/tasks/*/done work:change
 GET /leave time:view
 GET /leave/* time:view
 GET /calendar time:view

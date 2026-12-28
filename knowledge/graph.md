@@ -42,6 +42,8 @@ graph LR
   time["Time entries, timers, timesheets"]
   my-week["My week: the plan beside the hours"]
   chase["To send and to chase"]
+  meetings["Meetings: series, guests, reminders, rooms and equipment"]
+  utilisation["Utilisation targets"]
   leave["Leave: allowance, balance and rules"]
   calendar["Calendar, connected calendars, what to log"]
   expenses["Expenses"]
@@ -280,6 +282,12 @@ graph LR
   my-week --> time
   my-week --> calendar
   chase --> documents
+  meetings --> calendar
+  meetings --> projects
+  meetings --> crm
+  utilisation --> time
+  utilisation --> people
+  utilisation --> planner
   leave --> planner
   leave --> people
   calendar --> time
@@ -718,9 +726,9 @@ graph LR
 | **Public forms** (`forms`) | items, boards, files, column_types | — | `crates/server/src/boards/forms.rs` |
 | **Search, my work & trash** (`search`) | items, boards, files, registry | calendar-feed | `crates/server/src/boards/search.rs` |
 | **Exact money maths & exchange rates** (`money`) | tenancy | crm, projects, rates, documents, expenses, ui-documents | `crates/core/src/money.rs`<br>`crates/server/src/business/util.rs`<br>`crates/server/migrations/0003_business.sql` |
-| **Companies, contacts, deals** (`crm`) | registry, money | agreements, projects, documents, metrics, duplicates, ui-crm | `crates/server/src/business/crm.rs` |
-| **Projects, phases, financials** (`projects`) | registry, crm, money | billing-plan, client-orders, quote-grid, caps, rates, project-kickoff, time, calendar, expenses, planner, reports, client-portal, ui-projects | `crates/server/src/business/crm.rs`<br>`crates/server/src/business/financials.rs` |
-| **People, roles, calendars** (`people`) | registry | rates, time, leave, calendar, planner, ui-settings | `crates/server/src/business/people.rs`<br>`crates/server/src/business/holidays.rs` |
+| **Companies, contacts, deals** (`crm`) | registry, money | agreements, projects, documents, meetings, metrics, duplicates, ui-crm | `crates/server/src/business/crm.rs` |
+| **Projects, phases, financials** (`projects`) | registry, crm, money | billing-plan, client-orders, quote-grid, caps, rates, project-kickoff, time, meetings, calendar, expenses, planner, reports, client-portal, ui-projects | `crates/server/src/business/crm.rs`<br>`crates/server/src/business/financials.rs` |
+| **People, roles, calendars** (`people`) | registry | rates, time, utilisation, leave, calendar, planner, ui-settings | `crates/server/src/business/people.rs`<br>`crates/server/src/business/holidays.rs` |
 | **A price paid in parts** (`billing-plan`) | work-billing, projects, documents | — | `crates/server/src/business/plan.rs` |
 | **Orders clients send, drawn down by invoices** (`client-orders`) | documents, projects | — | `crates/server/src/business/orders.rs` |
 | **Quotes worked out in hours** (`quote-grid`) | documents, projects | — | `crates/server/src/business/grid.rs` |
@@ -732,14 +740,16 @@ graph LR
 | **Payments, credit & overdue** (`payments`) | documents | conversions, reports, ui-documents | `crates/server/src/business/payments.rs`<br>`crates/server/src/business/jobs.rs` |
 | **Converting documents** (`conversions`) | documents, payments | ui-documents | `crates/server/src/business/convert.rs` |
 | **Quote to project** (`project-kickoff`) | documents, projects | — | `crates/server/src/business/kickoff.rs` |
-| **Time entries, timers, timesheets** (`time`) | rates, projects, people | my-week, calendar, work-billing, retainers, reports, metrics, demo, bulk, ui-from-work, ui-time | `crates/server/src/business/time.rs`<br>`crates/server/src/business/timesheets.rs`<br>`crates/core/src/timesheet.rs`<br>`crates/server/src/business/checks.rs`<br>`crates/server/src/business/rules.rs`<br>`crates/server/src/business/reminders.rs`<br>`crates/server/src/business/figures.rs` |
+| **Time entries, timers, timesheets** (`time`) | rates, projects, people | my-week, utilisation, calendar, work-billing, retainers, reports, metrics, demo, bulk, ui-from-work, ui-time | `crates/server/src/business/time.rs`<br>`crates/server/src/business/offers.rs`<br>`crates/server/src/business/timesheets.rs`<br>`crates/core/src/timesheet.rs`<br>`crates/server/src/business/checks.rs`<br>`crates/server/src/business/rules.rs`<br>`crates/server/src/business/reminders.rs`<br>`crates/server/src/business/figures.rs` |
 | **My week: the plan beside the hours** (`my-week`) | time, calendar | — | `crates/server/src/business/my_week.rs` |
 | **To send and to chase** (`chase`) | documents | — | `crates/server/src/business/chase.rs` |
+| **Meetings: series, guests, reminders, rooms and equipment** (`meetings`) | calendar, projects, crm | — | `crates/server/src/business/meetings.rs` |
+| **Utilisation targets** (`utilisation`) | time, people, planner | — | `crates/server/src/business/utilisation.rs` |
 | **Leave: allowance, balance and rules** (`leave`) | planner, people | — | `crates/server/src/business/leave.rs` |
-| **Calendar, connected calendars, what to log** (`calendar`) | time, people, planner, projects, boards | my-week, ui-calendar | `crates/server/src/business/calendar.rs`<br>`crates/server/src/business/feeds.rs`<br>`crates/server/src/business/suggest.rs`<br>`crates/server/src/business/tasks.rs`<br>`crates/server/src/business/free.rs`<br>`crates/server/src/business/booking.rs`<br>`crates/core/src/slots.rs`<br>`crates/core/src/ical.rs` |
+| **Calendar, connected calendars, what to log** (`calendar`) | time, people, planner, projects, boards | my-week, meetings, ui-calendar | `crates/server/src/business/calendar.rs`<br>`crates/server/src/business/feeds.rs`<br>`crates/server/src/business/suggest.rs`<br>`crates/server/src/business/tasks.rs`<br>`crates/server/src/business/free.rs`<br>`crates/server/src/business/booking.rs`<br>`crates/core/src/slots.rs`<br>`crates/core/src/ical.rs` |
 | **Expenses** (`expenses`) | projects, money | work-billing, reports, demo, ui-from-work, ui-expenses | `crates/server/src/business/expenses.rs` |
 | **Invoicing tracked work** (`work-billing`) | time, expenses, documents | billing-plan, caps, ui-from-work | `crates/server/src/business/billing.rs`<br>`crates/server/src/business/fixed.rs`<br>`crates/server/src/business/ready.rs` |
-| **Planner, bookings, time off** (`planner`) | people, projects | leave, calendar, reports, ui-planner | `crates/server/src/business/planner.rs` |
+| **Planner, bookings, time off** (`planner`) | people, projects | utilisation, leave, calendar, reports, ui-planner | `crates/server/src/business/planner.rs` |
 | **Retainers** (`retainers`) | time, documents | reports, ui-retainers | `crates/server/src/business/retainers.rs`<br>`crates/server/src/business/jobs.rs` |
 | **Recurring rules** (`recurring`) | documents | ui-recurring | `crates/server/src/business/recurring.rs`<br>`crates/server/src/business/recur.rs`<br>`crates/server/src/business/jobs.rs` |
 | **Reports & targets** (`reports`) | time, expenses, payments, retainers, projects, planner | saved-reports, drill, charts, dashboards, alerts, ui-projects, ui-reports, ui-dashboards | `crates/server/src/business/reports/mod.rs`<br>`crates/server/src/business/reports/work.rs`<br>`crates/server/src/business/reports/money.rs`<br>`crates/server/src/business/reports/sales.rs`<br>`crates/server/src/business/reports/targets.rs` |

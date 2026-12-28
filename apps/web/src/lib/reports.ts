@@ -2,7 +2,10 @@
 import type { Module } from './data'
 export type Report = { name: string; title: string; about: string; group: 'Delivery' | 'Money' | 'Sales'; needs: Module; by: string[]; filters: ('project_id' | 'company_id' | 'user_id')[]; range: 'past' | 'future' | 'none' }
 export const REPORTS: Report[] = [
-  { name: 'utilization', title: 'Utilization', about: 'Billable and total hours against capacity, per person.', group: 'Delivery', needs: 'time', by: ['user', 'team', 'role', 'week', 'month'], filters: ['user_id'], range: 'past' },
+  { name: 'utilization', title: 'Utilization', about: 'Billable and total hours against capacity, per person.', group: 'Delivery', needs: 'time', by: ['user', 'team', 'role', 'week', 'month', 'user_week', 'role_week'], filters: ['user_id'], range: 'past' },
+  { name: 'availability', title: 'Hours free ahead', about: 'How full the coming weeks and months are, and who has room.', group: 'Delivery', needs: 'time', by: ['week', 'month', 'user', 'role', 'team', 'user_week', 'role_week'], filters: ['user_id'], range: 'future' },
+  { name: 'planned-vs-actual', title: 'Planned vs actual hours', about: 'What was booked beside what was logged, by project, person or type of work.', group: 'Delivery', needs: 'time', by: ['project', 'user', 'work_type', 'company', 'role', 'week', 'month'], filters: ['project_id', 'company_id', 'user_id'], range: 'past' },
+  { name: 'time-away', title: 'Time off', about: 'Days away by person, kind or month.', group: 'Delivery', needs: 'time', by: ['user', 'type', 'role', 'team', 'month'], filters: ['user_id'], range: 'past' },
   { name: 'billable', title: 'Billable hours', about: 'How much tracked time can be billed, and what it is worth.', group: 'Delivery', needs: 'finance', by: ['user', 'project', 'company', 'work_type', 'month'], filters: ['project_id', 'company_id', 'user_id'], range: 'past' },
   { name: 'time', title: 'Time log', about: 'All tracked time, grouped the way you need it.', group: 'Delivery', needs: 'time', by: ['user', 'project', 'company', 'work_type', 'item', 'date', 'week', 'month'], filters: ['project_id', 'company_id', 'user_id'], range: 'past' },
   { name: 'quoted-vs-actual', title: 'Quoted vs actual', about: 'Hours and cost promised in quotes against what the work took.', group: 'Delivery', needs: 'finance', by: ['project', 'phase'], filters: ['project_id', 'company_id'], range: 'none' },
@@ -22,7 +25,7 @@ export const REPORTS: Report[] = [
 ]
 export const report = (name: string) => REPORTS.find((r) => r.name === name)
 /** Names for the ways a report can be grouped. */
-export const groupLabel = (g: string) => (({ user: 'Person', company: 'Client', work_type: 'Type of work', item: 'Task', date: 'Day', none: 'Every line', account: 'Ledger account' }) as Record<string, string>)[g] ?? g.charAt(0).toUpperCase() + g.slice(1)
+export const groupLabel = (g: string) => (({ user: 'Person', company: 'Client', work_type: 'Type of work', item: 'Task', date: 'Day', user_week: 'Person and week', role_week: 'Role and week', none: 'Every line', account: 'Ledger account' }) as Record<string, string>)[g] ?? g.charAt(0).toUpperCase() + g.slice(1)
 /** Where clicking a row leads: the record it stands for, if it stands for one. */
 export function rowTarget(group: string, id: unknown): string | null {
   if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/.test(id)) return null

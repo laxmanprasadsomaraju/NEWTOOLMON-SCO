@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react'
 import { api, type Row } from '@/lib/api'
 import { useAction, useList, useMe } from '@/lib/data'
 import { cn, date, hm, human, iso, shortDate } from '@/lib/format'
+import { weekOf } from '@/lib/timesheet'
 import { Button, Input } from '@/components/ui'
 import { RefPicker } from '@/components/records'
 import { useMyWeek } from '@/components/time/my-week-page'
@@ -26,7 +27,7 @@ export function Upcoming() { const q = useMyWork(); return <Section title="Comin
 
 /** The week in seven columns: what is logged of what is expected, and where something is missing. */
 export function WeekCard() {
-  const q = useMyWeek(), w = q.data; const n = w?.missing_days.length ?? 0; const status = w?.timesheet?.status as string | undefined
+  const start = useMe().data?.org.week_start; const q = useMyWeek(weekOf(iso(new Date()), start)), w = q.data; const n = w?.missing_days.length ?? 0; const status = w?.timesheet?.status as string | undefined
   return <Section title="My week" href="/my-week" more="Open" end={w && <span className={cn('text-xs', n ? 'text-warn' : 'text-ink-3')}>{n ? `${n === 1 ? 'One day' : `${n} days`} missing` : status && status !== 'open' ? human(status) : `${hm(w.minutes)} of ${hm(w.expected_minutes)}`}</span>}><Rows q={{ data: w ? [w] : undefined, error: q.error, isPending: q.isPending, refetch: q.refetch }} empty="" count={2}>{(w) => <li key={w.start} data-item={w.start}><Link data-action="home.work.my-week" href="/my-week" className="grid grid-cols-7 gap-px bg-line hover:opacity-90">{w.days.map((d) => <span key={d.date} className={cn('grid gap-0.5 bg-surface px-1 py-2 text-center text-xs', d.date === w.today && 'bg-accent-soft')}><span className="text-ink-3">{date(d.date, 'EEE')}</span><span className={cn('font-medium', d.missing_minutes > 0 && 'text-warn')}>{d.minutes || d.expected_minutes ? hm(d.minutes) : '–'}</span></span>)}</Link>{w.suggested.count > 0 && <Link data-action="home.work.suggestions" href="/my-week" className="block border-t border-line px-3 py-2 text-sm hover:bg-hover">{w.suggested.count === 1 ? 'One suggestion' : `${w.suggested.count} suggestions`} to log, {hm(w.suggested.minutes)}</Link>}</li>}</Rows></Section>
 }
 export function TimerCard() {

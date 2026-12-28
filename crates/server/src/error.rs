@@ -50,6 +50,7 @@ impl Error {
             Error::Db(sqlx::Error::RowNotFound) => (S::NOT_FOUND, "not_found", "Not found".into(), None),
             Error::Db(sqlx::Error::Database(d)) => match d.code().as_deref() {
                 Some("23505") => (S::CONFLICT, "conflict", "That already exists".into(), d.constraint().map(Into::into)),
+                Some("23P01") => (S::CONFLICT, "conflict", "That is already taken at that time".into(), None),
                 Some("23503") => (S::CONFLICT, "in_use", "This record is linked to others, or a linked record is missing".into(), None),
                 Some("23514") => (S::UNPROCESSABLE_ENTITY, "invalid_field", "A value is outside what is allowed".into(), d.constraint().map(Into::into)),
                 Some("23502") => (S::UNPROCESSABLE_ENTITY, "invalid_field", "A required value is missing".into(), None),

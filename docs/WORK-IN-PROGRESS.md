@@ -91,11 +91,10 @@ Still to build, after reporting and time logging:
 5. **Updates seen in the app**: which version runs, whether a newer one exists, what changes, and a script that takes a backup, updates, checks and goes back by itself if the check fails.
 6. **Node 22 ends in April 2027**: move to the next long-term version before that, tested like any other change. The same goes for other big version jumps (TypeScript 7, sqlx 0.9): one at a time, by hand. Small updates and security fixes are proposed by themselves.
 
-## Where it stands (28 December, 00:35 UTC)
+## Where it stands (28 December, 04:45 UTC)
 
-- On `main`: report builder, first part of the dashboard builder, formula fields, and the fix for public links and outside mails, which also covers formulas.
-- `wip/dashboards`: changing values in reports, last checks.
-- `wip/formulas`: formulas, outside systems and a guided start in the company's context, being tested.
-- `wip/logging`: timesheet, targets, bookings, meetings, last checks.
+- On `main`: report builder, first part of the dashboard builder, formula fields, changing values in reports, timesheet, targets, bookings, meetings.
+- `wip/formulas`: formulas, outside systems and a guided start in the company's context, last checks.
+- `wip/safety`: leavers, emergency stop, erased stays erased, backups and updates in the app; being built.
 - A full engine run needs about 20 GB of disk, so it runs in batches that clear up after themselves. One builder compiles at a time, or memory runs out.
 - Browser checks: `security.cjs` tightens the sign-in rules of its company, so nothing can follow it in the same one; `workflows.cjs` needs a company the use cases haven't touched.

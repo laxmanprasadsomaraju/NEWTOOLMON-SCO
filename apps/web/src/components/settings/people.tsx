@@ -8,7 +8,7 @@ import { num } from '@/lib/format'
 import { RecordDialog, RecordTable } from '@/components/records'
 import { Avatar, ErrorState, IconButton, Pill, Skeleton } from '@/components/ui'
 import { Panel } from './parts'
-const FORM = ['job_role_id', 'department', 'manager_id', 'weekly_hours', 'billable_target', 'bill_rate', 'cost_rate', 'skills', 'location', 'start_date', 'bio']
+const FORM = ['job_role_id', 'department', 'manager_id', 'weekly_hours', 'bill_rate', 'cost_rate', 'skills', 'location', 'start_date', 'bio']
 /** Everyone has a line here, with or without a profile, so gaps in rates are visible. */
 export function People() {
   const q = useList('people_profiles', { limit: 1000 }), members = (useMembers().data ?? []).filter((m) => m.active), org = useMe().data?.org, can = useCan()('finance', true), fmt = useFormat(), [edit, setEdit] = useState<{ row: Row | null; user: string; name: string } | null>(null), of = new Map((q.data?.data ?? []).map((p) => [p.user_id, p])), std = (org?.hours_per_day ?? 8) * (org?.workdays.length ?? 5)

@@ -77,7 +77,7 @@ locked = Whether it is protected from changes
 [people_profiles] What is planned for one member: role, hours, rates and skills | Feeds capacity planning and the cost of tracked time | employees, staff, team members
 end_date = Last day here; empty while they work here
 weekly_hours = Hours a week the person normally works
-billable_target = Share of their time that should be billable, in percent
+billable_target < utilisation_targets.pct = The person's own utilisation target today, in percent; empty when their role's or everybody's counts
 skills = What the person is good at
 department = Department the person works in
 location = Where the person works
@@ -175,6 +175,18 @@ starts_at = When it starts
 ends_at = When it ends
 done = Whether it has been done
 # ── projects ──
+phase_id = The part of the project it is about
+billable = Whether the time in it is billable; worked out from the project and the kind of work if empty
+place = Where it is
+video_url = Where to join online
+all_day = Whether it takes whole days
+private = Whether only those in it know what it is about; others see a time that is taken
+shows_as = Whether the time counts as taken
+repeats = How often it takes place again, and until when
+series_id = The first meeting of the series it belongs to
+reminders = Minutes before the start when everybody in it is reminded
+guests = People from outside who are asked by email
+resource_ids = Rooms and equipment it uses; nothing can be used twice at the same time
 [projects] A piece of work with a start, an end and a budget | Ties together its board, team, time, money and client | jobs, engagements, matters, cases
 board_id = The board its tasks are on
 status = Planned, active, on hold, completed or cancelled
@@ -201,12 +213,24 @@ likelihood = How likely it is; higher is likelier
 mitigation = What is done about it
 cost_impact = What it could cost
 # ── resourcing & time ──
-[bookings] A stretch of days someone is planned on a project | Shows who is busy with what, before the work is done | allocations, assignments, resource plan
-hours_per_day = Planned hours a day
+[bookings] A stretch of days someone is planned on a project | Shows who is busy with what, before the work is done | allocations, assignments, resource plan, free hours, hours free ahead, availability, utilisation ahead
+measure = Whether hours a day, a share of the day, or hours in all were booked
+hours_per_day = Planned hours a day; for a share or hours in all the average when it was saved
+share = Share of each working day, in percent
+total_hours = Hours in all, spread over the working days without holidays and time off
 tentative = Whether it is not certain yet
+[bookable_resources] A room, car or piece of equipment people share | Reserved with a meeting, so it is never used twice at the same time | meeting rooms, assets, facilities
+place = Where to find it
+seats = How many people it is for
 [time_off] A request to be away | Holidays and sick days; planning counts the person as away once approved | leave, absence, vacation
 half_day = Whether it is only half a day
 status = Requested, approved or rejected
+[utilisation_targets] The share of available time to spend on billable work, from a day on | Utilisation is measured against it; a person's own counts before their role's, that before everybody's | utilisation goal, billable target, chargeability target
+user_id = The one person it is for
+job_role_id = The job role it is for; without a person or a role it is for everybody
+kind = A share, no target at all, or back to the wider one
+pct = Billable hours as a share of available hours, in percent
+starts_on = The first day it counts; always if empty
 [work_types] A kind of work, such as design or meetings | Splits tracked time and says whether it is normally billable | activity types
 billable = Whether clients normally pay for it
 [time_entries] Time one person spent on one thing on one day | The record behind timesheets, invoices for hours, cost and utilisation | hours, timesheets, tracked time, logged time, worklogs

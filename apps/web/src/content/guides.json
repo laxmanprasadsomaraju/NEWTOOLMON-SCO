@@ -634,7 +634,7 @@
   "what": "Who works on what, and who still has time.",
   "steps": [
    {
-    "text": "Book someone on a project.",
+    "text": "Book someone on a project, in hours a day, a share of the day or hours in all.",
     "at": "planner.planner-page.new-booking"
    },
    {
@@ -699,7 +699,7 @@
     "at": "calendar.calendar-page.tasks"
    },
    {
-    "text": "Drag over an empty stretch to log or plan time, or start here.",
+    "text": "Drag over an empty stretch to log or plan time, or start here. Meetings can repeat, invite guests, reserve a room and know their project.",
     "at": "calendar.calendar-page.new"
    },
    {
@@ -725,10 +725,10 @@
  },
  "/time": {
   "title": "Time",
-  "what": "Log hours by week or by day, or let a timer count.",
+  "what": "Your tasks, bookings and projects are there already: click a day, say how long, done.",
   "steps": [
    {
-    "text": "Add a row for a task or project, then type hours such as 1:30.",
+    "text": "Click a day to log with a note, or type hours such as 1:30 right into it. For anything that isn’t listed, add a row.",
     "at": "time.week-grid.add-row"
    },
    {

@@ -33,7 +33,7 @@ async fn week_h(ctx: Ctx, Query(q): Query<Q>) -> Result<Json<Value>> {
             .filter(|b| b["kind"] != "booking" || d.expected > 0.0).map(|b| {
                 let mut v = pick(b, &["id", "kind", "row_id", "title", "start", "end", "all_day", "url", "project_id", "project_name", "color", "item_id", "tentative", "logged", "milestone", "company_name"]);
                 let span = |k: &str| b[k].as_str().and_then(|s| s.parse::<DateTime<Utc>>().ok());
-                v["minutes"] = match b["kind"].as_str() { Some("booking") => json!((dec(&b["hours_per_day"]).and_then(|h| h.to_string().parse::<f64>().ok()).unwrap_or(0.0).min(d.expected) * 60.0).round() as i64), Some("planned") => b["minutes"].clone(), Some("deadline") => Value::Null,
+                v["minutes"] = match b["kind"].as_str() { Some("booking") => json!((dec(&b["hours"][d.date.to_string()]).and_then(|h| h.to_string().parse::<f64>().ok()).unwrap_or(0.0).min(d.expected) * 60.0).round() as i64), Some("planned") => b["minutes"].clone(), Some("deadline") => Value::Null,
                     _ => match (span("start"), span("end")) { (Some(a), Some(z)) if b["all_day"] != true => json!((z - a).num_minutes()), _ => Value::Null } };
                 v
             }).collect();
@@ -48,7 +48,8 @@ async fn week_h(ctx: Ctx, Query(q): Query<Q>) -> Result<Json<Value>> {
     let sheet = match sheet { Some(s) => super::timesheets::sheet(tx, s).await?, None => Value::Null };
     let done = matches!(sheet["status"].as_str(), Some("submitted" | "approved")); let blocking = checked.blocking();
     let why = if done { None } else if blocking > 0 { Some(if blocking == 1 { "One thing has to be settled first".to_string() } else { format!("{blocking} things have to be settled first") }) } else if checked.minutes == 0 { Some("Nothing is logged yet".into()) } else { None };
-    Ok(Json(json!({"start": start, "end": end, "today": today, "timezone": tz.name(), "period": {"start": from, "end": to, "minutes": checked.minutes, "expected_minutes": checked.expected}, "days": days, "minutes": minutes, "expected_minutes": expected, "missing_days": missing,
+    let target = super::utilisation::of(tx, me, start, end).await?;
+    Ok(Json(json!({"target": target, "start": start, "end": end, "today": today, "timezone": tz.name(), "period": {"start": from, "end": to, "minutes": checked.minutes, "expected_minutes": checked.expected}, "days": days, "minutes": minutes, "expected_minutes": expected, "missing_days": missing,
         "suggested": {"count": found.len(), "minutes": found.iter().filter_map(|f| f["minutes"].as_i64()).sum::<i64>(), "ready": found.iter().filter(|f| !f["project_id"].is_null()).count()},
         "timesheet": sheet, "issues": checked.open, "blocking": blocking, "can_submit": !done && why.is_none() && tx.who.can(Module::Time, Access::Write), "why_not": why, "timer_running": running})))
 }

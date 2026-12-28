@@ -56,7 +56,7 @@ fn t(name: &'static str, label: &'static str, rows: Rows, cols: &'static str) ->
 }
 
 /// Lists, settings and counters that aren't about people.
-pub const NOTHING: &[&str] = &["counters", "ai_settings", "exchange_rates", "expense_rates", "server_runs", "taxes", "ledger_accounts", "job_roles", "work_types", "holidays", "holiday_calendars", "time_policies", "leave_policies", "pipelines", "deal_stages", "link_types", "rate_cards", "file_orphans", "restricted_records", "duplicate_index", "duplicate_keys", "org_domains", "security_log_heads", "agent_days", "agent_marks"];
+pub const NOTHING: &[&str] = &["counters", "ai_settings", "exchange_rates", "expense_rates", "server_runs", "taxes", "ledger_accounts", "job_roles", "job_levels", "work_types", "holidays", "holiday_calendars", "time_policies", "leave_policies", "pipelines", "deal_stages", "link_types", "rate_cards", "file_orphans", "restricted_records", "duplicate_index", "duplicate_keys", "org_domains", "security_log_heads", "agent_days", "agent_marks"];
 /// Added to tenant tables by `std()`, so not repeated in every line below.
 pub const STANDARD: &[(&str, K)] = &[("custom", K::Json), ("created_by", K::User)];
 
@@ -140,7 +140,7 @@ pub static MAP: LazyLock<Vec<Table>> = LazyLock::new(|| { use Rows::*; vec![
     t("projects", "Projects", Scrub, "name:text number contact_id:contact manager_id:user status health billing currency tags:texts color description:text portal cap_then cap_levels:json"),
     t("project_statuses", "Project statuses", Scrub, "name:text color counts_as"),
     t("project_phases", "Project phases", Scrub, "name:text status"),
-    t("project_members", "Project members", Scrub, "user_id:user"),
+    t("project_members", "Project members", Scrub, "user_id:user job_role_id job_level_id bill_rate bill_per day_hours discount_pct cost_rate starts_on ends_on note:text"),
     t("risks", "Risks", Scrub, "kind title:text description:text owner_id:user mitigation:text status"),
     t("bookings", "Bookings", Clear("note = null"), "user_id:who note:own measure"),
     t("time_off", "Time off", Delete, "user_id:who kind:own status reviewed_by:user note:own"),
@@ -150,6 +150,9 @@ pub static MAP: LazyLock<Vec<Table>> = LazyLock::new(|| { use Rows::*; vec![
     t("timesheet_reminders", "Reminders for time", Scrub, "name:text about recipients:json settings:json ran"),
     t("leave_allowances", "Leave somebody has", Delete, "user_id:who kind year days carried note:own"),
     t("utilisation_targets", "Utilisation targets", Delete, "user_id:who kind pct starts_on note:own"),
+    t("person_rates", "Prices of people", Delete, "user_id:who starts_on job_level_id cost_rate bill_rate note:own change_id"),
+    t("person_salaries", "Salaries somebody chose to keep", Delete, "user_id:who secret:secret changed_by:user changed_at"),
+    t("rate_changes", "Price changes for many", Scrub, "name:text settings:json result:json undone_by:user undone_at starts_on kind"),
     t("job_role_history", "Job roles over time", Delete, "user_id:who since"),
     t("timesheet_nudges", "Reminders sent", Delete, "user_id:who"),
     t("work_schedules", "Working hours", Delete, "user_id:who hours:own day_start:own note:own"),

@@ -74,7 +74,26 @@ locked = Whether it is protected from changes
 # ── people ──
 [teams] A group of people who work together | Used to share work, dashboards and access with several people at once | departments, squads
 [job_roles] A role with its usual hourly prices, such as Designer | Sets what an hour of someone's work costs and what clients pay for it | positions, roles
+[job_levels] A step in a career, such as Junior or Senior, with its usual prices | Prices people by experience where nothing nearer is set | grades, seniority, bands
+cost_rate = What an hour costs at this level when nothing nearer says
+bill_rate = What an hour is sold for at this level when nothing nearer says
+[person_rates] What a person costs and is sold for from a day on | Each price counts until the next one begins, so old work keeps its price | rate history, raises, hourly cost
+user_id = The person it is for
+starts_on = First day it counts; always if empty
+job_level_id = Their level from then on
+cost_rate = What an hour of them costs from then on; 0 leaves it to their role or level
+bill_rate = What an hour of them is sold for from then on; 0 leaves it to their role or level
+change_id = The price change for many that set it
+[rate_changes] One change of prices for many people at once | Shows what was raised, from when, and can be undone until it begins | price increase, raise
+kind = New prices for people, or new prices on time already logged
+starts_on = First day the new prices count
+settings = What was asked for
+result = What it changed, and what stood there before
+undone_at = When it was taken back
+undone_by = Who took it back
 [people_profiles] What is planned for one member: role, hours, rates and skills | Feeds capacity planning and the cost of tracked time | employees, staff, team members
+employment = Employed here, or a freelancer who charges for days
+job_level_id < person_rates.job_level_id = How far along they are today, such as Senior
 end_date = Last day here; empty while they work here
 weekly_hours = Hours a week the person normally works
 billable_target < utilisation_targets.pct = The person's own utilisation target today, in percent; empty when their role's or everybody's counts
@@ -135,6 +154,7 @@ last_run_at = When it last made one
 runs = How many it has made
 # ── crm ──
 [companies] An organisation you deal with: a client, supplier, partner or lead | The centre of everything about a client: people, deals, projects, invoices and agreements point here | clients, customers, accounts, suppliers, vendors, organisations
+rate_discount_pct = Percent off the usual hourly prices for this client
 kind = What it is to you: client, supplier, partner, lead, or part of your own group
 website = Its website
 vat_number = Its tax number for sales tax or VAT
@@ -188,6 +208,7 @@ reminders = Minutes before the start when everybody in it is reminded
 guests = People from outside who are asked by email
 resource_ids = Rooms and equipment it uses; nothing can be used twice at the same time
 [projects] A piece of work with a start, an end and a budget | Ties together its board, team, time, money and client | jobs, engagements, matters, cases
+rate_discount_pct = Percent off the usual hourly prices on this project; it counts instead of the client's
 board_id = The board its tasks are on
 status = Planned, active, on hold, completed or cancelled
 status_id = The status in the organisation's own words; each one counts as one of the five fixed ones
@@ -206,6 +227,13 @@ budget_hours = The hours planned for it
 budget_amount = The money planned for it
 cap_amount = The most that may be billed for the time in this phase
 [project_members] A person on a project | Who works on it, in which role and at which price | project team
+job_level_id = The level they work at on this project; their own if empty
+bill_per = Whether that price is for an hour or a day
+day_hours = How many hours a day at a day rate has; the organisation's usual day if empty
+discount_pct = Percent off this person's usual price on this project
+cost_rate = What an hour of this person costs on this project, in the organisation's own currency; their usual cost if empty
+starts_on = First day this role, level and price count
+ends_on = Last day this role, level and price count
 bill_rate = What the client pays for an hour of this person on this project; their usual price if empty
 [risks] A risk, issue, assumption, dependency, decision or change request | What could go wrong or was decided, and who deals with it | issues, RAID log, decisions, change requests
 severity = How bad it would be; higher is worse
@@ -232,6 +260,7 @@ kind = A share, no target at all, or back to the wider one
 pct = Billable hours as a share of available hours, in percent
 starts_on = The first day it counts; always if empty
 [work_types] A kind of work, such as design or meetings | Splits tracked time and says whether it is normally billable | activity types
+surcharge_pct = Percent on top of the usual price for this kind of work, such as weekends
 billable = Whether clients normally pay for it
 [time_entries] Time one person spent on one thing on one day | The record behind timesheets, invoices for hours, cost and utilisation | hours, timesheets, tracked time, logged time, worklogs
 origin = What it was logged from, such as a meeting; empty when typed in
@@ -346,9 +375,11 @@ kind = Income, direct cost or overhead
 currency = The other currency
 rate = What one unit of it is worth in the organisation's currency
 [rate_cards] A price list for people's time | Agreed hourly prices for everyone or for one client | price list, tariffs
+change_id = The price change for many that made this list
 valid_from = First day its prices count
 valid_to = Last day its prices count; empty means until further notice
 [rates] One price on a rate card | The hourly price for a role, person or kind of work | hourly rates
+job_level_id = The level it is for, alone or together with a role
 rate_card_id = The rate card it is on
 hourly = Price of an hour
 [approval_rules] When a quote, invoice or other document has to be approved, and by whom | Keeps documents in until the right people agreed, however they are sent | sign-off, authorisation limits

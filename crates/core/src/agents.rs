@@ -37,7 +37,7 @@ const RECORDS: &[&str] = &["work", "crm", "projects", "resourcing", "time", "fin
 pub const ACTS: &[(&str, &str, &str)] = &[
     ("send", "Contact people outside", "Email quotes, invoices, reminders and agreements, or write to clients"), ("share", "Share outside", "Public links, pages embedded in other websites, client portal access, public forms and webhooks"),
     ("export", "Export", "Download boards, reports or logs as files"), ("delete", "Delete", "Move things to the trash, remove them, or put an old version in place of what is there"),
-    ("money", "Move money", "Issue, accept or void documents and record payments"), ("approve", "Approve in your name", "Answer approvals, and approve timesheets, expenses and time off"),
+    ("money", "Move money", "Issue, accept or void documents, record payments, and set what people cost and are sold for"), ("approve", "Approve in your name", "Answer approvals, and approve timesheets, expenses and time off"),
     ("bulk", "Change many at once", "One call that touches more than a handful of records, and imports"), ("automation", "Switch on automations", "Let something run by itself from now on"),
     ("settings", "Change settings", "How the organisation is set up"), ("access", "Change access", "Who may see or do what"),
 ];
@@ -458,6 +458,19 @@ GET /companies/*/statement/file finance:view !export
 POST /companies/*/statement/send finance:change !send
 GET /tax-overview finance:view
 GET /tax-overview/file finance:view !export
+GET /rates/people finance:view
+GET /rates/people/* finance:view
+PUT /rates/people/* finance:change !money
+GET /rates/explain finance:view
+GET /rates/settings finance:view
+PUT /rates/settings settings:change !settings
+POST /rates/cost finance:view
+* /rates/salaries/* never
+POST /rates/changes/preview finance:view
+POST /rates/changes finance:change !money !bulk
+PUT /rates/changes/*/undo finance:change !money !bulk
+POST /rates/reprice/preview finance:view time:view
+POST /rates/reprice finance:change time:change !money !bulk
 GET /bank/accounts finance:view
 GET /bank/settings finance:view
 PUT /bank/settings never
@@ -722,6 +735,9 @@ pub fn needs(method: &str, path: &str, query: &str, body: &Value) -> Option<Need
             if method != "GET" {
                 let all: Vec<&Value> = std::iter::once(body).chain(["create", "update", "upsert"].iter().flat_map(|k| body[*k].as_array().into_iter().flatten())).collect();
                 if *r == "payments" || *r == "documents" && all.iter().any(|b| !matches!(b["status"].as_str(), None | Some("draft"))) || *r == "recurring_rules" && all.iter().any(|b| b["template"]["issue"] == true) || *r == "retainers" && all.iter().any(|b| b["auto_invoice"] == true) { n.acts.push("money"); }
+                // The same as PUT /rates/people, by the longer way.
+                let priced = |keys: &[&str]| all.iter().any(|b| keys.iter().any(|k| !b[*k].is_null()));
+                if matches!(*r, "person_rates" | "job_levels") || matches!(*r, "people_profiles" | "project_members") && priced(&["cost_rate", "bill_rate", "discount_pct"]) { n.acts.push("money"); }
                 // Letting a document past a limit is an approval, whichever field says so.
                 if *r == "documents" && all.iter().any(|b| b["status"] == "approved" || b["allow_over"] == true) { n.acts.push("approve"); }
                 if *r == "approval_rules" { n.acts.push("settings"); }

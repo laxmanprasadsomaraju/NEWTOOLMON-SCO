@@ -16,7 +16,7 @@ const ORG: &[(&str, &str)] = &[
     ("access", "exists(select 1 from access_bundles where deleted_at is null)"),
     ("boards", "exists(select 1 from boards where deleted_at is null)"),
     ("import", "exists(select 1 from import_jobs where status = 'done')"),
-    ("rates", "exists(select 1 from people_profiles where bill_rate > 0) or exists(select 1 from rate_cards where deleted_at is null)"),
+    ("rates", "exists(select 1 from people_profiles where bill_rate > 0) or exists(select 1 from job_levels where bill_rate > 0 and deleted_at is null) or exists(select 1 from rate_cards where deleted_at is null)"),
     ("clients", "exists(select 1 from companies where deleted_at is null)"),
     ("project", "exists(select 1 from projects where deleted_at is null)"),
     ("signing", "exists(select 1 from agreement_templates where deleted_at is null) or exists(select 1 from agreements where deleted_at is null)"),

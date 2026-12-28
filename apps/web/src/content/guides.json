@@ -1,1349 +1,1383 @@
 {
- "/home": {
-  "title": "Home",
-  "what": "Your day on one page: what is due, what waits for you, and what changed.",
-  "steps": [
-   {
-    "text": "Start a timer for what you are doing now.",
-    "at": "home.work.start-timer"
-   },
-   {
-    "text": "Search, or jump to any page.",
-    "at": "shell.search-or-jump-to"
-   },
-   {
-    "text": "Create anything from here.",
-    "at": "shell.new"
-   },
-   {
-    "text": "Pages you open become tabs up here. This button puts a second page beside the first; Shift and click does it for any link.",
-    "at": "shell.beside.add"
-   },
-   {
-    "text": "Choose which blocks you see.",
-    "at": "home.customise"
-   }
-  ],
-  "cases": [
-   "first-day",
-   "daily-work",
-   "one-page"
-  ]
- },
- "/assistant": {
-  "title": "Assistant",
-  "what": "Your conversations with the assistant. It answers from your data and shows its sources. Only you can open them.",
-  "steps": [
-   {
-    "text": "Ask in your own words. Go on with “and last year?” or “only the big ones”."
-   },
-   {
-    "text": "The small numbers are sources. Click one to see the data an answer rests on."
-   },
-   {
-    "text": "A figure that is in no source is underlined. Look it up before you use it."
-   },
-   {
-    "text": "Ask for a dashboard, say what should be different, and keep it once it is right."
-   },
-   {
-    "text": "Find an older conversation, rename or delete it.",
-    "at": "assistant.chats.search"
-   }
-  ],
-  "cases": [
-   "ask-assistant"
-  ]
- },
- "/inbox": {
-  "title": "Inbox",
-  "what": "Everything meant for you: mentions, assignments, approvals and answers. Clear it like email.",
-  "steps": [
-   {
-    "text": "Open a message to read it beside the list. Press E to archive it, J and K to move."
-   },
-   {
-    "text": "Snooze what you can't do now; it comes back."
-   },
-   {
-    "text": "Choose what reaches you, here and by email, under Settings.",
-    "at": "nav.settings"
-   }
-  ],
-  "cases": [
-   "daily-work",
-   "quiet"
-  ]
- },
- "/my-work": {
-  "title": "My work",
-  "what": "Everything assigned to you on every board, sorted by when it is due.",
-  "steps": [
-   {
-    "text": "Find something by name.",
-    "at": "boards.my-work.search-my-work"
-   },
-   {
-    "text": "Click a status or date to change it here. The board changes too."
-   }
-  ],
-  "cases": [
-   "daily-work"
-  ]
- },
- "/boards": {
-  "title": "Boards",
-  "what": "Boards hold any kind of work as items with columns you choose.",
-  "steps": [
-   {
-    "text": "Start a board from a template, or empty.",
-    "at": "boards.board-index.new-board"
-   },
-   {
-    "text": "Group boards into workspaces for departments or clients.",
-    "at": "boards.board-index.new-workspace"
-   },
-   {
-    "text": "Find a board.",
-    "at": "boards.board-index.search-boards"
-   }
-  ],
-  "cases": [
-   "plan-project",
-   "request-intake",
-   "sprint"
-  ]
- },
- "/boards/[id]": {
-  "title": "Board",
-  "what": "One set of items, seen in as many ways as you need. Changes show for everyone at once.",
-  "steps": [
-   {
-    "text": "Add something. It opens at once, ready for its name; the arrow adds a group or a file of items.",
-    "at": "boards.new-item"
-   },
-   {
-    "text": "Switch between views: table, kanban, calendar, Gantt and more. The plus adds one.",
-    "at": "boards.view-tabs.open-name"
-   },
-   {
-    "text": "Show only some items. Filters are yours until you save them to the view.",
-    "at": "boards.toolbar.filter"
-   },
-   {
-    "text": "Group by any status, person or date.",
-    "at": "boards.toolbar.group"
-   },
-   {
-    "text": "Hide columns you don't need. A column's own menu keeps it in view, folds it, or sets what new items start with.",
-    "at": "boards.toolbar.columns"
-   },
-   {
-    "text": "For tables made in the designer: tables that belong together are tabs along the bottom. The plus adds a table or brings one in."
-   },
-   {
-    "text": "For tables made in the designer: see every table of the database at once, with its fields and links, and change them right there."
-   },
-   {
-    "text": "Choose what a column adds up to, in the line under the items.",
-    "at": "boards.group-row.total"
-   },
-   {
-    "text": "Let routine steps happen by themselves.",
-    "at": "boards.board-page.automate"
-   },
-   {
-    "text": "Share the board with people, or with a read-only link.",
-    "at": "boards.board-page.share"
-   },
-   {
-    "text": "Undo your last changes.",
-    "at": "boards.board-page.undo"
-   }
-  ],
-  "cases": [
-   "plan-project",
-   "request-intake",
-   "sprint"
-  ]
- },
- "/docs": {
-  "title": "Docs",
-  "what": "Notes, plans and guides your team writes together, linked to the work they are about.",
-  "steps": [
-   {
-    "text": "Start a page.",
-    "at": "docs.start.new-page"
-   },
-   {
-    "text": "Drag pages in the tree to nest them."
-   }
-  ],
-  "cases": [
-   "knowledge-base"
-  ]
- },
- "/docs/[id]": {
-  "title": "Doc",
-  "what": "Type / to insert headings, tables, files, videos and links. Type @ to mention someone.",
-  "steps": [
-   {
-    "text": "Share it with a link.",
-    "at": "docs.share"
-   },
-   {
-    "text": "Older versions are kept, and can be brought back."
-   }
-  ],
-  "cases": [
-   "knowledge-base"
-  ]
- },
- "/canvas": {
-  "title": "Canvases",
-  "what": "A shared drawing space for workshops, maps and sketches.",
-  "steps": [
-   {
-    "text": "Start a canvas.",
-    "at": "canvas.list.new-canvas"
-   }
-  ],
-  "cases": []
- },
- "/dashboards": {
-  "title": "Dashboards",
-  "what": "Figures and charts from your real records, side by side.",
-  "steps": [
-   {
-    "text": "Start from a ready-made one, or an empty one.",
-    "at": "dashboards.list.new-dashboard"
-   }
-  ],
-  "cases": [
-   "management-overview"
-  ]
- },
- "/dashboards/[id]": {
-  "title": "Dashboard",
-  "what": "Click any figure to see the records behind it, or to filter the page by it. Each person sees figures from the records they may open.",
-  "steps": [
-   {
-    "text": "Choose a period and people. Each widget says which filters reach it.",
-    "at": "dashboards.filters.period"
-   },
-   {
-    "text": "Keep the filters you use often, and start with them.",
-    "at": "dashboards.filter-sets.open"
-   },
-   {
-    "text": "Add a chart, number, list or report.",
-    "at": "dashboards.dashboard-page.add-widget"
-   },
-   {
-    "text": "Take it with you as a PDF, Excel file or picture, with the filters you see.",
-    "at": "export.open"
-   },
-   {
-    "text": "Under Dashboard settings, choose colours, space and the period to start with.",
-    "at": "dashboards.dashboard-options"
-   },
-   {
-    "text": "Decide who may look or change, and see who opened it.",
-    "at": "dashboards.share"
-   }
-  ],
-  "cases": [
-   "management-overview",
-   "dashboard-look",
-   "chart-from-data",
-   "dashboard-send",
-   "dashboard-tables"
-  ]
- },
- "/dashboards/gallery": {
-  "title": "Ready-made dashboards",
-  "what": "Dashboards for each area and role, shown with your own data.",
-  "steps": [
-   {
-    "text": "Search for what you want to follow.",
-    "at": "dashboards.gallery.search"
-   },
-   {
-    "text": "Or choose who it is for.",
-    "at": "dashboards.gallery.persona"
-   }
-  ],
-  "cases": [
-   "management-overview"
-  ]
- },
- "/dashboards/gallery/[key]": {
-  "title": "Ready-made dashboard",
-  "what": "A preview with your own data. Nothing is saved until you use it.",
-  "steps": [
-   {
-    "text": "Make it yours, then change what you like.",
-    "at": "dashboards.gallery.use"
-   }
-  ],
-  "cases": [
-   "management-overview"
-  ]
- },
- "/goals": {
-  "title": "Goals",
-  "what": "What you want to reach, and how far you are. Key results can read their figure from your records.",
-  "steps": [
-   {
-    "text": "Add a goal.",
-    "at": "goals.new-goal"
-   },
-   {
-    "text": "Search goals.",
-    "at": "goals.search-goals"
-   }
-  ],
-  "cases": [
-   "goals"
-  ]
- },
- "/deals": {
-  "title": "Deals",
-  "what": "Every opportunity by stage, with its value and how likely it is.",
-  "steps": [
-   {
-    "text": "Add a deal.",
-    "at": "crm.deals-page.new-deal"
-   },
-   {
-    "text": "Drag a card to the next stage, or open it to write notes and make a quote.",
-    "at": "crm.deal-board.open"
-   },
-   {
-    "text": "See the same deals as a list or forecast.",
-    "at": "crm.deals-page.tabs.forecast"
-   }
-  ],
-  "cases": [
-   "win-client"
-  ]
- },
- "/companies": {
-  "title": "Companies",
-  "what": "Clients, leads and suppliers. Each one gathers its people, projects, documents and conversations.",
-  "steps": [
-   {
-    "text": "Add a company.",
-    "at": "records.new"
-   },
-   {
-    "text": "Show only clients or suppliers.",
-    "at": "crm.companies-page.type"
-   }
-  ],
-  "cases": [
-   "win-client",
-   "bring-data"
-  ]
- },
- "/companies/[id]": {
-  "title": "Company",
-  "what": "Everything about one client in one place.",
-  "steps": [
-   {
-    "text": "See all linked work, files and talks in time order under Everything.",
-    "at": "crm.company-page.tabs.everything"
-   },
-   {
-    "text": "Give people at this client their own login.",
-    "at": "crm.company-page.tabs.portal"
-   }
-  ],
-  "cases": [
-   "client-portal",
-   "win-client"
-  ]
- },
- "/contacts": {
-  "title": "Contacts",
-  "what": "The people at your clients and suppliers.",
-  "steps": [
-   {
-    "text": "Add a contact.",
-    "at": "records.new"
-   }
-  ],
-  "cases": [
-   "win-client"
-  ]
- },
- "/quotes": {
-  "title": "Quotes",
-  "what": "Prices your client can accept online.",
-  "steps": [
-   {
-    "text": "Write a quote.",
-    "at": "records.new"
-   },
-   {
-    "text": "Filter by status to see what still waits for an answer.",
-    "at": "finance.document-table.status"
-   }
-  ],
-  "cases": [
-   "quote-to-project",
-   "quote-in-hours",
-   "approve-documents"
-  ]
- },
- "/invoices": {
-  "title": "Invoices",
-  "what": "What you billed, what was paid and what is late.",
-  "steps": [
-   {
-    "text": "Turn the hours and costs of a project into an invoice.",
-    "at": "finance.invoices-page.invoice-from-work"
-   },
-   {
-    "text": "Choose how invoices look, and what the email says, under Designs.",
-    "at": "finance.invoices-page.tabs.designs"
-   },
-   {
-    "text": "Write one by hand.",
-    "at": "records.new"
-   },
-   {
-    "text": "See only the late ones.",
-    "at": "finance.document-table.status"
-   },
-   {
-    "text": "See the orders your clients sent, what is left of each and which one ends soon.",
-    "at": "finance.invoices-page.tabs.orders"
-   }
-  ],
-  "cases": [
-   "bill-work",
-   "invoice-design",
-   "get-paid",
-   "client-orders"
-  ]
- },
- "/ready-to-invoice": {
-  "title": "Ready to invoice",
-  "what": "For each project, what is approved and not invoiced yet, and what is in the way.",
-  "steps": [
-   {
-    "text": "Ready is what can go on an invoice now: approved hours, approved expenses and finished phases of a fixed price."
-   },
-   {
-    "text": "In the way says what is missing and who it waits for. Click it to go there.",
-    "at": "finance.ready.blocked"
-   },
-   {
-    "text": "Make the draft. It holds exactly what you see here, and nothing can be billed twice.",
-    "at": "finance.ready.make-draft"
-   },
-   {
-    "text": "Pick a period or other hours yourself.",
-    "at": "finance.ready.choose"
-   }
-  ],
-  "cases": [
-   "bill-work",
-   "milestone-billing",
-   "capped-contract"
-  ]
- },
- "/to-chase": {
-  "title": "To send and to chase",
-  "what": "Invoices that haven’t gone out yet, and the ones that are late.",
-  "steps": [
-   {
-    "text": "Send what waits. You read the mail before it goes."
-   },
-   {
-    "text": "Look at how late: pick an age to see only those.",
-    "at": "finance.chase.age"
-   },
-   {
-    "text": "Write down what was said and the day they promised to pay.",
-    "at": "finance.chase.write-note"
-   },
-   {
-    "text": "The reminder is written for you. It goes out when you press Send.",
-    "at": "finance.chase.remind"
-   }
-  ],
-  "cases": [
-   "get-paid"
-  ]
- },
- "/documents/[id]": {
-  "title": "Quote, order or invoice",
-  "what": "Draft it, send it, and follow what happens to it. Costs and margin are only for your team.",
-  "steps": [
-   {
-    "text": "Work a quote out in hours: roles or people across weeks or phases. Prices and margin follow, and the hours become its lines."
-   },
-   {
-    "text": "When a rule asks for approval, it says who and why before anything is sent."
-   },
-   {
-    "text": "See exactly what the client gets, and pick another design.",
-    "at": "finance.document-page.preview"
-   },
-   {
-    "text": "Download it as a PDF, a Word file or a web page.",
-    "at": "finance.document-page.download"
-   },
-   {
-    "text": "Send a link your client can open without an account.",
-    "at": "finance.document-page.share-link"
-   },
-   {
-    "text": "Copy, convert, repeat or cancel it.",
-    "at": "finance.document-page.more-actions"
-   }
-  ],
-  "cases": [
-   "quote-to-project",
-   "bill-work",
-   "get-paid",
-   "quote-in-hours",
-   "approve-documents"
-  ]
- },
- "/designs/[id]": {
-  "title": "Design",
-  "what": "How an invoice, a quote or another document looks, and the email that goes with it. The page beside it is the real file and follows every change.",
-  "steps": [
-   {
-    "text": "Pick a layout and a colour.",
-    "at": "finance.design-editor.layout"
-   },
-   {
-    "text": "Move between looks, contents, your own texts and the email.",
-    "at": "finance.design-editor.tabs.look"
-   },
-   {
-    "text": "See it with one of your own documents.",
-    "at": "finance.design-editor.shown-with"
-   }
-  ],
-  "cases": [
-   "invoice-design"
-  ]
- },
- "/bank": {
-  "title": "Bank",
-  "what": "What came in and went out, matched to your invoices, bills and expenses. Nothing here talks to a bank: you bring the statement and take the payment file yourself.",
-  "steps": [
-   {
-    "text": "Add your account, then upload its statement. You see what is in it before anything is taken in.",
-    "at": "finance.bank-page.tabs.accounts"
-   },
-   {
-    "text": "Book every line where number and amount agree, in one go. You can undo each one."
-   },
-   {
-    "text": "For the others, choose what the line pays for, make an expense, or leave it out."
-   },
-   {
-    "text": "Under To pay, choose bills and expenses, and have a second person approve them. Then take the file to your bank."
-   }
-  ],
-  "cases": [
-   "get-paid",
-   "supplier-costs"
-  ]
- },
- "/tax-overview": {
-  "title": "Tax overview",
-  "what": "Tax collected and paid by rate for a period, with the documents behind each figure. An overview to hand to your accountant.",
-  "steps": [
-   {
-    "text": "Choose the period, and whether the date of the invoice or of the payment counts.",
-    "at": "finance.tax-overview.basis"
-   },
-   {
-    "text": "Open a rate to see what is behind it."
-   },
-   {
-    "text": "Download it for your accountant.",
-    "at": "finance.tax-overview.excel"
-   }
-  ],
-  "cases": [
-   "get-paid"
-  ]
- },
- "/purchasing": {
-  "title": "Purchasing",
-  "what": "Orders to suppliers and the bills they send you.",
-  "steps": [
-   {
-    "text": "Enter an order or a bill.",
-    "at": "records.new"
-   }
-  ],
-  "cases": [
-   "supplier-costs"
-  ]
- },
- "/expenses": {
-  "title": "Expenses",
-  "what": "Costs your team claims. Approved ones can go straight onto the client’s invoice.",
-  "steps": [
-   {
-    "text": "Claim an expense with its receipt.",
-    "at": "records.new"
-   },
-   {
-    "text": "Drove to a client or were away for a day? Start a new expense, choose Drive or Daily allowance and enter the distance or the days.",
-    "at": "records.new"
-   },
-   {
-    "text": "Show only yours.",
-    "at": "finance.expenses-page.only-mine"
-   }
-  ],
-  "cases": [
-   "expense-approval"
-  ]
- },
- "/products": {
-  "title": "Products & rates",
-  "what": "What you sell, and what an hour costs for each role or client.",
-  "steps": [
-   {
-    "text": "Add a product or service.",
-    "at": "records.new"
-   }
-  ],
-  "cases": [
-   "quote-to-project"
-  ]
- },
- "/projects": {
-  "title": "Projects",
-  "what": "All client work with its health, budget and margin.",
-  "steps": [
-   {
-    "text": "Start a project, also from a template.",
-    "at": "projects.projects-page.new-project"
-   },
-   {
-    "text": "See only projects that need attention.",
-    "at": "projects.projects-page.health"
-   }
-  ],
-  "cases": [
-   "quote-to-project",
-   "plan-project",
-   "watch-margin"
-  ]
- },
- "/projects/[id]": {
-  "title": "Project",
-  "what": "Plan, people, budget, time and documents of one project.",
-  "steps": [
-   {
-    "text": "Open the board with its tasks.",
-    "at": "projects.project-page.open-board"
-   },
-   {
-    "text": "Plan phases and milestones.",
-    "at": "projects.project-page.number-completed.plan"
-   },
-   {
-    "text": "See budget against real time and cost, and what the project will come to.",
-    "at": "projects.project-page.number-completed.budget"
-   },
-   {
-    "text": "Under Budget, agree a maximum, or split a fixed price into parts you invoice when they are reached."
-   },
-   {
-    "text": "Choose what the client sees.",
-    "at": "projects.project-page.number-completed.client"
-   }
-  ],
-  "cases": [
-   "watch-margin",
-   "client-portal",
-   "bill-work",
-   "capped-contract",
-   "milestone-billing",
-   "client-orders"
-  ]
- },
- "/planner": {
-  "title": "Planner",
-  "what": "Who works on what, and who still has time.",
-  "steps": [
-   {
-    "text": "Book someone on a project, in hours a day, a share of the day or hours in all.",
-    "at": "planner.planner-page.new-booking"
-   },
-   {
-    "text": "Find who is free before you promise a date.",
-    "at": "planner.planner-page.find-who-is-free"
-   },
-   {
-    "text": "Drag a bar to move it, or its edge to change how long it lasts.",
-    "at": "planner.span-bar.to"
-   }
-  ],
-  "cases": [
-   "staffing"
-  ]
- },
- "/retainers": {
-  "title": "Retainers",
-  "what": "Agreed hours or amounts per month, with what is used and what carries over.",
-  "steps": [
-   {
-    "text": "Set up a retainer.",
-    "at": "records.new"
-   }
-  ],
-  "cases": [
-   "retainer"
-  ]
- },
- "/my-week": {
-  "title": "My week",
-  "what": "What was planned for each day, beside the hours you logged. Nothing counts until you log it.",
-  "steps": [
-   {
-    "text": "Each day shows your bookings, meetings and tasks, what is logged, and what is still missing. Holidays and days off ask for nothing."
-   },
-   {
-    "text": "Suggestions come from your calendar, bookings and plans. Change the project or the time if you need to, then log them one by one or all at once."
-   },
-   {
-    "text": "Add something that isn’t suggested.",
-    "at": "time.my-week.add"
-   },
-   {
-    "text": "Hand the week in. What doesn’t add up can be settled right there.",
-    "at": "time.my-week.submit"
-   }
-  ],
-  "cases": [
-   "log-time"
-  ]
- },
- "/calendar": {
-  "title": "Calendar",
-  "what": "Meetings, bookings, tasks, logged time, days off and your other calendars, all in one place.",
-  "steps": [
-   {
-    "text": "Connect the calendars you already use. Nobody sees more than “Busy” unless you want them to.",
-    "at": "calendar.calendar-page.calendars"
-   },
-   {
-    "text": "Beside the week: what comes next, which calendars to show, and your open tasks. Drag a task onto a time, or press Plan, to plan time for it or change when it is due.",
-    "at": "calendar.calendar-page.tasks"
-   },
-   {
-    "text": "Drag over an empty stretch to log or plan time, or start here. Meetings can repeat, invite guests, reserve a room and know their project.",
-    "at": "calendar.calendar-page.new"
-   },
-   {
-    "text": "Check what happened and log it all at once.",
-    "at": "calendar.calendar-page.log"
-   },
-   {
-    "text": "Find a time that suits several colleagues at once.",
-    "at": "calendar.calendar-page.find-time"
-   },
-   {
-    "text": "Make a page on which clients pick a free time themselves.",
-    "at": "calendar.booking-links.new"
-   },
-   {
-    "text": "Choose what is shown, and add a second time zone.",
-    "at": "calendar.calendar-page.show"
-   }
-  ],
-  "cases": [
-   "log-time"
-  ]
- },
- "/time": {
-  "title": "Time",
-  "what": "Your tasks, bookings and projects are there already: click a day, say how long, done.",
-  "steps": [
-   {
-    "text": "Click a day to log with a note, or type hours such as 1:30 right into it. For anything that isn’t listed, add a row.",
-    "at": "time.week-grid.add-row"
-   },
-   {
-    "text": "Send your time for approval. What doesn’t add up can be settled right there.",
-    "at": "time.week-grid.submit-week"
-   },
-   {
-    "text": "Team shows who has submitted, Figures what the hours add up to, and Rules what an entry needs.",
-    "at": "time.time-page.tabs-2.day"
-   }
-  ],
-  "cases": [
-   "log-time"
-  ]
- },
- "/time-off": {
-  "title": "Time off",
-  "what": "Holidays and absences. The planner takes them into account.",
-  "steps": [
-   {
-    "text": "Ask for time off.",
-    "at": "time.time-off-page.request-time-off"
-   },
-   {
-    "text": "Managers set how many days a year gives, and see what everybody has left, under Allowances.",
-    "at": "time.time-off-page.tabs.leave"
-   }
-  ],
-  "cases": [
-   "staffing"
-  ]
- },
- "/reports": {
-  "title": "Reports",
-  "what": "Ready answers about tasks, delivery, people, sales and money.",
-  "steps": [
-   {
-    "text": "Find a report by what you want to know.",
-    "at": "reports.reports-page.find-a-report"
-   },
-   {
-    "text": "Build your own.",
-    "at": "reports.reports-page.new-report"
-   }
-  ],
-  "cases": [
-   "management-overview",
-   "watch-margin"
-  ]
- },
- "/reports/[name]": {
-  "title": "Business report",
-  "what": "Change the period and grouping. Click any figure to see the records behind it.",
-  "steps": [
-   {
-    "text": "Group by client, project, person and more.",
-    "at": "reports.report-page.group-by"
-   },
-   {
-    "text": "Keep it on a dashboard.",
-    "at": "reports.report-page.add-to-dashboard"
-   },
-   {
-    "text": "Take the figures to a spreadsheet.",
-    "at": "reports.report-page.download-csv"
-   }
-  ],
-  "cases": [
-   "watch-margin"
-  ]
- },
- "/reports/drill": {
-  "title": "Records behind a figure",
-  "what": "The records a figure was made of. Together they add up to it.",
-  "steps": [
-   {
-    "text": "Split them, then open a group to go one level deeper.",
-    "at": "reports.drill.split-by"
-   },
-   {
-    "text": "Choose the columns you need.",
-    "at": "reports.drill.columns"
-   },
-   {
-    "text": "Take them to a spreadsheet.",
-    "at": "dashboards.drill.export-csv"
-   }
-  ],
-  "cases": [
-   "watch-margin"
-  ]
- },
- "/reports/new": {
-  "title": "Report builder",
-  "what": "Choose a table, then press or drag the fields you want to see. The chart that suits them is drawn at once.",
-  "steps": [
-   {
-    "text": "Choose the table the report is about.",
-    "at": "reports.question.table"
-   },
-   {
-    "text": "Press a field to add it, or drag it to Show or Group by. The arrow opens the fields of a linked table.",
-    "at": "reports.fields.add"
-   },
-   {
-    "text": "Press a field you added to change its name, how it is added up, and the order.",
-    "at": "reports.question.field"
-   },
-   {
-    "text": "Choose another kind of chart. Those that don’t suit say what is missing.",
-    "at": "reports.question.kinds"
-   },
-   {
-    "text": "Under Look, set colours, labels, titles and axes.",
-    "at": "reports.builder.look"
-   },
-   {
-    "text": "Save it, for you or for the team.",
-    "at": "reports.builder.save-report"
-   }
-  ],
-  "cases": [
-   "build-a-report",
-   "chart-from-data",
-   "report-look",
-   "management-overview"
-  ]
- },
- "/reports/ready/[id]": {
-  "title": "Ready-made report",
-  "what": "Use it as it is, or change it and save your own.",
-  "steps": [
-   {
-    "text": "Save your version, and have it emailed every week.",
-    "at": "reports.builder.save-report"
-   }
-  ],
-  "cases": [
-   "report-look",
-   "management-overview"
-  ]
- },
- "/reports/saved/[id]": {
-  "title": "Saved report",
-  "what": "A report of your own. It is worked out anew every time, from the records the reader may open.",
-  "steps": [
-   {
-    "text": "Press Edit to change its data, colours, labels and column names.",
-    "at": "reports.builder.done-editing"
-   },
-   {
-    "text": "Have it emailed every week or month.",
-    "at": "reports.builder.email-it"
-   },
-   {
-    "text": "Take it with you as a PDF, Excel file, CSV or picture.",
-    "at": "export.open"
-   }
-  ],
-  "cases": [
-   "report-look",
-   "chart-from-data",
-   "dashboard-send"
-  ]
- },
- "/agreements": {
-  "title": "Agreements",
-  "what": "Contracts and other papers to sign, with who still has to act.",
-  "steps": [
-   {
-    "text": "Start from a template, a PDF or a quote.",
-    "at": "records.new"
-   }
-  ],
-  "cases": [
-   "sign-contract"
-  ]
- },
- "/agreements/[id]": {
-  "title": "Agreement",
-  "what": "Write it, place the fields, send it and follow it. A sent version can’t be changed.",
-  "steps": [],
-  "cases": [
-   "sign-contract"
-  ]
- },
- "/agreements/templates": {
-  "title": "Templates",
-  "what": "Papers you send often. Names, amounts and dates fill themselves in.",
-  "steps": [
-   {
-    "text": "Make a template.",
-    "at": "agreements.templates-page.new-template"
-   },
-   {
-    "text": "Use one.",
-    "at": "agreements.templates-page.use"
-   }
-  ],
-  "cases": [
-   "sign-contract"
-  ]
- },
- "/agreements/clauses": {
-  "title": "Clauses",
-  "what": "Approved wording your team can insert. Locked clauses can’t be edited in an agreement.",
-  "steps": [],
-  "cases": [
-   "sign-contract"
-  ]
- },
- "/agreements/calendar": {
-  "title": "Contract calendar",
-  "what": "When agreements end, renew or need notice.",
-  "steps": [],
-  "cases": [
-   "sign-contract"
-  ]
- },
- "/rooms": {
-  "title": "Rooms",
-  "what": "One page for a client with everything they need to decide: documents, files and messages.",
-  "steps": [
-   {
-    "text": "Open a room.",
-    "at": "records.new"
-   }
-  ],
-  "cases": [
-   "win-client"
-  ]
- },
- "/automations": {
-  "title": "Automate",
-  "what": "When something happens, do something: simple recipes, workflows with decisions and approvals, and alerts that tell the right people.",
-  "steps": [
-   {
-    "text": "Workflows and alerts each have their tab. Runs shows what happened, step by step.",
-    "at": "automations.tabs.runs"
-   },
-   {
-    "text": "Start from a template for a whole process, such as chasing invoices or welcoming a client.",
-    "at": "automations.tabs.templates"
-   },
-   {
-    "text": "Let an alert tell you when a figure crosses a line or a record changes.",
-    "at": "automations.tabs.alerts"
-   }
-  ],
-  "cases": [
-   "automate",
-   "approval-workflow",
-   "alerts",
-   "quiet"
-  ]
- },
- "/import": {
-  "title": "Import data",
-  "what": "Bring data from a spreadsheet, a file or another tool. You check it first and can undo it.",
-  "steps": [
-   {
-    "text": "Choose a file.",
-    "at": "import.source.choose-a-file"
-   },
-   {
-    "text": "For hundreds of thousands of rows, load a large file instead.",
-    "at": "import.large.load-a-large-file"
-   }
-  ],
-  "cases": [
-   "bring-data",
-   "duplicates",
-   "import-again"
-  ]
- },
- "/graph": {
-  "title": "Connections",
-  "what": "Your clients, projects, people and files as one picture, joined by what is really recorded. Nobody has to draw it, and you only see what you may open.",
-  "steps": [
-   {
-    "text": "Find a record to start from.",
-    "at": "graph.find"
-   },
-   {
-    "text": "Double-click a record to bring in what it is connected to. Drag to move around."
-   },
-   {
-    "text": "Switch kinds on and off to see only what matters.",
-    "at": "graph.explorer.kind"
-   },
-   {
-    "text": "Select a record and ask how it is connected to another. Every step is a field or a mention you can open."
-   },
-   {
-    "text": "Read the same thing as a list.",
-    "at": "graph.explorer.view"
-   }
-  ],
-  "cases": []
- },
- "/context": {
-  "title": "Context",
-  "what": "What your data is and means: tables, fields, metrics and your own words. Most of it describes itself. People and agents read the same page before they answer a question.",
-  "steps": [
-   {
-    "text": "Ask in your own words to see which tables, metrics and rules fit.",
-    "at": "context.ask"
-   },
-   {
-    "text": "Open a table to see its fields, how full they are, what fills them and what relies on them.",
-    "at": "context.table"
-   },
-   {
-    "text": "Under What to add, keep or change a draft for the gaps that matter most.",
-    "at": "context.tab.gaps"
-   },
-   {
-    "text": "Take it all to another tool, or bring in a glossary you already have. You see what would change first.",
-    "at": "context.export"
-   }
-  ],
-  "cases": []
- },
- "/ontology": {
-  "title": "Ontology",
-  "what": "The map of your record types and how they connect. Design your own tables, link them to clients and projects, and look values up across the links.",
-  "steps": [
-   {
-    "text": "Add a table or record type.",
-    "at": "ontology.new-object-type"
-   },
-   {
-    "text": "Open the Designer to draw your tables: add fields, drag one table onto another to connect them, and look values up across the link.",
-    "at": "ontology.tabs.design"
-   },
-   {
-    "text": "In the Designer, “Model” starts from a ready-made set of tables, imports one from a file, and shows what was changed and by whom."
-   }
-  ],
-  "cases": [
-   "own-record-types"
-  ]
- },
- "/trash": {
-  "title": "Trash",
-  "what": "Deleted things wait here, so a mistake is never final straight away.",
-  "steps": [
-   {
-    "text": "Find something you deleted.",
-    "at": "boards.trash.search-trash"
-   }
-  ],
-  "cases": []
- },
- "/settings/assistant": {
-  "title": "Assistant",
-  "what": "Whether the assistant is on, who reads the questions, what it may use, and what yours may do.",
-  "steps": [
-   {
-    "text": "Read here what is sent with a question, and to whom."
-   },
-   {
-    "text": "Admins connect the organisation’s own key. Nothing is sent until it was tested and switched on.",
-    "at": "assistant.connection.edit"
-   },
-   {
-    "text": "Admins set what it may use in a month, for each person and for one question."
-   },
-   {
-    "text": "Change what your own assistant may do. At first it only looks, and asks you about everything else."
-   }
-  ],
-  "cases": [
-   "ask-assistant"
-  ]
- },
- "/settings/agents": {
-  "title": "Agents",
-  "what": "Helpers with a key of their own: assistants, scripts and automations that work for you within limits you set, and that you can stop at any time.",
-  "steps": [
-   {
-    "text": "Pick a ready-made job. Each says what it may see, change and delete.",
-    "at": "agents.list.new"
-   },
-   {
-    "text": "Connect it: make its key, paste the settings into your assistant, and see its first call arrive."
-   },
-   {
-    "text": "What is hard to take back waits for your yes, in your inbox under Approvals.",
-    "at": "nav.inbox"
-   },
-   {
-    "text": "Open an agent to see what it did and what it can see, or to change its limits."
-   },
-   {
-    "text": "Switch it off here. Everything it set up stops with it."
-   }
-  ],
-  "cases": [
-   "connect-agents"
-  ]
- },
- "/settings/try-api": {
-  "title": "Try the API",
-  "what": "Every call other programs can make here, in your language and with your own records in it.",
-  "steps": [
-   {
-    "text": "Choose what the call is about, then the call.",
-    "at": "settings.try-api.call"
-   },
-   {
-    "text": "Copy it in the language you write in.",
-    "at": "settings.try-api.language.curl"
-   },
-   {
-    "text": "Send it as yourself and read the answer.",
-    "at": "settings.try-api.send"
-   }
-  ],
-  "cases": [
-   "connect-agents"
-  ]
- },
- "/settings/protection": {
-  "title": "Security",
-  "what": "How people sign in, what they may hand out, and a log of who did what that can't be changed unnoticed.",
-  "steps": [
-   {
-    "text": "The checklist shows what is still open. Each point leads to its setting.",
-    "at": "settings.protection.tabs.overview"
-   },
-   {
-    "text": "Let people sign in with your company's own accounts, and add or remove them from there.",
-    "at": "settings.protection.tabs.sign-in"
-   },
-   {
-    "text": "Limit sessions, networks, links and exports.",
-    "at": "settings.protection.tabs.rules"
-   },
-   {
-    "text": "Look up who did what, and check that nothing was changed afterwards.",
-    "at": "settings.protection.tabs.log"
-   }
-  ],
-  "cases": [
-   "protect",
-   "passkey"
-  ]
- },
- "/settings/[section]": {
-  "title": "Settings",
-  "what": "Your profile and, for admins, the organisation: people, access, fields, signing and privacy.",
-  "steps": [
-   {
-    "text": "Choose who can do and see what with access bundles."
-   },
-   {
-    "text": "Under Approval rules, say which quotes and invoices somebody has to agree to first."
-   }
-  ],
-  "cases": [
-   "access",
-   "first-day",
-   "connect-agents",
-   "quiet",
-   "passkey",
-   "approve-documents"
-  ]
- },
- "/r": {
-  "title": "All records",
-  "what": "Every record type in one place, including your own.",
-  "steps": [],
-  "cases": []
- },
- "/r/[resource]": {
-  "title": "Records",
-  "what": "A plain list of one record type.",
-  "steps": [],
-  "cases": []
- },
- "/r/[resource]/[id]": {
-  "title": "Record",
-  "what": "Every field of one record, and what it is connected to.",
-  "steps": [],
-  "cases": []
- },
- "/portal": {
-  "title": "Your page",
-  "what": "Everything shared with you: projects, documents, papers to sign and messages.",
-  "steps": [
-   {
-    "text": "Open a project to see how it is going and write to the team.",
-    "at": "portal.pages.of-tasks-done-next-sent-a"
-   }
-  ],
-  "cases": []
- },
- "/setup": {
-  "title": "Set up",
-  "what": "What to do first, for the organisation and for you. Steps tick themselves off once the thing exists.",
-  "steps": [],
-  "cases": [
-   "first-day"
-  ]
- },
- "/help": {
-  "title": "Help centre",
-  "what": "Guides with pictures for whole jobs, short answers, and every keyboard shortcut.",
-  "steps": [
-   {
-    "text": "Search all of it.",
-    "at": "help.search-help"
-   }
-  ],
-  "cases": []
- },
- "/portal/projects/[id]": {
-  "title": "Project",
-  "what": "How the project is going, its files, and messages with the team.",
-  "steps": [
-   {
-    "text": "Write to the team.",
-    "at": "portal.project-view.send"
-   },
-   {
-    "text": "Hand over a file.",
-    "at": "portal.project-view.attach-files"
-   }
-  ],
-  "cases": []
- },
- "/automations/[id]": {
-  "title": "Workflow builder",
-  "what": "Read it from top to bottom: what starts it, then every step. Click a step to change it, or a plus to add one. Nothing runs until you publish.",
-  "steps": [],
-  "cases": [
-   "approval-workflow"
-  ]
- },
- "/duplicates": {
-  "title": "Duplicates",
-  "what": "Records that look like the same client, person, product, deal or project, with the reasons. Merging can be undone for 30 days.",
-  "steps": [
-   {
-    "text": "Every record is compared once a day. Start a comparison yourself after a big change.",
-    "at": "duplicates.scan"
-   },
-   {
-    "text": "Merge two records that you know belong together.",
-    "at": "duplicates.merge-two"
-   },
-   {
-    "text": "Decide what makes two records the same, and whether a double is refused.",
-    "at": "duplicates.tab.rules"
-   }
-  ],
-  "cases": [
-   "duplicates",
-   "bring-data"
-  ]
- },
- "/d/[name]": {
-  "title": "Dashboard or report",
-  "what": "A page with an address of its own. It opens for people who have access.",
-  "steps": [],
-  "cases": [
-   "dashboard-send"
-  ]
- }
+  "/home": {
+    "title": "Home",
+    "what": "Your day on one page: what is due, what waits for you, and what changed.",
+    "steps": [
+      {
+        "text": "Start a timer for what you are doing now.",
+        "at": "home.work.start-timer"
+      },
+      {
+        "text": "Search, or jump to any page.",
+        "at": "shell.search-or-jump-to"
+      },
+      {
+        "text": "Create anything from here.",
+        "at": "shell.new"
+      },
+      {
+        "text": "Pages you open become tabs up here. This button puts a second page beside the first; Shift and click does it for any link.",
+        "at": "shell.beside.add"
+      },
+      {
+        "text": "Choose which blocks you see.",
+        "at": "home.customise"
+      }
+    ],
+    "cases": [
+      "first-day",
+      "daily-work",
+      "one-page"
+    ]
+  },
+  "/assistant": {
+    "title": "Assistant",
+    "what": "Your conversations with the assistant. It answers from your data and shows its sources. Only you can open them.",
+    "steps": [
+      {
+        "text": "Ask in your own words. Go on with “and last year?” or “only the big ones”."
+      },
+      {
+        "text": "The small numbers are sources. Click one to see the data an answer rests on."
+      },
+      {
+        "text": "A figure that is in no source is underlined. Look it up before you use it."
+      },
+      {
+        "text": "Ask for a dashboard, say what should be different, and keep it once it is right."
+      },
+      {
+        "text": "Find an older conversation, rename or delete it.",
+        "at": "assistant.chats.search"
+      }
+    ],
+    "cases": [
+      "ask-assistant"
+    ]
+  },
+  "/inbox": {
+    "title": "Inbox",
+    "what": "Everything meant for you: mentions, assignments, approvals and answers. Clear it like email.",
+    "steps": [
+      {
+        "text": "Open a message to read it beside the list. Press E to archive it, J and K to move."
+      },
+      {
+        "text": "Snooze what you can't do now; it comes back."
+      },
+      {
+        "text": "Choose what reaches you, here and by email, under Settings.",
+        "at": "nav.settings"
+      }
+    ],
+    "cases": [
+      "daily-work",
+      "quiet"
+    ]
+  },
+  "/my-work": {
+    "title": "My work",
+    "what": "Everything assigned to you on every board, sorted by when it is due.",
+    "steps": [
+      {
+        "text": "Find something by name.",
+        "at": "boards.my-work.search-my-work"
+      },
+      {
+        "text": "Click a status or date to change it here. The board changes too."
+      }
+    ],
+    "cases": [
+      "daily-work"
+    ]
+  },
+  "/boards": {
+    "title": "Boards",
+    "what": "Boards hold any kind of work as items with columns you choose.",
+    "steps": [
+      {
+        "text": "Start a board from a template, or empty.",
+        "at": "boards.board-index.new-board"
+      },
+      {
+        "text": "Group boards into workspaces for departments or clients.",
+        "at": "boards.board-index.new-workspace"
+      },
+      {
+        "text": "Find a board.",
+        "at": "boards.board-index.search-boards"
+      }
+    ],
+    "cases": [
+      "plan-project",
+      "request-intake",
+      "sprint"
+    ]
+  },
+  "/boards/[id]": {
+    "title": "Board",
+    "what": "One set of items, seen in as many ways as you need. Changes show for everyone at once.",
+    "steps": [
+      {
+        "text": "Add something. It opens at once, ready for its name; the arrow adds a group or a file of items.",
+        "at": "boards.new-item"
+      },
+      {
+        "text": "Switch between views: table, kanban, calendar, Gantt and more. The plus adds one.",
+        "at": "boards.view-tabs.open-name"
+      },
+      {
+        "text": "Show only some items. Filters are yours until you save them to the view.",
+        "at": "boards.toolbar.filter"
+      },
+      {
+        "text": "Group by any status, person or date.",
+        "at": "boards.toolbar.group"
+      },
+      {
+        "text": "Hide columns you don't need. A column's own menu keeps it in view, folds it, or sets what new items start with.",
+        "at": "boards.toolbar.columns"
+      },
+      {
+        "text": "For tables made in the designer: tables that belong together are tabs along the bottom. The plus adds a table or brings one in."
+      },
+      {
+        "text": "For tables made in the designer: see every table of the database at once, with its fields and links, and change them right there."
+      },
+      {
+        "text": "Choose what a column adds up to, in the line under the items.",
+        "at": "boards.group-row.total"
+      },
+      {
+        "text": "Let routine steps happen by themselves.",
+        "at": "boards.board-page.automate"
+      },
+      {
+        "text": "Share the board with people, or with a read-only link.",
+        "at": "boards.board-page.share"
+      },
+      {
+        "text": "Undo your last changes.",
+        "at": "boards.board-page.undo"
+      }
+    ],
+    "cases": [
+      "plan-project",
+      "request-intake",
+      "sprint"
+    ]
+  },
+  "/docs": {
+    "title": "Docs",
+    "what": "Notes, plans and guides your team writes together, linked to the work they are about.",
+    "steps": [
+      {
+        "text": "Start a page.",
+        "at": "docs.start.new-page"
+      },
+      {
+        "text": "Drag pages in the tree to nest them."
+      }
+    ],
+    "cases": [
+      "knowledge-base"
+    ]
+  },
+  "/docs/[id]": {
+    "title": "Doc",
+    "what": "Type / to insert headings, tables, files, videos and links. Type @ to mention someone.",
+    "steps": [
+      {
+        "text": "Share it with a link.",
+        "at": "docs.share"
+      },
+      {
+        "text": "Older versions are kept, and can be brought back."
+      }
+    ],
+    "cases": [
+      "knowledge-base"
+    ]
+  },
+  "/canvas": {
+    "title": "Canvases",
+    "what": "A shared drawing space for workshops, maps and sketches.",
+    "steps": [
+      {
+        "text": "Start a canvas.",
+        "at": "canvas.list.new-canvas"
+      }
+    ],
+    "cases": []
+  },
+  "/dashboards": {
+    "title": "Dashboards",
+    "what": "Figures and charts from your real records, side by side.",
+    "steps": [
+      {
+        "text": "Start from a ready-made one, or an empty one.",
+        "at": "dashboards.list.new-dashboard"
+      }
+    ],
+    "cases": [
+      "management-overview"
+    ]
+  },
+  "/dashboards/[id]": {
+    "title": "Dashboard",
+    "what": "Click any figure to see the records behind it, or to filter the page by it. Each person sees figures from the records they may open.",
+    "steps": [
+      {
+        "text": "Choose a period and people. Each widget says which filters reach it.",
+        "at": "dashboards.filters.period"
+      },
+      {
+        "text": "Keep the filters you use often, and start with them.",
+        "at": "dashboards.filter-sets.open"
+      },
+      {
+        "text": "Add a chart, number, list or report.",
+        "at": "dashboards.dashboard-page.add-widget"
+      },
+      {
+        "text": "Take it with you as a PDF, Excel file or picture, with the filters you see.",
+        "at": "export.open"
+      },
+      {
+        "text": "Under Dashboard settings, choose colours, space and the period to start with.",
+        "at": "dashboards.dashboard-options"
+      },
+      {
+        "text": "Decide who may look or change, and see who opened it.",
+        "at": "dashboards.share"
+      }
+    ],
+    "cases": [
+      "management-overview",
+      "dashboard-look",
+      "chart-from-data",
+      "dashboard-send",
+      "dashboard-tables"
+    ]
+  },
+  "/dashboards/gallery": {
+    "title": "Ready-made dashboards",
+    "what": "Dashboards for each area and role, shown with your own data.",
+    "steps": [
+      {
+        "text": "Search for what you want to follow.",
+        "at": "dashboards.gallery.search"
+      },
+      {
+        "text": "Or choose who it is for.",
+        "at": "dashboards.gallery.persona"
+      }
+    ],
+    "cases": [
+      "management-overview"
+    ]
+  },
+  "/dashboards/gallery/[key]": {
+    "title": "Ready-made dashboard",
+    "what": "A preview with your own data. Nothing is saved until you use it.",
+    "steps": [
+      {
+        "text": "Make it yours, then change what you like.",
+        "at": "dashboards.gallery.use"
+      }
+    ],
+    "cases": [
+      "management-overview"
+    ]
+  },
+  "/goals": {
+    "title": "Goals",
+    "what": "What you want to reach, and how far you are. Key results can read their figure from your records.",
+    "steps": [
+      {
+        "text": "Add a goal.",
+        "at": "goals.new-goal"
+      },
+      {
+        "text": "Search goals.",
+        "at": "goals.search-goals"
+      }
+    ],
+    "cases": [
+      "goals"
+    ]
+  },
+  "/deals": {
+    "title": "Deals",
+    "what": "Every opportunity by stage, with its value and how likely it is.",
+    "steps": [
+      {
+        "text": "Add a deal.",
+        "at": "crm.deals-page.new-deal"
+      },
+      {
+        "text": "Drag a card to the next stage, or open it to write notes and make a quote.",
+        "at": "crm.deal-board.open"
+      },
+      {
+        "text": "See the same deals as a list or forecast.",
+        "at": "crm.deals-page.tabs.forecast"
+      }
+    ],
+    "cases": [
+      "win-client"
+    ]
+  },
+  "/companies": {
+    "title": "Companies",
+    "what": "Clients, leads and suppliers. Each one gathers its people, projects, documents and conversations.",
+    "steps": [
+      {
+        "text": "Add a company.",
+        "at": "records.new"
+      },
+      {
+        "text": "Show only clients or suppliers.",
+        "at": "crm.companies-page.type"
+      }
+    ],
+    "cases": [
+      "win-client",
+      "bring-data"
+    ]
+  },
+  "/companies/[id]": {
+    "title": "Company",
+    "what": "Everything about one client in one place.",
+    "steps": [
+      {
+        "text": "See all linked work, files and talks in time order under Everything.",
+        "at": "crm.company-page.tabs.everything"
+      },
+      {
+        "text": "Give people at this client their own login.",
+        "at": "crm.company-page.tabs.portal"
+      }
+    ],
+    "cases": [
+      "client-portal",
+      "win-client"
+    ]
+  },
+  "/contacts": {
+    "title": "Contacts",
+    "what": "The people at your clients and suppliers.",
+    "steps": [
+      {
+        "text": "Add a contact.",
+        "at": "records.new"
+      }
+    ],
+    "cases": [
+      "win-client"
+    ]
+  },
+  "/quotes": {
+    "title": "Quotes",
+    "what": "Prices your client can accept online.",
+    "steps": [
+      {
+        "text": "Write a quote.",
+        "at": "records.new"
+      },
+      {
+        "text": "Filter by status to see what still waits for an answer.",
+        "at": "finance.document-table.status"
+      }
+    ],
+    "cases": [
+      "quote-to-project",
+      "quote-in-hours",
+      "approve-documents"
+    ]
+  },
+  "/invoices": {
+    "title": "Invoices",
+    "what": "What you billed, what was paid and what is late.",
+    "steps": [
+      {
+        "text": "Turn the hours and costs of a project into an invoice.",
+        "at": "finance.invoices-page.invoice-from-work"
+      },
+      {
+        "text": "Choose how invoices look, and what the email says, under Designs.",
+        "at": "finance.invoices-page.tabs.designs"
+      },
+      {
+        "text": "Write one by hand.",
+        "at": "records.new"
+      },
+      {
+        "text": "See only the late ones.",
+        "at": "finance.document-table.status"
+      },
+      {
+        "text": "See the orders your clients sent, what is left of each and which one ends soon.",
+        "at": "finance.invoices-page.tabs.orders"
+      }
+    ],
+    "cases": [
+      "bill-work",
+      "invoice-design",
+      "get-paid",
+      "client-orders"
+    ]
+  },
+  "/ready-to-invoice": {
+    "title": "Ready to invoice",
+    "what": "For each project, what is approved and not invoiced yet, and what is in the way.",
+    "steps": [
+      {
+        "text": "Ready is what can go on an invoice now: approved hours, approved expenses and finished phases of a fixed price."
+      },
+      {
+        "text": "In the way says what is missing and who it waits for. Click it to go there.",
+        "at": "finance.ready.blocked"
+      },
+      {
+        "text": "Make the draft. It holds exactly what you see here, and nothing can be billed twice.",
+        "at": "finance.ready.make-draft"
+      },
+      {
+        "text": "Pick a period or other hours yourself.",
+        "at": "finance.ready.choose"
+      }
+    ],
+    "cases": [
+      "bill-work",
+      "milestone-billing",
+      "capped-contract"
+    ]
+  },
+  "/to-chase": {
+    "title": "To send and to chase",
+    "what": "Invoices that haven’t gone out yet, and the ones that are late.",
+    "steps": [
+      {
+        "text": "Send what waits. You read the mail before it goes."
+      },
+      {
+        "text": "Look at how late: pick an age to see only those.",
+        "at": "finance.chase.age"
+      },
+      {
+        "text": "Write down what was said and the day they promised to pay.",
+        "at": "finance.chase.write-note"
+      },
+      {
+        "text": "The reminder is written for you. It goes out when you press Send.",
+        "at": "finance.chase.remind"
+      }
+    ],
+    "cases": [
+      "get-paid"
+    ]
+  },
+  "/documents/[id]": {
+    "title": "Quote, order or invoice",
+    "what": "Draft it, send it, and follow what happens to it. Costs and margin are only for your team.",
+    "steps": [
+      {
+        "text": "Work a quote out in hours: roles or people across weeks or phases. Prices and margin follow, and the hours become its lines."
+      },
+      {
+        "text": "When a rule asks for approval, it says who and why before anything is sent."
+      },
+      {
+        "text": "See exactly what the client gets, and pick another design.",
+        "at": "finance.document-page.preview"
+      },
+      {
+        "text": "Download it as a PDF, a Word file or a web page.",
+        "at": "finance.document-page.download"
+      },
+      {
+        "text": "Send a link your client can open without an account.",
+        "at": "finance.document-page.share-link"
+      },
+      {
+        "text": "Copy, convert, repeat or cancel it.",
+        "at": "finance.document-page.more-actions"
+      }
+    ],
+    "cases": [
+      "quote-to-project",
+      "bill-work",
+      "get-paid",
+      "quote-in-hours",
+      "approve-documents"
+    ]
+  },
+  "/designs/[id]": {
+    "title": "Design",
+    "what": "How an invoice, a quote or another document looks, and the email that goes with it. The page beside it is the real file and follows every change.",
+    "steps": [
+      {
+        "text": "Pick a layout and a colour.",
+        "at": "finance.design-editor.layout"
+      },
+      {
+        "text": "Move between looks, contents, your own texts and the email.",
+        "at": "finance.design-editor.tabs.look"
+      },
+      {
+        "text": "See it with one of your own documents.",
+        "at": "finance.design-editor.shown-with"
+      }
+    ],
+    "cases": [
+      "invoice-design"
+    ]
+  },
+  "/bank": {
+    "title": "Bank",
+    "what": "What came in and went out, matched to your invoices, bills and expenses. Nothing here talks to a bank: you bring the statement and take the payment file yourself.",
+    "steps": [
+      {
+        "text": "Add your account, then upload its statement. You see what is in it before anything is taken in.",
+        "at": "finance.bank-page.tabs.accounts"
+      },
+      {
+        "text": "Book every line where number and amount agree, in one go. You can undo each one."
+      },
+      {
+        "text": "For the others, choose what the line pays for, make an expense, or leave it out."
+      },
+      {
+        "text": "Under To pay, choose bills and expenses, and have a second person approve them. Then take the file to your bank."
+      }
+    ],
+    "cases": [
+      "get-paid",
+      "supplier-costs"
+    ]
+  },
+  "/tax-overview": {
+    "title": "Tax overview",
+    "what": "Tax collected and paid by rate for a period, with the documents behind each figure. An overview to hand to your accountant.",
+    "steps": [
+      {
+        "text": "Choose the period, and whether the date of the invoice or of the payment counts.",
+        "at": "finance.tax-overview.basis"
+      },
+      {
+        "text": "Open a rate to see what is behind it."
+      },
+      {
+        "text": "Download it for your accountant.",
+        "at": "finance.tax-overview.excel"
+      }
+    ],
+    "cases": [
+      "get-paid"
+    ]
+  },
+  "/purchasing": {
+    "title": "Purchasing",
+    "what": "Orders to suppliers and the bills they send you.",
+    "steps": [
+      {
+        "text": "Enter an order or a bill.",
+        "at": "records.new"
+      }
+    ],
+    "cases": [
+      "supplier-costs"
+    ]
+  },
+  "/expenses": {
+    "title": "Expenses",
+    "what": "Costs your team claims. Approved ones can go straight onto the client’s invoice.",
+    "steps": [
+      {
+        "text": "Claim an expense with its receipt.",
+        "at": "records.new"
+      },
+      {
+        "text": "Drove to a client or were away for a day? Start a new expense, choose Drive or Daily allowance and enter the distance or the days.",
+        "at": "records.new"
+      },
+      {
+        "text": "Show only yours.",
+        "at": "finance.expenses-page.only-mine"
+      }
+    ],
+    "cases": [
+      "expense-approval"
+    ]
+  },
+  "/people-prices": {
+    "title": "People & prices",
+    "what": "What everybody costs and is sold for, from when, and why.",
+    "steps": [
+      {
+        "text": "Change a level, cost or price where it stands. It counts from today.",
+        "at": "prices.page.price"
+      },
+      {
+        "text": "Open a person to set a price from another day and see every earlier one.",
+        "at": "prices.page.open"
+      },
+      {
+        "text": "Work a cost and a price out from a salary.",
+        "at": "prices.page.calculator"
+      },
+      {
+        "text": "Raise prices for many, and see first what it does to running projects.",
+        "at": "prices.page.raise"
+      },
+      {
+        "text": "Under Changes, undo a raise that hasn't begun.",
+        "at": "prices.page.tabs.changes"
+      }
+    ],
+    "cases": [
+      "price-people"
+    ]
+  },
+  "/products": {
+    "title": "Products & rates",
+    "what": "What you sell, and what an hour costs for each role or client.",
+    "steps": [
+      {
+        "text": "Add a product or service.",
+        "at": "records.new"
+      }
+    ],
+    "cases": [
+      "quote-to-project"
+    ]
+  },
+  "/projects": {
+    "title": "Projects",
+    "what": "All client work with its health, budget and margin.",
+    "steps": [
+      {
+        "text": "Start a project, also from a template.",
+        "at": "projects.projects-page.new-project"
+      },
+      {
+        "text": "See only projects that need attention.",
+        "at": "projects.projects-page.health"
+      }
+    ],
+    "cases": [
+      "quote-to-project",
+      "plan-project",
+      "watch-margin"
+    ]
+  },
+  "/projects/[id]": {
+    "title": "Project",
+    "what": "Plan, people, budget, time and documents of one project.",
+    "steps": [
+      {
+        "text": "Open the board with its tasks.",
+        "at": "projects.project-page.open-board"
+      },
+      {
+        "text": "Plan phases and milestones.",
+        "at": "projects.project-page.number-completed.plan"
+      },
+      {
+        "text": "See budget against real time and cost, and what the project will come to.",
+        "at": "projects.project-page.number-completed.budget"
+      },
+      {
+        "text": "Under Budget, agree a maximum, or split a fixed price into parts you invoice when they are reached."
+      },
+      {
+        "text": "Under People, give somebody another role, level or price on this project.",
+        "at": "projects.project-page.number-completed.people"
+      },
+      {
+        "text": "Choose what the client sees.",
+        "at": "projects.project-page.number-completed.client"
+      }
+    ],
+    "cases": [
+      "watch-margin",
+      "client-portal",
+      "bill-work",
+      "capped-contract",
+      "milestone-billing",
+      "client-orders",
+      "price-people"
+    ]
+  },
+  "/planner": {
+    "title": "Planner",
+    "what": "Who works on what, and who still has time.",
+    "steps": [
+      {
+        "text": "Book someone on a project, in hours a day, a share of the day or hours in all.",
+        "at": "planner.planner-page.new-booking"
+      },
+      {
+        "text": "Find who is free before you promise a date.",
+        "at": "planner.planner-page.find-who-is-free"
+      },
+      {
+        "text": "Drag a bar to move it, or its edge to change how long it lasts.",
+        "at": "planner.span-bar.to"
+      }
+    ],
+    "cases": [
+      "staffing"
+    ]
+  },
+  "/retainers": {
+    "title": "Retainers",
+    "what": "Agreed hours or amounts per month, with what is used and what carries over.",
+    "steps": [
+      {
+        "text": "Set up a retainer.",
+        "at": "records.new"
+      }
+    ],
+    "cases": [
+      "retainer"
+    ]
+  },
+  "/my-week": {
+    "title": "My week",
+    "what": "What was planned for each day, beside the hours you logged. Nothing counts until you log it.",
+    "steps": [
+      {
+        "text": "Each day shows your bookings, meetings and tasks, what is logged, and what is still missing. Holidays and days off ask for nothing."
+      },
+      {
+        "text": "Suggestions come from your calendar, bookings and plans. Change the project or the time if you need to, then log them one by one or all at once."
+      },
+      {
+        "text": "Add something that isn’t suggested.",
+        "at": "time.my-week.add"
+      },
+      {
+        "text": "Hand the week in. What doesn’t add up can be settled right there.",
+        "at": "time.my-week.submit"
+      }
+    ],
+    "cases": [
+      "log-time"
+    ]
+  },
+  "/calendar": {
+    "title": "Calendar",
+    "what": "Meetings, bookings, tasks, logged time, days off and your other calendars, all in one place.",
+    "steps": [
+      {
+        "text": "Connect the calendars you already use. Nobody sees more than “Busy” unless you want them to.",
+        "at": "calendar.calendar-page.calendars"
+      },
+      {
+        "text": "Beside the week: what comes next, which calendars to show, and your open tasks. Drag a task onto a time, or press Plan, to plan time for it or change when it is due.",
+        "at": "calendar.calendar-page.tasks"
+      },
+      {
+        "text": "Drag over an empty stretch to log or plan time, or start here. Meetings can repeat, invite guests, reserve a room and know their project.",
+        "at": "calendar.calendar-page.new"
+      },
+      {
+        "text": "Check what happened and log it all at once.",
+        "at": "calendar.calendar-page.log"
+      },
+      {
+        "text": "Find a time that suits several colleagues at once.",
+        "at": "calendar.calendar-page.find-time"
+      },
+      {
+        "text": "Make a page on which clients pick a free time themselves.",
+        "at": "calendar.booking-links.new"
+      },
+      {
+        "text": "Choose what is shown, and add a second time zone.",
+        "at": "calendar.calendar-page.show"
+      }
+    ],
+    "cases": [
+      "log-time"
+    ]
+  },
+  "/time": {
+    "title": "Time",
+    "what": "Your tasks, bookings and projects are there already: click a day, say how long, done.",
+    "steps": [
+      {
+        "text": "Click a day to log with a note, or type hours such as 1:30 right into it. For anything that isn’t listed, add a row.",
+        "at": "time.week-grid.add-row"
+      },
+      {
+        "text": "Send your time for approval. What doesn’t add up can be settled right there.",
+        "at": "time.week-grid.submit-week"
+      },
+      {
+        "text": "Team shows who has submitted, Figures what the hours add up to, and Rules what an entry needs.",
+        "at": "time.time-page.tabs-2.day"
+      }
+    ],
+    "cases": [
+      "log-time"
+    ]
+  },
+  "/time-off": {
+    "title": "Time off",
+    "what": "Holidays and absences. The planner takes them into account.",
+    "steps": [
+      {
+        "text": "Ask for time off.",
+        "at": "time.time-off-page.request-time-off"
+      },
+      {
+        "text": "Managers set how many days a year gives, and see what everybody has left, under Allowances.",
+        "at": "time.time-off-page.tabs.leave"
+      }
+    ],
+    "cases": [
+      "staffing"
+    ]
+  },
+  "/reports": {
+    "title": "Reports",
+    "what": "Ready answers about tasks, delivery, people, sales and money.",
+    "steps": [
+      {
+        "text": "Find a report by what you want to know.",
+        "at": "reports.reports-page.find-a-report"
+      },
+      {
+        "text": "Build your own.",
+        "at": "reports.reports-page.new-report"
+      }
+    ],
+    "cases": [
+      "management-overview",
+      "watch-margin"
+    ]
+  },
+  "/reports/[name]": {
+    "title": "Business report",
+    "what": "Change the period and grouping. Click any figure to see the records behind it.",
+    "steps": [
+      {
+        "text": "Group by client, project, person and more.",
+        "at": "reports.report-page.group-by"
+      },
+      {
+        "text": "Keep it on a dashboard.",
+        "at": "reports.report-page.add-to-dashboard"
+      },
+      {
+        "text": "Take the figures to a spreadsheet.",
+        "at": "reports.report-page.download-csv"
+      }
+    ],
+    "cases": [
+      "watch-margin"
+    ]
+  },
+  "/reports/drill": {
+    "title": "Records behind a figure",
+    "what": "The records a figure was made of. Together they add up to it.",
+    "steps": [
+      {
+        "text": "Split them, then open a group to go one level deeper.",
+        "at": "reports.drill.split-by"
+      },
+      {
+        "text": "Choose the columns you need.",
+        "at": "reports.drill.columns"
+      },
+      {
+        "text": "Take them to a spreadsheet.",
+        "at": "dashboards.drill.export-csv"
+      }
+    ],
+    "cases": [
+      "watch-margin"
+    ]
+  },
+  "/reports/new": {
+    "title": "Report builder",
+    "what": "Choose a table, then press or drag the fields you want to see. The chart that suits them is drawn at once.",
+    "steps": [
+      {
+        "text": "Choose the table the report is about.",
+        "at": "reports.question.table"
+      },
+      {
+        "text": "Press a field to add it, or drag it to Show or Group by. The arrow opens the fields of a linked table.",
+        "at": "reports.fields.add"
+      },
+      {
+        "text": "Press a field you added to change its name, how it is added up, and the order.",
+        "at": "reports.question.field"
+      },
+      {
+        "text": "Choose another kind of chart. Those that don’t suit say what is missing.",
+        "at": "reports.question.kinds"
+      },
+      {
+        "text": "Under Look, set colours, labels, titles and axes.",
+        "at": "reports.builder.look"
+      },
+      {
+        "text": "Save it, for you or for the team.",
+        "at": "reports.builder.save-report"
+      }
+    ],
+    "cases": [
+      "build-a-report",
+      "chart-from-data",
+      "report-look",
+      "management-overview"
+    ]
+  },
+  "/reports/ready/[id]": {
+    "title": "Ready-made report",
+    "what": "Use it as it is, or change it and save your own.",
+    "steps": [
+      {
+        "text": "Save your version, and have it emailed every week.",
+        "at": "reports.builder.save-report"
+      }
+    ],
+    "cases": [
+      "report-look",
+      "management-overview"
+    ]
+  },
+  "/reports/saved/[id]": {
+    "title": "Saved report",
+    "what": "A report of your own. It is worked out anew every time, from the records the reader may open.",
+    "steps": [
+      {
+        "text": "Press Edit to change its data, colours, labels and column names.",
+        "at": "reports.builder.done-editing"
+      },
+      {
+        "text": "Have it emailed every week or month.",
+        "at": "reports.builder.email-it"
+      },
+      {
+        "text": "Take it with you as a PDF, Excel file, CSV or picture.",
+        "at": "export.open"
+      }
+    ],
+    "cases": [
+      "report-look",
+      "chart-from-data",
+      "dashboard-send"
+    ]
+  },
+  "/agreements": {
+    "title": "Agreements",
+    "what": "Contracts and other papers to sign, with who still has to act.",
+    "steps": [
+      {
+        "text": "Start from a template, a PDF or a quote.",
+        "at": "records.new"
+      }
+    ],
+    "cases": [
+      "sign-contract"
+    ]
+  },
+  "/agreements/[id]": {
+    "title": "Agreement",
+    "what": "Write it, place the fields, send it and follow it. A sent version can’t be changed.",
+    "steps": [],
+    "cases": [
+      "sign-contract"
+    ]
+  },
+  "/agreements/templates": {
+    "title": "Templates",
+    "what": "Papers you send often. Names, amounts and dates fill themselves in.",
+    "steps": [
+      {
+        "text": "Make a template.",
+        "at": "agreements.templates-page.new-template"
+      },
+      {
+        "text": "Use one.",
+        "at": "agreements.templates-page.use"
+      }
+    ],
+    "cases": [
+      "sign-contract"
+    ]
+  },
+  "/agreements/clauses": {
+    "title": "Clauses",
+    "what": "Approved wording your team can insert. Locked clauses can’t be edited in an agreement.",
+    "steps": [],
+    "cases": [
+      "sign-contract"
+    ]
+  },
+  "/agreements/calendar": {
+    "title": "Contract calendar",
+    "what": "When agreements end, renew or need notice.",
+    "steps": [],
+    "cases": [
+      "sign-contract"
+    ]
+  },
+  "/rooms": {
+    "title": "Rooms",
+    "what": "One page for a client with everything they need to decide: documents, files and messages.",
+    "steps": [
+      {
+        "text": "Open a room.",
+        "at": "records.new"
+      }
+    ],
+    "cases": [
+      "win-client"
+    ]
+  },
+  "/automations": {
+    "title": "Automate",
+    "what": "When something happens, do something: simple recipes, workflows with decisions and approvals, and alerts that tell the right people.",
+    "steps": [
+      {
+        "text": "Workflows and alerts each have their tab. Runs shows what happened, step by step.",
+        "at": "automations.tabs.runs"
+      },
+      {
+        "text": "Start from a template for a whole process, such as chasing invoices or welcoming a client.",
+        "at": "automations.tabs.templates"
+      },
+      {
+        "text": "Let an alert tell you when a figure crosses a line or a record changes.",
+        "at": "automations.tabs.alerts"
+      }
+    ],
+    "cases": [
+      "automate",
+      "approval-workflow",
+      "alerts",
+      "quiet"
+    ]
+  },
+  "/import": {
+    "title": "Import data",
+    "what": "Bring data from a spreadsheet, a file or another tool. You check it first and can undo it.",
+    "steps": [
+      {
+        "text": "Choose a file.",
+        "at": "import.source.choose-a-file"
+      },
+      {
+        "text": "For hundreds of thousands of rows, load a large file instead.",
+        "at": "import.large.load-a-large-file"
+      }
+    ],
+    "cases": [
+      "bring-data",
+      "duplicates",
+      "import-again"
+    ]
+  },
+  "/graph": {
+    "title": "Connections",
+    "what": "Your clients, projects, people and files as one picture, joined by what is really recorded. Nobody has to draw it, and you only see what you may open.",
+    "steps": [
+      {
+        "text": "Find a record to start from.",
+        "at": "graph.find"
+      },
+      {
+        "text": "Double-click a record to bring in what it is connected to. Drag to move around."
+      },
+      {
+        "text": "Switch kinds on and off to see only what matters.",
+        "at": "graph.explorer.kind"
+      },
+      {
+        "text": "Select a record and ask how it is connected to another. Every step is a field or a mention you can open."
+      },
+      {
+        "text": "Read the same thing as a list.",
+        "at": "graph.explorer.view"
+      }
+    ],
+    "cases": []
+  },
+  "/context": {
+    "title": "Context",
+    "what": "What your data is and means: tables, fields, metrics and your own words. Most of it describes itself. People and agents read the same page before they answer a question.",
+    "steps": [
+      {
+        "text": "Ask in your own words to see which tables, metrics and rules fit.",
+        "at": "context.ask"
+      },
+      {
+        "text": "Open a table to see its fields, how full they are, what fills them and what relies on them.",
+        "at": "context.table"
+      },
+      {
+        "text": "Under What to add, keep or change a draft for the gaps that matter most.",
+        "at": "context.tab.gaps"
+      },
+      {
+        "text": "Take it all to another tool, or bring in a glossary you already have. You see what would change first.",
+        "at": "context.export"
+      }
+    ],
+    "cases": []
+  },
+  "/ontology": {
+    "title": "Ontology",
+    "what": "The map of your record types and how they connect. Design your own tables, link them to clients and projects, and look values up across the links.",
+    "steps": [
+      {
+        "text": "Add a table or record type.",
+        "at": "ontology.new-object-type"
+      },
+      {
+        "text": "Open the Designer to draw your tables: add fields, drag one table onto another to connect them, and look values up across the link.",
+        "at": "ontology.tabs.design"
+      },
+      {
+        "text": "In the Designer, “Model” starts from a ready-made set of tables, imports one from a file, and shows what was changed and by whom."
+      }
+    ],
+    "cases": [
+      "own-record-types"
+    ]
+  },
+  "/trash": {
+    "title": "Trash",
+    "what": "Deleted things wait here, so a mistake is never final straight away.",
+    "steps": [
+      {
+        "text": "Find something you deleted.",
+        "at": "boards.trash.search-trash"
+      }
+    ],
+    "cases": []
+  },
+  "/settings/assistant": {
+    "title": "Assistant",
+    "what": "Whether the assistant is on, who reads the questions, what it may use, and what yours may do.",
+    "steps": [
+      {
+        "text": "Read here what is sent with a question, and to whom."
+      },
+      {
+        "text": "Admins connect the organisation’s own key. Nothing is sent until it was tested and switched on.",
+        "at": "assistant.connection.edit"
+      },
+      {
+        "text": "Admins set what it may use in a month, for each person and for one question."
+      },
+      {
+        "text": "Change what your own assistant may do. At first it only looks, and asks you about everything else."
+      }
+    ],
+    "cases": [
+      "ask-assistant"
+    ]
+  },
+  "/settings/agents": {
+    "title": "Agents",
+    "what": "Helpers with a key of their own: assistants, scripts and automations that work for you within limits you set, and that you can stop at any time.",
+    "steps": [
+      {
+        "text": "Pick a ready-made job. Each says what it may see, change and delete.",
+        "at": "agents.list.new"
+      },
+      {
+        "text": "Connect it: make its key, paste the settings into your assistant, and see its first call arrive."
+      },
+      {
+        "text": "What is hard to take back waits for your yes, in your inbox under Approvals.",
+        "at": "nav.inbox"
+      },
+      {
+        "text": "Open an agent to see what it did and what it can see, or to change its limits."
+      },
+      {
+        "text": "Switch it off here. Everything it set up stops with it."
+      }
+    ],
+    "cases": [
+      "connect-agents"
+    ]
+  },
+  "/settings/try-api": {
+    "title": "Try the API",
+    "what": "Every call other programs can make here, in your language and with your own records in it.",
+    "steps": [
+      {
+        "text": "Choose what the call is about, then the call.",
+        "at": "settings.try-api.call"
+      },
+      {
+        "text": "Copy it in the language you write in.",
+        "at": "settings.try-api.language.curl"
+      },
+      {
+        "text": "Send it as yourself and read the answer.",
+        "at": "settings.try-api.send"
+      }
+    ],
+    "cases": [
+      "connect-agents"
+    ]
+  },
+  "/settings/protection": {
+    "title": "Security",
+    "what": "How people sign in, what they may hand out, and a log of who did what that can't be changed unnoticed.",
+    "steps": [
+      {
+        "text": "The checklist shows what is still open. Each point leads to its setting.",
+        "at": "settings.protection.tabs.overview"
+      },
+      {
+        "text": "Let people sign in with your company's own accounts, and add or remove them from there.",
+        "at": "settings.protection.tabs.sign-in"
+      },
+      {
+        "text": "Limit sessions, networks, links and exports.",
+        "at": "settings.protection.tabs.rules"
+      },
+      {
+        "text": "Look up who did what, and check that nothing was changed afterwards.",
+        "at": "settings.protection.tabs.log"
+      }
+    ],
+    "cases": [
+      "protect",
+      "passkey"
+    ]
+  },
+  "/settings/[section]": {
+    "title": "Settings",
+    "what": "Your profile and, for admins, the organisation: people, access, fields, signing and privacy.",
+    "steps": [
+      {
+        "text": "Choose who can do and see what with access bundles."
+      },
+      {
+        "text": "Under Approval rules, say which quotes and invoices somebody has to agree to first."
+      }
+    ],
+    "cases": [
+      "access",
+      "first-day",
+      "connect-agents",
+      "quiet",
+      "passkey",
+      "approve-documents"
+    ]
+  },
+  "/r": {
+    "title": "All records",
+    "what": "Every record type in one place, including your own.",
+    "steps": [],
+    "cases": []
+  },
+  "/r/[resource]": {
+    "title": "Records",
+    "what": "A plain list of one record type.",
+    "steps": [],
+    "cases": []
+  },
+  "/r/[resource]/[id]": {
+    "title": "Record",
+    "what": "Every field of one record, and what it is connected to.",
+    "steps": [],
+    "cases": []
+  },
+  "/portal": {
+    "title": "Your page",
+    "what": "Everything shared with you: projects, documents, papers to sign and messages.",
+    "steps": [
+      {
+        "text": "Open a project to see how it is going and write to the team.",
+        "at": "portal.pages.of-tasks-done-next-sent-a"
+      }
+    ],
+    "cases": []
+  },
+  "/setup": {
+    "title": "Set up",
+    "what": "What to do first, for the organisation and for you. Steps tick themselves off once the thing exists.",
+    "steps": [],
+    "cases": [
+      "first-day"
+    ]
+  },
+  "/help": {
+    "title": "Help centre",
+    "what": "Guides with pictures for whole jobs, short answers, and every keyboard shortcut.",
+    "steps": [
+      {
+        "text": "Search all of it.",
+        "at": "help.search-help"
+      }
+    ],
+    "cases": []
+  },
+  "/portal/projects/[id]": {
+    "title": "Project",
+    "what": "How the project is going, its files, and messages with the team.",
+    "steps": [
+      {
+        "text": "Write to the team.",
+        "at": "portal.project-view.send"
+      },
+      {
+        "text": "Hand over a file.",
+        "at": "portal.project-view.attach-files"
+      }
+    ],
+    "cases": []
+  },
+  "/automations/[id]": {
+    "title": "Workflow builder",
+    "what": "Read it from top to bottom: what starts it, then every step. Click a step to change it, or a plus to add one. Nothing runs until you publish.",
+    "steps": [],
+    "cases": [
+      "approval-workflow"
+    ]
+  },
+  "/duplicates": {
+    "title": "Duplicates",
+    "what": "Records that look like the same client, person, product, deal or project, with the reasons. Merging can be undone for 30 days.",
+    "steps": [
+      {
+        "text": "Every record is compared once a day. Start a comparison yourself after a big change.",
+        "at": "duplicates.scan"
+      },
+      {
+        "text": "Merge two records that you know belong together.",
+        "at": "duplicates.merge-two"
+      },
+      {
+        "text": "Decide what makes two records the same, and whether a double is refused.",
+        "at": "duplicates.tab.rules"
+      }
+    ],
+    "cases": [
+      "duplicates",
+      "bring-data"
+    ]
+  },
+  "/d/[name]": {
+    "title": "Dashboard or report",
+    "what": "A page with an address of its own. It opens for people who have access.",
+    "steps": [],
+    "cases": [
+      "dashboard-send"
+    ]
+  }
 }

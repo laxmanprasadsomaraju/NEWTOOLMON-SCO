@@ -1,5 +1,6 @@
 //! Being put on work and finding it again; kinds of things an organisation adds itself; taking everything along.
 mod common; mod kit;
+#[path = "common/biz.rs"] mod biz;
 use axum::{body::Body, http::{Method, Request, StatusCode}};
 use common::{T, boot, enc};
 use kit::*;
@@ -122,4 +123,25 @@ async fn colleagues_see_a_status_until_it_ends() {
     let day = |n: i64| (chrono::Utc::now().date_naive() + chrono::Duration::days(n)).to_string();
     let off = ann.post("/r/time_off", json!({"kind": "vacation", "start_date": day(-1), "end_date": day(2)})).await; assert!(seen(t.get("/org/members").await)["away_until"].is_null(), "only once it is approved");
     t.patch(&format!("/r/time_off/{}", off["id"].as_str().unwrap()), json!({"status": "approved"})).await; assert_eq!(seen(t.get("/org/members").await)["away_until"], day(2));
+}
+
+/// A task needs a name and nothing else: place, person and date find their columns.
+#[tokio::test]
+async fn a_task_from_its_name_alone() {
+    let t = boot().await; let ann = join(&t, "ann@example.com", "member").await; let guest = join(&t, "guest@client.example", "guest").await; let ws = t.get("/r/workspaces").await["data"][0]["id"].clone();
+    let (s, v) = t.req(Method::POST, "/tasks", json!({"name": "Too early"})).await; assert_eq!((s, &v["error"]["field"]), (StatusCode::UNPROCESSABLE_ENTITY, &json!("board_id")), "{v}");
+    let b = t.post("/boards", json!({"name": "Plain", "workspace_id": ws, "template": "blank"})).await; t.post("/boards", json!({"name": "Other", "workspace_id": ws, "template": "blank"})).await;
+    // Two places and none used yet: it asks instead of guessing.
+    t.fails(Method::POST, "/tasks", json!({"name": "Where?"}), 422).await;
+    let a = t.post("/boards", json!({"name": "Site", "workspace_id": ws, "template": "project_plan"})).await; let co = t.post("/r/companies", json!({"name": "Harbour"})).await; let p = t.post("/r/projects", json!({"name": "Site", "status": "active", "board_id": a["id"], "company_id": co["id"]})).await; let bare = t.post("/r/projects", json!({"name": "No board"})).await;
+    let v = t.post("/tasks", json!({"name": "  Send the draft ", "project_id": p["id"], "due": "2031-03-03"})).await; assert_eq!((&v["name"], &v["board_id"], &v["people"]), (&json!("Send the draft"), &a["id"], &json!([t.user])), "{v}");
+    let w = t.get("/my-work").await; assert!(w["buckets"]["later"].as_array().unwrap().iter().any(|i| i["id"] == v["id"] && i["date"].as_str().is_some_and(|d| d.starts_with("2031-03-03"))), "{w}");
+    let l = t.get("/tasks/places").await; assert_eq!((&l["data"][0]["board_id"], &l["data"][0]["project"]["client"], &l["data"][0]["date"]), (&a["id"], &json!("Harbour"), &json!(true)), "{l}");
+    // Said nothing about where: the same place as last time. Somebody else hears that it is theirs.
+    let v = t.post("/tasks", json!({"name": "Call them", "people": [ann.user]})).await; assert_eq!(v["board_id"], a["id"]); run(&t).await; assert!(ann.get("/notifications").await.to_string().contains("Call them")); assert!(ann.get("/my-work").await.to_string().contains("Call them"));
+    let v = t.post("/tasks", json!({"name": "Nobody yet", "people": []})).await; assert_eq!(v["people"], json!([]));
+    for bad in [json!({"name": " "}), json!({"name": "x", "project_id": bare["id"]}), json!({"name": "x", "board_id": b["id"], "due": "2031-03-03"})] { t.fails(Method::POST, "/tasks", bad, 422).await; }
+    t.fails(Method::POST, "/tasks", json!({"name": "x", "board_id": "00000000-0000-4000-8000-000000000001"}), 404).await; t.fails(Method::POST, "/tasks", json!({"name": "x", "when": "now"}), 400).await;
+    // Somebody from outside without work rights neither sees the places nor adds to them.
+    guest.fails(Method::GET, "/tasks/places", Value::Null, 403).await; guest.fails(Method::POST, "/tasks", json!({"name": "x", "board_id": a["id"]}), 403).await;
 }

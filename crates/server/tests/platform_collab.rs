@@ -104,7 +104,10 @@ async fn custom_fields_are_checked() {
 
 #[tokio::test]
 async fn the_contract_is_well_formed() {
-    let t = boot().await; let d = t.get("/openapi.json").await; assert_eq!(d["openapi"], "3.1.0"); let mut ids = std::collections::HashSet::new(); let paths = d["paths"].as_object().unwrap();
+    let t = boot().await; let d = t.get("/openapi.json").await; assert_eq!(d["openapi"], "3.1.0");
+    // Described from what the tests recorded; a recording of a few tests must not take the place of the rest.
+    let told: serde_json::Map<String, Value> = serde_json::from_str(include_str!("../src/platform/shapes.json")).unwrap(); assert!(told.len() > 450, "{} calls are described", told.len());
+    let mut ids = std::collections::HashSet::new(); let paths = d["paths"].as_object().unwrap();
     for (p, ops) in paths { for (m, op) in ops.as_object().unwrap() { if m == "parameters" { continue; }
         assert!(op["responses"].as_object().is_some_and(|r| !r.is_empty()), "{m} {p}"); assert!(ids.insert(op["operationId"].as_str().unwrap_or_else(|| panic!("{m} {p}")).to_string()), "duplicate id at {m} {p}");
         let want: Vec<&str> = p.split('/').filter_map(|s| s.strip_prefix('{').and_then(|s| s.strip_suffix('}'))).collect(); let have: Vec<&str> = [&op["parameters"], &ops["parameters"]].iter().filter_map(|v| v.as_array()).flatten().filter(|x| x["in"] == "path").map(|x| { assert_eq!(x["required"], true); x["name"].as_str().unwrap() }).collect(); assert_eq!(want.iter().collect::<std::collections::BTreeSet<_>>(), have.iter().collect(), "{m} {p}"); } }

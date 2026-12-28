@@ -36,3 +36,12 @@ async fn formulas_may_arrive_after_the_dashboard_builder() {
     // Starting again changes nothing.
     ALL.run_direct(&mut late).await.unwrap(); drop((late, fresh)); for n in names { let _ = admin.execute(format!("drop database if exists {n} with (force)").as_str()).await; }
 }
+
+/// A database remembers what it applied and refuses to start when that was changed since. So a change that went out stays as it is, and a correction is a change of its own.
+#[test]
+fn what_went_out_is_never_edited() {
+    let list: std::collections::BTreeMap<&str, &str> = include_str!("../migrations.sums").lines().filter_map(|l| l.split_once("  ")).map(|(sum, file)| (file.split_once('_').unwrap().0, sum)).collect();
+    let hex = |b: &[u8]| b.iter().map(|x| format!("{x:02x}")).collect::<String>(); let mut bad = vec![];
+    for m in ALL.iter() { let n = format!("{:04}", m.version); match list.get(n.as_str()) { None => bad.push(format!("{n} is not listed. Add it: sha384sum {n}_*.sql, run in migrations/, belongs into migrations.sums")), Some(s) if *s != hex(&m.checksum) => bad.push(format!("{n} was edited. If it is on main already, put it back and write a new one")), _ => {} } }
+    assert!(bad.is_empty(), "{}", bad.join("\n")); assert_eq!(list.len(), ALL.iter().count());
+}

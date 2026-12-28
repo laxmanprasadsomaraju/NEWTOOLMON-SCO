@@ -11,3 +11,6 @@ select std('context_tables'); create unique index on context_tables (org_id, sys
 create table context_links (from_ref text not null, to_ref text not null, name text not null check (length(name) between 1 and 120), same boolean not null default false, cardinality text not null default 'many_one' check (cardinality in ('one_one','one_many','many_one','many_many')),
   pairs jsonb not null default '[]' check (jsonb_typeof(pairs) = 'array'), description text check (length(description) <= 1000), origin text not null default 'person' check (origin in ('person','import','agent')), origin_name text);
 select std('context_links'); create unique index on context_links (org_id, from_ref, to_ref, lower(name)) where deleted_at is null;
+-- What a formula means may take as much room as any other description.
+alter table formulas drop constraint formulas_description_check;
+alter table formulas add constraint formulas_description_check check (length(description) <= 4000);

@@ -57,7 +57,7 @@ pub async fn save(c: &Client, mut b: Value, how: Paper, raw: bool) -> Res<()> {
 /// Filters given as `name=value,value`.
 pub fn choices(set: &[String]) -> Res<Map<String, Value>> { let mut f = Map::new(); for s in set { let (k, v) = pair(s)?; f.insert(k.into(), if k == "period" { json!(v) } else { json!(v.split(',').collect::<Vec<_>>()) }); } Ok(f) }
 
-fn pair(s: &str) -> Res<(&str, &str)> { s.split_once('=').ok_or_else(|| Fail::Usage(format!("`{s}` isn't name=value"))) }
+pub fn pair(s: &str) -> Res<(&str, &str)> { s.split_once('=').ok_or_else(|| Fail::Usage(format!("`{s}` isn't name=value"))) }
 fn print(v: &Value, f: &[String]) { show::any(v, f) }
 async fn put(c: &Client, path: &str, b: &Value) -> Res<Value> { c.send(c.request(Method::PUT, path).json(b)).await }
 pub async fn run(c: &Client, cmd: Dashboards, raw: bool) -> Res<()> {

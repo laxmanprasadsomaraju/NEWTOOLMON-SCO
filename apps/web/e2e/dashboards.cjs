@@ -11,7 +11,7 @@ const run = async () => {
   const b = await chromium.launch(); const people = {}
   const page = async (who) => {
     if (people[who]) return people[who]
-    const c = await b.newContext({ viewport: { width: 1440, height: 900 } }); c.setDefaultTimeout(8000); const p = await c.newPage(); p.bad = []
+    const c = await b.newContext({ timezoneId: 'Europe/Berlin', viewport: { width: 1440, height: 900 } }); c.setDefaultTimeout(8000); const p = await c.newPage(); p.bad = []
     p.on('pageerror', (e) => p.bad.push(e.message)); p.on('response', (r) => r.status() >= 500 && r.url().startsWith(d.url) && p.bad.push(`${r.status()} ${r.url()}`)); p.on('console', (m) => /Content Security Policy/.test(m.text()) && p.bad.push(m.text().slice(0, 200)))
     await p.goto(`${d.url}/login`); await p.locator('[data-action="auth.parts.submit"]:enabled').waitFor(); await p.getByLabel(/email/i).fill(d[who]); await p.getByLabel(/password/i).first().fill(d.password); await p.keyboard.press('Enter'); await p.waitForURL(/home|portal/)
     return (people[who] = p)
@@ -85,7 +85,7 @@ step('who may open a report, and saved reports in folders', 'owner', async (p) =
 step('what somebody else changed waits on a public link', 'owner', async (p, page) => {
   const b = await api(p, 'POST', '/dashboards/build', { name: `Outside ${T}`, visibility: 'main', everyone: 'edit', widgets: [{ type: 'number', title: 'Worth', settings: { query: { source: 'time_entries', measure: 'sum:minutes' } } }] })
   const l = await api(p, 'POST', '/share-links', { object_type: 'dashboard', object_id: b.id }), m = await page('member'); await api(m, 'PATCH', `/r/dashboards/${b.id}`, { settings: { filters: { users: ['me'] } } }) // each reader's own time
-  const v = await p.context().browser().newContext({ viewport: { width: 1000, height: 700 } }), o = await v.newPage(); await o.goto(`${d.url}/s/${l.token}`); await o.getByText('This part isn’t available here').waitFor()
+  const v = await p.context().browser().newContext({ timezoneId: 'Europe/Berlin', viewport: { width: 1000, height: 700 } }), o = await v.newPage(); await o.goto(`${d.url}/s/${l.token}`); await o.getByText('This part isn’t available here').waitFor()
   await p.goto(`${d.url}/dashboards/${b.id}`); await act(p, 'dashboards.share').click(); await act(p, 'dashboards.access.public-links').click(); const note = p.locator('[data-region="dashboards.waiting"]'); await note.getByText('One part waits for you').waitFor(); if (shots) await p.screenshot({ path: `${shots}/waiting.png` })
   await act(p, 'dashboards.waiting.show').click(); await note.waitFor({ state: 'detached' }); await o.reload(); await o.getByText('Worth').first().waitFor(); await o.waitForTimeout(800); is(!(await o.getByText('This part isn’t available here').count()), 'still held back'); if (shots) await o.screenshot({ path: `${shots}/outside.png` }); await v.close(); await api(p, 'DELETE', `/r/dashboards/${b.id}`)
 })

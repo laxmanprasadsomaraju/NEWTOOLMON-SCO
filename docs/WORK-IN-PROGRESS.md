@@ -89,12 +89,13 @@ Still to build, after reporting and time logging:
 3. **Erased stays erased**: a list outside the backup, holding no names, of who was erased, so that a restore erases them again before anybody signs in.
 4. **Backups seen in the app**: when the last one ran, how large, whether a practice restore worked, and a warning when it is late.
 5. **Updates seen in the app**: which version runs, whether a newer one exists, what changes, and a script that takes a backup, updates, checks and goes back by itself if the check fails.
-6. **Node 22 ends in April 2027**: move to the next long-term version before that, tested like any other change.
+6. **Node 22 ends in April 2027**: move to the next long-term version before that, tested like any other change. The same goes for other big version jumps (TypeScript 7, sqlx 0.9): one at a time, by hand. Small updates and security fixes are proposed by themselves.
 
-## Where it stands (27 December, 22:45 UTC)
+## Where it stands (28 December, 00:35 UTC)
 
-- On `main`: the first part of the dashboard builder (one "Add" panel, linked reports, filters set up in one view and locked, folders, lists, trash, access for reports) and the fix for public links and outside mails: what somebody else changed waits until the maker of the link agrees.
-- `wip/dashboards`: changing values in reports, being tested.
-- `wip/formulas`: formula fields, last checks; then formulas and outside systems in the company's context.
-- `wip/logging`: timesheet, targets, bookings, meetings, being tested.
+- On `main`: report builder, first part of the dashboard builder, formula fields, and the fix for public links and outside mails, which also covers formulas.
+- `wip/dashboards`: changing values in reports, last checks.
+- `wip/formulas`: formulas, outside systems and a guided start in the company's context, being tested.
+- `wip/logging`: timesheet, targets, bookings, meetings, last checks.
 - A full engine run needs about 20 GB of disk, so it runs in batches that clear up after themselves. One builder compiles at a time, or memory runs out.
+- Browser checks: `security.cjs` tightens the sign-in rules of its company, so nothing can follow it in the same one; `workflows.cjs` needs a company the use cases haven't touched.

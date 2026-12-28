@@ -374,6 +374,7 @@ DELETE /updates/* any:delete !delete
 PUT /updates/*/reactions/* any:create
 POST /updates/*/* any:change
 GET /share-links any:view
+POST /query/changeable reports:view
 POST /share-links any:view !share
 DELETE /share-links/* any:change
 GET /share-links/*/waiting reports:view
@@ -651,6 +652,7 @@ pub fn needs(method: &str, path: &str, query: &str, body: &Value) -> Option<Need
                 ("GET", ["export"]) => { let mut n = one(a, Level::View); n.acts.push("export"); n } ("GET", ["external", _, _]) => one(a, Level::View), ("PUT", ["external", _, _]) => one(a, Level::Change), ("DELETE", ["external", _, _]) => { let mut n = one(a, Level::Delete); n.acts.push("delete"); n }
                 ("GET", [] | [_]) => one(if own || matches!(*r, "teams" | "custom_fields") { "free" } else { a }, Level::View), ("POST", []) => one(a, Level::Create), ("PATCH", [_]) => one(a, Level::Change),
                 ("DELETE", [_]) => { let mut n = one(a, Level::Delete); n.acts.push("delete"); n } ("POST", [_, "restore"]) => one(a, Level::Change),
+                ("POST", ["values"]) => many(one(a, Level::Change), count(body, &["update"])),
                 ("POST", ["bulk"]) => { let gone = count(body, &["delete"]) > 0; let l = if gone { Level::Delete } else if count(body, &["update", "upsert"]) > 0 { Level::Change } else { Level::Create };
                     let mut n = one(a, l); if gone { n.acts.push("delete"); } many(n, count(body, &["create", "update", "upsert", "delete"])) }
                 _ => return None,
@@ -669,6 +671,7 @@ pub fn needs(method: &str, path: &str, query: &str, body: &Value) -> Option<Need
             n
         }
         ("POST", ["items", "batch"]) => { let mut n = one("work", match body["action"].as_str() { Some("delete") => Level::Delete, Some("duplicate") => Level::Create, _ => Level::Change }); if body["action"] == "delete" { n.acts.push("delete"); } many(n, count(body, &["ids"])) }
+        ("POST", ["boards", _, "items", "values"]) => many(one("work", Level::Change), count(body, &["update"])),
         ("POST", ["boards", _, "items", "bulk"]) => { let gone = count(body, &["delete"]) > 0; let mut n = one("work", if gone { Level::Delete } else if count(body, &["update", "upsert"]) > 0 { Level::Change } else { Level::Create }); if gone { n.acts.push("delete"); } many(n, count(body, &["create", "update", "upsert", "delete"])) }
         // A file is loaded in the background; running it is what asks. Sent along with the job, it runs at once.
         ("POST", ["bulk", w @ ("jobs" | "import")]) => {

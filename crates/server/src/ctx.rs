@@ -93,6 +93,8 @@ pub struct Tx {
     pub deferred: bool,
     /// Dashboards and saved reports that changed: each gets a version at the end, and why, when it went back to an old one.
     pub touched: Vec<(&'static str, Uuid)>, pub restored: Option<String>,
+    /// The report a value is changed in: `{type, id}`. History names it.
+    pub via: Option<serde_json::Value>,
 }
 
 impl Tx {
@@ -101,7 +103,7 @@ impl Tx {
         who.enter(&mut c).await?;
         Ok(Tx::over(c, who))
     }
-    pub fn over(c: Transaction<'static, Postgres>, who: Who) -> Tx { Tx { c, who, log: vec![], deferred: false, changes: 0, touched: vec![], restored: None } }
+    pub fn over(c: Transaction<'static, Postgres>, who: Who) -> Tx { Tx { c, who, log: vec![], deferred: false, changes: 0, touched: vec![], restored: None, via: None } }
     /// Cross-tenant transaction for queue workers only. Never use it to serve a request.
     pub async fn all_orgs(pool: &PgPool) -> Result<Transaction<'static, Postgres>> {
         let mut c = pool.begin().await?;

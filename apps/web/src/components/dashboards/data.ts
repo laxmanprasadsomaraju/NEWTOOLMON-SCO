@@ -7,6 +7,7 @@ import { api, qs, type Filter, type Page, type Row } from '@/lib/api'
 import { useMe, useResource } from '@/lib/data'
 import { asRows, type Ask, type Figure } from '@/lib/drill'
 import { boardIdOf, useFields } from '@/lib/fields'
+import type { Rule } from '@/lib/change'
 import { iso } from '@/lib/format'
 import { asked } from '@/lib/look'
 import { rowsOf } from '@/lib/rows'
@@ -14,7 +15,7 @@ import { defaultDate, missing, rangeOf, USUAL, WIDGETS, type Control, type Cross
 
 export type Draft = Pick<Widget, 'type' | 'title' | 'settings'> & { id?: string }
 /** The dashboard a widget is on: its filters, and what a click in a chart may do there. */
-export const OnDashboard = createContext<{ /** Its id. The engine then holds locked filters. */ id?: string; /** Figures are off while it is being arranged. */ paused?: boolean; controls: Control[]; /** False outside a dashboard, such as in the report builder. */ on?: boolean; cross?: (c: Cross) => void; /** Keeps what was done with a widget's table. */ table?: (id: string, v: TableView | undefined) => void; /** Keeps how the records behind a figure are laid out; `all` for every chart on the same table. Missing for those who may only look. */ records?: { keep: (id: string | undefined, r: Records) => Promise<unknown>; all?: (source: string, r: Records) => Promise<unknown> } }>({ controls: USUAL })
+export const OnDashboard = createContext<{ /** The saved report that is open, once it is kept as it stands. */ report?: string; /** Writes down what may be changed in the lines, while a report is being made. */ setChange?: (r: Rule | undefined) => void; /** Its id. The engine then holds locked filters. */ id?: string; /** Figures are off while it is being arranged. */ paused?: boolean; controls: Control[]; /** False outside a dashboard, such as in the report builder. */ on?: boolean; cross?: (c: Cross) => void; /** Keeps what was done with a widget's table. */ table?: (id: string, v: TableView | undefined) => void; /** Keeps how the records behind a figure are laid out; `all` for every chart on the same table. Missing for those who may only look. */ records?: { keep: (id: string | undefined, r: Records) => Promise<unknown>; all?: (source: string, r: Records) => Promise<unknown> } }>({ controls: USUAL })
 export type Answer = { data: unknown; before?: Result & { totals?: Row }; trend?: { bucket: string; points: { at: string; value: number }[] }; ask?: Ask; slots?: unknown[]; filters?: { key: string; field?: string }[]; left_out?: string[] }
 /** Loads what a widget shows. The engine applies the dashboard's filters and says which ones reached it. */
 export function useWidgetData(w: Draft, filters: DashFilters, month: Date) {

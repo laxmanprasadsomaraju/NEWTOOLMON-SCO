@@ -38,7 +38,7 @@ function Typed({ kind, value, name, onSave, close }: { kind: string; value: unkn
   const [v, setV] = useState(value === null || value === undefined ? '' : String(value)), done = () => { const x = v.trim() === '' ? null : kind === 'number' ? Number(v) : v.trim(); if (x !== (value ?? null)) onSave(x); close() }
   return <form className="grid gap-2" onSubmit={(e) => { e.preventDefault(); done() }}><Input data-action="records.own-fields.cell-value" aria-label={name} autoFocus type={kind === 'text' ? 'text' : kind} step="any" value={v} onChange={(e) => setV(e.target.value)} /><div className="flex justify-between"><Button data-action="records.own-fields.cell-clear" size="xs" variant="ghost" onClick={() => { onSave(null); close() }}>Clear</Button><Button data-action="records.own-fields.cell-save" size="xs" variant="primary" type="submit">Save</Button></div></form>
 }
-function People({ value, onPick }: { value: unknown; onPick: (v: string | null) => void }) {
+export function People({ value, onPick }: { value: unknown; onPick: (v: string | null) => void }) {
   const m = useMembers(); return <OptionList data-action="records.own-fields.person" search value={value ? [String(value)] : []} options={(m.data ?? []).filter((x) => x.active).map((x) => ({ value: x.user_id, label: x.name, icon: <Avatar name={x.name} src={x.avatar_url} color={x.color} size={20} /> }))} onPick={(v) => onPick(v === value ? null : v)} />
 }
 /** A built-in field edited in its cell: a choice, a date or a person. */

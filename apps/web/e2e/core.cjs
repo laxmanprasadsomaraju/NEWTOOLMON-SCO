@@ -1,3 +1,4 @@
+// The browser lives in the demo company's time zone, so a run late in the evening sees the same day and week as the engine.
 // The main journeys, clicked through in a real browser. Needs a running app and the output of tools/demo.mjs:
 //   node tools/demo.mjs http://localhost:3000 > demo.json && node apps/web/e2e/core.cjs demo.json [screenshot-dir]
 const { chromium } = require('playwright')
@@ -8,7 +9,7 @@ const run = async () => {
   const b = await chromium.launch(); const people = {}
   const page = async (who) => {
     if (people[who]) return people[who]
-    const c = await b.newContext({ viewport: { width: 1360, height: 860 }, acceptDownloads: true }); c.setDefaultTimeout(8000); const p = await c.newPage(); p.bad = []
+    const c = await b.newContext({ timezoneId: 'Europe/Berlin', viewport: { width: 1360, height: 860 }, acceptDownloads: true }); c.setDefaultTimeout(8000); const p = await c.newPage(); p.bad = []
     p.on('pageerror', (e) => p.bad.push(e.message)); p.on('response', (r) => r.status() >= 500 && p.bad.push(`${r.status()} ${r.url()}`))
     if (who !== 'visitor') { await p.goto(`${d.url}/login`); await p.locator('[data-action="auth.parts.submit"]:enabled').waitFor(); await p.getByLabel(/email/i).fill(d[who]); await p.getByLabel(/password/i).first().fill(d.password); await p.keyboard.press('Enter'); await p.waitForURL(/home/) }
     return (people[who] = p)
@@ -45,8 +46,9 @@ step('client accepts a quote from a link', 'visitor', async (p, page) => {
   const deal = (await api(o, 'GET', `/r/deals/${q.deal_id}`)); if (deal._labels.stage_id !== 'Won') throw new Error('the deal was not won')
 })
 step('turn a quote into a project', 'owner', async (p) => { const q = (await api(p, 'GET', '/r/documents?filter=' + encodeURIComponent(JSON.stringify({ field: 'title', op: 'eq', value: 'Brand refresh' })))).data[0]; await p.goto(`${d.url}/documents/${q.id}`); await p.getByRole('button', { name: /convert|create project/i }).first().click(); const m = p.getByRole('menuitem', { name: /project/i }); if (await m.isVisible({ timeout: 1500 }).catch(() => false)) await m.click(); await p.getByRole('dialog').getByRole('button', { name: /create|start/i }).last().click(); await p.waitForURL(/projects\//) })
-step('log time in the week grid', 'member', async (p) => { await p.goto(`${d.url}/time`); await p.getByRole('grid').or(p.locator('table')).first().waitFor(); const cell = p.locator('table input, [role=grid] input').first(); await cell.fill('1:30'); await cell.press('Enter'); await p.waitForTimeout(800); const w = await api(p, 'GET', '/time/week'); if (!JSON.stringify(w).includes('90')) throw new Error('90 minutes not saved') })
+// The timer first: on a Monday the week has no row yet.
 step('start and stop the timer', 'member', async (p) => { await p.getByRole('button', { name: /start a timer/i }).click(); const stop = p.getByRole('button', { name: /stop/i }).first(); await stop.waitFor(); await stop.click(); await p.getByRole('button', { name: /start a timer/i }).waitFor() })
+step('log time in the week grid', 'member', async (p) => { await p.goto(`${d.url}/time`); await p.getByRole('grid').or(p.locator('table')).first().waitFor(); const cell = p.locator('table input, [role=grid] input').first(); await cell.fill('1:30'); await cell.press('Enter'); await p.waitForTimeout(800); const w = await api(p, 'GET', '/time/week'); if (!JSON.stringify(w).includes('90')) throw new Error('90 minutes not saved') })
 step('choose from a list inside a dialog with the mouse; Escape closes only the list', 'owner', async (p) => {
   await p.goto(`${d.url}/invoices`); await p.locator('[data-action="finance.invoices-page.invoice-from-work"]').click(); const f = p.getByRole('dialog', { name: /invoice from work/i }), box = f.getByLabel(/^Project/).first()
   await box.click(); await p.getByRole('option').first().waitFor(); await p.keyboard.press('Escape'); await p.getByRole('option').first().waitFor({ state: 'hidden' }); if (!(await f.isVisible())) throw new Error('Escape closed the dialog too')

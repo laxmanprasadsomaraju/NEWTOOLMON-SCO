@@ -3,7 +3,7 @@ import { byWhom } from '@/lib/agents'
 import { addDays, addMonths, differenceInCalendarDays, eachDayOfInterval, endOfMonth, endOfWeek, isSameMonth, parseISO, startOfMonth, startOfWeek } from 'date-fns'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import Link from 'next/link'
-import { useMemo } from 'react'
+import { useMemo, type ReactNode } from 'react'
 import type { Row } from '@/lib/api'
 import { useMembers, useSchema } from '@/lib/data'
 import { said } from '@/lib/drill'
@@ -16,6 +16,7 @@ import type { Look } from '@/lib/look'
 import { Chart, Framed, useFormat, type ChartType, type Datum } from '@/components/charts'
 import { DataTable, type Col } from '@/components/data-table'
 import { IconButton, Meter, StatusPill, UserAvatar } from '@/components/ui'
+import { useLines, type Lines } from '@/components/reports/change'
 import { dateOf, FieldValue, rawOf } from './field-value'
 import { Figure } from './measure-views'
 
@@ -29,9 +30,12 @@ export function RecordsView({ rows, total, fields, columns, titleKey, open, look
   const flat = rows.map((r): Datum => ({ ...r, id: r.id, [key]: titleOf(r, titleKey), ...Object.fromEntries(cols.map((c) => { const v = rawOf(r, c.key); return [c.key, c.kind === 'date' ? dateOf(v) : v] })), _row: r }))
   // Money and time add up, as long as all of it is here and in one currency.
   const whole = rows.length >= total && rows.every((r) => r.currency === rows[0]!.currency)
-  return <Framed look={look}><DataTable title={title} look={look} rows={flat} cols={[{ key, label: 'Name' }, ...cols.map((c): Col => ({ key: c.key, label: c.label, numeric: c.kind === 'number', format: c.kind === 'number' ? c.format : c.kind === 'date' ? 'date' : undefined, adds: whole && (c.format === 'money' || c.format === 'minutes') }))]} word={(c, r) => (c.key === key ? String(r[key]) : plain(r._row as Row, field.get(c.key)!))}
-    text={(c, r) => { const row = r._row as Row, u = c.key === key ? open?.(row) : undefined; return c.key === key ? u ? <Link data-action="dashboards.work-views.link" href={u} className="font-medium hover:underline">{String(r[key])}</Link> : <span className="font-medium">{String(r[key])}</span> : <FieldValue field={field.get(c.key)!} row={row} /> }} note={total > rows.length ? `First ${rows.length} of ${total}. Search and filters look through these.` : undefined} /></Framed>
+  const heads: Col[] = [{ key, label: 'Name' }, ...cols.map((c): Col => ({ key: c.key, label: c.label, numeric: c.kind === 'number', format: c.kind === 'number' ? c.format : c.kind === 'date' ? 'date' : undefined, adds: whole && (c.format === 'money' || c.format === 'minutes') }))], word = (c: Col, r: Datum) => (c.key === key ? String(r[key]) : plain(r._row as Row, field.get(c.key)!))
+  return <Lined heads={heads} flat={flat} word={word} look={look} open={open} first={key}>{(now, lines) => <Framed look={look}><DataTable title={title} look={look} rows={now} lines={lines} cols={heads} word={word}
+    text={(c, r) => { const row = r._row as Row, u = c.key === key ? open?.(row) : undefined; return c.key === key ? u ? <Link data-action="dashboards.work-views.link" href={u} className="font-medium hover:underline">{String(r[key])}</Link> : <span className="font-medium">{String(r[key])}</span> : <FieldValue field={field.get(c.key)!} row={row} /> }} note={total > rows.length ? `First ${rows.length} of ${total}. Search and filters look through these.` : undefined} /></Framed>}</Lined>
 }
+/** Keeps the hook out of a list that has nothing in it. */
+function Lined({ heads, flat, word, look, open, first, children }: { heads: Col[]; flat: Datum[]; word: (c: Col, r: Datum) => string; look?: Look; open?: Open; first: string; children: (rows: Datum[], lines: Lines | undefined) => ReactNode }) { const { rows, lines } = useLines({ cols: heads, rows: flat, id: (r) => (r._record ? String(r.id) : undefined), word, look, linked: (c, r) => c.key === first && !!open?.(r._row as Row) }); return children(rows, lines) }
 export function CalendarView({ rows, dateField, titleKey, month, onMonth, weekStart = 1, open }: { rows: Row[]; dateField: string; titleKey?: string; month: Date; onMonth: (d: Date) => void; weekStart?: number; open?: Open }) {
   const w = { weekStartsOn: weekStart as 0 | 1 }, days = eachDayOfInterval({ start: startOfWeek(startOfMonth(month), w), end: endOfWeek(endOfMonth(month), w) }), today = iso(new Date())
   const by = useMemo(() => { const m = new Map<string, Row[]>(); for (const r of rows) { const d = dateOf(rawOf(r, dateField)); if (d) m.set(d, [...(m.get(d) ?? []), r]) } return m }, [rows, dateField])

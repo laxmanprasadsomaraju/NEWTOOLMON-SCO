@@ -11,7 +11,7 @@ const run = async () => {
   const b = await chromium.launch(); const people = {}
   const page = async (who) => {
     if (people[who]) return people[who]
-    const c = await b.newContext({ viewport: { width: 1360, height: 860 }, acceptDownloads: true }); c.setDefaultTimeout(8000); const p = await c.newPage(); p.bad = []
+    const c = await b.newContext({ timezoneId: 'Europe/Berlin', viewport: { width: 1360, height: 860 }, acceptDownloads: true }); c.setDefaultTimeout(8000); const p = await c.newPage(); p.bad = []
     // What was clicked, what had the focus and how the export button stood, for when a step fails.
     await p.addInitScript(() => { const l = window.__trail = [], note = (m) => { l.push(`${Math.round(performance.now())} ${m}`); if (l.length > 80) l.shift() }; let was = ''
       for (const e of ['pointerdown', 'click', 'focusin', 'blur']) addEventListener(e, (v) => note(`${e} ${v.target?.dataset?.action ?? v.target?.getAttribute?.('role') ?? v.target?.tagName ?? 'window'}`), true)
@@ -41,7 +41,10 @@ const drawn = async (p) => { await p.locator('.recharts-surface').first().waitFo
 const save = async (p, name) => { await act(p, 'reports.builder.save-report').click(); await act(p, 'reports.builder.save-dialog.name').fill(name); await act(p, 'reports.builder.save-dialog.save-report-2').click(); await p.waitForURL(/reports\/saved\//); const id = p.url().split('/saved/')[1].split('?')[0]; made.push(id); return id }
 const open = async (p) => act(p, 'reports.fields.open-link', 'project_id').click()
 
-step('hours by project take three clicks', 'owner', async (p) => { await start(p, 'time_entries'); await press(act(p, 'reports.fields.add', 'project_id')); await press(act(p, 'reports.fields.add', 'minutes')); await drawn(p); await kind(p, 'Bar chart'); is(clicks === 3, `${clicks} clicks`); is((await chips(p, 'show')).join() === 'Total Minutes', (await chips(p, 'show')).join()); await shot(p, 'hours'); await fits(p) })
+step('hours by project take three clicks', 'owner', async (p) => { 
+  // The layout somebody chose for a table stays theirs, so an earlier run of this walk, copied into every new report, is taken out first.
+  await api(p, 'PUT', '/query/records', { source: 'time_entries', records: null }); await api(p, 'PUT', '/query/records/default', { source: 'time_entries', records: null })
+  await start(p, 'time_entries'); await press(act(p, 'reports.fields.add', 'project_id')); await press(act(p, 'reports.fields.add', 'minutes')); await drawn(p); await kind(p, 'Bar chart'); is(clicks === 3, `${clicks} clicks`); is((await chips(p, 'show')).join() === 'Total Minutes', (await chips(p, 'show')).join()); await shot(p, 'hours'); await fits(p) })
 step('money by month and client takes four', 'owner', async (p) => { await start(p, 'documents'); await press(act(p, 'reports.fields.add', 'total')); await press(act(p, 'reports.fields.add', 'issue_date')); await press(act(p, 'reports.fields.add', 'company_id')); await kind(p, 'Stacked bars'); await drawn(p); is(clicks === 4, `${clicks} clicks`); await shot(p, 'money') })
 step('a list of projects with the owner of their client takes five', 'owner', async (p) => { await start(p, 'projects'); await press(act(p, 'reports.fields.add', 'name')); await press(act(p, 'reports.fields.add', 'company_id')); await press(act(p, 'reports.fields.open-link', 'company_id')); await press(act(p, 'reports.fields.add', 'company_id.owner_id')); await kind(p, 'Summary table'); is(clicks === 5, `${clicks} clicks`); await p.locator('tbody tr').nth(1).waitFor(); is((await p.locator('thead th').count()) === 3, 'not three columns'); await shot(p, 'list') })
 step('several figures stand side by side, and what does not suit says why', 'owner', async (p) => {
@@ -63,7 +66,8 @@ step('built from the keyboard alone', 'owner', async (p) => {
 })
 step('dragged with the mouse', 'owner', async (p) => {
   await start(p, 'time_entries'); const to = async (l, well) => { const a = await l.boundingBox(), b = await p.locator(`[data-region="reports.question.${well}"]`).boundingBox(); await p.mouse.move(a.x + 20, a.y + 10); await p.mouse.down(); await p.mouse.move(a.x + 60, a.y + 20, { steps: 4 }); await p.mouse.move(b.x + b.width - 30, b.y + b.height - 12, { steps: 8 }); await p.mouse.up() }
-  await to(act(p, 'reports.fields.add', 'user_id'), 'group'); await to(act(p, 'reports.fields.add', 'minutes'), 'show'); await drawn(p); is((await chips(p, 'group')).length === 1 && (await chips(p, 'show')).length === 1, 'not dropped')
+  const still = async () => { let was = '', now = ''; do { was = now; await p.waitForTimeout(200); now = JSON.stringify([await p.locator('[data-region="reports.question.group"]').boundingBox(), await act(p, 'reports.fields.add', 'minutes').boundingBox()]) } while (was !== now) } // the page moves while the report is drawn
+  await still(); await to(act(p, 'reports.fields.add', 'user_id'), 'group'); await still(); await to(act(p, 'reports.fields.add', 'minutes'), 'show'); await drawn(p); is((await chips(p, 'group')).length === 1 && (await chips(p, 'show')).length === 1, 'not dropped')
 })
 step('saved, reopened and copied', 'owner', async (p) => { await start(p, 'time_entries'); await open(p); await act(p, 'reports.fields.add', 'project_id.company_id').click(); await act(p, 'reports.fields.add', 'minutes').click(); await act(p, 'reports.fields.add-count').click(); await drawn(p); await save(p, `Hours per client ${T}`); await drawn(p); await act(p, 'reports.builder.duplicate').click(); await p.getByRole('heading', { name: `Hours per client ${T} copy` }).waitFor(); made.push(p.url().split('/saved/')[1].split('?')[0]); await shot(p, 'saved') })
 step('the records behind a bar keep their layout', 'owner', async (p) => {

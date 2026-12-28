@@ -2,8 +2,21 @@ name: CI
 on: { push: { branches: [main] }, pull_request: {} }
 permissions: { contents: read }
 jobs:
+  # The style of the engine's code. Its tests are below.
   engine:
     runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: rustup toolchain install 1.97 --profile minimal --component clippy && rustup default 1.97 # the version in deploy/server.Dockerfile, so new lints don't break old code
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: node tools/graph.mjs check
+  # All tests of the engine, dealt out to four machines. New files find their place by themselves.
+  tests:
+    runs-on: ubuntu-latest
+    strategy: { fail-fast: false, matrix: { part: [0, 1, 2, 3] } }
+    # Without the data for debuggers it builds much faster.
+    env: { CARGO_PROFILE_DEV_DEBUG: 0 }
     services:
       postgres:
         image: postgres:16
@@ -12,13 +25,11 @@ jobs:
         options: --shm-size=1g --health-cmd pg_isready --health-interval 5s --health-retries 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - run: rustup toolchain install 1.97 --profile minimal --component clippy && rustup default 1.97 # the version in deploy/server.Dockerfile, so new lints don't break old code
+      - run: rustup toolchain install 1.97 --profile minimal && rustup default 1.97
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - run: sudo apt-get update && sudo apt-get install -y poppler-utils # the PDF tests check files with an independent reader
       - run: PGPASSWORD=postgres psql -h localhost -U postgres -c "create role keystead login password 'keystead' createdb"
-      - run: cargo clippy --all-targets --locked -- -D warnings
-      - run: cargo test --locked
-      - run: node tools/graph.mjs check
+      - run: tools/test-part.sh ${{ matrix.part }} 4
   web:
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: apps/web } }
@@ -38,7 +49,6 @@ jobs:
   # A fresh install the way people do it, then the main journeys in a browser.
   install:
     runs-on: ubuntu-latest
-    needs: [engine, web]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4

@@ -12,7 +12,7 @@ One open-source system for running work and the business around it. Tasks, clien
 <tr><td width="50%"><img src="docs/pictures/invoice.webp" alt="Invoices from tracked hours"><br><sub>Invoices from tracked hours</sub></td><td width="50%"><img src="docs/pictures/graph.webp" alt="How everything connects"><br><sub>How everything connects</sub></td></tr>
 </table>
 
-[All pictures](docs/GALLERY.md), with the client portal, planner, reports and phone.
+[All pictures](docs/GALLERY.md), with onboarding, the client portal, planner, bank, reports and phone.
 
 ## What's in it
 
@@ -20,14 +20,15 @@ One open-source system for running work and the business around it. Tasks, clien
 |---|---|
 | **Work** | Boards with typed columns, subitems, dependencies, sprints, baselines and forms. Table, kanban, calendar, timeline, Gantt, workload, map and chart views. Docs, goals, My work, Inbox. |
 | **Sell** | Companies, contacts, deal pipelines, quotes clients accept from a link, products and rate cards. |
-| **Deliver** | Projects with budgets, a resource planner, retainers, time off. |
-| **Bill** | Time tracking and timesheets, expenses with approval, invoices from tracked work, recurring invoices, payments, purchase orders, profitability reports. |
+| **Deliver** | Projects with budgets, a resource planner, retainers, time off, and cover for holidays: tasks and booked hours go to colleagues and come back. |
+| **Bill** | Timesheets that show assigned tasks by themselves, targets, prices per person, role and project, expenses with approval, invoices from tracked work, milestones and capped contracts, recurring invoices, bank statements matched to invoices, supplier payments with a second approver, profitability. |
 | **Agree** | Agreements, signing, sealed PDFs and evidence. [Which rules apply where](docs/COMPLIANCE.md). |
 | **Bring on board** | A plan per role with pages, recordings and quizzes; one page for whoever is new, and figures on where people get stuck. |
-| **Share** | Access bundles decide which clients and projects each person sees. Clients get one login that shows only what you share: projects, tasks, documents, agreements and messages. |
-| **Report** | Ready-made reports for tasks, delivery, people, sales and money, and a builder for your own. Save, schedule and email them. |
-| **Protect** | Two-factor sign-in, passkeys, single sign-on, provisioning (SCIM), allowed networks, session rules and a tamper-evident security log. |
-| **Automate** | Ready-made recipes, and workflows with waits, branches, repeats and approvals. Alerts when a figure crosses a line. Everyone chooses what reaches them and when. Webhooks, custom fields, custom record types and an ontology linking all of it. |
+| **Share** | Access bundles decide which clients and projects each person sees. Clients get one login that shows only what you share: projects, tasks, documents, agreements and messages. Contractors see their own tasks and nothing else. |
+| **Report** | Ready-made reports, a drag-and-drop builder with several figures from linked tables, formula fields, and dashboards with shared filters. Change values right in a report. Save, schedule, email, or take out as PDF, Excel, CSV and pictures. |
+| **Protect** | Two-factor sign-in, passkeys, single sign-on, provisioning (SCIM), allowed networks, session rules, notices about new devices, an emergency stop, leavers in one action, locked backups and a tamper-evident security log. |
+| **Automate** | Ready-made recipes, and workflows with waits, branches, repeats and approvals. Alerts when a figure crosses a line. Everyone chooses what reaches them and when. Webhooks. |
+| **Shape** | Your own columns, colours, statuses, fields, tables and links between them, lookups and formulas, on the screen where you need them. A catalogue of what your data means that people and agents can use, export and import. |
 | **Ask** | An assistant on every page that works with your own AI key, or a model on your own server. It answers from your records, shows where each figure comes from, draws dashboards from a sentence and asks before it changes anything. |
 | **Connect** | REST API with OpenAPI, a command line, an MCP server for AI agents, and imports from spreadsheets, files and other tools. |
 
@@ -55,7 +56,7 @@ To look around with realistic data, start with `OPEN_SIGNUP=true` and run this. 
 node tools/demo.mjs http://localhost:3000
 ```
 
-**Back up** with `deploy/backup.sh` and put it back with `deploy/restore.sh`. [Running it yourself](docs/SELF-HOSTING.md) covers TLS, upgrades, monitoring, several instances, and single sign-on with OpenID Connect, or with SAML and LDAP through an optional sign-in server.
+**Back up** with `deploy/backup.sh` and put it back with `deploy/restore.sh`. `BACKUP_KEY` locks backups so that the server itself can't open old ones. **Update** with `deploy/update.sh`, which goes back by itself if the new version doesn't start. [Running it yourself](docs/SELF-HOSTING.md) covers TLS, upgrades, monitoring, several instances, and single sign-on with OpenID Connect, or with SAML and LDAP through an optional sign-in server.
 
 ## Bring your data
 
@@ -91,12 +92,14 @@ tools/dev.sh
 tools/test.sh
 ```
 
-[Where it stands](docs/STATUS.md) · [Security checks](docs/SECURITY-CHECKS.md) · [Use cases with pictures](docs/use-cases/README.md) · [Architecture](docs/ARCHITECTURE.md) · [API](docs/API.md) · [Frontend](docs/FRONTEND.md) · [Agreements](docs/AGREEMENTS.md) · [Feature graph](knowledge/graph.md) · [Reporting a vulnerability](SECURITY.md)
+[Where it stands](docs/STATUS.md) · [Security checks](docs/SECURITY-CHECKS.md) · [Threat model](docs/THREAT-MODEL.md) · [Use cases with pictures](docs/use-cases/README.md) · [Architecture](docs/ARCHITECTURE.md) · [API](docs/API.md) · [Frontend](docs/FRONTEND.md) · [Agreements](docs/AGREEMENTS.md) · [Feature graph](knowledge/graph.md) · [Reporting a vulnerability](SECURITY.md)
 
 `crates/server` (Rust, axum) owns the operational data. `apps/web` (Next.js) is the interface, with [Payload](https://payloadcms.com) for media, help, templates and branding.
 
 ## Good to know
 
+- Some connections have only been tried against stand-ins so far, such as a real bank, mail server or signing provider. [The list](docs/STATUS.md#never-tried-for-real) says which; try them before relying on them.
+- No outside specialist has tested the security yet. Have that done before real client data goes in.
 - The signing rules in the product are a guide, not legal advice. Ask a lawyer before relying on a signature for something important.
 - Keystead seals documents itself. Advanced and qualified signatures come from a certified provider that you connect.
 

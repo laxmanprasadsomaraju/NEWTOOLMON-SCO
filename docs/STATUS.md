@@ -1,50 +1,41 @@
 # Where Keystead stands
 
-Last updated: 27 December 2026. This is the page to start from when picking the work up again.
+Last updated: 28 December 2026. This is the page to start from when picking the work up again.
 
 - What was checked for security, and what is still to check: [SECURITY-CHECKS.md](SECURITY-CHECKS.md)
-- What gets built for reporting, and how: [PLAN-REPORTING.md](PLAN-REPORTING.md)
-- Branches, and tests that failed once and why: [WORK-IN-PROGRESS.md](WORK-IN-PROGRESS.md)
+- Tests that failed once, and why: [WORK-IN-PROGRESS.md](WORK-IN-PROGRESS.md)
 
-`main` only gets work that passed every check. Work that isn't finished is on a `wip/` branch.
+There are two branches. `main` has everything that passed every check: use that one. `wip/guide` holds what is still being tested, and is empty compared with `main` most of the time.
 
-## Being built now
-
-| What | Where | State | Next step |
-|---|---|---|---|
-| **Dashboard builder** (migration 0037) | `wip/dashboards` | Written in good part, being tested: Add panel, linked reports, pictures, locked filters, live figures, folders, lists with trash, access for reports | Pass the tests; then preview, changing values behind a figure, option table for agents |
-| **Formula fields** (migration 0036) | `wip/formulas` | Written in good part, being tested: new functions, translation to the database, live check, formula box with list, kept for a table, suggestions | Pass the tests; then describe in words, option table for agents |
-| **Security pass** | `main` | Two parts done | See [SECURITY-CHECKS.md](SECURITY-CHECKS.md) |
-
-## Next: reporting
-
-The report builder, formula fields and the first part of the dashboard builder are on `main`. What is in them, how they are built, their steps and what counts as done: [PLAN-REPORTING.md](PLAN-REPORTING.md).
-
-## After reporting
+## Still to do
 
 | What | State |
 |---|---|
-| Finish the security pass | Begun |
-| Check a full working day for each role: owner, project manager, consultant, finance, sales, client, outside person | Partly done |
+| Finish the security checks | [Five left](SECURITY-CHECKS.md#still-to-do-in-this-order) |
 | Compare with other work platforms once more and build what is missing | Partly done |
 | Mail and contacts from Gmail and Microsoft | Not started |
 | Choices for starting a project from a signed agreement (bookings, billing, maximum) on the screen | Only through the API so far |
-| Pictures of the assistant and of contract billing in the [gallery](GALLERY.md) | Not started |
+| Payment runs waiting for a yes among the approvals on Home | Not started |
 | Several people typing in one document at the same time | Not started |
+| Move from Node 22 to the next long-term version | Before April 2027 |
 
 ## Done and on `main`
 
 - **Projects and boards**: tasks, subtasks, own columns, colours and statuses, tables, calendar, timeline and form views, tabs and split view, comments, files, previews
 - **Own data model**: own tables, fields, links, lookups and formula columns, duplicate check and merging
+- **Onboarding**: plans per role, numbered steps with documents, videos and questions, versions, progress, reports
+- **Prices and cover**: a price per person, role and project with history, cost from salary, why a price applies; tasks and booked hours to colleagues during holidays, and back
+- **Context**: what the company's data means, formulas and outside systems included, for people and agents
 - **Bank**: statements matched to invoices, supplier payments with a second approver, client statements, tax overview, mileage
 - **Safety**: leavers in one action, emergency stop, erasures that survive a restore, backups and updates seen in the app
 - **Time**: timesheets, conflicts, bank holidays, leave, reminders, connected calendars, booking links
 - **Money**: quotes, invoices with own designs, PDF and Word, capped contracts, milestone billing, client orders, approval rules, costs and margin
 - **Agreements**: templates, fields, signing, audit trail, forms, client rooms
 - **Reports and dashboards**: ready-made reports, charts with own colours and labels, opening a figure to its records, filters, PDF, Excel, CSV and pictures, emails on a schedule, own addresses, history
+- **Dashboard builder and formula fields**: panels from any report, live figures, locked filters, folders, access; values changed right in a report, with undo
 - **Report builder**: drag, click or type; several figures in one report, fields of linked tables, filters on records and totals, subtotals, own names, saved layouts of the records behind a figure, dashboard filters that reach through links
 - **Automation**: workflows, alerts, notifications, webhooks
-- **People**: roles, bundles, limits to clients and projects, client portal, outside people
+- **People**: roles, bundles, limits to clients and projects, client portal, contractors with their own start page
 - **Sign-in**: passwords, two-factor, passkeys, single sign-on, user sync, allowed networks, security log
 - **Agents and AI**: agents with their own rights, approval before careful steps, context catalogue and graph, assistant with your own key that shows its sources
 - **For developers**: REST for any language, MCP, command line, imports with mapping, export of everything, permanent names for every control
@@ -53,7 +44,7 @@ The report builder, formula fields and the first part of the dashboard builder a
 
 | Test | State |
 |---|---|
-| Engine tests (671), on `main` | All pass |
+| Engine tests (954), on `main` | All pass |
 | Web tests, types, code style, build, on `main` | All pass |
 | Fresh install with Docker and browser walks through the main journeys, on `main` | All pass, on GitHub for every change |
 | Moving a filled database up to the newest version | Passes with test data |

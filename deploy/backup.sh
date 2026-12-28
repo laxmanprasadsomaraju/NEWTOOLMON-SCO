@@ -16,13 +16,14 @@ step="reading the database"
 dc exec -T db pg_dump -U postgres -Fc keystead > "$work/keystead.dump"
 if [ "$(dc exec -T db psql -U postgres -Atc "select 1 from pg_database where datname = 'keycloak'")" = 1 ]; then step="reading the sign-in server's database"; dc exec -T db pg_dump -U postgres -Fc keycloak > "$work/keycloak.dump"; fi
 step="copying the files"
-dc run --rm --no-deps -T --user 0 --entrypoint tar api -C /data -cf - . > "$work/files.tar"
-dc run --rm --no-deps -T --user 0 --entrypoint tar web -C /data -cf - . > "$work/media.tar"
+dc run --rm --no-deps -T --user 0 $reads --entrypoint tar api -C /data -cf - . > "$work/files.tar"
+dc run --rm --no-deps -T --user 0 $reads --entrypoint tar web -C /data -cf - . > "$work/media.tar"
 step="checking the copy"
 dc exec -T db pg_restore --list < "$work/keystead.dump" > /dev/null
 (cd "$work" && sha256sum -- * > SHA256SUMS)
 step="copying the list of erased people"
-{ dc run --rm --no-deps -T --user 0 --entrypoint sh api -c 'cat /erased/list 2>/dev/null || true'; cat "$into/erased.list" 2>/dev/null || true; } | sort -u > "$into/.erased.$$"
+# Not being there yet is fine. Being there and not readable is not: somebody erased could come back.
+{ dc run --rm --no-deps -T --user 0 $reads --entrypoint sh api -c '[ ! -e /erased/list ] || cat /erased/list'; if [ -e "$into/erased.list" ]; then cat "$into/erased.list"; fi; } | sort -u > "$into/.erased.$$"
 mv "$into/.erased.$$" "$into/erased.list"
 step="putting the backup in its place"
 mv "$work" "$into/$name"; trap - EXIT

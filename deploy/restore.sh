@@ -14,8 +14,8 @@ trap 'echo "The restore stopped before it was finished. Fix what is said above a
 dc stop web api keycloak 2>/dev/null || dc stop web api
 dc up -d --wait db
 # Every list of erased people there is, put together in the volume: the one on this server, and the one beside the backups.
-lists() { cat "$(dirname "$from")/erased.list" "$from/erased.list" 2>/dev/null || true; }
-lists | dc run --rm --no-deps -T --user 0 --entrypoint sh api -c 'touch /erased/list && cat > /erased/.more && sort -u /erased/.more /erased/list > /erased/.all && mv /erased/.all /erased/list && rm /erased/.more && chown -R app /erased'
+lists() { for l in "$(dirname "$from")/erased.list" "$from/erased.list"; do if [ -e "$l" ]; then cat "$l"; fi; done; }
+lists | dc run --rm --no-deps -T --user 0 $reads --entrypoint sh api -c 'touch /erased/list && cat > /erased/.more && sort -u /erased/.more /erased/list > /erased/.all && mv /erased/.all /erased/list && rm /erased/.more && chown -R app /erased'
 set -E
 load() { # database, role
   # Next to the old one first: if the backup can't be read, what was there is still there.
@@ -32,7 +32,7 @@ if [ -f "$from/keycloak.dump" ]; then
   if dc --profile sso run --rm -T keycloak-db > /dev/null; then load keycloak keycloak; again="docker compose --profile sso up -d"
   else echo "The sign-in server's data was NOT restored: set the KEYCLOAK_ values in .env and run this again." >&2; fi
 fi
-fill() { dc run --rm --no-deps -T --user 0 --entrypoint sh "$1" -c 'find /data -mindepth 1 -delete && tar -C /data -xpf -' < "$from/$2.tar"; }
+fill() { dc run --rm --no-deps -T --user 0 $reads --entrypoint sh "$1" -c 'find /data -mindepth 1 -delete && tar -C /data -xpf -' < "$from/$2.tar"; }
 fill api files; fill web media
 dc run --rm -T api keystead-server erase-again || { echo "The backup is back, but people who were erased since could NOT be erased again. Don't start the app: fix what is said above and run this again." >&2; exit 1; }
 # The backup can't know of itself, and it has just shown that it works.

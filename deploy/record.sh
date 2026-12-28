@@ -6,3 +6,5 @@ insert into core.server_runs (kind, started_at, finished_at, ok, bytes, version,
 delete from core.server_runs where kind = :'kind' and started_at < now() - interval '400 days';
 SQL
 }
+# The containers run with no special rights. Copying what belongs to another user takes these three, for that one step.
+reads="--cap-add DAC_OVERRIDE --cap-add CHOWN --cap-add FOWNER"

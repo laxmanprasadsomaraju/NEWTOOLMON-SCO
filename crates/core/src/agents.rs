@@ -521,6 +521,7 @@ GET /bookings/preview resourcing:view
 POST /bookings/*/split resourcing:change
 GET /onboarding/plans onboarding:view
 GET /onboarding/ready onboarding:view
+GET /onboarding/choices onboarding:view
 GET /onboarding/plans/* onboarding:view
 GET /onboarding/plans/*/versions onboarding:view
 GET /onboarding/plans/*/versions/* onboarding:view

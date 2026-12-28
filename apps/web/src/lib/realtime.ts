@@ -7,7 +7,7 @@ export type LiveEvent = { id: number; verb: string; object_type: string; object_
 const FOLLOWS: Record<string, string[]> = {
   booking: ['planner', 'cover', 'calendar', 'booked'], time_off: ['planner', 'cover', 'calendar', 'leave', 'timesheets'], activity: ['calendar'], cover_plan: ['cover', 'planner', 'my-work', 'bookings'], item: ['cover'],
   time_entry: ['timesheets', 'calendar', 'planner'], timesheet: ['timesheets', 'time_entries'], project_member: ['prices', 'planner'], person_rate: ['prices'], people_profile: ['prices', 'planner'], job_level: ['prices'], job_role: ['prices'], rate: ['prices'], rate_card: ['prices'], rate_change: ['prices', 'time_entries'],
-  approval: ['approvals', 'cover'], membership: ['members'],
+  approval: ['approvals', 'cover'], membership: ['members'], onboarding_plan: ['onboarding'], onboarding_journey: ['onboarding'], onboarding_step: ['onboarding'], onboarding_answer: ['onboarding'], update: ['onboarding'],
 }
 /** One SSE connection per tab. Events name what changed; matching queries refetch (coalesced to spare the server). */
 export function useRealtime() {

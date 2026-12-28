@@ -7,7 +7,7 @@ use serde_json::Map;
 use std::sync::LazyLock;
 
 pub(super) fn routes() -> Router<App> {
-    Router::new().route("/onboarding/plans", get(list).post(create)).route("/onboarding/ready", get(ready)).route("/onboarding/plans/import", post(import)).route("/onboarding/plans/{id}", get(one).patch(change).delete(remove)).route("/onboarding/plans/{id}/bring-back", post(bring_back))
+    Router::new().route("/onboarding/plans", get(list).post(create)).route("/onboarding/ready", get(ready)).route("/onboarding/choices", get(choices)).route("/onboarding/plans/import", post(import)).route("/onboarding/plans/{id}", get(one).patch(change).delete(remove)).route("/onboarding/plans/{id}/bring-back", post(bring_back))
         .route("/onboarding/plans/{id}/draft", put(save)).route("/onboarding/plans/{id}/edit", post(edit)).route("/onboarding/plans/{id}/publish", post(publish)).route("/onboarding/plans/{id}/versions", get(versions)).route("/onboarding/plans/{id}/versions/{version}", get(version)).route("/onboarding/plans/{id}/versions/{version}/restore", post(restore))
         .route("/onboarding/plans/{id}/compare", get(compare)).route("/onboarding/plans/{id}/export", get(export)).route("/onboarding/plans/{id}/steps-from-table", post(from_table)).route("/onboarding/plans/{id}/open", post(open_up))
 }
@@ -28,6 +28,11 @@ async fn list(ctx: Ctx, Query(q): Query<L>) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?; need_plans(&tx, Access::Read)?;
     let l: Vec<Value> = sqlx::query_scalar(&format!("select {ROW} from onboarding_plans p where p.deleted_at is null and ($1::text is null and p.status <> 'archived' or p.status = $1) and ($2::text is null or p.purpose = $2) and ($3::text is null or p.name ilike '%' || $3 || '%') order by p.purpose = 'leaving', not p.everybody, lower(p.name), p.id limit 300")).bind(q.status).bind(q.purpose).bind(q.q.filter(|s| !s.trim().is_empty())).fetch_all(&mut *tx.c).await?;
     Ok(Json(json!({"total": l.len(), "data": l})))
+}
+/// Names to choose from while writing a plan. Roles belong to the money side of the product, and a plan only needs what they are called.
+async fn choices(ctx: Ctx) -> Result<Json<Value>> {
+    let mut tx = ctx.tx().await?; need_plans(&tx, Access::Read)?; let mut v = json!({}); for (k, sql) in [("roles", "select id, name from job_roles where deleted_at is null order by lower(name)"), ("levels", "select id, name from job_levels where deleted_at is null order by position, lower(name)"), ("teams", "select id, name from teams where deleted_at is null order by lower(name)")] { let l: Vec<(Uuid, String)> = sqlx::query_as(sql).fetch_all(&mut *tx.c).await?; v[k] = l.into_iter().map(|x| json!({"id": x.0, "name": x.1})).collect(); }
+    let l: Vec<(Uuid, String)> = if tx.who.can(Module::Agreements, Access::Read) { sqlx::query_as("select id, name from agreement_templates where deleted_at is null order by lower(name)").fetch_all(&mut *tx.c).await? } else { vec![] }; v["agreement_templates"] = l.into_iter().map(|x| json!({"id": x.0, "name": x.1})).collect(); Ok(Json(v))
 }
 async fn ready(ctx: Ctx) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?; need_plans(&tx, Access::Read)?; let have: Vec<String> = sqlx::query_scalar("select ready_key from onboarding_plans where ready_key is not null and deleted_at is null").fetch_all(&mut *tx.c).await?;

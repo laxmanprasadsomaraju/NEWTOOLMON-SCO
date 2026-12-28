@@ -6,12 +6,13 @@ mod describe;
 mod evidence;
 mod provider;
 mod settings;
+mod start;
 mod tools;
 
 use crate::{ctx::App, error::Result};
 use axum::Router;
 
-pub fn routes() -> Router<App> { settings::routes().merge(ask::routes()).merge(describe::routes()).merge(chats::routes()) }
+pub fn routes() -> Router<App> { settings::routes().merge(ask::routes()).merge(describe::routes()).merge(start::routes()).merge(chats::routes()) }
 pub async fn run_due(app: &App) -> Result<()> { ask::sweep(app).await?; settings::forget(app).await }
 pub fn spawn(app: &App) {
     let app = app.clone();

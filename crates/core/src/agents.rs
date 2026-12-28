@@ -145,6 +145,18 @@ GET /search free
 GET /context ontology:view
 GET /context/export ontology:view !export
 GET /context/table ontology:view
+GET /context/start ontology:view
+GET /context/systems ontology:view
+POST /context/systems ontology:create
+PATCH /context/systems/* ontology:change
+DELETE /context/systems/* ontology:delete !delete
+POST /context/outside ontology:create
+PATCH /context/outside/* ontology:change
+DELETE /context/outside/* ontology:delete !delete
+POST /context/links ontology:create
+PATCH /context/links/* ontology:change
+DELETE /context/links/* ontology:delete !delete
+POST /context/start ontology:create
 GET /context/find ontology:view
 GET /context/gaps ontology:view
 GET /context/history ontology:view
@@ -691,6 +703,14 @@ pub fn needs(method: &str, path: &str, query: &str, body: &Value) -> Option<Need
         ("POST", ["import", "bundle"]) => if dry { one("any", Level::View) } else { many(one("any", Level::Create), count(body, &["records"])) },
         ("POST", ["duplicates", w @ ("merge" | "merge-certain")]) => { let mut n = one(area(body["resource"].as_str().unwrap_or("{resource}"))?, Level::Delete); n.acts.push("delete"); if *w == "merge-certain" { n.acts.push("bulk"); } n }
         ("POST", ["agreement-templates", _, "bulk-send"]) => { let mut n = one("agreements", Level::Create); if dry { n } else { n.acts.push("send"); many(n, count(body, &["rows"])) } }
+        // Descriptions: many at once weigh what each of them does. Agreeing is for people, and so is asking another model to read.
+        ("POST", ["context", "many"]) => { let l = body["changes"].as_array().map_or(&[][..], Vec::as_slice); let gone = l.iter().any(|c| c["remove"] == true); let mut n = one("ontology", if gone { Level::Delete } else { Level::Change });
+            if gone { n.acts.push("delete"); }
+            if l.iter().any(|c| c["certified"] == false) { n.acts.push("approve"); } n.never = l.iter().any(|c| c["certified"] == true); many(n, l.len()) }
+        // Showing a system to more people is about access, and taking fields away is removing.
+        ("PATCH", ["context", "systems", _]) if body["restricted"] == false => { let mut n = one("ontology", Level::Change); n.acts.push("access"); n }
+        ("PATCH", ["context", "outside", _]) if count(body, &["remove_fields"]) > 0 => { let mut n = one("ontology", Level::Delete); n.acts.push("delete"); n }
+        ("POST", ["context", "start", "text"]) => { let mut n = one("ontology", Level::Create); n.never = body["assistant"] == true; n }
         // A draft does nothing until it is published; everything else starts running.
         ("POST", ["automations"]) => { let mut n = one("automation", Level::Create); if body["kind"] != "workflow" && body["enabled"] != false { n.acts.push("automation"); } n }
         ("PATCH", ["automations", _]) => { let mut n = one("automation", Level::Change); let quiet = body.as_object().is_none_or(|m| m.iter().all(|(k, v)| matches!(k.as_str(), "draft" | "name" | "description" | "folder") || k == "enabled" && v == false)); if !quiet { n.acts.push("automation"); } n }
@@ -790,6 +810,10 @@ mod tests {
         assert_eq!(need("PATCH", "/r/documents/x", json!({"status": "sent"})).acts, ["money"]); assert!(need("PATCH", "/r/documents/x", json!({"title": "x"})).acts.is_empty());
         assert_eq!(need("POST", "/items/batch", json!({"action": "delete", "ids": vec!["x"; 11]})).acts, ["delete", "bulk"]);
         assert!(need("POST", "/automations", json!({"kind": "workflow"})).acts.is_empty()); assert_eq!(need("PATCH", "/automations/1", json!({"enabled": true})).acts, ["automation"]);
+        let many = |l: Value| need("POST", "/context/many", json!({"changes": l})); let a = many(json!([{"ref": "deals", "body": "x"}])); assert_eq!((a.areas, a.acts.len(), a.never), (vec![("ontology", Level::Change)], 0, false)); let a = many(json!([{"id": "x", "remove": true}])); assert_eq!((a.areas, a.acts), (vec![("ontology", Level::Delete)], vec!["delete"]));
+        assert!(many(json!([{"ref": "deals", "body": "x"}, {"ref": "deals.value", "certified": true}])).never); assert_eq!(many(json!([{"ref": "deals", "certified": false}])).acts, ["approve"]); assert_eq!(many(json!(vec![json!({"ref": "deals"}); 11])).acts, ["bulk"]); assert!(many(json!("x")).acts.is_empty());
+        assert_eq!(need("PATCH", "/context/systems/hr", json!({"restricted": false})).acts, ["access"]); assert!(need("PATCH", "/context/systems/hr", json!({"name": "HR"})).acts.is_empty()); assert_eq!(need("PATCH", "/context/outside/x", json!({"remove_fields": ["a"]})).areas, [("ontology", Level::Delete)]);
+        assert!(need("POST", "/context/start/text", json!({"assistant": true})).never && !need("POST", "/context/start/text", json!({"text": "x"})).never);
         assert!(needs("GET", "/nowhere", "", &Value::Null).is_none()); assert!(needs("DELETE", "/r/nothing/1", "", &Value::Null).is_none());
         assert_eq!(needs("GET", "/reports/time", "format=csv", &Value::Null).unwrap().acts, ["export"]);
     }

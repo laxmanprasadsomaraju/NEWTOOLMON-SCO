@@ -1,6 +1,6 @@
 //! Where data comes from and what relies on it, read from the things themselves: forms, automations, imports, formulas,
 //! metrics, reports, dashboards, goals and alerts. Each is only listed for people who may open it.
-use super::catalogue::{Catalogue, List, plain};
+use super::catalogue::{Catalogue, List, plain, reach};
 use crate::{automation::flow::inside, ctx::Tx, crud, error::Result, insight::ontology::{readable, table}, platform};
 use chrono::{DateTime, Utc};
 use keystead_core::{filter::Filter, matching, registry};
@@ -30,11 +30,13 @@ pub fn report_tables(name: &str) -> &'static [&'static str] {
 }
 fn sees(tx: &Tx, sql: &'static str, r: &str) -> Option<QueryBuilder<'static, sqlx::Postgres>> { let r = registry::get(r).filter(|r| tx.who.can(r.module, keystead_core::caps::Access::Read))?; let mut q = QueryBuilder::new(sql); crud::push_visible(&mut q, tx, r); Some(q) }
 
-struct Reader { by_board: BTreeMap<String, String> }
-impl Reader {
+struct Reader<'a> { by_board: BTreeMap<String, String>, c: &'a Catalogue }
+impl Reader<'_> {
     /// Adds everything a report, widget, goal or alert asks for. All of them keep their question in the same shapes.
     fn read(&self, u: &mut Use, s: &Value) {
-        let mut asks = |src: &str, fields: List| { let src = self.by_board.get(src).cloned().unwrap_or_else(|| src.to_string()); let e = u.tables.entry(src).or_default(); e.extend(fields.iter().map(|f| plain(f).to_string())); };
+        let mut asks = |src: &str, fields: List| { let src = self.by_board.get(src).cloned().unwrap_or_else(|| src.to_string()); u.tables.entry(src.clone()).or_default(); for f in &fields { u.tables.entry(src.clone()).or_default().insert(plain(f).to_string());
+                // Through a link, the table it leads to is read too.
+                for x in reach(&self.c.tables, &src, f) { if let Some((t, k)) = x.split_once('.') { u.tables.entry(t.into()).or_default().insert(k.into()); } } } };
         let names = |v: &Value| -> List { match v { Value::Array(a) => a.iter().filter_map(|x| x.as_str().or_else(|| x["field"].as_str()).map(Into::into)).collect(), Value::String(s) => s.split(',').map(|s| s.trim().trim_start_matches('-').to_string()).filter(|s| !s.is_empty()).collect(), _ => vec![] } };
         for q in [&s["query"], s] {
             let Some(src) = q["source"].as_str().or_else(|| q["resource"].as_str()).or_else(|| q["board_id"].as_str()) else { continue };
@@ -42,6 +44,9 @@ impl Reader {
             // Figures have names of their own in what is shown and sorted by.
             f.extend(names(&q["columns"]).into_iter().chain(names(&q["sort"])).filter(|k| !figure(k)));
             f.extend([&q["measure"]["field"], &q["measure"]["date_field"], &s["date_field"], &s["person_field"], &q["field"], &q["column"], &q["column_key"]].into_iter().filter_map(|x| x.as_str().map(Into::into))); f.retain(|k| k != "count");
+            // A formula of the page itself is no field, but what it reads is.
+            let own: Vec<(String, List)> = q["formulas"].as_array().into_iter().flatten().filter_map(|d| Some((format!("{}{}", crate::insight::formulas::WITHIN, d["key"].as_str()?), keystead_core::formula::Formula::parse(d["formula"].as_str()?).ok()?.refs()))).collect();
+            f.extend(own.iter().flat_map(|o| o.1.iter().cloned())); f.retain(|k| !own.iter().any(|o| o.0 == plain(k)));
             asks(src, f);
         }
         if let Some(n) = s["report"]["name"].as_str().or_else(|| s["measure"]["name"].as_str().filter(|_| s["measure"]["type"] == "report")) { for t in report_tables(n) { asks(t, vec![]); } }
@@ -50,7 +55,7 @@ impl Reader {
 }
 
 pub async fn uses(tx: &mut Tx, c: &Catalogue) -> Result<Vec<Use>> {
-    let r = Reader { by_board: c.tables.iter().filter_map(|t| Some((t.board?.to_string(), t.at.clone()))).collect() }; let mut out = vec![]; let mut kept: BTreeMap<Uuid, (String, Value)> = BTreeMap::new();
+    let r = Reader { c, by_board: c.tables.iter().filter_map(|t| Some((t.board?.to_string(), t.at.clone()))).collect() }; let mut out = vec![]; let mut kept: BTreeMap<Uuid, (String, Value)> = BTreeMap::new();
     for m in &c.metrics {
         let mut u = Use { kind: "metric", name: m.name.clone(), url: format!("/context?tab=metrics&metric={}", m.key), ..Default::default() };
         r.read(&mut u, &json!({"source": m.source, "measure": m.measure, "filter": m.filter, "group_by": m.dimensions})); out.push(u);
@@ -158,19 +163,19 @@ pub fn lineage(c: &Catalogue, at: &str, changed: &[Flow]) -> Value {
                 if let Some(m) = more { n["detail"] = m.into(); } nodes.push(n); };
     let (_, key) = match at.split_once('.') { Some((t, k)) => (t, Some(k)), None => (at, None) };
     let metric = at.strip_prefix("metric:").and_then(|k| c.metric(k)); let mine = c.name(at).unwrap_or_default();
-    node(&mut nodes, at, if metric.is_some() { "metric" } else if key.is_some() { "field" } else { "table" }, &mine, None, None);
+    node(&mut nodes, at, if metric.is_some() { "metric" } else if let Some((_, f)) = c.field(at) { f.node() } else { "table" }, &mine, None, c.field(at).and_then(|x| x.1.worked_out.as_deref()));
     // Up: what a field is worked out from, as far back as it goes.
     let mut todo: Vec<String> = match (metric, key) { (Some(m), _) => c.tables.iter().find(|t| t.source.as_deref() == Some(&m.source)).map(|t| { let mut f: List = [m.measure["field"].as_str(), m.measure["date_field"].as_str()].into_iter().flatten().map(|k| format!("{}.{}", t.at, plain(k))).chain(filter_fields(&m.filter).iter().map(|k| format!("{}.{}", t.at, plain(k)))).collect(); f.sort(); f.dedup(); f.retain(|f| c.field(f).is_some()); if f.is_empty() { vec![t.at.clone()] } else { f } }).unwrap_or_default(), (_, Some(_)) => c.field(at).map(|f| f.1.from.clone()).unwrap_or_default(), _ => vec![] };
-    for f in &todo { if let Some(n) = c.name(f) { node(&mut nodes, f, if f.contains('.') { "field" } else { "table" }, &n, None, c.field(f).and_then(|x| x.1.worked_out.as_deref())); edges.push(json!({"from": f, "to": at, "how": if metric.is_some() { "is part of" } else { "worked out from" }})); } }
+    for f in &todo { if let Some(n) = c.name(f) { node(&mut nodes, f, c.field(f).map_or("table", |x| x.1.node()), &n, None, c.field(f).and_then(|x| x.1.worked_out.as_deref())); edges.push(json!({"from": f, "to": at, "how": if metric.is_some() { "is part of" } else { "worked out from" }})); } }
     let mut seen: BTreeSet<String> = todo.iter().cloned().collect();
-    while let Some(f) = todo.pop() { if nodes.len() > 60 { break; } for up in c.field(&f).map(|x| x.1.from.clone()).unwrap_or_default() { if let Some(n) = c.name(&up) { node(&mut nodes, &up, "field", &n, None, c.field(&up).and_then(|x| x.1.worked_out.as_deref())); edges.push(json!({"from": up, "to": f, "how": "worked out from"})); if seen.insert(up.clone()) { todo.push(up); } } } }
+    while let Some(f) = todo.pop() { if nodes.len() > 60 { break; } for up in c.field(&f).map(|x| x.1.from.clone()).unwrap_or_default() { if let Some(n) = c.name(&up) { node(&mut nodes, &up, c.field(&up).map_or("field", |x| x.1.node()), &n, None, c.field(&up).and_then(|x| x.1.worked_out.as_deref())); edges.push(json!({"from": up, "to": f, "how": "worked out from"})); if seen.insert(up.clone()) { todo.push(up); } } } }
     // What fills it, or what it is worked out from.
     let targets: List = if seen.is_empty() { vec![at.to_string()] } else { seen.into_iter().chain([at.to_string()]).collect() };
     let fills: Vec<&Flow> = c.flows.iter().chain(changed).filter(|f| targets.iter().any(|t| match t.split_once('.') { Some((x, k)) => f.table == x && (f.fields.iter().any(|y| y == k)), None => f.table == *t })).collect();
     for f in &fills { let id = format!("{}:{}:{}", f.kind, f.name, f.table); node(&mut nodes, &id, f.kind, &f.name, f.url.as_deref(), Some(&f.how)); for t in &targets { if match t.split_once('.') { Some((x, k)) => f.table == x && f.fields.iter().any(|y| y == k), None => f.table == *t } { let e = json!({"from": id, "to": t, "how": f.how}); if !edges.contains(&e) { edges.push(e); } } } }
     // Down: fields worked out from it, then metrics, reports, dashboards and the rest.
     let mut below: List = vec![]; if key.is_some() { let mut todo = vec![at.to_string()]; while let Some(x) = todo.pop() { for (_, f) in c.tables.iter().flat_map(|t| t.fields.iter().map(move |f| (t, f))).filter(|(_, f)| f.from.contains(&x)) { let e = json!({"from": x, "to": f.at, "how": "worked out from"}); if !edges.contains(&e) { edges.push(e); }
-                if !below.contains(&f.at) && f.at != at { node(&mut nodes, &f.at, "field", &c.name(&f.at).unwrap_or_default(), None, f.worked_out.as_deref()); below.push(f.at.clone()); todo.push(f.at.clone()); } } } }
+                if !below.contains(&f.at) && f.at != at { node(&mut nodes, &f.at, f.node(), &c.name(&f.at).unwrap_or_default(), None, f.worked_out.as_deref()); below.push(f.at.clone()); todo.push(f.at.clone()); } } } }
     let mut users: Vec<&Use> = vec![];
     for u in &c.uses {
         let hit: Option<String> = if let Some(m) = metric { u.metrics.contains(&m.key).then(|| at.to_string()) } else { std::iter::once(at.to_string()).chain(below.iter().cloned()).find(|x| match x.split_once('.') { Some((t, k)) => u.reads(t, k), None => u.touches(x) }) };
@@ -184,6 +189,8 @@ pub fn lineage(c: &Catalogue, at: &str, changed: &[Flow]) -> Value {
         if via.is_empty() { edges.push(json!({"from": from, "to": id, "how": "used by"})); } else { for v in via { edges.push(json!({"from": v, "to": id, "how": "used by"})); } }
         users.push(u);
     }
+    // How tables outside belong to ours. Not a way data takes, but a change there is felt here.
+    if key.is_none() && metric.is_none() { for l in c.links.iter().filter(|l| l.id.is_some() && (l.from == at || l.to == at)) { let other = if l.from == at { &l.to } else { &l.from }; if let Some(t) = c.table(other) { node(&mut nodes, other, if t.kind == "outside" { "outside" } else { "table" }, &t.name, Some(&t.url), t.system.as_ref().and(t.place.as_deref())); edges.push(json!({"from": l.from, "to": l.to, "how": if l.same { "is the same as" } else { l.name.as_str() }})); } } }
     json!({"ref": at, "name": mine, "filled_by": fills, "used_by": users, "nodes": nodes, "edges": edges})
 }
 

@@ -1,5 +1,13 @@
 # Log
 
+## [2026-12-28] context | Agents draft the context, people agree to it
+Tools and commands exist for the guided start and for many changes at once. A call that certifies, alone or among others, is refused as something only people do, before any of it runs. An agent reads a text with its own model, so it can't ask for the organisation's; drafting needs create rights although it keeps nothing, because a draft is only of use to somebody who may write. More than ten changes wait for a yes that lists every one.
+
+## [2026-12-28] context | A guided start writes a file, not the context
+The answers of the guided start, and a text read with or without the assistant, become an ordinary context file. It goes through the same preview, choice and history as every import, so there is one way in, nothing is kept by asking, and all of it stays unconfirmed until a person certifies it. The provider sees the text and the names of tables; its answer is taken apart field by field, never used as it is.
+
+## [2026-12-28] context | One picture, two kinds of links
+The map under Context draws our tables and those of other systems. A link between two of our kinds of things is a link type and goes through the data model with its preview; one that ends outside is a described link. A link from a field or a board column is only shown, because it changes where that field is.
 ## [2026-12-27] time | The timesheet asks twice who may see a row
 Work without hours is looked up as the person whose timesheet it is, and again as whoever reads it; a row needs both. So a manager doesn't learn of a private board through somebody's timesheet, and nobody is offered a task they couldn't open. Hiding a row is a setting of the person and never applies to others looking at the same week.
 
@@ -353,6 +361,14 @@ Boards evaluate the tree, reports turn it into SQL. `boards_and_reports_give_the
 ## [2026-12-27] reports | A formula out of sight doesn't exist
 When a reader may not see one of its fields, the formula is left out before the question is read, so every message is the one for an unknown field. That keeps totals, filters, order and errors from telling anything, without a check in each of them.
 
+## [2026-12-27] reports | A formula is told only to who may know it
+Two places told more than the figure: a widget's drill-down question (`ask`) carried all of its own formulas, and a public dashboard link carried the widget's settings with them. `ask` now holds only formulas it uses, a public link none. A circle names another formula only if the reader may see it. One bad record gives an empty value, never a failed report, and all formula SQL of one question together has a limit.
+
+## [2026-12-27] context | Another system is described, never connected
+`context_systems`, `context_tables` and `context_links` (0039) hold what a company keeps elsewhere. They join the same catalogue as boards and formulas, so rights, search, notes, certificates, history and exports needed no second way. There is no row, no connection and no secret, and every answer for an assistant says so, because a described table looks as if it could be asked. Restricted systems are left out while loading, before anything is worked out from them.
+
+## [2026-12-27] context | Unknown tables of a file are made before the rest is planned
+An import first makes outside systems, tables and links inside a savepoint, then plans everything else against that catalogue, also for the preview. Rules and words about an outside table therefore find it. When some are left out the savepoint is rolled back and made again without them.
 ## [2026-12-26] dashboards | A linked report is looked up for whoever reads
 A widget that shows a saved report keeps only the report's id. Its kind, question and name are read each time under the reader's own rights, so a shared dashboard can't pass on a private report, and a deleted and a closed one sound the same. The report's own period and people stay behind: on a dashboard its filters decide. Public links read under whoever made the link.
 

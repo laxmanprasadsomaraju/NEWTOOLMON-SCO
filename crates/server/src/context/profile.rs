@@ -33,7 +33,7 @@ pub async fn sizes(tx: &mut Tx, c: &mut Catalogue) -> Result<()> {
         let v = Value::Object(rows.into_iter().map(|(k, n, at)| (k, json!([n, at]))).collect()); keep(key, Kept { taken: Instant::now(), at: Utc::now(), newest: now, rows: total, v: v.clone() }); v } };
     let at = |k: &str| -> (i64, Option<DateTime<Utc>>) { v.get(k).map(|x| (x[0].as_i64().unwrap_or(0), serde_json::from_value(x[1].clone()).ok().flatten())).unwrap_or((0, None)) };
     let boards: Vec<(String, i64, Option<DateTime<Utc>>)> = c.tables.iter().filter(|t| t.board.is_some()).map(|t| { let (n, a) = at(&t.at); (t.at.clone(), n, a) }).collect();
-    for t in &mut c.tables {
+    for t in c.tables.iter_mut().filter(|t| t.kind != "outside") {
         let (n, a) = match t.kind { "type" => boards.iter().filter(|b| t.boards.contains(&b.0)).fold((0, None), |s, b| (s.0 + b.1, s.1.max(b.2))), _ if t.at == "tasks" => boards.iter().fold((0, None), |s, b| (s.0 + b.1, s.1.max(b.2))), _ => at(&t.at) };
         t.rows = Some(n); t.changed_at = a;
     }

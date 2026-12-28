@@ -10,14 +10,14 @@ use uuid::Uuid;
 pub fn routes() -> Router<crate::ctx::App> { Router::new().route("/org/members/{user_id}/open-work", get(open)).route("/org/members/{user_id}/hand-over", post(give)) }
 
 /// (what, field that names the person, which rows are still open). Anything finished, sent or logged keeps its name: that is history.
-const KINDS: &[(&str, &str, &str)] = &[
+pub(crate) const KINDS: &[(&str, &str, &str)] = &[
     ("projects", "manager_id", "status in ('planned','active','on_hold')"), ("companies", "owner_id", "true"), ("contacts", "owner_id", "true"), ("deals", "owner_id", "closed_at is null"),
     ("activities", "owner_id", "not done"), ("goals", "owner_id", "status <> 'done'"), ("key_results", "owner_id", "true"), ("risks", "owner_id", "status <> 'closed'"),
     ("documents", "owner_id", "status in ('draft','pending_approval')"), ("agreements", "owner_id", "status not in ('completed','declined','expired','voided')"),
     ("obligations", "owner_id", "status <> 'done'"), ("rooms", "owner_id", "status = 'open'"), ("people_profiles", "manager_id", "true"),
 ];
-fn label(kind: &str) -> &'static str { match kind { "items" => "Board items", "people_profiles" => "People they manage", k => registry::get(k).map_or("", |r| r.label) } }
-async fn rows(tx: &mut Tx, user: Uuid, (table, col, open): (&str, &str, &str)) -> Result<Vec<Uuid>> {
+pub(crate) fn label(kind: &str) -> &'static str { match kind { "items" => "Board items", "people_profiles" => "People they manage", k => registry::get(k).map_or("", |r| r.label) } }
+pub(crate) async fn rows(tx: &mut Tx, user: Uuid, (table, col, open): (&str, &str, &str)) -> Result<Vec<Uuid>> {
     Ok(sqlx::query_scalar(&format!("select id from {table} where {col} = $1 and deleted_at is null and {open} order by created_at")).bind(user).fetch_all(&mut *tx.c).await?)
 }
 /// Items on private boards the admin isn't on. Counted, never shown: the board's owner decides about them.
@@ -89,7 +89,7 @@ pub(super) async fn hand(tx: &mut Tx, user: Uuid, to: Uuid, only: Option<&[Strin
     tx.who.source = was; Ok(json!({"moved": done, "total": total, "left": left}))
 }
 /// One thing that refuses doesn't hold up the rest. Gives back why it refused.
-pub(super) async fn attempt<T>(tx: &mut Tx, f: impl AsyncFnOnce(&mut Tx) -> Result<T>) -> Result<Option<String>> {
+pub(crate) async fn attempt<T>(tx: &mut Tx, f: impl AsyncFnOnce(&mut Tx) -> Result<T>) -> Result<Option<String>> {
     sqlx::query("savepoint one").execute(&mut *tx.c).await?;
     match f(tx).await {
         Ok(_) => { sqlx::query("release savepoint one").execute(&mut *tx.c).await?; Ok(None) }

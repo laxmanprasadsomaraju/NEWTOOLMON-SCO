@@ -80,13 +80,13 @@ export function dropLine(lines: Line[], from: number, to: number): Line[] { cons
 export function sections(lines: Line[]): { section: string | null; from: number; to: number }[] { const out: { section: string | null; from: number; to: number }[] = []; lines.forEach((l, i) => { const last = out.at(-1); if (last && last.section === l.section) last.to = i; else out.push({ section: l.section, from: i, to: i }) }); return out }
 export const nextSection = (lines: Line[], base = 'Section') => { const used = new Set(lines.map((l) => l.section)); let i = 1; while (used.has(`${base} ${i}`)) i++; return `${base} ${i}` }
 
-type Rate = { rate_card_id: string; job_role_id: string | null; user_id: string | null; work_type_id: string | null; hourly: number }
+type Rate = { rate_card_id: string; job_role_id: string | null; user_id: string | null; work_type_id: string | null; job_level_id?: string | null; hourly: number }
 type Card = { id: string; company_id: string | null; is_default: boolean; currency: string | null }
 /** Hourly price for a role: the client's own rate card, then the default card, then the role. Prices are in base currency unless a card says otherwise. */
 export function roleRate(role: { id: string; bill_rate?: number | null }, cards: Card[], rates: Rate[], company: string | null, currency: string, base: string, fx: number): number {
   const order = [...cards.filter((c) => company && c.company_id === company), ...cards.filter((c) => !c.company_id && c.is_default)]
   for (const c of order) {
-    const r = rates.find((x) => x.rate_card_id === c.id && x.job_role_id === role.id && !x.user_id && !x.work_type_id); if (!r) continue
+    const r = rates.find((x) => x.rate_card_id === c.id && x.job_role_id === role.id && !x.user_id && !x.work_type_id && !x.job_level_id); if (!r) continue
     const cur = c.currency || base; if (cur === currency) return Number(r.hourly)
     if (cur === base) return toCurrency(Number(r.hourly), currency, base, fx) // a card in a third currency has no rate here, so keep looking
   }

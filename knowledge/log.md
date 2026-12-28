@@ -1,5 +1,14 @@
 # Log
 
+## [2026-12-28] rates | What a person costs and is sold for has a first day
+A price is a row that counts from its day until the next one, so nothing logged, billed or approved has to be protected from a change. The profile keeps showing today's cost and price and can still be written; writing it sets a price from today. Whoever never had a price gets one for all time with the first, as before.
+
+## [2026-12-28] rates | One ladder, and a story that must agree with it
+Agreed on the project, the client's card, the default card, the person, their role, their level. On a card person, role, level, type of work, in that order. One percentage comes off, never several, and nothing comes off an agreed price. The price is found by one SQL function for speed; why it applies is told by another. A test throws four hundred made-up cases at both, because they could drift apart.
+
+## [2026-12-28] rates | A salary is forgotten unless somebody ticks the box
+Working a cost out needs a salary for a minute. It is only stored when asked for, sealed, for owners, admins and people given all of finance by name. Managers may work a cost out but not read a kept salary, agents never can, and each look is in the security log.
+
 ## [2026-12-28] context | Agents draft the context, people agree to it
 Tools and commands exist for the guided start and for many changes at once. A call that certifies, alone or among others, is refused as something only people do, before any of it runs. An agent reads a text with its own model, so it can't ask for the organisation's; drafting needs create rights although it keeps nothing, because a draft is only of use to somebody who may write. More than ten changes wait for a yes that lists every one.
 

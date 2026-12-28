@@ -16,6 +16,8 @@ pub(super) fn dim_of(group: &str, w: &str, week_start: i32) -> (String, String) 
         "item" => ("w.item_id::text".into(), "case when w.item_id is null then 'No item' else coalesce((select name from items where id = w.item_id and board_access(board_id) <> 'none'), 'Private item') end".into()),
         "team" => named("(select t.id from team_members tm join teams t on t.id = tm.team_id and t.deleted_at is null where tm.user_id = w.user_id order by t.name, t.id limit 1)", "teams", "No team"),
         "role" => named("(select job_role_id from people_profiles pp where pp.user_id = w.user_id and pp.deleted_at is null)", "job_roles", "No role"),
+        // The level somebody had on that day, so a past month reads the same after a promotion.
+        "level" => named("(select pr.job_level_id from person_rates pr where pr.user_id = w.user_id and pr.deleted_at is null and coalesce(pr.starts_on, '-infinity') <= coalesce(w.date, org_today()) order by pr.starts_on desc nulls last limit 1)", "job_levels", "No level"),
         "date" => ("w.date::text".into(), "w.date::text".into()),
         "week" => { let e = format!("(w.date - ((extract(isodow from w.date)::int - {} + 7) % 7))::text", week_start.rem_euclid(7)); (e.clone(), e) }
         _ => ("to_char(w.date, 'YYYY-MM')".into(), "to_char(w.date, 'YYYY-MM')".into()),
@@ -32,7 +34,7 @@ async fn run(tx: &mut Tx, p: &Params, fields: &str, sort: &str) -> Result<Vec<Va
             union all select d.user_id, null, null, null, null, day, 0, 0, 0, 0, {hours}, null, case when a.pct is not null then d.capacity else 0 end, coalesce(d.capacity * a.pct / 100, 0), 0 from people_days(coalesce($1, org_today()), coalesce($2, org_today())) d left join aim a on a.user_id = d.user_id and d.day between a.first_day and a.last_day where $6 and {hours} > 0),
         g as (select {key} as id, {label} as name, w.* from w where ($3::uuid is null or w.project_id = $3) and ($4::uuid is null or w.company_id = $4) and ($5::uuid is null or w.user_id = $5))
         select jsonb_build_object('id', id, 'name', name, '_hours', sum(minutes) / 60.0, '_billable_hours', sum(billable_minutes) / 60.0, '_non_billable_hours', (sum(minutes) - sum(billable_minutes)) / 60.0, '_capacity_hours', sum(capacity), '_aimed', sum(aimed), '_target_hours', sum(goal), '_target_diff', sum(met) / 60.0 - sum(goal)) || {fields} from g w group by id, name order by {sort}, name, id");
-    let capacity = matches!(p.group, "user" | "team" | "role" | "week" | "month" | "user_week" | "role_week") && p.project.is_none() && p.company.is_none();
+    let capacity = matches!(p.group, "user" | "team" | "role" | "level" | "week" | "month" | "user_week" | "role_week") && p.project.is_none() && p.company.is_none();
     Ok(sqlx::query_scalar(&sql).bind(p.from).bind(p.to).bind(p.project).bind(p.company).bind(p.user).bind(capacity && fields.contains("capacity")).fetch_all(&mut *tx.c).await?)
 }
 /// The target of the people in a row, weighted by what each has available. Hours on days without a target count neither way.

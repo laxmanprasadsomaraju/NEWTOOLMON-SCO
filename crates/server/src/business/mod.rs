@@ -1,7 +1,7 @@
 //! The business side: finance documents, time, planning, retainers and reports.
 //! CRUD rules for these resources are dispatched from here; each arm calls the module that owns them.
 pub mod actions; pub mod approval; pub mod banking; pub mod grid; pub mod billing; pub mod booking; pub mod calendar; pub mod caps; pub mod chase; pub mod checks; pub mod client_statement; pub mod convert; pub mod crm; pub mod designs; pub mod documents; pub mod expenses; pub mod feeds; pub mod free; pub mod figures; pub mod financials; pub mod fixed; pub mod holidays; pub mod jobs; pub mod kickoff; pub mod leave; pub mod lines; pub mod meetings; pub mod my_week; pub mod offers; pub mod orders; pub mod papers; pub mod payments; pub mod people;
-pub mod plan; pub mod planner; pub mod rates; pub mod ready; pub mod recur; pub mod recurring; pub mod reminders; pub mod reports; pub mod retainers; pub mod rules; pub mod suggest; pub mod tasks; pub mod tax; pub mod time; pub mod utilisation; pub mod timesheets; pub mod util;
+pub mod plan; pub mod planner; pub mod pricing; pub mod rates; pub mod ready; pub mod recur; pub mod recurring; pub mod reminders; pub mod reports; pub mod retainers; pub mod rules; pub mod suggest; pub mod tasks; pub mod tax; pub mod time; pub mod utilisation; pub mod timesheets; pub mod util;
 use crate::{ctx::{App, Tx}, error::Result};
 use axum::Router;
 use keystead_core::registry::Resource;
@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 pub fn routes() -> Router<App> {
     Router::new().merge(actions::routes()).merge(convert::routes()).merge(kickoff::routes()).merge(designs::routes()).merge(billing::routes()).merge(financials::routes()).merge(ready::routes()).merge(chase::routes()).merge(caps::routes()).merge(approval::routes()).merge(banking::routes()).merge(client_statement::routes()).merge(tax::routes()).merge(grid::routes()).merge(plan::routes()).merge(orders::routes()).merge(leave::routes()).merge(time::routes()).merge(timesheets::routes())
-        .merge(planner::routes()).merge(people::routes()).merge(retainers::routes()).merge(reports::routes())
+        .merge(pricing::routes()).merge(planner::routes()).merge(people::routes()).merge(retainers::routes()).merge(reports::routes())
         .merge(calendar::routes()).merge(checks::routes()).merge(feeds::routes()).merge(free::routes()).merge(booking::routes()).merge(figures::routes()).merge(holidays::routes()).merge(my_week::routes()).merge(offers::routes()).merge(meetings::routes()).merge(rules::routes()).merge(suggest::routes()).merge(tasks::routes()).merge(utilisation::routes())
 }
 
@@ -39,11 +39,16 @@ pub async fn before_write(tx: &mut Tx, r: &Resource, b: &mut Body, old: Option<&
         "recurring_rules" => recurring::before_write(tx, b, old).await,
         "deals" => crm::deal(tx, b, old).await,
         "deal_stages" => crm::stage(tx, b, old).await,
-        "projects" => crm::project(tx, b, old).await,
+        "projects" => { util::range(b, "rate_discount_pct", 0, 100)?; crm::project(tx, b, old).await }
         "budget_targets" => reports::targets::rules(b, old),
         "exchange_rates" => rates::exchange_rate(tx, b).await,
         "rate_cards" => rates::card(tx, b, old).await,
-        "companies" => util::currency(b, "currency"),
+        "person_rates" => rates::person(tx, b, old).await,
+        "job_levels" => rates::level(b),
+        "project_members" => rates::member(b, old),
+        "rate_changes" => Err(crate::error::Error::Conflict("Changes for many are made on the People and prices page, or with POST /rates/changes".into())),
+        "work_types" => util::range(b, "surcharge_pct", 0, 1000),
+        "companies" => { util::range(b, "rate_discount_pct", 0, 100)?; util::currency(b, "currency") }
         "bank_accounts" => banking::account_rules(tx, b, old).await,
         "bank_rules" => banking::rule_rules(tx, b, old),
         "expense_rates" => expenses::rate_rules(tx, b, old).await,
@@ -94,6 +99,8 @@ pub async fn before_delete(tx: &mut Tx, r: &Resource, id: Uuid, old: &Value) -> 
         "leave_policies" | "leave_allowances" => leave::before_delete(tx),
         "utilisation_targets" => utilisation::manage(tx),
         "bookable_resources" => meetings::resource_rules(tx),
+        "job_levels" => rates::level_deletable(tx, id).await,
+        "rate_changes" => Err(crate::error::Error::Conflict("Undo a change instead of deleting it".into())),
         "approval_rules" => approval::before_delete(tx),
         "client_orders" => orders::before_delete(tx, id).await,
         "billing_parts" => match util::id(&old["project_id"]) { Some(p) => plan::before_delete(tx, id, p).await, None => Ok(()) },

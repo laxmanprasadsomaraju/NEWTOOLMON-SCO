@@ -113,7 +113,7 @@ fn worked(p: &Params, capacity: bool) -> Vec<String> {
     out
 }
 fn available(p: &Params) -> Option<String> {
-    if matches!(p.group, "user" | "team" | "role" | "week" | "month" | "user_week" | "role_week") && p.project.is_none() && p.company.is_none() {
+    if matches!(p.group, "user" | "team" | "role" | "level" | "week" | "month" | "user_week" | "role_week") && p.project.is_none() && p.company.is_none() {
         let h = if p.contracted { "c.contract" } else { "c.capacity" };
         return Some(sel("capacity", "null", &[("name", if p.contracted { "'Agreed for that day'" } else { "'Available that day'" }), ("date", "c.day"), ("user_id", "c.user_id"), ("capacity", h), ("aimed", "case when a.pct is not null then c.capacity else 0 end"), ("goal", "coalesce(c.capacity * a.pct / 100, 0)")], &format!("people_days(coalesce({}, org_today()), coalesce({}, org_today())) c left join target_spans(coalesce({}, org_today()), coalesce({}, org_today())) a on a.user_id = c.user_id and c.day between a.first_day and a.last_day where {h} > 0{}", date_lit(p.from), date_lit(p.to), date_lit(p.from), date_lit(p.to), only("c.user_id", p.user))));
     }
@@ -152,11 +152,11 @@ fn months(p: &Params) -> String { format!("select greatest(m::date, {a}) a, leas
 
 pub(super) struct Facts { pub from: String, groups: &'static [&'static str] }
 pub(super) fn facts(report: &str, p: &Params, running: bool) -> Facts {
-    const TIME: &[&str] = &["company", "project", "user", "team", "role", "work_type", "item", "month", "week", "date"];
+    const TIME: &[&str] = &["company", "project", "user", "team", "role", "level", "work_type", "item", "month", "week", "date"];
     const MONEY: &[&str] = &["company", "project", "phase", "user", "manager", "billing", "month", "kind"];
     let doc = |more: &str| format!("documents d where d.deleted_at is null and {more}{}{}", only("d.project_id", p.project), only("d.company_id", p.company));
     let (rows, groups): (Vec<String>, &'static [&'static str]) = match report {
-        "availability" => { let mut r = vec![booked(p, &[("hours_ahead", "case when b.tentative then 0 else b.net end"), ("quoted_hours", "case when b.tentative then b.net else 0 end")])]; r.extend(available(p)); (r, &["user", "team", "role", "week", "month", "date", "project", "company", "kind"]) }
+        "availability" => { let mut r = vec![booked(p, &[("hours_ahead", "case when b.tentative then 0 else b.net end"), ("quoted_hours", "case when b.tentative then b.net else 0 end")])]; r.extend(available(p)); (r, &["user", "team", "role", "level", "week", "month", "date", "project", "company", "kind"]) }
         "planned-vs-actual" => {
             let mut r = worked(p, false); r.push(booked(p, &[("hours_ahead", "case when b.tentative then 0 else b.net end")]));
             r.push(sel("time_entries", "e.id", &[("name", "coalesce(nullif(e.note, ''), 'Planned time')"), ("date", "e.date"), ("user_id", "e.user_id"), ("project_id", "e.project_id"), ("company_id", "coalesce(e.company_id, pr.company_id)"), ("work_type_id", "e.work_type_id"), ("item_id", "e.item_id"), ("quoted_hours", "e.minutes / 60.0")], &format!("time_entries e left join projects pr on pr.id = e.project_id where e.deleted_at is null and e.status = 'planned'{}{}{}{}", between("e.date", p.from, p.to), only("e.project_id", p.project), only("coalesce(e.company_id, pr.company_id)", p.company), only("e.user_id", p.user))));
@@ -165,7 +165,7 @@ pub(super) fn facts(report: &str, p: &Params, running: bool) -> Facts {
         // Two requests for one day are one day away.
         "time-away" => (vec![sel("time_off", "x.id", &[("name", OFF), ("type", OFF), ("status", "x.status"), ("date", "c.day"), ("user_id", "x.user_id"), ("days", "case when x.status = 'approved' then x.share else 0 end"), ("hours_ahead", "case when x.status = 'approved' then (c.contract - c.holiday - c.blocked) * x.share else 0 end"), ("n", "case when x.status = 'requested' then x.share else 0 end")],
             &format!("people_days(coalesce({a}, org_today()), coalesce({z}, org_today())) c join lateral (select o.id, o.user_id, o.kind, o.status, case when o.half_day then 0.5 else 1 end share from time_off o where o.user_id = c.user_id and c.day between o.start_date and o.end_date and o.status in ('approved', 'requested') and o.deleted_at is null order by o.status, o.half_day, o.id limit 1) x on true where c.contract - c.holiday - c.blocked > 0{}", only("x.user_id", p.user), a = date_lit(p.from), z = date_lit(p.to)))], &["user", "team", "role", "type", "week", "month", "date"]),
-        "utilization" | "team-performance" => (worked(p, true), &["user", "team", "role", "month", "week", "date", "project", "company", "work_type", "kind"]), "time" | "billable" => (worked(p, false), TIME),
+        "utilization" | "team-performance" => (worked(p, true), &["user", "team", "role", "level", "month", "week", "date", "project", "company", "work_type", "kind"]), "time" | "billable" => (worked(p, false), TIME),
         "profitability" => (earned(p, &span(p.from, p.to), &["work", "lines", "fixed", "docs"], "false"), MONEY),
         "wip" => { let r = earned(p, &span(None, p.to), &["work", "lines", "fixed", "docs"], "false"); return Facts { from: format!("(select r.*, sum(r.revenue - r.invoiced) over (partition by r.project_id) as side from ({}) r) fact", r.join(" union all ")), groups: MONEY }; }
         "expected" => {
@@ -256,7 +256,7 @@ pub(super) fn dim(report: &str, p: &Params, g: &str) -> Option<(String, String)>
     let named = |id: &str, table: &str, none: &str| Some((format!("{id}::text"), format!("coalesce((select name from {table} where id = {id}), '{none}')")));
     let time = |g: &'static str| Some(work::dim_of(g, "fact", p.week_start));
     match g {
-        "user" => time("user"), "team" => time("team"), "role" => time("role"), "work_type" => time("work_type"), "item" => time("item"), "date" => time("date"), "week" => time("week"), "user_week" => time("user_week"), "role_week" => time("role_week"),
+        "user" => time("user"), "team" => time("team"), "role" => time("role"), "level" => time("level"), "work_type" => time("work_type"), "item" => time("item"), "date" => time("date"), "week" => time("week"), "user_week" => time("user_week"), "role_week" => time("role_week"),
         "month" if report.starts_with("sales") => Some(("coalesce(to_char(fact.date, 'YYYY-MM'), 'No date')".into(), "coalesce(to_char(fact.date, 'YYYY-MM'), 'No date')".into())), "month" => time("month"),
         "project" => named("fact.project_id", "projects", "No project"), "company" => named("fact.company_id", "companies", if report == "detailed-financial" { "No company" } else { "No client" }), "supplier" => named("fact.supplier_id", "companies", "No supplier"), "owner" => named("fact.owner_id", "users", "No owner"), "stage" => named("fact.stage_id", "deal_stages", "No stage"),
         "phase" => Some(("fact.phase_id::text".into(), "coalesce((select h.name from project_phases h where h.id = fact.phase_id), 'No phase')".into())),

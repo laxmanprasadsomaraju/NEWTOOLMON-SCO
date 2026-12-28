@@ -611,6 +611,35 @@
    "expense-approval"
   ]
  },
+ "/people-prices": {
+  "title": "People & prices",
+  "what": "What everybody costs and is sold for, from when, and why.",
+  "steps": [
+   {
+    "text": "Change a level, cost or price where it stands. It counts from today.",
+    "at": "prices.page.price"
+   },
+   {
+    "text": "Open a person to set a price from another day and see every earlier one.",
+    "at": "prices.page.open"
+   },
+   {
+    "text": "Work a cost and a price out from a salary.",
+    "at": "prices.page.calculator"
+   },
+   {
+    "text": "Raise prices for many, and see first what it does to running projects.",
+    "at": "prices.page.raise"
+   },
+   {
+    "text": "Under Changes, undo a raise that hasn't begun.",
+    "at": "prices.page.tabs.changes"
+   }
+  ],
+  "cases": [
+   "price-people"
+  ]
+ },
  "/products": {
   "title": "Products & rates",
   "what": "What you sell, and what an hour costs for each role or client.",
@@ -663,6 +692,10 @@
     "text": "Under Budget, agree a maximum, or split a fixed price into parts you invoice when they are reached."
    },
    {
+    "text": "Under People, give somebody another role, level or price on this project.",
+    "at": "projects.project-page.number-completed.people"
+   },
+   {
     "text": "Choose what the client sees.",
     "at": "projects.project-page.number-completed.client"
    }
@@ -673,7 +706,8 @@
    "bill-work",
    "capped-contract",
    "milestone-billing",
-   "client-orders"
+   "client-orders",
+   "price-people"
   ]
  },
  "/planner": {

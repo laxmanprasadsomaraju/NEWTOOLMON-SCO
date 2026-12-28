@@ -33,7 +33,7 @@ graph LR
   quote-grid["Quotes worked out in hours"]
   approval-rules["Who has to approve documents"]
   caps["Agreed maximums on work billed by time"]
-  rates["Rate cards"]
+  rates["Rate cards, people and prices"]
   designs["Designs of documents: PDF, Word and web page, and the email that goes with them"]
   documents["Quotes, orders, invoices, bills"]
   payments["Payments, credit & overdue"]
@@ -173,6 +173,7 @@ graph LR
   ui-retainers["Retainer usage"]
   ui-expenses["Expenses and receipts"]
   ui-catalog["Products, bundles, rate cards and finance settings"]
+  ui-prices["People and prices, the cost calculator, changes for many and why a price applies"]
   ui-projects["Portfolio, project page, templates and budget"]
   ui-time["Timesheet, day list, approvals and time off"]
   ui-calendar["Calendar page, logging from it, connected calendars"]
@@ -645,6 +646,8 @@ graph LR
   ui-expenses --> expenses
   ui-catalog --> ui-business-kit
   ui-catalog --> rates
+  ui-prices --> ui-catalog
+  ui-prices --> rates
   ui-projects --> ui-business-kit
   ui-projects --> projects
   ui-projects --> reports
@@ -764,7 +767,7 @@ graph LR
 | **Quotes worked out in hours** (`quote-grid`) | documents, projects | — | `crates/server/src/business/grid.rs` |
 | **Who has to approve documents** (`approval-rules`) | documents, caps | — | `crates/server/src/business/approval.rs` |
 | **Agreed maximums on work billed by time** (`caps`) | work-billing, projects, documents | approval-rules | `crates/server/src/business/caps.rs` |
-| **Rate cards** (`rates`) | people, projects, money | time, ui-documents, ui-catalog, ui-settings | `crates/server/src/business/rates.rs` |
+| **Rate cards, people and prices** (`rates`) | people, projects, money | time, ui-documents, ui-catalog, ui-prices, ui-settings | `crates/server/src/business/rates.rs`<br>`crates/server/src/business/pricing/mod.rs`<br>`crates/server/src/business/pricing/people.rs`<br>`crates/server/src/business/pricing/reasons.rs`<br>`crates/server/src/business/pricing/cost.rs`<br>`crates/server/src/business/pricing/change.rs`<br>`crates/server/src/business/pricing/reprice.rs` |
 | **Designs of documents: PDF, Word and web page, and the email that goes with them** (`designs`) | documents, email | ui-designs | `crates/server/src/business/designs.rs`<br>`crates/server/src/business/design_words.json`<br>`crates/paper/src/office.rs` |
 | **Quotes, orders, invoices, bills** (`documents`) | crm, money, events | agreements, billing-plan, client-orders, quote-grid, approval-rules, caps, designs, payments, conversions, project-kickoff, chase, work-billing, retainers, recurring, metrics, bank-statements, client-statement, tax-overview, demo, client-portal, ui-documents | `crates/server/src/business/documents.rs`<br>`crates/server/src/business/lines.rs`<br>`crates/server/src/business/actions.rs` |
 | **Payments, credit & overdue** (`payments`) | documents | conversions, reports, ui-documents | `crates/server/src/business/payments.rs`<br>`crates/server/src/business/jobs.rs` |
@@ -903,7 +906,8 @@ graph LR
 | **Public page behind a share link** (`ui-share`) | ui-documents | — | `apps/web/src/components/finance/share-page.tsx`<br>`apps/web/src/components/finance/document-paper.tsx`<br>`apps/web/src/app/(app)/s` |
 | **Retainer usage** (`ui-retainers`) | ui-business-kit, retainers | — | `apps/web/src/components/finance/retainers-page.tsx`<br>`apps/web/src/app/(app)/(main)/retainers` |
 | **Expenses and receipts** (`ui-expenses`) | ui-business-kit, expenses | — | `apps/web/src/components/finance/expenses-page.tsx`<br>`apps/web/src/app/(app)/(main)/expenses` |
-| **Products, bundles, rate cards and finance settings** (`ui-catalog`) | ui-business-kit, rates | — | `apps/web/src/components/finance/products-page.tsx`<br>`apps/web/src/components/finance/rate-matrix.tsx`<br>`apps/web/src/app/(app)/(main)/products` |
+| **Products, bundles, rate cards and finance settings** (`ui-catalog`) | ui-business-kit, rates | ui-prices | `apps/web/src/components/finance/products-page.tsx`<br>`apps/web/src/components/finance/rate-matrix.tsx`<br>`apps/web/src/app/(app)/(main)/products` |
+| **People and prices, the cost calculator, changes for many and why a price applies** (`ui-prices`) | ui-catalog, rates | — | `apps/web/src/components/prices`<br>`apps/web/src/components/projects/team-prices.tsx`<br>`apps/web/src/app/(app)/(main)/people-prices` |
 | **Portfolio, project page, templates and budget** (`ui-projects`) | ui-business-kit, projects, reports, ui-documents, ui-from-work, ui-planner | — | `apps/web/src/components/projects`<br>`apps/web/src/lib/project-template.ts`<br>`apps/web/src/app/(app)/(main)/projects` |
 | **Timesheet, day list, approvals and time off** (`ui-time`) | ui-business-kit, time | ui-calendar | `apps/web/src/components/time`<br>`apps/web/src/lib/timesheet.ts`<br>`apps/web/src/app/(app)/(main)/time`<br>`apps/web/src/app/(app)/(main)/time-off` |
 | **Calendar page, logging from it, connected calendars** (`ui-calendar`) | ui-business-kit, ui-time, calendar | — | `apps/web/src/components/calendar`<br>`apps/web/src/lib/calendar.ts`<br>`apps/web/src/app/(app)/(main)/calendar` |

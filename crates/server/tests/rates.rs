@@ -75,8 +75,8 @@ async fn a_price_counts_from_its_day_and_nothing_old_moves() {
     t.patch(&format!("/r/people_profiles/{}", id(&prof)), json!({"bill_rate": 110})).await; assert_eq!(kept(&t, &old).await, mine); num!(why(&t, &q(-1)).await["price"], 100); num!(why(&t, &q(0)).await["price"], 110); num!(why(&t, &q(10)).await["price"], 140);
     let l = log(&m, &p, plus(today, -1), json!({})).await; assert_eq!(kept(&t, &l).await.0, 100.0); let l = log(&m, &p, today, json!({})).await; assert_eq!(kept(&t, &l).await.0, 110.0);
     // The day comes: the profile follows, without a new row of its own.
-    t.sql(&format!("update person_rates set starts_on = org_today() + 1 where user_id = '{u}' and starts_on = org_today() + 10; set local session_replication_role = replica; update person_rates set starts_on = starts_on - 1 where user_id = '{u}' and starts_on = org_today()")).await;
-    t.sql(&format!("set local session_replication_role = replica; update person_rates set starts_on = org_today() where user_id = '{u}' and starts_on = org_today() + 1")).await; keystead_server::business::rates::upkeep(&t.app).await.unwrap();
+    t.sql(&format!("alter table person_rates disable trigger shown; update person_rates set starts_on = starts_on - 1 where user_id = '{u}' and starts_on = org_today(); update person_rates set starts_on = org_today() where user_id = '{u}' and starts_on = org_today() + 10; alter table person_rates enable trigger shown")).await;
+    num!(t.reload("people_profiles", &prof).await["bill_rate"], 110); keystead_server::business::rates::upkeep(&t.app).await.unwrap();
     num!(t.reload("people_profiles", &prof).await["bill_rate"], 140); assert_eq!(t.get(&format!("/rates/people/{u}")).await["over_time"].as_array().unwrap().len(), 4);
     // Taking a price back opens the one before.
     let l = t.get(&format!("/rates/people/{u}")).await; let now = l["over_time"].as_array().unwrap().iter().find(|x| x["state"] == "now").unwrap().clone(); t.del(&format!("/r/person_rates/{}", id(&now))).await; num!(person(&t, "mia").await["price"], 110);

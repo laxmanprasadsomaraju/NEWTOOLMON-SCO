@@ -34,7 +34,7 @@ async fn plan(tx: &mut Tx, a: &Ask) -> Result<Plan> {
             if base.is_zero() && m.to.is_none() { notes.push(format!("no {word} yet")); line[k] = json!({"from": Value::Null, "to": Value::Null}); continue; }
             let to = m.on(base, step); if to != now { moved = true; } line[k] = json!({"from": num(base), "to": num(to)}); if k == "price" && matches!(source.as_str(), Some("card" | "client_card")) { notes.push("the default rate card is used before their own price".into()); }
         }
-        if !p["next"].is_null() { notes.push(format!("already has a change from {}, which stays", p["next"]["starts_on"].as_str().unwrap_or_default())); } line["notes"] = json!(notes); if moved { rows.push(line); } else { left.push(line); }
+        if !p["next"].is_null() { notes.push(format!("already has a change from {}, which stays", p["next"]["starts_on"].as_str().and_then(|d| d.parse::<chrono::NaiveDate>().ok()).map(|d| d.format("%-d %b %Y").to_string()).unwrap_or_default())); } line["notes"] = json!(notes); if moved { rows.push(line); } else { left.push(line); }
     }
     let mut cards = vec![]; let mut shown = vec![];
     for c in &a.rate_card_ids {

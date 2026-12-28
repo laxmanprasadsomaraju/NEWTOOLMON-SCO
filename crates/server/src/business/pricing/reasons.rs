@@ -27,8 +27,8 @@ pub fn told(v: &Value, who: &str) -> Told {
         let on = if on.is_empty() { "everybody".into() } else { on.join(", ") };
         rules.push(rule(if k["company_id"].is_null() { "card" } else { "client_card" }, format!("Rate card {} for {on}", k["card"].as_str().unwrap_or_default()), d(&k["rate"]), ("rate_card", &k["card_id"]), format!("/products?tab=rates&card={}", k["card_id"].as_str().unwrap_or_default()), json!({"rate_id": k["id"], "currency": k["currency"], "for_work_type": !k["work_type_id"].is_null()})));
     }
-    let person = format!("/people-prices?person={}", q["user_id"].as_str().unwrap_or_default()); let since = |x: &Value| day(&x["starts_on"]).map(|s| format!(" from {s}")).unwrap_or_default();
-    if d(&q["bill_rate"]) > Decimal::ZERO { rules.push(rule("person", format!("{who}: own price{}", since(q)), d(&q["bill_rate"]), ("person_rate", &q["id"]), person.clone(), period(&q["starts_on"], &Value::Null))); }
+    let person = format!("/people-prices?person={}", q["user_id"].as_str().unwrap_or_default());
+    if d(&q["bill_rate"]) > Decimal::ZERO { rules.push(rule("person", format!("{who}: own price"), d(&q["bill_rate"]), ("person_rate", &q["id"]), person.clone(), period(&q["starts_on"], &Value::Null))); }
     if d(&v["role"]["bill_rate"]) > Decimal::ZERO { rules.push(rule("role", format!("Usual price of the role {}", named(&v["role"])), d(&v["role"]["bill_rate"]), ("job_role", &v["role"]["id"]), "/products?tab=roles".into(), json!({}))); }
     if d(&v["level"]["bill_rate"]) > Decimal::ZERO { rules.push(rule("level", format!("Usual price of the level {}", named(&v["level"])), d(&v["level"]["bill_rate"]), ("job_level", &v["level"]["id"]), "/people-prices?tab=levels".into(), json!({}))); }
     let mut steps = vec![]; let mut price = Decimal::ZERO; let source = rules.first().and_then(|r| r["source"].as_str()).map(str::to_string);
@@ -44,7 +44,7 @@ pub fn told(v: &Value, who: &str) -> Told {
     }
     let mut cost_rules = vec![];
     if !m["cost_rate"].is_null() { cost_rules.push(rule("project", format!("Cost of {who} on {project}"), d(&m["cost_rate"]), ("project_member", &m["id"]), team, period(&m["starts_on"], &m["ends_on"]))); }
-    if d(&q["cost_rate"]) > Decimal::ZERO { cost_rules.push(rule("person", format!("{who}: own cost{}", since(q)), d(&q["cost_rate"]), ("person_rate", &q["id"]), person, period(&q["starts_on"], &Value::Null))); }
+    if d(&q["cost_rate"]) > Decimal::ZERO { cost_rules.push(rule("person", format!("{who}: own cost"), d(&q["cost_rate"]), ("person_rate", &q["id"]), person, period(&q["starts_on"], &Value::Null))); }
     if d(&v["cost_role"]["cost_rate"]) > Decimal::ZERO { cost_rules.push(rule("role", format!("Usual cost of the role {}", named(&v["cost_role"])), d(&v["cost_role"]["cost_rate"]), ("job_role", &v["cost_role"]["id"]), "/products?tab=roles".into(), json!({}))); }
     if d(&v["cost_level"]["cost_rate"]) > Decimal::ZERO { cost_rules.push(rule("level", format!("Usual cost of the level {}", named(&v["cost_level"])), d(&v["cost_level"]["cost_rate"]), ("job_level", &v["cost_level"]["id"]), "/people-prices?tab=levels".into(), json!({}))); }
     let mut cost = Decimal::ZERO; let cost_source = cost_rules.first().and_then(|r| r["source"].as_str()).map(str::to_string); if let Some(r) = cost_rules.first_mut() { r["wins"] = true.into(); cost = dec(&r["amount"]).unwrap_or_default(); }

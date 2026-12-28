@@ -44,7 +44,7 @@ async fn work_out(tx: &mut Tx, b: &Ask) -> Result<Value> {
         let y: Year = sqlx::query_as("select coalesce(sum(contract), 0), count(*) filter (where contract > 0)::numeric, coalesce(sum(holiday), 0), (select days from leave_allowances where user_id = $1 and kind = 'vacation' and year = extract(year from $2) and deleted_at is null), (select days from leave_policies where kind = 'vacation' and from_year <= extract(year from $2) and deleted_at is null order by from_year desc limit 1), (select pct from target_on($1, $2))
             from people_days($2, $3) where user_id = $1").bind(u).bind(start).bind(end).fetch_one(&mut *tx.c).await?;
         let span = Decimal::from((end - start).num_days() + 1) / Decimal::from(7); target = y.5;
-        if y.1 > zero { weekly = (y.0 / span).round_dp(2); per_day = y.0 / y.1; let days = y.1 / span; share = days / whole; holiday = y.2 / per_day; sources["weekly_hours"] = "schedule".into(); sources["holiday_days"] = "calendar".into(); }
+        if y.1 > zero { weekly = (y.0 / span).round_dp(1); per_day = y.0 / y.1; let days = y.1 / span; share = days / whole; holiday = y.2 / per_day; sources["weekly_hours"] = "schedule".into(); sources["holiday_days"] = "calendar".into(); }
         if let Some(d) = y.3 { leave = Some(d); sources["vacation_days"] = "own_leave".into(); } else if let Some(d) = y.4 { leave = Some(d * share); sources["vacation_days"] = "leave_rules".into(); }
     } else {
         per_day = usual.0; let days: Decimal = sqlx::query_scalar("select coalesce(sum((o.hours_per_day - x.base) / nullif(o.hours_per_day, 0)), 0) from orgs o cross join usual_days($1, $2) x where o.id = cur_org()").bind(from).bind(from.checked_add_months(Months::new(12)).unwrap_or(from)).fetch_one(&mut *tx.c).await?;

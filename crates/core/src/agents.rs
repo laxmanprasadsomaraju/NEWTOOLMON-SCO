@@ -589,6 +589,8 @@ PUT /rooms/*/share agreements:change !share
 DELETE /rooms/*/share agreements:change
 GET /rooms/*/activity agreements:view
 POST /rooms/*/comments agreements:create !send
+GET /org/members/*/leave access:view
+POST /org/members/*/leave access:delete !access !delete !bulk
 GET /org/members/*/open-work access:view
 POST /org/members/*/hand-over access:change !access !bulk
 POST /privacy/find privacy:view

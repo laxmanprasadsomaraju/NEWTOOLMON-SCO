@@ -1,6 +1,6 @@
 //! People and groups an organisation's provider manages, told to us while signing in or through provisioning, and what a group gives here.
 use super::{name_of, owner};
-use crate::{ctx::{App, Ctx, Tx}, error::{Result, bad, field, not_found}, platform::{self, org::{cut_access, keep_an_owner}}};
+use crate::{ctx::{App, Ctx, Tx}, error::{Result, bad, field, not_found}, platform::{self, leave, org::keep_an_owner}};
 use axum::{Json, Router, extract::Path, http::StatusCode, routing::{get, patch}};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -31,14 +31,15 @@ pub async fn new_account(tx: &mut Tx, email: &str, name: &str) -> Result<Uuid> {
     let name: String = name.trim().chars().filter(|c| !c.is_control()).take(200).collect(); let name = if name.is_empty() { email.split('@').next().unwrap_or(email).to_string() } else { name };
     Ok(sqlx::query_scalar("insert into users (email, name, password_hash, email_verified_at) values ($1, $2, '!', now()) returning id").bind(email).bind(name).fetch_one(&mut *tx.c).await?)
 }
-/// Switches somebody on or off. Off ends every session and token here at once; the last owner can't be switched off.
+/// Switches somebody on or off. Off ends every way in and all that works in their name at once; the last owner can't be switched off.
 pub async fn set_active(tx: &mut Tx, user: Uuid, on: bool) -> Result<()> {
     let (role, was) = platform::org::target_role(tx, user).await?; if was == on { return Ok(()); }
     if !on && role == "owner" { keep_an_owner(tx, user).await?; }
     sqlx::query("update memberships set active = $2 where org_id = cur_org() and user_id = $1").bind(user).bind(on).execute(&mut *tx.c).await?;
-    if !on { cut_access(tx, user).await?; }
+    let mut data = json!({"changes": {"active": {"from": was, "to": on}}});
+    if !on { let done = leave::cut(tx, user, None, &[]).await?; leave::tell_admins(tx, user, &done).await?; leave::merge(&mut data, done.note()); }
     let name = name_of(tx, user).await?;
-    platform::audit(tx, "updated", "member", user, &name, json!({"changes": {"active": {"from": was, "to": on}}})).await.map(|_| ())
+    platform::audit(tx, "updated", "member", user, &name, data).await.map(|_| ())
 }
 
 // ── groups ──

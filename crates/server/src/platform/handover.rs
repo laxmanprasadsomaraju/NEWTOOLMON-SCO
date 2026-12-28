@@ -27,57 +27,69 @@ async fn out_of_sight(tx: &mut Tx, user: Uuid, seen: usize) -> Result<usize> {
     Ok(all?.saturating_sub(seen))
 }
 /// People who are deactivated already count too: that is often when somebody notices.
-async fn belongs(tx: &mut Tx, user: Uuid) -> Result<()> { let ok: bool = sqlx::query_scalar("select exists(select 1 from memberships where org_id = cur_org() and user_id = $1)").bind(user).fetch_one(&mut *tx.c).await?; if ok { Ok(()) } else { Err(not_found("Member")) } }
+pub(super) async fn belongs(tx: &mut Tx, user: Uuid) -> Result<()> { let ok: bool = sqlx::query_scalar("select exists(select 1 from memberships where org_id = cur_org() and user_id = $1)").bind(user).fetch_one(&mut *tx.c).await?; if ok { Ok(()) } else { Err(not_found("Member")) } }
 async fn open(ctx: Ctx, Path(user): Path<Uuid>) -> Result<Json<Value>> {
-    ctx.who.admin()?; let mut tx = ctx.tx().await?; belongs(&mut tx, user).await?;
-    let items = open_with(&mut tx, user).await?.len(); let mut list = vec![json!({"kind": "items", "label": label("items"), "count": items})];
-    for k in KINDS { list.push(json!({"kind": k.0, "label": label(k.0), "count": rows(&mut tx, user, *k).await?.len()})); }
+    ctx.who.admin()?; let mut tx = ctx.tx().await?; belongs(&mut tx, user).await?; Ok(Json(left_open(&mut tx, user).await?))
+}
+/// What somebody hasn't finished, counted by kind.
+pub(super) async fn left_open(tx: &mut Tx, user: Uuid) -> Result<Value> {
+    let items = open_with(tx, user).await?.len(); let mut list = vec![json!({"kind": "items", "label": label("items"), "count": items})];
+    for k in KINDS { list.push(json!({"kind": k.0, "label": label(k.0), "count": rows(tx, user, *k).await?.len()})); }
     list.retain(|x| x["count"] != 0); let total: u64 = list.iter().filter_map(|x| x["count"].as_u64()).sum();
-    Ok(Json(json!({"user_id": user, "total": total, "work": list, "on_private_boards": out_of_sight(&mut tx, user, items).await?})))
+    Ok(json!({"user_id": user, "total": total, "work": list, "on_private_boards": out_of_sight(tx, user, items).await?}))
 }
 
 #[derive(Deserialize)] #[serde(deny_unknown_fields)] struct Give { to: Uuid, kinds: Option<Vec<String>> }
 async fn give(ctx: Ctx, Path(user): Path<Uuid>, Json(b): Json<Give>) -> Result<Json<Value>> {
-    ctx.who.admin()?;
+    ctx.who.admin()?; check(user, &b)?; let mut tx = ctx.tx().await?; belongs(&mut tx, user).await?; takes(&mut tx, user, b.to).await?;
+    let v = hand(&mut tx, user, b.to, b.kinds.as_deref()).await?; tx.commit().await?; Ok(Json(v))
+}
+fn check(user: Uuid, b: &Give) -> Result<()> {
     if b.to == user { return field("to", "Choose somebody else"); }
-    let wanted = |k: &str| b.kinds.as_ref().is_none_or(|l| l.iter().any(|x| x == k));
-    if let Some(k) = b.kinds.iter().flatten().find(|k| *k != "items" && !KINDS.iter().any(|x| x.0 == *k)) { return field("kinds", format!("`{k}` can't be handed over")); }
-    let mut tx = ctx.tx().await?; belongs(&mut tx, user).await?;
-    let takes = member(&mut tx, b.to).await?.filter(|m| m.role != "guest"); if takes.is_none() { return field("to", "Choose an active colleague"); }
+    kinds(b.kinds.as_deref())
+}
+pub(super) fn kinds(l: Option<&[String]>) -> Result<()> { match l.iter().copied().flatten().find(|k| *k != "items" && !KINDS.iter().any(|x| x.0 == *k)) { Some(k) => field("kinds", format!("`{k}` can't be handed over")), None => Ok(()) } }
+/// The colleague things go to, with the rights they hold now.
+pub(super) async fn takes(tx: &mut Tx, user: Uuid, to: Uuid) -> Result<Who> {
+    if to == user { return field("to", "Choose somebody else"); }
+    match member(tx, to).await?.filter(|m| m.role != "guest") { Some(w) => Ok(w), None => field("to", "Choose an active colleague") }
+}
+/// Puts `to` in the person's place on everything unfinished, or on the kinds named.
+pub(super) async fn hand(tx: &mut Tx, user: Uuid, to: Uuid, only: Option<&[String]>) -> Result<Value> {
+    let wanted = |k: &str| only.is_none_or(|l| l.iter().any(|x| x == k));
     // One notice at the end, instead of one for each thing.
-    tx.who.source = "handover"; let (mut done, mut left, mut total) = (vec![], vec![], 0usize);
+    let was = std::mem::replace(&mut tx.who.source, "handover"); let (mut done, mut left, mut total) = (vec![], vec![], 0usize);
     if wanted("items") {
-        let items = open_with(&mut tx, user).await?; let mut n = 0;
+        let items = open_with(tx, user).await?; let mut n = 0;
         for (id, cells) in items {
             // Whoever already has it stays; the newcomer takes the leaver's place.
             let cells: serde_json::Map<String, Value> = cells.into_iter().map(|(k, v)| { let mut l: Vec<Value> = vec![];
-                for mut p in v.as_array().cloned().unwrap_or_default() { if p["id"] == json!(user) { p = json!({"id": b.to}); }
+                for mut p in v.as_array().cloned().unwrap_or_default() { if p["id"] == json!(user) { p = json!({"id": to}); }
                     if !l.iter().any(|x| x["id"] == p["id"]) { l.push(p); } } (k, Value::Array(l)) }).collect();
-            match attempt(&mut tx, async |tx| crate::boards::items::update(tx, id, json!({"cells": cells})).await).await? { None => n += 1, Some(e) => left.push(json!({"kind": "items", "id": id, "why": e})) }
+            match attempt(tx, async |tx| crate::boards::items::update(tx, id, json!({"cells": cells})).await).await? { None => n += 1, Some(e) => left.push(json!({"kind": "items", "id": id, "why": e})) }
         }
         if n > 0 { done.push(json!({"kind": "items", "label": label("items"), "count": n})); total += n; }
     }
     for k in KINDS.iter().filter(|k| wanted(k.0)) {
         let r = crud::resource(k.0)?; let mut n = 0;
-        for id in rows(&mut tx, user, *k).await? {
+        for id in rows(tx, user, *k).await? {
             let whose = if k.0 == "people_profiles" { sqlx::query_scalar::<_, Uuid>("select user_id from people_profiles where id = $1").bind(id).fetch_one(&mut *tx.c).await? } else { Uuid::nil() };
             // Nobody becomes their own manager.
-            let to = if whose == b.to { Value::Null } else { json!(b.to) };
-            match attempt(&mut tx, async |tx| crud::update(tx, r, id, json!({k.1: to})).await).await? { None => n += 1, Some(e) => left.push(json!({"kind": k.0, "id": id, "why": e})) }
+            let new = if whose == to { Value::Null } else { json!(to) };
+            match attempt(tx, async |tx| crud::update(tx, r, id, json!({k.1: new})).await).await? { None => n += 1, Some(e) => left.push(json!({"kind": k.0, "id": id, "why": e})) }
         }
         if n > 0 { done.push(json!({"kind": k.0, "label": label(k.0), "count": n})); total += n; }
     }
     let name: String = sqlx::query_scalar("select name from users where id = $1").bind(user).fetch_one(&mut *tx.c).await?;
     if total > 0 {
         let list = done.iter().map(|d| format!("{}: {}", d["label"].as_str().unwrap_or(""), d["count"])).collect::<Vec<_>>().join(", ");
-        if Some(b.to) != tx.who.user { send(&mut tx, &[b.to], Notice { kind: "assigned", title: &format!("{name}'s open work is now yours"), body: Some(&list), object_type: "user", object_id: user }, How { at: Some("/my-work"), ..Default::default() }).await?; }
-        audit(&mut tx, "handed_over", "member", user, &name, json!({"to": b.to, "moved": done})).await?;
+        if Some(to) != tx.who.user { send(tx, &[to], Notice { kind: "assigned", title: &format!("{name}'s open work is now yours"), body: Some(&list), object_type: "user", object_id: user }, How { at: Some("/my-work"), ..Default::default() }).await?; }
+        audit(tx, "handed_over", "member", user, &name, json!({"to": to, "moved": done})).await?;
     }
-    tx.commit().await?;
-    Ok(Json(json!({"moved": done, "total": total, "left": left})))
+    tx.who.source = was; Ok(json!({"moved": done, "total": total, "left": left}))
 }
 /// One thing that refuses doesn't hold up the rest. Gives back why it refused.
-async fn attempt<T>(tx: &mut Tx, f: impl AsyncFnOnce(&mut Tx) -> Result<T>) -> Result<Option<String>> {
+pub(super) async fn attempt<T>(tx: &mut Tx, f: impl AsyncFnOnce(&mut Tx) -> Result<T>) -> Result<Option<String>> {
     sqlx::query("savepoint one").execute(&mut *tx.c).await?;
     match f(tx).await {
         Ok(_) => { sqlx::query("release savepoint one").execute(&mut *tx.c).await?; Ok(None) }

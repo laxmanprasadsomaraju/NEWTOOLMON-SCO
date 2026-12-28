@@ -367,3 +367,6 @@ A public link and a mail to people outside work with the rights of whoever set t
 
 ## [2026-12-27] reports | Whoever shares a page stands by its formulas too
 A kept formula changes figures without touching the page, so links and mails to people outside look at `formula_authors` the way they look at `report_authors`. Formulas are found through the widget, the report it follows, its metric, the page's filters, other formulas and links between tables, and with the engine's own eyes, because a maker who can't open a formula still has to hear that others changed it. Versions of formulas stand beside those of pages in `stood` and `held`, under the formula's id.
+
+## [2026-12-28] safety | Access ends in one place
+`platform/leave.rs::cut` ends everything that lets somebody in or acts in their name, whether they were removed in the dialog, by an older call, or by the company's directory. What it knows is one table, `KINDS`: a new thing that works in a person's name gets a line there. Links whose address the leaver knows are only handed on when somebody says so. Access ends and is saved before open work moves, so a failure there never brings it back.

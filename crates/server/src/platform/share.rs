@@ -15,7 +15,7 @@ pub fn routes() -> Router<App> {
 }
 fn url(app: &App, token: &str) -> String { format!("{}/s/{token}", app.cfg.public_url.trim_end_matches('/')) }
 
-async fn decides(tx: &mut Tx, kind: &str, id: Uuid) -> Result<()> { match kind { "dashboard" => crate::insight::dashboards::need(tx, id, "share").await, "saved_report" => crate::insight::access::need(tx, crate::insight::access::Of::Report, id, "share").await, _ => Ok(()) } }
+pub(super) async fn decides(tx: &mut Tx, kind: &str, id: Uuid) -> Result<()> { match kind { "dashboard" => crate::insight::dashboards::need(tx, id, "share").await, "saved_report" => crate::insight::access::need(tx, crate::insight::access::Of::Report, id, "share").await, _ => Ok(()) } }
 #[derive(Deserialize)] struct ListQ { object_type: String, object_id: Uuid }
 async fn list(ctx: Ctx, Query(q): Query<ListQ>) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?;

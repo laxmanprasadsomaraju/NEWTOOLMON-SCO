@@ -1,6 +1,7 @@
 //! Agents work within their own limits and never beyond their person's, over every door; what needs a yes waits for one.
 mod common;
 mod kit;
+#[path = "common/biz.rs"] mod biz;
 use axum::http::Method;
 use common::{T, boot, enc};
 use kit::*;

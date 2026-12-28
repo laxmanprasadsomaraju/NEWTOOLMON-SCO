@@ -78,7 +78,8 @@ fn days(r: &Value, first: NaiveDate, workdays: &[i32]) -> Result<Vec<NaiveDate>>
     use chrono::Datelike;
     let last = first.checked_add_months(Months::new(24)).unwrap_or(first); let last = date(&r["until"]).map_or(last, |u| u.min(last)); let most = r["count"].as_u64().map_or(MOST, |n| n as usize) - 1;
     let work = r["freq"] == "workdays"; let mut rule = json!({"freq": if work { json!("daily") } else { r["freq"].clone() }, "interval": if work { json!(1) } else { r["interval"].clone() }}); if r["freq"] == "monthly" || r["freq"] == "yearly" { rule["day"] = json!(first.day()); }
-    let (mut out, mut d) = (vec![], first); while out.len() < most { d = recur::next_date(&rule, d).map_err(|m| Error::Field { field: "repeats".into(), message: m })?; if d > last { break; } if !work || workdays.contains(&(d.weekday().number_from_monday() as i32)) { out.push(d); } } Ok(out)
+    let (mut out, mut d) = (vec![], first); while out.len() < most { d = recur::next_date(&rule, d).map_err(|m| Error::Field { field: "repeats".into(), message: m })?; if d > last { break; }
+        if !work || workdays.contains(&(d.weekday().number_from_monday() as i32)) { out.push(d); } } Ok(out)
 }
 /// Puts the rest of a series into the calendar, at the same local time also after the clocks change.
 async fn repeat(tx: &mut Tx, first: Uuid) -> Result<()> {

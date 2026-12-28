@@ -14,8 +14,13 @@ The whole picture is in [STATUS.md](STATUS.md). Here: what is being built, on wh
 | `wip/assistant` | Assistant with your own key: answers with evidence, dashboards from a sentence (migration 0034) | Done, tested | On `main` |
 | `wip/money` | Capped contracts, milestone billing, client orders, approval rules, role grid on quotes (migration 0033) | Done, tested | On `main` |
 | `wip/report-builder` | Report builder (migration 0035) | Done, tested | On `main` |
-| `wip/formulas` | Formula fields in reports (migration 0036) | Being tested | [Plan](PLAN-REPORTING.md) |
-| `wip/dashboards` | Dashboard builder (migration 0037) | Being tested | [Plan](PLAN-REPORTING.md) |
+| `wip/formulas` | Formula fields in reports (migration 0036) | Done, tested | On `main` |
+| `wip/dashboards` | Dashboard builder (migration 0037) | Done, tested | On `main` |
+| `wip/logging` | Timesheet with assigned tasks, targets, bookings, meetings (migration 0038) | Done, tested | On `main` |
+| `wip/guide` (next) | Changing values in reports; a task from its name, New menu, one-click finishing | Done, tested | On `main` |
+| `wip/formulas` (next) | The company's context (migration 0039) | Built, last checks | Merge |
+| `wip/safety` | Leavers, emergency stop, erased stays erased, backups and updates (migration 0040) | Being built | |
+| `wip/bank` | Bank statements, supplier payments, client statements, tax overview, mileage (migration 0041) | Being built | |
 | `wip/security` | Security pass, first part | Done, tested | On `main`. [What is left](SECURITY-CHECKS.md) |
 | `wip/agents` | Agents with their own access, templates per role | Done, tested | On `main` |
 
@@ -63,7 +68,7 @@ Being built, in this order:
 
 ## Fewer clicks for everybody
 
-After reporting and time logging are on `main`: go through the ten most frequent jobs of each role in the running app (consultant, project manager, owner, finance, sales, client, contractor), count clicks and page changes, and shorten every job that takes more than it needs. Changing values in place, good defaults, changing many at once, keyboard use, and undo in place of questions.
+On `main`. `apps/web/e2e/clicks.cjs` does the daily jobs as consultant and project manager, counts the clicks and fails when a job takes more than it says. Still to count: finance, sales, client and contractor.
 
 ## The company's context
 
@@ -91,11 +96,10 @@ Still to build, after reporting and time logging:
 5. **Updates seen in the app**: which version runs, whether a newer one exists, what changes, and a script that takes a backup, updates, checks and goes back by itself if the check fails.
 6. **Node 22 ends in April 2027**: move to the next long-term version before that, tested like any other change. The same goes for other big version jumps (TypeScript 7, sqlx 0.9): one at a time, by hand. Small updates and security fixes are proposed by themselves.
 
-## Where it stands (28 December, 00:35 UTC)
+## Where it stands (28 December, 05:50 UTC)
 
-- On `main`: report builder, first part of the dashboard builder, formula fields, and the fix for public links and outside mails, which also covers formulas.
-- `wip/dashboards`: changing values in reports, last checks.
-- `wip/formulas`: formulas, outside systems and a guided start in the company's context, being tested.
-- `wip/logging`: timesheet, targets, bookings, meetings, last checks.
-- A full engine run needs about 20 GB of disk, so it runs in batches that clear up after themselves. One builder compiles at a time, or memory runs out.
+- On `main`: everything above marked so. 748 engine tests, 310 web tests and 24 browser walks pass.
+- Three builders work in parallel: `wip/formulas`, `wip/safety`, `wip/bank`. They are merged one at a time, each after a full run.
+- After that: new pictures for the gallery, the remaining [security checks](SECURITY-CHECKS.md), connectors for mail.
+- A full engine run needs about 20 GB of disk, so it runs in batches that clear up after themselves. Not more than two compile at once, or memory runs out.
 - Browser checks: `security.cjs` tightens the sign-in rules of its company, so nothing can follow it in the same one; `workflows.cjs` needs a company the use cases haven't touched.

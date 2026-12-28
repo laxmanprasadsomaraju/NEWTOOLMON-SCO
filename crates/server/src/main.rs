@@ -1,4 +1,4 @@
-use keystead_server::{config::Config, connect, router, spawn_workers};
+use keystead_server::{config::Config, connect, door, router, spawn_workers};
 
 /// Room for each thread. A workflow that sets off others goes deep, and builds without optimisation need about 1 MB of it. Tests get the same in `.cargo/config.toml`.
 const STACK: usize = 8 << 20;
@@ -24,7 +24,7 @@ async fn serve() -> anyhow::Result<()> {
     spawn_workers(&app);
     let l = tokio::net::TcpListener::bind(&bind).await?;
     tracing::info!("listening on http://{bind}");
-    axum::serve(l, router(app).into_make_service_with_connect_info::<std::net::SocketAddr>()).with_graceful_shutdown(asked_to_stop()).await?;
+    door::serve(l, router(app), door::Patience::default(), asked_to_stop()).await;
     Ok(())
 }
 

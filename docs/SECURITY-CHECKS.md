@@ -1,6 +1,6 @@
 # Security: checked, and still to check
 
-Last updated: 27 December 2026. How the protection works is in [SECURITY.md](../SECURITY.md). No software can be promised to be impossible to break into; this page says what was tried and what wasn't.
+Last updated: 28 December 2026. How the protection works is in [SECURITY.md](../SECURITY.md). No software can be promised to be impossible to break into; this page says what was tried and what wasn't.
 
 ## Checked, with tests that run on every change to `main`
 
@@ -56,6 +56,17 @@ Last updated: 27 December 2026. How the protection works is in [SECURITY.md](../
 | What our pages load from others | The content admin asked an outside service for profile pictures, which told it a fingerprint of the address. Switched off |
 | Somebody loses access while calls to other systems are failing | The two could block each other, and access stayed. Fixed, with a test |
 
+## This pass, third part
+
+| Check | Result |
+|---|---|
+| 4,500 damaged PDFs and 6,000 damaged pictures: cut short, changed at random, with numbers that lie, in circles, very deep | One kind of file stopped the joining of PDFs. Fixed. Every other one got an answer in time. Passed |
+| Every single byte of a sealed document changed, one after the other, and text added behind the seal | Always noticed. Passed |
+| PDFs that do something: scripts, starting programs, sending what was filled in, films, forms drawn by a program | Scripts of the whole file or a page were refused, those on a form field, a link or a bookmark weren't noticed. Now refused, with fourteen kinds of file as a test |
+| Code in emails: in names, titles, messages and subjects | Passed: arrives as text, only web addresses can be links, a subject can't add receivers |
+| Connections that say nothing, send half a request or a letter at a time | The engine waited without end. Now it hangs up, and there is a most for connections at once. In the standard installation it isn't reachable from outside anyway |
+| Who can read a backup | On the server only the account that makes it. Copies elsewhere could be read by whoever has them. Now a backup can be locked with a public key, so that the server itself can't open older ones. Tried on GitHub with a real installation: made, not openable without the key, put back with it |
+
 ## Found and closed in this pass
 
 - Lists of people, teams and projects accepted entries of another company
@@ -65,21 +76,22 @@ Last updated: 27 December 2026. How the protection works is in [SECURITY.md](../
 - Scripts written into a page were allowed to run
 - Database questions without a time limit
 - Ending access could get stuck
+- Scripts on fields, links and bookmarks of uploaded PDFs weren't noticed
+- Slow connections were kept without end
+- Backups had no lock of their own
 
 ## Still to do, in this order
 
 1. Security review of the dashboard builder (formula fields, report builder, public links and mails to people outside: done). Still to decide: named metrics keep no history, so a link doesn't notice when somebody else changes one.
-2. **PDFs and pictures made to break the reader**, and text that carries code inside a finished PDF and an email.
-3. **Overload** from many addresses at once, and very slow requests. The limits per address are tested; the rest needs a server like the real one.
-4. **Backup**: the fresh install on GitHub makes one, practises and restores it. Still open: who can read it.
-5. Automatic search for weak code on GitHub. The search for leaked keys is switched on there.
-6. Go through the lists of the OWASP project (web application standard, API top ten, top ten for language models) line by line, and write down a threat model.
-7. A test by an **outside specialist** before real client data goes in.
+2. **Overload** from many addresses at once. It needs a server like the real one, and a service in front of it that filters traffic.
+3. Automatic search for weak code on GitHub. The search for leaked keys is switched on there.
+4. Go through the lists of the OWASP project (web application standard, API top ten, top ten for language models) line by line, and write down a threat model.
+5. A test by an **outside specialist** before real client data goes in.
 
 ## Run it yourself
 
 ```bash
-cargo test -p keystead-server --test attack_sweep --test attack_inside --test attack_moment --test attack_input
+cargo test -p keystead-server --test attack_sweep --test attack_inside --test attack_moment --test attack_input --test attack_slow
 ```
 
 ```bash

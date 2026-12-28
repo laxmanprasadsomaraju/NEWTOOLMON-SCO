@@ -8,6 +8,7 @@ pub mod business;
 pub mod config;
 pub mod crud;
 pub mod ctx;
+pub mod door;
 pub mod duplicates;
 pub mod egress;
 pub mod error;

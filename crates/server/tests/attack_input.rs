@@ -142,3 +142,22 @@ async fn no_question_holds_the_database_for_ever() {
     let mut x = t.app.pool.begin().await.unwrap(); sqlx::query("set local statement_timeout = 50").execute(&mut *x).await.unwrap(); let e = sqlx::query("select pg_sleep(5)").execute(&mut *x).await.unwrap_err();
     let r = axum::response::IntoResponse::into_response(keystead_server::error::Error::from(e)); assert_eq!(r.status(), S::BAD_REQUEST);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn emails_carry_text_and_never_code() {
+    let t = boot().await; let bad = "<img src=x onerror=alert(1)>\"'><a href=\"javascript:alert(1)\">";
+    t.patch("/org", json!({"name": format!("Org {bad}")})).await;
+    let c = t.post("/r/companies", json!({"name": format!("Client {bad}"), "email": "pay@client.example"})).await; let p = t.post("/r/projects", json!({"name": format!("Work {bad}"), "company_id": c["id"]})).await;
+    let d = t.post("/r/documents", json!({"kind": "invoice", "company_id": c["id"], "project_id": p["id"], "title": format!("Bill {bad}")})).await; let doc = d["id"].as_str().unwrap();
+    t.put(&format!("/documents/{doc}/lines"), json!([{"name": bad, "quantity": 1, "unit_price": 100, "tax_rate": 0}])).await;
+    t.post(&format!("/documents/{doc}/send"), json!({"to": "pay@client.example", "subject": format!("Bill\r\nBcc: all@example.com {bad}"), "message": format!("Hello {bad}\n\n<script>alert(1)</script>")})).await;
+    t.post("/org/invites", json!({"email": "new@client.example", "role": "member"})).await;
+    let b = t.post("/boards", json!({"name": format!("Board {bad}")})).await; t.post(&format!("/boards/{}/guests", b["id"].as_str().unwrap()), json!({"email": "gil@outside.example"})).await;
+    let m = kit::join(&t, "mia@client.example", "member").await; let i = t.post(&format!("/boards/{}/items", b["id"].as_str().unwrap()), json!({"name": format!("Item {bad}")})).await;
+    t.put(&format!("/boards/{}/members", b["id"].as_str().unwrap()), json!([{"user_id": m.user, "access": "editor"}])).await; t.post("/updates", json!({"object_type": "item", "object_id": i["id"], "body_text": format!("@mia {bad}"), "mentions": [m.user]})).await;
+    kit::sql(&t, "do $$ declare n int; begin
+        select count(distinct to_email) into n from email_outbox where body_html is not null; if n < 3 then raise exception 'only % people were written to', n; end if;
+        if not exists (select 1 from email_outbox where body_html like '%&lt;img src=x onerror%') then raise exception 'the text itself is missing'; end if;
+        if exists (select 1 from email_outbox where body_html ~* '<(img|script|iframe|svg|object|form)' or body_html ~* 'href=\"(?!https?://)' or body_html ~* '<[a-z][^>]* on[a-z]+=') then raise exception 'code in an email'; end if;
+        if exists (select 1 from email_outbox where subject ~ '[\\r\\n]') then raise exception 'a line break in a subject'; end if; end $$").await;
+}

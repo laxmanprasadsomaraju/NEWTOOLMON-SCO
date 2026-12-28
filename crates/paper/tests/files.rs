@@ -122,3 +122,18 @@ fn encrypted_files_are_named_as_such() {
     assert_eq!(overlay(s.as_bytes(), &[]), Err(Error::Encrypted));
     assert_eq!(merge(&[s.as_bytes()]), Err(Error::Encrypted));
 }
+
+#[test]
+fn files_that_do_something_are_named_as_such() {
+    let with = |root: &str, page: &str, more: &str| { let s = String::from_utf8(plain_pdf(&[(page, HELLO)])).unwrap(); s.replace("<</Type/Catalog/Pages 2 0 R>>", &format!("<</Type/Catalog/Pages 2 0 R{root}>>")).replace("xref\n0 6", &format!("{more}\nxref\n0 6")).into_bytes() };
+    let link = |a: &str| with("", &format!("/Annots[<</Subtype/Link/Rect[0 0 9 9]/A {a}>>]"), "");
+    let js = "<</S/JavaScript/JS(app.alert(1))>>";
+    let bad = [link(js), link("<</S/Launch/F(calc.exe)>>"), link("<</S/SubmitForm/F(https://example.com)>>"), link("<</S/URI/URI(https://example.com)/Next[<</S/GoTo/D[0]>> <</S/JavaScript/JS(1)>>]>>"), link("<</S/URI/URI( java\\nscript:alert\\(1\\))>>"), link("<</S/URI/URI(file:///etc/passwd)>>"),
+        with("", "/Annots[<</Subtype/Widget/FT/Tx/T(a)/Rect[0 0 9 9]/AA<</K<</S/JavaScript/JS(1)>>>>>>]", ""), with("", "/Annots[<</Subtype/RichMedia/Rect[0 0 9 9]>>]", ""),
+        with("/AcroForm<</XFA(x)/Fields[]>>", "", ""), with(&format!("/AcroForm<</Fields[<</T(a)/FT/Tx/AA<</F{js}>>>>]>>"), "", ""), with("/Outlines<</First 8 0 R>>", "", &format!("8 0 obj\n<</Title(a)/Next 9 0 R>>\nendobj\n9 0 obj\n<</Title(b)/A{js}>>\nendobj")), with("/Names<</JavaScript<<>>>>", "", ""), with("/OpenAction 8 0 R", "", &format!("8 0 obj\n{js}\nendobj"))];
+    for (i, b) in bad.iter().enumerate() { assert!(inspect(b).unwrap_or_else(|e| panic!("{i}: {e}")).active, "{i} went unnoticed"); }
+    // An action that isn't there, an address, a jump, bookmarks in a circle, and a file attached to it: fine.
+    let good = [link("7 0 R"), link("<</S/URI/URI(https://example.com/a?b=c)>>"), link("<</S/URI/URI(mailto:a@example.com)>>"), link("<</S/GoTo/D[4 0 R/Fit]>>"), with("/OpenAction[4 0 R/Fit]", "", ""), with("/Outlines<</First 8 0 R>>", "", "8 0 obj\n<</Title(a)/Next 8 0 R/First 8 0 R>>\nendobj"), with("/Names<</EmbeddedFiles<<>>>>", "", "")];
+    for (i, b) in good.iter().enumerate() { assert!(!inspect(b).unwrap_or_else(|e| panic!("{i}: {e}")).active, "{i} is fine"); }
+    assert!(!inspect(&render(&Doc { title: "Ours".into(), language: "en".into(), ..Default::default() }, &brand()).unwrap().pdf).unwrap().active);
+}

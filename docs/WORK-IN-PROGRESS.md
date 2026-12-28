@@ -21,8 +21,9 @@ The whole picture is in [STATUS.md](STATUS.md). Here: what is being built, on wh
 | `wip/formulas` (next) | The company's context: formulas, outside systems, links, guided start (migration 0039) | Done, tested | On `main` |
 | `wip/safety` | Leavers, emergency stop, erased stays erased, backups and updates (migrations 0040, 0042) | Done, tested | On `main` |
 | `wip/bank` | Bank statements, supplier payments, client statements, tax overview, mileage (migration 0041) | Done, tested | On `main` |
-| `wip/cover` | Cover for holidays: tasks and booked hours to one or several colleagues, and back. Migration 0043 | Being built | Merge when finished |
-| `wip/rates` | Rates per person: level, history, project, cost from salary, why a price applies. Migration 0044 | Being built | Merge after `wip/cover` |
+| `wip/cover` | Cover for holidays: tasks and booked hours to one or several colleagues, and back. Migration 0043 | Done | In `wip/guide`, last checks run |
+| `wip/rates` | Rates per person: level, history, project, cost from salary, why a price applies. Migration 0044 | Done | In `wip/guide`, last checks run |
+| `wip/onboarding` | Bringing people on board: plans per role, numbered steps with documents and videos, questions, versions, progress, reports. Migration 0045 | Being built | Review, merge when finished |
 | `wip/security` | Security pass, first and second part | Done, tested | On `main`. [What is left](SECURITY-CHECKS.md) |
 | `wip/agents` | Agents with their own access, templates per role | Done, tested | On `main` |
 
@@ -55,7 +56,19 @@ What comes next, and in which order: [STATUS.md](STATUS.md).
 | Engine tests of the report builder with everything merged | The disk was full: test programs of three builders | Old test programs are removed when space gets low |
 | `context.cjs`, where a field is used | A real fault: fields named "value_…" were taken for figures of a report | Fixed, with a test |
 | Full check of 28 December | The context work had edited migration 0036, which was out already: existing installations would not have started | Put back. A test now fails when a released migration is edited |
+| Cover, booked hours | They stayed with the helper when the helper took a day off or had passed them on | Found in review, fixed, with tests |
+| Planner, prices, timesheets | Open pages did not follow what a colleague changed | Fixed |
 | Payment runs | Whoever changed a run somebody else had prepared could approve it | Found in review, closed, with a test |
+
+## Bringing people on board (`wip/onboarding`, migration 0045)
+
+A company writes a plan once per role; a journey is one person going through one or several plans.
+
+- Phases with numbered steps: read, watch, do, confirm, questions, upload, meet, sign. Each for the newcomer, the buddy, the manager or a role such as IT, due so many working days from the first day.
+- Documents, files and videos open in the page. Questions stay with the step, and good answers help the next person.
+- Plans have versions; people under way keep theirs until somebody brings them along after a look at what changes.
+- Overview of everybody as cards, table or board; reports about days to finish, late and slow steps, and whether a new version made it quicker.
+- Agents draft plans and read progress; publishing and starting somebody wait for a yes. A plan never opens a private document.
 
 ## Easier time logging (`wip/logging`, migration 0038)
 

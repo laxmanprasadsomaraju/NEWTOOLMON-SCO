@@ -4,6 +4,7 @@ mod common;
 use axum::{body::Body, http::{Method, Request, header}};
 use biz::id;
 use common::{T, boot};
+use common::Leaks as _;
 use serde_json::{Value, json};
 use std::io::Read;
 use tower::ServiceExt;
@@ -65,7 +66,7 @@ async fn a_link_opens_for_one_person_and_a_while() {
 async fn a_file_holds_what_its_reader_may_see() {
     let t = boot().await; let (d, a, _) = page(&t).await; t.patch(&format!("/r/dashboards/{}", id(&d)), json!({"visibility": "main"})).await;
     // Somebody without access to sales gets the page without its figures, and no names through the filter.
-    let bob = t.member("bob", "custom", &["work:write"]).await; let b = json!({"what": "dashboard", "id": d["id"], "format": "svg", "filters": {"client": [a["id"]]}}); let (s, _, _, v) = raw(&bob, Method::POST, "/exports", b).await; assert_eq!(s, 200); let v = String::from_utf8(v).unwrap(); assert!(!v.contains("Harbour") && !v.contains("1.5K") && !v.contains("1500"), "a figure got out");
+    let bob = t.member("bob", "custom", &["work:write"]).await; let b = json!({"what": "dashboard", "id": d["id"], "format": "svg", "filters": {"client": [a["id"]]}}); let (s, _, _, v) = raw(&bob, Method::POST, "/exports", b).await; assert_eq!(s, 200); let v = String::from_utf8(v).unwrap(); assert!(!v.contains("Harbour") && !v.contains("1.5K") && !v.leaks("1500"), "a figure got out");
     t.patch(&format!("/r/dashboards/{}", id(&d)), json!({"visibility": "private"})).await; assert_eq!(raw(&bob, Method::POST, "/exports", json!({"what": "dashboard", "id": d["id"]})).await.0, 404);
     t.patch("/org/security", json!({"exports": "admins"})).await; let r = raw(&bob, Method::POST, "/exports", json!({"what": "draft", "type": "text", "settings": {"text": "Hi"}})).await; assert_eq!(r.0, 403, "{}", String::from_utf8_lossy(&r.3));
 }
@@ -105,7 +106,7 @@ async fn a_table_goes_out_as_it_was_narrowed_and_visitors_get_no_more() {
     let (s, _, _, e) = raw(&t, Method::POST, "/exports", ask(json!({"tables": {(&table): {"sorted": []}}}))).await; assert!(s == 422 && String::from_utf8_lossy(&e).contains("sort"), "{s}");
     let svg = String::from_utf8(file(&t, json!({"what": "dashboard", "id": d["id"], "format": "svg"})).await).unwrap(); assert!(svg.contains("#0b5d8a"), "the house colour is used");
     // Somebody outside learns nothing of rows, columns or colours that were left out.
-    let l = t.post("/share-links", json!({"object_type": "dashboard", "object_id": d["id"]})).await; let v = t.post(&format!("/public/share/{}", l["token"].as_str().unwrap()), json!({})).await; let text = v.to_string(); assert!(!text.contains("Secret client") && !text.contains("brand:") && text.contains("#0b5d8a") && text.contains("Harbour"), "{text}"); assert!(!v["object"]["widgets"][2]["data"].to_string().contains("300"), "a hidden column stays inside: {}", v["object"]["widgets"][2]["data"]);
+    let l = t.post("/share-links", json!({"object_type": "dashboard", "object_id": d["id"]})).await; let v = t.post(&format!("/public/share/{}", l["token"].as_str().unwrap()), json!({})).await; let text = v.to_string(); assert!(!text.contains("Secret client") && !text.contains("brand:") && text.contains("#0b5d8a") && text.contains("Harbour"), "{text}"); assert!(!v["object"]["widgets"][2]["data"].to_string().leaks("300"), "a hidden column stays inside: {}", v["object"]["widgets"][2]["data"]);
     let c = t.get("/dashboards/catalog").await; assert_eq!(c["brand_palettes"][0]["palette"], "brand:house");
     t.put("/charts/palettes", json!({"palettes": [{"key": "house", "name": "House", "colors": ["#7a1fa2"]}]})).await; let svg = String::from_utf8(file(&t, json!({"what": "dashboard", "id": d["id"], "format": "svg"})).await).unwrap(); assert!(svg.contains("#7a1fa2"), "charts follow the palette"); assert_eq!(t.member("Meg", "manager", &[]).await.req(Method::PUT, "/charts/palettes", json!({"palettes": []})).await.0, 403);
 }

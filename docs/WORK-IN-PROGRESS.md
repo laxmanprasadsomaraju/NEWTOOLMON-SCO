@@ -56,6 +56,8 @@ What comes next, and in which order: [STATUS.md](STATUS.md).
 | Engine tests of the report builder with everything merged | The disk was full: test programs of three builders | Old test programs are removed when space gets low |
 | `context.cjs`, where a field is used | A real fault: fields named "value_…" were taken for figures of a report | Fixed, with a test |
 | Full check of 28 December | The context work had edited migration 0036, which was out already: existing installations would not have started | Put back. A test now fails when a released migration is edited |
+| Engine check of e6662e5, `context` | A test looks for the number 4711 where it must not be, and a random id contained it. Nothing leaked | All such tests ignore ids and times now |
+| `automation_webhooks` | Two deliveries go out at once, the test expected an order | Fixed, and said in the API documentation |
 | Cover, booked hours | They stayed with the helper when the helper took a day off or had passed them on | Found in review, fixed, with tests |
 | Planner, prices, timesheets | Open pages did not follow what a colleague changed | Fixed |
 | Payment runs | Whoever changed a run somebody else had prepared could approve it | Found in review, closed, with a test |

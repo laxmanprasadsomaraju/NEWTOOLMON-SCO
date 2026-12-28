@@ -6,6 +6,7 @@ use axum::http::Method;
 use biz::{id, n, uid};
 use chrono::{Days, NaiveDate};
 use common::{T, boot, enc};
+use common::Leaks as _;
 use kit::raw;
 use serde_json::{Value, json};
 
@@ -139,9 +140,9 @@ async fn a_salary_becomes_a_cost_with_every_step_shown_and_is_only_kept_when_ask
     let v = t.post("/rates/cost", json!({"day_rate": 640, "day_hours": 8, "margin_pct": 20, "round": 5})).await; num!(v["cost_rate"], 80); num!(v["bill_rate"], 100); for b in [json!({}), json!({"salary": 1, "day_rate": 1}), json!({"salary": 1, "vacation_days": 365}), json!({"salary": 1, "margin_pct": 100}), json!({"salary": 1, "round": 3})] { t.fails(Method::POST, "/rates/cost", b, 422).await; }
     // Nothing of that was stored. Keeping it is for people who look after finance; a manager may work out but not read.
     let path = format!("/rates/salaries/{}", m.user); assert_eq!(t.get(&path).await["kept"], false); fin.put(&path, json!({"salary": 60000, "employer_pct": 25})).await; num!(t.get(&path).await["salary"], 60000); for x in [&boss, &m] { x.fails(Method::GET, &path, Value::Null, 403).await; x.fails(Method::PUT, &path, json!({"salary": 1}), 403).await; }
-    let row: (String,) = sqlx::query_as("select secret from person_salaries").fetch_one(&mut *t.system().await.c).await.unwrap(); assert!(!row.0.contains("60000")); assert_eq!(t.get(&format!("/rates/people/{}", m.user)).await["salary_kept"], true); assert_eq!(boss.get(&format!("/rates/people/{}", m.user)).await["salary_kept"], false);
+    let row: (String,) = sqlx::query_as("select secret from person_salaries").fetch_one(&mut *t.system().await.c).await.unwrap(); assert!(!row.0.leaks("60000")); assert_eq!(t.get(&format!("/rates/people/{}", m.user)).await["salary_kept"], true); assert_eq!(boss.get(&format!("/rates/people/{}", m.user)).await["salary_kept"], false);
     let a = t.post("/agents", json!({"name": "Helper", "template": "full"})).await; let k = t.post(&format!("/agents/{}/key", id(&a)), json!({})).await["key"].as_str().unwrap().to_string(); let (s, _, v) = raw(&t, Method::GET, &path, &[("authorization", &format!("Bearer {k}"))], Value::Null).await; assert_eq!(s, 403, "{v}");
-    let log = t.get("/org/audit-log?limit=50").await.to_string(); assert!(log.contains("salary_shown") && !log.contains("60000"), "{log}"); t.del(&path).await; assert_eq!(t.get(&path).await["kept"], false);
+    let log = t.get("/org/audit-log?limit=50").await.to_string(); assert!(log.contains("salary_shown") && !log.leaks("60000"), "{log}"); t.del(&path).await; assert_eq!(t.get(&path).await["kept"], false);
 }
 
 #[tokio::test]

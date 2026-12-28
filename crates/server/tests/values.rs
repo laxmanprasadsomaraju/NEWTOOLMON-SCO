@@ -5,6 +5,7 @@ mod common;
 use axum::{body::Body, http::{Method, Request}};
 use biz::id;
 use common::{T, boot};
+use common::Leaks as _;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
@@ -59,7 +60,7 @@ async fn nobody_reaches_further_through_a_report() {
     // Looks only; one client only; a guest; another organisation.
     let look = t.member("look", "custom", &["crm:read", "work:read"]).await; assert_eq!(look.req(Method::POST, "/r/deals/values", body(&one)).await.0, 403); let l = look.post("/query/changeable", json!({"source": "deals", "fields": ["value"], "ids": [one], "in": within})).await; assert_eq!(l["fields"]["value"]["can"], false, "{l}");
     let bundle = t.post("/org/bundles", json!({"name": "Harbour only", "reach": "assigned", "company_ids": [a["id"]], "grants": ["crm:write", "work:write"]})).await; let bob = t.member("bob", "custom", &[]).await; t.put(&format!("/org/members/{}/bundles", bob.user), json!({"bundle_ids": [bundle["id"]]})).await;
-    let v = bob.post("/r/deals/values", body(&two)).await; assert_eq!((v["left"].as_array().unwrap().len(), v["changed"].as_array().unwrap().len()), (1, 0), "{v}"); kept(&two, 300.0).await; let l = bob.post("/query/changeable", json!({"source": "deals", "fields": ["value", "company_id.industry"], "ids": [one, two], "in": within})).await; assert!(!l.to_string().contains("300") && !l.to_string().contains(id(&b)) && l["rows"][&one]["value"]["value"].is_number(), "{l}");
+    let v = bob.post("/r/deals/values", body(&two)).await; assert_eq!((v["left"].as_array().unwrap().len(), v["changed"].as_array().unwrap().len()), (1, 0), "{v}"); kept(&two, 300.0).await; let l = bob.post("/query/changeable", json!({"source": "deals", "fields": ["value", "company_id.industry"], "ids": [one, two], "in": within})).await; assert!(!l.to_string().leaks("300") && !l.to_string().contains(id(&b)) && l["rows"][&one]["value"]["value"].is_number(), "{l}");
     assert_eq!(bob.post("/r/deals/values", body(&one)).await["changed"].as_array().unwrap().len(), 1);
     let guest = t.member("guest", "guest", &[]).await; assert!(!guest.req(Method::POST, "/r/deals/values", body(&one)).await.0.is_success());
     let mut far = t.fork(); far.signup("far@example.com", "Elsewhere").await; assert_eq!(far.req(Method::POST, "/r/deals/values", body(&one)).await.0, 404); let v = far.post("/r/deals/values", json!({"update": [{"id": two, "value": 1}]})).await; assert_eq!(v["changed"], json!([])); kept(&two, 300.0).await;

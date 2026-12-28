@@ -5,6 +5,7 @@ mod common;
 use axum::{body::Body, http::{Method, Request}};
 use biz::id;
 use common::{T, boot};
+use common::Leaks as _;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
@@ -68,7 +69,7 @@ async fn a_locked_filter_holds_for_everyone_everywhere() {
     // Other filters go on working, and a click in a chart only narrows further.
     assert_eq!(biz::n(&figures(&ann, &d, json!({"from": ["Post"]})).await[0]["data"]["rows"][0]["value"]), 0.0); let cross = json!({"cross": [{"key": "c", "source": "deals", "field": "company_id", "value": other}]}); assert_eq!(value(&figures(&ann, &d, cross).await[0]), 0.0);
     // A link always shows what the dashboard starts with.
-    let l = t.post("/share-links", json!({"object_type": "dashboard", "object_id": d})).await; let v = t.post(&format!("/public/share/{}", l["token"].as_str().unwrap()), json!({"filters": {"client": [other]}})).await.to_string(); assert!(v.contains("1200") && !v.contains("1500") && !v.contains("Two"));
+    let l = t.post("/share-links", json!({"object_type": "dashboard", "object_id": d})).await; let v = t.post(&format!("/public/share/{}", l["token"].as_str().unwrap()), json!({"filters": {"client": [other]}})).await.to_string(); assert!(v.contains("1200") && !v.leaks("1500") && !v.contains("Two"));
     // Whoever changes the dashboard changes the value.
     t.patch(&format!("/dashboards/{d}/parts"), json!({"start_with": {"client": [other]}})).await; assert_eq!(value(&figures(&ann, &d, json!({"client": [a["id"]]})).await[0]), 300.0);
     let mut else_ = t.fork(); else_.signup("else@example.com", "Other").await; else_.fails(Method::POST, "/query/drill", json!({"on": {"dashboard": d, "widget": w[0]}}), 404).await; else_.fails(Method::POST, "/dashboards/preview", json!({"type": "number", "dashboard_id": d, "widget": w[0]}), 404).await;
@@ -112,7 +113,7 @@ async fn an_agent_with_narrower_rights_stays_inside_them() {
     let d = t.post("/dashboards/build", json!({"name": "D", "widgets": [{"settings": {"report_id": r["id"]}}, {"type": "number", "title": "All", "settings": total("value")}]})).await; let d = id(&d).to_string();
     let agent = async |rules: Value| { let v = t.post("/agents", json!({"name": uuid::Uuid::new_v4().to_string(), "rules": rules})).await; let key = t.post(&format!("/agents/{}/key", id(&v)), json!({})).await; key["token"].as_str().or(key["key"].as_str()).unwrap().to_string() };
     let call = async |key: &str, path: &str, b: Value| { let r = Request::post(format!("/api/v1{path}")).header("authorization", format!("Bearer {key}")).header("content-type", "application/json").body(Body::from(b.to_string())).unwrap(); let r = t.router.clone().oneshot(r).await.unwrap(); let s = r.status().as_u16(); let v: Value = serde_json::from_slice(&axum::body::to_bytes(r.into_body(), 1 << 24).await.unwrap()).unwrap_or_default(); (s, v) };
-    let look = agent(json!({"areas": {"reports": "view", "crm": "view"}, "companies": [a["id"]]})).await; let (s, v) = call(&look, &format!("/dashboards/{d}/figures"), json!({})).await; assert_eq!(s, 200, "{v}"); assert!(!v.to_string().contains("quiet one") && v.to_string().contains("1200") && !v.to_string().contains("1500"), "{v}");
+    let look = agent(json!({"areas": {"reports": "view", "crm": "view"}, "companies": [a["id"]]})).await; let (s, v) = call(&look, &format!("/dashboards/{d}/figures"), json!({})).await; assert_eq!(s, 200, "{v}"); assert!(!v.to_string().contains("quiet one") && v.to_string().contains("1200") && !v.to_string().leaks("1500"), "{v}");
     for (p, b) in [(format!("/dashboards/{d}/reports"), json!({"report_id": r["id"]})), ("/report-folders".into(), json!({"name": "x"})), ("/pages/batch".into(), json!({"action": "delete", "items": [{"kind": "dashboard", "id": d}]}))] { assert_eq!(call(&look, &p, b).await.0, 403, "{p}"); }
     let none = agent(json!({"areas": {"crm": "view"}})).await; assert_eq!(call(&none, "/query/drill", json!({"on": {"dashboard": d, "widget": d}})).await.0, 403);
 }

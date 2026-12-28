@@ -3,6 +3,7 @@ mod common;
 use axum::http::Method;
 use biz::id;
 use common::{boot, enc};
+use common::Leaks as _;
 use serde_json::{Value, json};
 
 #[tokio::test]
@@ -53,7 +54,7 @@ async fn members_never_see_rates_or_other_peoples_time() {
     t.sql(&format!("insert into people_profiles (user_id, bill_rate, cost_rate) values ('{}', 99, 44)", m.user)).await;
     let p = t.post("/r/projects", json!({"name": "Site", "budget_amount": 5000})).await;
     let e = m.post("/r/time_entries", json!({"minutes": 60, "project_id": p["id"]})).await;
-    let secret = |v: &Value| { let s = v.to_string(); assert!(!s.contains("bill_rate") && !s.contains("cost_rate") && !s.contains("budget_amount") && !s.contains("5000"), "{s}"); };
+    let secret = |v: &Value| { let s = v.to_string(); assert!(!s.contains("bill_rate") && !s.contains("cost_rate") && !s.contains("budget_amount") && !s.leaks("5000"), "{s}"); };
     secret(&e); secret(&m.get("/r/time_entries").await); secret(&m.get("/r/projects").await); secret(&m.get("/schema").await); secret(&m.get("/people").await); secret(&m.get("/ontology").await);
     secret(&m.get(&format!("/projects/{}/financials", id(&p))).await); secret(&m.get("/reports/time").await); secret(&m.get("/time/week").await);
     num!(t.reload("time_entries", &e).await["bill_rate"], 99);

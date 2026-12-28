@@ -5,6 +5,7 @@ mod common;
 use axum::{body::Body, http::{Method, Request}};
 use biz::id;
 use common::{T, boot};
+use common::Leaks as _;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
@@ -37,7 +38,7 @@ async fn a_changed_part_waits_until_the_maker_says_yes() {
     bob.patch(&format!("/r/widgets/{}", k.own), json!({"title": "Our work", "x": 4})).await; let s = k.seen(&l).await; assert!(s.iter().all(|x| n(&x.0) == 1200.0), "{s:?}"); assert_eq!(k.told().await, 0);
     // Another question.
     bob.patch(&format!("/r/widgets/{}", k.own), json!({"settings": sum(None)})).await; let s = k.seen(&l).await; assert_eq!(s.iter().filter(|x| x.1 && x.0.is_null()).count(), 1, "{s:?}"); assert_eq!(k.waiting(&l).await, ["Our work"]);
-    let v = t.post(&format!("/public/share/{}", l["token"].as_str().unwrap()), json!({})).await; assert!(!v.to_string().contains("1500") && !v.to_string().contains("company_id"), "{v}"); let list = t.get(&format!("/share-links?object_type=dashboard&object_id={}", k.d)).await; assert_eq!((&list["data"][0]["waiting"], &list["data"][0]["changed_by"][0]["name"]), (&json!(true), &json!("bob")), "{list}"); assert!(list["data"][0]["stood"].is_null());
+    let v = t.post(&format!("/public/share/{}", l["token"].as_str().unwrap()), json!({})).await; assert!(!v.to_string().leaks("1500") && !v.to_string().contains("company_id"), "{v}"); let list = t.get(&format!("/share-links?object_type=dashboard&object_id={}", k.d)).await; assert_eq!((&list["data"][0]["waiting"], &list["data"][0]["changed_by"][0]["name"]), (&json!(true), &json!("bob")), "{list}"); assert!(list["data"][0]["stood"].is_null());
     // One word to the maker, however often it is opened, also through a second link.
     k.seen(&l).await; assert_eq!(k.told().await, 1);
     // After something waited, the next change waits whatever it says, so opening the page answers no questions.

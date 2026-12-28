@@ -5,6 +5,7 @@ mod kit;
 use axum::http::Method;
 use biz::{id, n};
 use common::{T, boot};
+use common::Leaks as _;
 use keystead_core::{formula::{Env, Formula}, schedule::Calendar, value::Val};
 use serde_json::{Value, json};
 
@@ -152,7 +153,7 @@ async fn nobody_learns_what_they_may_not_see() {
     if t.get("/query/fields?source=projects").await["fields"].as_array().unwrap().iter().any(|f| f["key"] == "budget_amount") && !bob.get("/query/fields?source=projects").await["fields"].as_array().unwrap().iter().any(|f| f["key"] == "budget_amount") {} else { panic!("bob was meant not to see money") }
     for k in ["x", "y", "z", "e", "i", "big"] { let k = format!("formula.{k}");
         for q in [json!({"measures": ["name", &k]}), json!({"measures": [&k]}), json!({"measures": ["count"], "group_by": [&k]}), json!({"measures": ["count"], "filter": {"field": &k, "op": "not_empty"}}), json!({"measures": ["name"], "sort": [&k]}), json!({"measures": ["count"], "group_by": ["name"], "having": {"field": &k, "op": "gt", "value": 1}}), json!({"measures": ["count"], "path": [{"field": &k, "value": "yes"}]})] {
-            let mut q = q; q["source"] = json!("projects"); q["formulas"] = own.clone(); let (s, v) = bob.req(Method::POST, "/query", q.clone()).await; assert_eq!(s, 400, "{q}: {v}"); let e = v.to_string(); assert!(!e.contains("budget_amount") && !e.contains("3000") && !e.contains("2000"), "{e}"); } }
+            let mut q = q; q["source"] = json!("projects"); q["formulas"] = own.clone(); let (s, v) = bob.req(Method::POST, "/query", q.clone()).await; assert_eq!(s, 400, "{q}: {v}"); let e = v.to_string(); assert!(!e.contains("budget_amount") && !e.leaks("3000") && !e.leaks("2000"), "{e}"); } }
     let c = bob.post("/formulas/check", json!({"source": "projects", "formula": "{budget_amount}"})).await; let no = bob.post("/formulas/check", json!({"source": "projects", "formula": "{budget_amounx}"})).await; assert_eq!(c.to_string().replace("budget_amount", "·"), no.to_string().replace("budget_amounx", "·"));
     assert_eq!(bob.get("/formulas?source=projects").await["total"], 0); for m in [Method::GET, Method::DELETE] { bob.fails(m, &format!("/formulas/{}", id(&keep)), Value::Null, 404).await; } bob.fails(Method::GET, &format!("/formulas/{}/uses", id(&keep)), Value::Null, 404).await; assert!(!bob.get("/query/fields?source=projects").await.to_string().contains("formula.big"));
     let link = bob.post("/formulas/check", json!({"source": "time_entries", "formula": "{project_id.budget_amount}"})).await; assert_eq!(link["ok"], false); assert!(!bob.get("/formulas/suggestions?source=projects").await.to_string().contains("budget_amount"));

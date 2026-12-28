@@ -67,3 +67,17 @@ impl T {
 }
 /// Percent-encodes a JSON filter for a query string.
 pub fn enc(v: Value) -> String { v.to_string().bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect() }
+
+/// Whether a text gives away a number that should stay hidden. An id or the fraction of a second may have the same digits by chance; that is no leak.
+pub trait Leaks { fn leaks(&self, secret: &str) -> bool; }
+impl Leaks for str {
+    fn leaks(&self, secret: &str) -> bool {
+        let id = |c: Option<char>| c.is_some_and(|c| c.is_ascii_hexdigit());
+        self.match_indices(secret).any(|(i, w)| { let (before, after) = (self[..i].chars().next_back(), self[i + w.len()..].chars().next()); !(id(before) || id(after) || before == Some('.') || before == Some('-') && after == Some('-')) })
+    }
+}
+#[test]
+fn a_number_in_an_id_is_no_leak() {
+    for t in ["be9f0e24-4711-4eca-854a-28306c8bb85d", "2026-12-28T17:20:02.4711+00:00", "f4711a"] { assert!(!t.leaks("4711"), "{t}"); }
+    for t in ["4711", "\"n\":4711}", "\"4711.00\"", "€4711", "be9f0e24-4711-4eca and 4711"] { assert!(t.leaks("4711"), "{t}"); }
+}

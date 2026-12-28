@@ -1,6 +1,7 @@
 mod common; mod kit;
 use axum::http::{Method, StatusCode};
 use common::boot;
+use common::Leaks as _;
 use kit::*;
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -12,7 +13,7 @@ async fn deliveries_are_signed_filtered_and_retried() {
     assert!(t.get("/webhooks").await["data"][0].get("secret").is_none());
     t.post("/r/companies", json!({"name": "Globex"})).await; let i = item(&t, &b, json!({"name": "x"})).await; set(&t, i, json!({"points": 1})).await; run(&t).await;
     { let got = web.got.lock().unwrap(); assert_eq!(got.len(), 2, "item.updated isn't subscribed");
-      let (head, body) = &got[0]; let sig = head["x-keystead-signature"].to_str().unwrap(); let ts: i64 = sig[2..].split(',').next().unwrap().parse().unwrap();
+      let (head, body) = got.iter().find(|g| g.0["x-keystead-event"] == "company.created").expect("both are sent at once, so either may arrive first"); let sig = head["x-keystead-signature"].to_str().unwrap(); let ts: i64 = sig[2..].split(',').next().unwrap().parse().unwrap();
       assert_eq!(sig, keystead_server::automation::webhooks::sign(&secret, ts, body).unwrap()); assert_ne!(sig, keystead_server::automation::webhooks::sign("other", ts, body).unwrap());
       let v: Value = serde_json::from_slice(body).unwrap(); assert_eq!((&v["type"], &v["object"]["title"], &v["data"]["after"]["name"]), (&json!("company.created"), &json!("Globex"), &json!("Globex"))); assert_eq!(head["x-keystead-event"], "company.created"); }
     assert_eq!(t.post(&format!("/webhooks/{id}/test"), json!({})).await["ok"], true);
@@ -38,7 +39,7 @@ async fn webhooks_carry_only_what_their_creator_may_see() {
     let h = ann.post("/webhooks", json!({"url": web.url, "board_id": b.id})).await;
     sql(&t, &format!("update columns set view_restricted_to = array['{}']::uuid[] where key = 'points'", t.user)).await;
     let i = item(&t, &b, json!({"name": "x", "cells": {"points": 4242, "status": "todo"}})).await; item(&t, &p, json!({"name": "topsecret"})).await; run(&t).await;
-    { let got = web.got.lock().unwrap(); assert_eq!(got.len(), 1); let s = String::from_utf8_lossy(&got[0].1).to_string(); assert!(s.contains("todo") && !s.contains("4242"), "{s}"); }
+    { let got = web.got.lock().unwrap(); assert_eq!(got.len(), 1); let s = String::from_utf8_lossy(&got[0].1).to_string(); assert!(s.contains("todo") && !s.leaks("4242"), "{s}"); }
     t.del(&format!("/org/members/{}", ann.user)).await; run(&t).await; let n = web.got.lock().unwrap().len(); set(&t, i, json!({"status": "done"})).await; run(&t).await; assert_eq!(web.got.lock().unwrap().len(), n);
     let mut other = t.fork(); other.signup("else@example.com", "Other").await; assert_eq!(other.req(Method::GET, &format!("/webhooks/{}/deliveries", h["id"].as_str().unwrap()), Value::Null).await.0, StatusCode::NOT_FOUND);
 }

@@ -4,6 +4,7 @@ mod common;
 use axum::http::Method;
 use biz::*;
 use common::{T, boot};
+use common::Leaks as _;
 use serde_json::{Value, json};
 
 fn at<'a>(v: &'a Value, list: &str, r: &str) -> &'a Value { v[list].as_array().unwrap_or_else(|| panic!("no {list} in {v}")).iter().find(|x| x["ref"] == r).unwrap_or_else(|| panic!("no {r} in {list}: {}", v[list])) }
@@ -261,7 +262,7 @@ async fn what_a_company_uses_travels_with_it() {
     // The first line of a list is enough, and nothing below it is kept.
     let list = "Employee no;Family name;Joined on;Hours a week\n4711;Lovelace-Private;2024-02-01;38.5\n4712;Hopper-Private;2023-05-01;40\n"; t.fails(Method::POST, "/context/import", json!({"content": list, "format": "header", "name": "Staff.csv"}), 422).await; let send = json!({"content": list, "format": "header", "name": "Staff.csv", "system": "People system", "dry_run": false}); t.post("/context/import", send).await;
     let v = t.get("/context?detail=full").await; let s = v["tables"].as_array().unwrap().iter().find(|t| t["place"] == "People system").unwrap_or_else(|| panic!("{v}")); assert_eq!(s["fields"].as_array().unwrap().len(), 4, "{s}"); assert_eq!(s["fields"][2]["kind"], "date", "{s}");
-    for (at, said) in [("catalogue", v.to_string()), ("history", t.get("/context/history?limit=200").await.to_string())] { for w in ["-Private", "Lovelace", "Hopper", "4711"] { let near = said.find(w).map(|i| said[i.saturating_sub(200)..].chars().take(400).collect::<String>()); assert!(near.is_none(), "{at} has {w}: {near:?}"); } }
+    for (at, said) in [("catalogue", v.to_string()), ("history", t.get("/context/history?limit=200").await.to_string())] { for w in ["-Private", "Lovelace", "Hopper", "4711"] { let near = said.find(w).filter(|_| said.leaks(w)).map(|i| said[i.saturating_sub(200)..].chars().take(400).collect::<String>()); assert!(near.is_none(), "{at} has {w}: {near:?}"); } }
 }
 
 #[tokio::test]

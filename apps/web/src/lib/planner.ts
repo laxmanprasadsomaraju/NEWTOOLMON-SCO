@@ -30,18 +30,33 @@ export const spanOf = (a: string, b: string): Span => (a <= b ? { start_date: a,
 export const isWorkday = (d: string, workdays: number[]) => workdays.includes(parseISO(d).getDay() || 7)
 export const workdaysIn = (s: Span, workdays: number[]) => dayList(s.start_date, dayIndex(s.start_date, s.end_date) + 1).filter((d) => isWorkday(d, workdays)).length
 
-export type DayLoad = { capacity: number; booked: number; tentative: number; tasks: number; time_off?: number | boolean | string | null }
+export type DayLoad = { capacity: number; booked: number; tentative: number; tasks: number; /** Firm bookings on work clients pay for, and how much of that is meant to be there. */ billable?: number; target?: number | null; time_off?: number | boolean | string | null }
 export type Load = 'off' | 'free' | 'some' | 'full' | 'over'
 /** Tasks and bookings describe the same hours from two sides, so the larger one counts, not their sum. */
 export const loadOf = (d?: DayLoad): number => (d ? Math.max(d.booked, d.tasks ?? 0) : 0)
 export function heat(d?: DayLoad): Load { if (!d) return 'off'; const used = loadOf(d); if (d.capacity <= 0) return used > 0 ? 'over' : 'off'; const r = used / d.capacity; return r > 1.001 ? 'over' : r >= 0.8 ? 'full' : r > 0 ? 'some' : 'free' }
+/** How a booking was put: hours a day, a share of the day, or hours in all. */
+export type Measure = 'hours' | 'share' | 'total'
+export const amountOf = (b: Record<string, unknown>): string => { const n = (v: unknown) => String(Math.round(Number(v ?? 0) * 10) / 10); return b.measure === 'share' ? `${n(b.share)} %` : b.measure === 'total' ? `${n(b.total_hours)} h in all` : `${n(b.hours_per_day)} h` }
+export type Show = 'share' | 'hours' | 'free'
+/** What a cell says: how full it is, how many hours that is, or how many are left. */
+export function said(l: DayLoad, show: Show): string { const used = loadOf(l), n = (v: number) => String(Math.round(v * 10) / 10); if (show === 'hours') return n(used); if (show === 'free') return n(l.capacity - used); return l.capacity > 0 ? `${Math.round((used / l.capacity) * 100)}%` : '' }
+export type Sure = 'all' | 'firm' | 'tentative'
+/** Load with only the bookings asked for: tentative ones as if they were certain, or not at all. */
+export const asked = (days: Record<string, DayLoad>, sure: Sure): Record<string, DayLoad> => (sure === 'firm' ? days : Object.fromEntries(Object.entries(days).map(([d, l]) => [d, sure === 'tentative' ? { ...l, booked: l.tentative, tasks: 0 } : { ...l, booked: l.booked + l.tentative }])))
+type Booked = Record<string, unknown> & { days?: Record<string, number>; tentative?: boolean }
+/** The load of a few bookings by themselves, as for one project or a role. */
+export function loadOfAll(list: Booked[], sure: Sure, days: string[]): Record<string, DayLoad> {
+  const out: Record<string, DayLoad> = Object.fromEntries(days.map((d) => [d, { capacity: 0, booked: 0, tentative: 0, tasks: 0 }]))
+  for (const b of list) for (const [d, h] of Object.entries(b.days ?? {})) { const x = out[d]; if (x && (sure === 'all' || !!b.tentative === (sure === 'tentative'))) x.booked += h } return out
+}
 export type Bucket = { from: string; to: string; label: string; sub: string; days: string[] }
 /** Day or week columns over the visible range. */
 export function buckets(from: string, days: number, by: 'day' | 'week'): Bucket[] {
   const all = dayList(from, days); if (by === 'day') return all.map((d) => ({ from: d, to: d, label: format(parseISO(d), 'EEEEE'), sub: format(parseISO(d), 'd'), days: [d] }))
   const out: Bucket[] = []; for (let i = 0; i < all.length; i += 7) { const w = all.slice(i, i + 7); out.push({ from: w[0]!, to: w.at(-1)!, label: format(parseISO(w[0]!), 'd MMM'), sub: `W${format(parseISO(w[0]!), 'I')}`, days: w }) } return out
 }
-export function sumLoad(days: Record<string, DayLoad>, list: string[]): DayLoad { return list.reduce<DayLoad>((a, d) => { const x = days[d]; return x ? { capacity: a.capacity + x.capacity, booked: a.booked + x.booked, tentative: a.tentative + x.tentative, tasks: a.tasks + (x.tasks ?? 0) } : a }, { capacity: 0, booked: 0, tentative: 0, tasks: 0 }) }
+export function sumLoad(days: Record<string, DayLoad>, list: string[]): DayLoad { return list.reduce<DayLoad>((a, d) => { const x = days[d]; return x ? { capacity: a.capacity + x.capacity, booked: a.booked + x.booked, tentative: a.tentative + x.tentative, tasks: a.tasks + (x.tasks ?? 0), billable: (a.billable ?? 0) + (x.billable ?? 0), target: x.target == null ? a.target : (a.target ?? 0) + x.target } : a }, { capacity: 0, booked: 0, tentative: 0, tasks: 0 }) }
 /** People with at least `hours` a day free (tentative work counts as taken) on enough days between two dates, best match first. */
 export function availability<P extends { days: Record<string, DayLoad> }>(people: P[], span: Span, perDay: number): { person: P; free: number; daysFree: number; workdays: number }[] {
   const list = dayList(span.start_date, dayIndex(span.start_date, span.end_date) + 1)

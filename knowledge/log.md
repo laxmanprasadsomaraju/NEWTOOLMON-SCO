@@ -1,5 +1,11 @@
 # Log
 
+## [2026-12-27] time | The timesheet asks twice who may see a row
+Work without hours is looked up as the person whose timesheet it is, and again as whoever reads it; a row needs both. So a manager doesn't learn of a private board through somebody's timesheet, and nobody is offered a task they couldn't open. Hiding a row is a setting of the person and never applies to others looking at the same week.
+
+## [2026-12-27] time | One answer to whether time is billable
+`time::billable` decides from the project first, then the type of work, and says why. Creating an entry and `GET /time/defaults` both use it, so the screen can't promise something else than what is saved. The dialogs send `billable` only once somebody ticked it.
+
 ## [2026-12-25] history | An old version is read with today's rights
 Whoever may change a page may not have been there when it showed something else. So a version that names a record or board they may not open comes without its content, and restoring it is refused: the restored page would tell them. Names typed as text (colour keys, titles) can't be checked, so people limited to certain clients find only their own changes and the state right before them.
 
@@ -321,6 +327,26 @@ Approval rules, agreed maximums, billing plans and clients' orders are checked a
 
 The organisation's full export leaves out conversations with the assistant and the connections to model providers.
 
+## [2026-12-27] time | 75 % was never anybody's target
+`people_profiles.billable_target` had 75 as its default, so nobody can tell an entered 75 from an untouched one. 0038 takes a 75 that was never changed as no personal target and any other number as one for all time. The column stays and shows the target that counts today. No target is not 0 %: hours on days without one count neither for nor against it.
+## [2026-12-27] time | Targets look at the role somebody had then
+`job_role_history` starts from what the event log still knows. Where it doesn't, the answer says so (`role_known`) instead of using today's role silently.
+## [2026-12-27] planner | A booking keeps what was meant
+Half of each day, or 40 hours in all, is stored as that, and `booking_days` works out each day when asked. Anything that adds up booked hours has to go through that function; `hours_per_day` is an average and only right for the simplest kind.
+## [2026-12-27] calendar | A series is ordinary meetings
+Repeated meetings are rows of their own with a shared `series_id`, not a rule that is unfolded when read. So each can be moved, logged, cancelled and found like any other, and rooms are taken for each date. The price is an end: two years or 200 meetings.
+## [2026-12-27] calendar | Rooms are kept by the database
+A trigger copies the times of a meeting into `resource_uses` whichever way it changes, and an exclusion constraint makes an overlap impossible. The friendly message before it is only that. Cascades, restores and merges are covered by the same trigger.
+## [2026-12-27] calendar | Private means private from owners too
+A restrictive policy hides private meetings from everybody not in them. `private_meetings` gives their times, and nothing else, to the calendar and the search for a free time.
+## [2026-12-27] reports | Rows from the same facts as the records behind them
+Hours free ahead, planned against actual and time off sum the facts that a figure opens to (`reports/ahead.rs`), so there is no second query that could disagree.
+## [2026-12-27] time | A sheet is never empty when there is something to offer
+Without assigned tasks, bookings or a project of one's own, the timesheet offers what somebody worked on in the last four weeks (`why: recent`), as long as it is open and they may see it. Whether somebody was given work is asked of all of it, also of rows with hours, so logging on the first row doesn't take the others away. With nothing at all, the one thing to do is a button in the middle.
+## [2026-12-27] time | The week goes by the day of whoever looks
+Every screen asks for its week by date. When it is another day at the organisation, around midnight or in another part of the world, the sheet says so.
+## [2026-12-27] reports | Billable work on a day off is above target
+A row without available hours showed nothing while the total and the records counted those hours. Now all three say the same.
 ## [2026-12-27] reports | Formulas are one language with two ways to work them out
 Boards evaluate the tree, reports turn it into SQL. `boards_and_reports_give_the_same_answers` runs the same 160 formulas both ways; what differs on purpose (a missing date, a division by zero) stands there. Texts of a formula are bound as one array and read by number, so the SQL holds no piece of what was typed. Whole numbers are cast to numeric first: integer division gave 0 for every share.
 

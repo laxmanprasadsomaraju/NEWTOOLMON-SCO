@@ -11,7 +11,7 @@ pub fn routes() -> Router<App> {
     Router::new()
         // For clients.
         .route("/portal", get(home)).route("/portal/projects/{id}", get(project)).route("/portal/projects/{id}/messages", post(client_message))
-        .route("/portal/documents/{id}", get(document)).route("/portal/documents/{id}/decision", post(decide)).route("/portal/files", post(upload).layer(axum::extract::DefaultBodyLimit::max(files::MAX_BYTES + 1024 * 1024))).route("/portal/files/{id}", get(file))
+        .route("/portal/documents/{id}", get(document)).route("/portal/documents/{id}/decision", post(decide)).route("/portal/files", post(upload).layer(axum::extract::DefaultBodyLimit::max(files::MAX_BYTES + 1024 * 1024))).route("/portal/files/{id}", get(file)).route("/portal/statement", get(statement)).route("/portal/statement/file", get(statement_file))
         // For the team.
         .route("/projects/{id}/portal", get(settings).put(share)).route("/projects/{id}/portal/preview", get(preview)).route("/projects/{id}/portal/messages", post(team_message))
         .route("/companies/{id}/portal/people", get(people).post(invite)).route("/companies/{id}/portal/people/{user_id}", put(change).delete(remove)).route("/items/{id}/portal", get(item_shown).put(hide_item))
@@ -100,7 +100,7 @@ async fn home(ctx: Ctx) -> Result<Json<Value>> {
             projects.push(v);
         }
         if s.finance { docs.extend(documents(&mut tx, "d.company_id = $1", s.company_id).await?.into_iter().filter(|d| s.project_ids.is_none() || d["project_id"].as_str().and_then(|p| p.parse().ok()).is_some_and(|p| s.covers(p))).map(|mut d| { d["can_decide"] = s.decide.into(); d })); }
-        companies.push(sqlx::query_scalar::<_, Value>("select jsonb_build_object('id', id, 'name', name) from companies where id = $1").bind(s.company_id).fetch_one(&mut *tx.c).await?);
+        companies.push(sqlx::query_scalar::<_, Value>("select jsonb_build_object('id', id, 'name', name, 'finance', $2::bool) from companies where id = $1").bind(s.company_id).bind(s.finance).fetch_one(&mut *tx.c).await?);
     }
     sqlx::query("update portal_people set last_seen_at = now() where user_id = $1 and org_id = cur_org()").bind(ctx.user).execute(&mut *tx.c).await?;
     let org: Value = sqlx::query_scalar("select jsonb_build_object('name', name, 'logo', settings->'branding'->'logo', 'color', settings->'branding'->'color') from orgs where id = cur_org()").fetch_one(&mut *tx.c).await?;
@@ -126,6 +126,19 @@ async fn document(ctx: Ctx, Path(id): Path<Uuid>) -> Result<Json<Value>> {
     let (mut tx, seats) = enter(&ctx).await?; let s = my_document(&mut tx, &seats, id).await?;
     business::documents::mark_viewed(&mut tx, id).await?; let v = platform::share::document(&mut tx, id).await?; tx.commit().await?;
     Ok(Json(json!({"access": if s.decide { "approve" } else { "view" }, "object": v})))
+}
+/// Their account with us: only for those who see invoices, and only for the projects they are kept to.
+async fn account(ctx: &Ctx, company: Uuid, p: &business::client_statement::Period) -> Result<(Tx, Value)> {
+    let (mut tx, seats) = enter(ctx).await?; let s = seats.iter().find(|s| s.finance && s.company_id == company).ok_or_else(|| not_found("Company"))?;
+    let mut v = business::client_statement::statement(&mut tx, company, p, s.project_ids.as_deref()).await?;
+    // What we noted on a payment stays with us.
+    for a in v["accounts"].as_array_mut().into_iter().flatten() { for r in a["rows"].as_array_mut().into_iter().flatten() { if r["kind"] == "payment" { r["reference"] = Value::Null; } } } Ok((tx, v))
+}
+#[derive(Deserialize)] struct Account { company_id: Uuid, #[serde(default)] from: Option<chrono::NaiveDate>, #[serde(default)] to: Option<chrono::NaiveDate>, #[serde(default, rename = "as")] kind: Option<String> }
+impl Account { fn period(&self) -> business::client_statement::Period { business::client_statement::Period { from: self.from, to: self.to, kind: self.kind.clone() } } }
+async fn statement(ctx: Ctx, Query(q): Query<Account>) -> Result<Json<Value>> { Ok(Json(account(&ctx, q.company_id, &q.period()).await?.1)) }
+async fn statement_file(ctx: Ctx, Query(q): Query<Account>) -> Result<Response> {
+    let (mut tx, v) = account(&ctx, q.company_id, &q.period()).await?; let l = business::client_statement::listing(&mut tx, &v).await?; Ok(business::papers::send(business::papers::file(&mut tx, l, q.kind.as_deref().unwrap_or("pdf")).await?))
 }
 #[derive(Deserialize)] #[serde(deny_unknown_fields)] struct Decision { decision: String, #[serde(default)] line_ids: Option<Vec<Uuid>> }
 async fn decide(ctx: Ctx, Path(id): Path<Uuid>, Json(b): Json<Decision>) -> Result<Json<Value>> {

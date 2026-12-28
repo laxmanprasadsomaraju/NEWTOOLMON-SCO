@@ -56,7 +56,7 @@ fn t(name: &'static str, label: &'static str, rows: Rows, cols: &'static str) ->
 }
 
 /// Lists, settings and counters that aren't about people.
-pub const NOTHING: &[&str] = &["counters", "ai_settings", "exchange_rates", "taxes", "ledger_accounts", "job_roles", "work_types", "holidays", "holiday_calendars", "time_policies", "leave_policies", "pipelines", "deal_stages", "link_types", "rate_cards", "file_orphans", "restricted_records", "duplicate_index", "duplicate_keys", "org_domains", "security_log_heads", "agent_days", "agent_marks"];
+pub const NOTHING: &[&str] = &["counters", "ai_settings", "exchange_rates", "expense_rates", "taxes", "ledger_accounts", "job_roles", "work_types", "holidays", "holiday_calendars", "time_policies", "leave_policies", "pipelines", "deal_stages", "link_types", "rate_cards", "file_orphans", "restricted_records", "duplicate_index", "duplicate_keys", "org_domains", "security_log_heads", "agent_days", "agent_marks"];
 /// Added to tenant tables by `std()`, so not repeated in every line below.
 pub const STANDARD: &[(&str, K)] = &[("custom", K::Json), ("created_by", K::User)];
 
@@ -165,7 +165,16 @@ pub static MAP: LazyLock<Vec<Table>> = LazyLock::new(|| { use Rows::*; vec![
     t("document_designs", "Document designs", Scrub, "name:text description:text kinds settings:json before:json after:json email_subject:text email_message:text reminder_subject:text reminder_message:text"),
     t("document_lines", "Document lines", Scrub, "section:text name:text description:text unit grid_key"),
     t("payments", "Payments", Scrub, "method reference:text"),
-    t("expenses", "Expenses", Clear("note = null"), "name:text user_id:who currency category status note:own"),
+    t("expenses", "Expenses", Clear("note = null, route = null"), "name:text user_id:who currency category status note:own kind route:own paid_by"),
+    t("bank_accounts", "The organisation's bank accounts", Scrub, "name:text iban bic holder:text currency note:text"),
+    t("bank_imports", "Bank statements", Scrub, "file_name:text format columns:json"),
+    t("bank_lines", "Lines of bank statements", Scrub, "currency name:text text:text reference:text other_hint:secret other_hash:secret format print:secret status reason:text done_by:user"),
+    t("bank_matches", "What bank lines were booked as", Scrub, "kind was"),
+    t("bank_rules", "Saved texts for bank lines", Scrub, "contains:text direction category name:text"),
+    t("bank_details", "Bank details of suppliers and staff", Delete, "user_id:who holder:text secret:secret hint:own hash:secret bic changed_by:user"),
+    t("bank_detail_changes", "Changes of bank details", Delete, "user_id:who before_hint:own after_hint:own note:own"),
+    t("payment_runs", "Payment runs", Scrub, "number currency status note:text changed_by:user asked_by:user approved_by:user exported_by:user sent_back:text"),
+    t("payment_run_items", "Payments in a run", Scrub, "code text:text payee:text secret:secret hint:secret hash:secret bic warning"),
     t("products", "Products and services", Scrub, "name:text code kind unit category description:text components:json"),
     t("approvals", "Approvals", Clear("note = null"), "object_type approver_id:who stand_in_for:user status reason note:own"),
     // ── agreements: what was sent can't change without losing its proof, so signers are handled in `signers.rs` ──

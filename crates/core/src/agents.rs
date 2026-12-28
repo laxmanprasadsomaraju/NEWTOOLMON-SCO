@@ -302,6 +302,7 @@ GET /calendar-feed free
 POST /calendar-feed any:view !share
 DELETE /calendar-feed any:change
 GET /portal free
+GET /portal/statement free
 GET /portal/*/* free
 * /portal/* never
 * /portal/*/* never
@@ -446,6 +447,38 @@ GET /documents/*/letter finance:view
 POST /document-designs/preview finance:view
 GET /document-designs/words finance:view
 GET /invoices/chase finance:view
+GET /companies/*/statement finance:view
+GET /companies/*/statement/file finance:view !export
+POST /companies/*/statement/send finance:change !send
+GET /tax-overview finance:view
+GET /tax-overview/file finance:view !export
+GET /bank/accounts finance:view
+GET /bank/settings finance:view
+PUT /bank/settings never
+POST /bank/accounts/*/preview finance:view
+POST /bank/accounts/*/import finance:create
+GET /bank/imports finance:view
+DELETE /bank/imports/* finance:delete !delete
+GET /bank/lines finance:view
+GET /bank/lines/*/candidates finance:view
+POST /bank/confirm finance:create !money !bulk
+POST /bank/lines/*/confirm finance:create !money
+POST /bank/lines/*/expense finance:create time:create !money
+POST /bank/lines/*/ignore finance:change
+POST /bank/lines/*/undo finance:change !money
+GET /bank-details never
+* /bank-details/*/* never
+GET /payment-runs finance:view
+POST /payment-runs finance:create
+GET /payment-runs/due finance:view
+GET /payment-runs/* finance:view
+PUT /payment-runs/* finance:change
+POST /payment-runs/*/submit finance:change
+POST /payment-runs/*/approve never
+POST /payment-runs/*/send-back finance:change
+POST /payment-runs/*/cancel finance:change
+GET /payment-runs/*/file never
+PUT /payment-runs/*/paid finance:change !money
 GET /invoices/ready finance:view projects:view
 POST /invoices/ready finance:create !bulk
 GET /projects/*/cap projects:view
@@ -737,7 +770,7 @@ pub fn event_needs(verb: &str, object_type: &str) -> Option<(&'static str, Level
     let level = match verb { "created" | "file_added" | "commented" => Level::Create, "updated" | "archived" | "unarchived" | "restored" | "reordered" | "lines_changed" | "merged" | "unmerged" | "moved" => Level::Change, "deleted" | "file_removed" | "erased" => Level::Delete, _ => return None };
     let area = match object_type {
         "board" | "item" | "group" | "column" | "view" | "form" | "baseline" | "sprint" => "work", "automation" | "webhook" | "alert" => "automation", "member" | "invite" | "bundle" | "team" | "api_token" | "domain" | "directory_group" | "sso_connection" | "scim_token" | "agent" => "access",
-        "org" | "security_policy" | "signing_provider" => "settings", "person" | "restriction" => "privacy", "update" | "file" | "favorite" => "any", t => area_of(t)?,
+        "org" | "security_policy" | "signing_provider" => "settings", "person" | "restriction" => "privacy", "update" | "file" | "favorite" => "any", "bank_line" | "bank_import" | "payment_run" => "finance", t => area_of(t)?,
     };
     // Files and comments change what they hang on, which the engine has checked.
     Some((if matches!(verb, "file_added" | "file_removed" | "commented") { "any" } else { area }, level))

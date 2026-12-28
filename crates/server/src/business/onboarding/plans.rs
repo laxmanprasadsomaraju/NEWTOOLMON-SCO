@@ -72,7 +72,7 @@ async fn create(ctx: Ctx, Json(b): Json<New>) -> Result<(StatusCode, Json<Value>
 }
 /// The usual phases, so that nobody starts from nothing.
 fn blank(leaving: bool) -> Content { let p = |name: &str, day: i32, until: i32| content::Phase { id: Uuid::new_v4(), name: name.into(), day, until: Some(until), ordered: false, intro: String::new(), steps: vec![] };
-    Content { phases: if leaving { vec![p("Before the last day", -14, -1), p("Last day", 0, 0), p("Afterwards", 1, 14)] } else { vec![p("Before the first day", -14, -1), p("First day", 0, 0), p("First week", 1, 6), p("First month", 7, 30), p("Days 31–60", 31, 60), p("Days 61–90", 61, 90)] } } }
+    Content { phases: if leaving { vec![p("Before the last day", -14, -1), p("Last day", 0, 0), p("Afterwards", 1, 14)] } else { vec![p("Before the first day", -14, -1), p("First day", 0, 0), p("First week", 1, 6), p("First month", 7, 29), p("Days 31–60", 30, 59), p("Days 61–90", 60, 89)] } } }
 pub(super) fn parse(v: &Value) -> Result<Content> { let mut c: Content = serde_json::from_value(v.clone()).map_err(|e| Error::Field { field: "content".into(), message: format!("The plan isn't understood: {e}") })?; c.check()?; Ok(c) }
 
 const SETTINGS: &[&str] = &["name", "description", "purpose", "icon", "everybody", "job_role_ids", "job_level_ids", "freelancers", "owner_id", "status"];

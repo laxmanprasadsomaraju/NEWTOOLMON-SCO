@@ -295,7 +295,7 @@
 "id": "5f3d0c75-fe80-543a-8b11-167c9287cd68",
 "name": "First month",
 "day": 7,
-"until": 30,
+"until": 29,
 "steps": [
 {
 "title": "Check the first time sheet together",
@@ -380,8 +380,8 @@
 {
 "id": "97ccca8b-e5d6-54ba-940b-3249a2a623ed",
 "name": "Days 31–60",
-"day": 31,
-"until": 60,
+"day": 30,
+"until": 59,
 "steps": [
 {
 "title": "Check in after 60 days",
@@ -436,8 +436,8 @@
 {
 "id": "8cddcf3f-c7f4-5258-91ce-50acb1e1a89b",
 "name": "Days 61–90",
-"day": 61,
-"until": 90,
+"day": 60,
+"until": 89,
 "steps": [
 {
 "title": "Agree on goals for the next half year",
@@ -567,7 +567,7 @@
 "id": "572b9585-52b9-587a-9d09-72739e26df4d",
 "name": "First month",
 "day": 7,
-"until": 30,
+"until": 29,
 "steps": [
 {
 "title": "Do a first piece of work",
@@ -642,8 +642,8 @@
 {
 "id": "2f34f82d-6e02-5af6-8d02-1ca786b550a4",
 "name": "Days 31–60",
-"day": 31,
-"until": 60,
+"day": 30,
+"until": 59,
 "steps": [
 {
 "title": "Start on your first client project",
@@ -678,8 +678,8 @@
 {
 "id": "5c31a016-f70d-55f2-aa9f-ca75584b7379",
 "name": "Days 61–90",
-"day": 61,
-"until": 90,
+"day": 60,
+"until": 89,
 "steps": [
 {
 "title": "Lead a part of a project",
@@ -773,7 +773,7 @@
 "id": "2a9e4a72-1c55-5f78-af90-7bc28d592d86",
 "name": "First month",
 "day": 7,
-"until": 30,
+"until": 29,
 "steps": [
 {
 "title": "Shadow a project lead",
@@ -887,8 +887,8 @@
 {
 "id": "15417a9d-22b6-5459-9757-e2cc174a8939",
 "name": "Days 31–60",
-"day": 31,
-"until": 60,
+"day": 30,
+"until": 59,
 "steps": [
 {
 "title": "Take over your first project",
@@ -938,8 +938,8 @@
 {
 "id": "6844532c-f85f-5760-8eb0-50bcb7dd096e",
 "name": "Days 61–90",
-"day": 61,
-"until": 90,
+"day": 60,
+"until": 89,
 "steps": [
 {
 "title": "Hold a look back with your project team",
@@ -1019,7 +1019,7 @@
 "id": "3c2dfb5e-9897-5a47-b15e-78d57922a2c0",
 "name": "First month",
 "day": 7,
-"until": 30,
+"until": 29,
 "steps": [
 {
 "title": "Practise the first conversation",
@@ -1079,8 +1079,8 @@
 {
 "id": "56a20977-4efc-5473-bd90-a3bca7f3282a",
 "name": "Days 31–60",
-"day": 31,
-"until": 60,
+"day": 30,
+"until": 59,
 "steps": [
 {
 "title": "Lead a first conversation yourself",
@@ -1116,8 +1116,8 @@
 {
 "id": "b92db8a4-8827-5b87-b955-de5dbe937cac",
 "name": "Days 61–90",
-"day": 61,
-"until": 90,
+"day": 60,
+"until": 89,
 "steps": [
 {
 "title": "Look at your pipeline together",
@@ -1194,7 +1194,7 @@
 "id": "3510dd96-449b-52ae-a185-87a40bd44b69",
 "name": "First month",
 "day": 7,
-"until": 30,
+"until": 29,
 "steps": [
 {
 "title": "Prepare invoices for one client",
@@ -1240,8 +1240,8 @@
 {
 "id": "c785fc15-dce8-5766-bf35-b6bf4ae5f3cb",
 "name": "Days 31–60",
-"day": 31,
-"until": 60,
+"day": 30,
+"until": 59,
 "steps": [
 {
 "title": "Close a month yourself",
@@ -1263,8 +1263,8 @@
 {
 "id": "633f6635-26be-52e9-8270-f16638a1eeb1",
 "name": "Days 61–90",
-"day": 61,
-"until": 90,
+"day": 60,
+"until": 89,
 "steps": [
 {
 "title": "Suggest one thing that should be easier",
@@ -1386,7 +1386,7 @@
 "id": "a1c9b3c2-6346-57de-ab07-78712f14712c",
 "name": "First month",
 "day": 7,
-"until": 30,
+"until": 29,
 "steps": [
 {
 "title": "Watch how a client uses our work",
@@ -1435,8 +1435,8 @@
 {
 "id": "61155d34-c751-57d2-b746-5a36a75460c9",
 "name": "Days 31–60",
-"day": 31,
-"until": 60,
+"day": 30,
+"until": 59,
 "steps": [
 {
 "title": "Build something a client sees",
@@ -1457,8 +1457,8 @@
 {
 "id": "80d954d5-b653-51c1-a3d2-09363d44def3",
 "name": "Days 61–90",
-"day": 61,
-"until": 90,
+"day": 60,
+"until": 89,
 "steps": [
 {
 "title": "Look after a part of a product or project",
@@ -1537,7 +1537,7 @@
 "id": "7f2cd301-7754-5116-ab8e-6ecc8813a23a",
 "name": "First month",
 "day": 7,
-"until": 30,
+"until": 29,
 "steps": [
 {
 "title": "Plan regular talks",
@@ -1586,8 +1586,8 @@
 {
 "id": "6b0dade1-73a1-5d4f-af4a-614a346082c4",
 "name": "Days 31–60",
-"day": 31,
-"until": 60,
+"day": 30,
+"until": 59,
 "steps": [
 {
 "title": "Practise a difficult conversation",
@@ -1623,8 +1623,8 @@
 {
 "id": "595ca2e5-2fbe-500f-83e3-955c1c82a386",
 "name": "Days 61–90",
-"day": 61,
-"until": 90,
+"day": 60,
+"until": 89,
 "steps": [
 {
 "title": "Ask your team how you are doing",
@@ -1769,7 +1769,7 @@
 "id": "dbcf7deb-212d-5fde-844b-68ccdab66b48",
 "name": "First month",
 "day": 7,
-"until": 30,
+"until": 29,
 "steps": [
 {
 "title": "Send your first invoice",

@@ -82,6 +82,6 @@ pub async fn upkeep(app: &crate::ctx::App) -> Result<()> {
     let due: Vec<Uuid> = { let mut all = Tx::all_orgs(&app.pool).await?; sqlx::query_scalar("select distinct org_id from person_rates where deleted_at is null and starts_on between current_date - 2 and current_date + 1").fetch_all(&mut *all).await? };
     for o in due { let mut tx = Tx::begin(&app.pool, crate::ctx::Who::system(o, "system")).await?;
         // Through the trigger of the prices, so that it isn't taken for somebody setting a new one.
-        sqlx::query("update person_rates x set updated_at = updated_at from people_profiles p where p.user_id = x.user_id and p.org_id = x.org_id and x.id = (person_rate_on(x.org_id, x.user_id, org_today())).id and (p.cost_rate, p.bill_rate, p.job_level_id) is distinct from (x.cost_rate, x.bill_rate, x.job_level_id)").execute(&mut *tx.c).await?; tx.commit().await?; }
+        sqlx::query("update person_rates x set updated_at = x.updated_at from people_profiles p where p.user_id = x.user_id and p.org_id = x.org_id and x.id = (person_rate_on(x.org_id, x.user_id, org_today())).id and (p.cost_rate, p.bill_rate, p.job_level_id) is distinct from (x.cost_rate, x.bill_rate, x.job_level_id)").execute(&mut *tx.c).await?; tx.commit().await?; }
     Ok(())
 }

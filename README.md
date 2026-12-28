@@ -14,6 +14,12 @@ One open-source system for running work and the business around it. Tasks, clien
 
 [All pictures](docs/GALLERY.md), with onboarding, the client portal, planner, bank, reports and phone.
 
+## The website
+
+[![The website: an arch built of the parts of a business, with the product behind its door](docs/pictures/website.webp)](docs/WEBSITE.md)
+
+Every installation has a public website at `/welcome` that explains the whole thing in motion. [How to change it](docs/WEBSITE.md).
+
 ## What's in it
 
 | | |

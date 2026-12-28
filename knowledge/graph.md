@@ -185,6 +185,7 @@ graph LR
   ui-reports["Reports and targets"]
   ui-onboarding["Onboarding: people, plan editor, first weeks, figures"]
   ui-kit-platform["Shared parts of the platform screens"]
+  website["Public website at /welcome, edited in Payload"]
   content-cms["Content admin: help articles, announcements, branding, media"]
   ui-auth["Sign-in, sign-up, invitations and first-run setup"]
   ui-home["Home and inbox"]
@@ -692,6 +693,7 @@ graph LR
   ui-onboarding --> ui-home
   ui-kit-platform --> registry
   ui-kit-platform --> filters
+  website --> content-cms
   content-cms --> auth
   content-cms --> tenancy
   ui-auth --> account
@@ -938,7 +940,8 @@ graph LR
 | **Reports and targets** (`ui-reports`) | ui-business-kit, reports, saved-reports, ui-dashboards, drill | — | `apps/web/src/components/reports`<br>`apps/web/src/lib/drill.ts`<br>`apps/web/src/lib/report-library.ts`<br>`apps/web/src/lib/reports.ts`<br>`apps/web/src/app/(app)/(main)/reports` |
 | **Onboarding: people, plan editor, first weeks, figures** (`ui-onboarding`) | ui-business-kit, onboarding, ui-home | — | `apps/web/src/components/onboarding`<br>`apps/web/src/app/(app)/(main)/onboarding` |
 | **Shared parts of the platform screens** (`ui-kit-platform`) | registry, filters | ui-duplicates, ui-home, ui-docs, ui-canvas, ui-dashboards, ui-goals, ui-automations, ui-ontology, ui-import, ui-graph, ui-context, ui-custom-fields, ui-settings, ui-panes | `apps/web/src/components/side-panel.tsx`<br>`apps/web/src/components/source-picker.tsx`<br>`apps/web/src/components/icon-picker.tsx`<br>`apps/web/src/components/filter-builder.tsx`<br>`apps/web/src/lib/rows.ts`<br>`apps/web/src/lib/csv.ts`<br>`apps/web/src/lib/fields.ts`<br>`apps/web/src/lib/record-url.ts`<br>`apps/web/src/lib/regions.ts`<br>`apps/web/src/lib/user-settings.ts` |
-| **Content admin: help articles, announcements, branding, media** (`content-cms`) | auth, tenancy | ui-auth, ui-home, ui-canvas, ui-help | `apps/web/src/payload.config.ts`<br>`apps/web/src/payload`<br>`apps/web/src/lib/cms.ts`<br>`apps/web/src/app/(payload)` |
+| **Public website at /welcome, edited in Payload** (`website`) | content-cms | — | `apps/web/src/payload/website.ts`<br>`apps/web/src/lib/website.ts`<br>`apps/web/src/components/website`<br>`apps/web/src/app/(app)/welcome/page.tsx` |
+| **Content admin: help articles, announcements, branding, media** (`content-cms`) | auth, tenancy | website, ui-auth, ui-home, ui-canvas, ui-help | `apps/web/src/payload.config.ts`<br>`apps/web/src/payload`<br>`apps/web/src/lib/cms.ts`<br>`apps/web/src/app/(payload)` |
 | **Sign-in, sign-up, invitations and first-run setup** (`ui-auth`) | account, content-cms | — | `apps/web/src/components/auth`<br>`apps/web/src/app/(app)/(auth)` |
 | **Home and inbox** (`ui-home`) | ui-kit-platform, notifications, workflows, activity, content-cms | ui-onboarding | `apps/web/src/components/home`<br>`apps/web/src/components/inbox` |
 | **Docs editor, tree, versions, approvals** (`ui-docs`) | ui-kit-platform, docs, share, updates | — | `apps/web/src/components/docs` |

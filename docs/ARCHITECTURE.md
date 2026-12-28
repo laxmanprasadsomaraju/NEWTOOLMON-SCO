@@ -3,7 +3,7 @@
 Keystead is one system for running work and the business around it: boards and tasks, CRM, projects, resourcing, time, quotes, invoices and profitability, on one connected data model.
 
 ```
- browser ──► apps/web  Next.js + Payload (UI, admin panel, media, templates, help, branding)
+ browser ──► apps/web  Next.js + Payload (UI, admin panel, media, templates, help, branding, website)
                 │ /api/v1/* same-origin proxy
  CLI, MCP ──────┤
                 ▼
@@ -17,7 +17,7 @@ Keystead is one system for running work and the business around it: boards and t
 
 | Decision | Why |
 |---|---|
-| Rust owns operational data; Payload owns content | One writer per table. Payload edits media, templates, help and branding; it never writes `core`. |
+| Rust owns operational data; Payload owns content | One writer per table. Payload edits media, templates, help, branding and the public website; it never writes `core`. |
 | Resource registry (`crates/core/src/registry.rs`) | One declaration yields REST, permissions, ontology, OpenAPI, MCP, CLI and import targets. |
 | Row-level security, forced, non-superuser role | A forgotten `where org_id` cannot leak another tenant's data. |
 | Event spine (`events`) | Written in the same transaction as the change. Activity, realtime, automations and webhooks all read it. |

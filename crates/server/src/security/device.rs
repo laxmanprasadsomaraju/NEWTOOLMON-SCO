@@ -24,7 +24,7 @@ pub async fn tell(app: &App, user: Uuid, org: Uuid, client: &Client) -> Result<(
     let to: String = sqlx::query_scalar("select email from users where id = $1").bind(user).fetch_one(&mut *tx.c).await?;
     let at = chrono::Utc::now().format("%-d %B %Y, %H:%M UTC"); let from = if client.known { format!(", from {}", client.ip) } else { String::new() }; let url = mail::absolute("/settings/profile");
     mail::queue(&mut tx, Mail { to: &to, subject: "New sign-in to your account", heading: "Was this you?", body: &format!("Somebody signed in to your account with {now}{from}, on {at}.\n\nIf it was you, there is nothing to do.\n\nIf not, change your password now and sign out everywhere, and tell an administrator."), button: Some(("Check my account", &url)), purpose: Purpose::Essential, ..Default::default() }).await?;
-    Ok(tx.commit().await?)
+    tx.commit().await
 }
 #[cfg(test)]
 mod tests {

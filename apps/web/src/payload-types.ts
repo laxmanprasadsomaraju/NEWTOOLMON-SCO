@@ -95,9 +95,11 @@ export interface Config {
   fallbackLocale: null;
   globals: {
     branding: Branding;
+    website: Website;
   };
   globalsSelect: {
     branding: BrandingSelect<false> | BrandingSelect<true>;
+    website: WebsiteSelect<false> | WebsiteSelect<true>;
   };
   locale: null;
   widgets: {
@@ -489,6 +491,72 @@ export interface Branding {
   createdAt?: string | null;
 }
 /**
+ * The public page at /welcome. Changes show at once.
+ *
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "website".
+ */
+export interface Website {
+  id: number;
+  shown?: boolean | null;
+  front?: boolean | null;
+  headline: string;
+  lead: string;
+  source?: string | null;
+  storyTitle: string;
+  storyText: string;
+  steps?:
+    | {
+        scene: 'deal' | 'quote' | 'project' | 'hours' | 'invoice';
+        title: string;
+        text: string;
+        id?: string | null;
+      }[]
+    | null;
+  rolesTitle: string;
+  roles?:
+    | {
+        name: string;
+        title: string;
+        text: string;
+        screen:
+          | 'dashboard'
+          | 'board'
+          | 'project'
+          | 'my-week'
+          | 'invoice'
+          | 'portal'
+          | 'planner'
+          | 'report-builder'
+          | 'onboarding'
+          | 'agents';
+        picture?: (number | null) | Media;
+        id?: string | null;
+      }[]
+    | null;
+  agentsTitle: string;
+  agentsText: string;
+  ownTitle: string;
+  own?:
+    | {
+        title: string;
+        text: string;
+        id?: string | null;
+      }[]
+    | null;
+  startTitle: string;
+  startText: string;
+  questions?:
+    | {
+        question: string;
+        answer: string;
+        id?: string | null;
+      }[]
+    | null;
+  updatedAt?: string | null;
+  createdAt?: string | null;
+}
+/**
  * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "branding_select".
  */
@@ -497,6 +565,60 @@ export interface BrandingSelect<T extends boolean = true> {
   tagline?: T;
   accent?: T;
   logo?: T;
+  updatedAt?: T;
+  createdAt?: T;
+  globalType?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "website_select".
+ */
+export interface WebsiteSelect<T extends boolean = true> {
+  shown?: T;
+  front?: T;
+  headline?: T;
+  lead?: T;
+  source?: T;
+  storyTitle?: T;
+  storyText?: T;
+  steps?:
+    | T
+    | {
+        scene?: T;
+        title?: T;
+        text?: T;
+        id?: T;
+      };
+  rolesTitle?: T;
+  roles?:
+    | T
+    | {
+        name?: T;
+        title?: T;
+        text?: T;
+        screen?: T;
+        picture?: T;
+        id?: T;
+      };
+  agentsTitle?: T;
+  agentsText?: T;
+  ownTitle?: T;
+  own?:
+    | T
+    | {
+        title?: T;
+        text?: T;
+        id?: T;
+      };
+  startTitle?: T;
+  startText?: T;
+  questions?:
+    | T
+    | {
+        question?: T;
+        answer?: T;
+        id?: T;
+      };
   updatedAt?: T;
   createdAt?: T;
   globalType?: T;

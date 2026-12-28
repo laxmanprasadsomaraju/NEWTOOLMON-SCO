@@ -39,6 +39,7 @@ services:
     depends_on: { api: { condition: service_healthy } }
     environment:
       API_URL: http://api:8080
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:3000}
       DATABASE_URL: postgres://keystead:${APP_DB_PASSWORD}@db/keystead
       PAYLOAD_SECRET: ${PAYLOAD_SECRET:?set PAYLOAD_SECRET in .env}
       PROXY_SECRET: ${PROXY_SECRET}

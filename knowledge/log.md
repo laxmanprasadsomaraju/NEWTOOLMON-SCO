@@ -432,3 +432,6 @@ Linking a private page into a step doesn't share it. The editor is told who can'
 
 ## [2026-12-28] onboarding | Whoever is expected but not there yet
 A journey may wait for an email address. It begins when that person accepts their invitation, with the dates of the day they really start. Somebody whose access ends has their journeys ended with it; a buddy or manager who is away or gone is named on the journey instead of leaving steps with nobody.
+
+## [2026-12-28] website | Explains itself, and belongs to whoever runs it
+Texts, steps, roles and questions live in a Payload global; the same words in `lib/website.ts` are its defaults and what shows when the content database is away. A changed default is a changed column, so it needs a Payload migration. `/` stays the way in for people who work there unless the owner puts the website in front.

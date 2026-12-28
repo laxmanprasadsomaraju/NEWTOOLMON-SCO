@@ -111,9 +111,10 @@ pub fn waits(summary: impl Into<String>, detail: Value, wake: Option<DateTime<Ut
 struct Open<'a> { id: i64, run: Run<'a>, def: Flow, done: HashMap<String, Done>, signal: Value, state: Value, gone: Option<String> }
 type RunRow = (Uuid, Option<i32>, Value, i32, String);
 impl<'a> Open<'a> {
-    /// Locks the run. `None` if it has ended or someone else is on it.
+    /// Locks the run. `None` if it has ended. Waits for whoever has it: another server looking for work locks it for a
+    /// moment, and walking away then would leave the run lying until its lease ends.
     async fn load(app: &'a App, tx: &mut Tx, id: i64) -> Result<Option<Open<'a>>> {
-        let row: Option<RunRow> = sqlx::query_as("select automation_id, version, state, depth, status from automation_runs where id = $1 and status in ('running','waiting') for update skip locked").bind(id).fetch_optional(&mut *tx.c).await?;
+        let row: Option<RunRow> = sqlx::query_as("select automation_id, version, state, depth, status from automation_runs where id = $1 and status in ('running','waiting') for update").bind(id).fetch_optional(&mut *tx.c).await?;
         let Some((auto, version, state, depth, _)) = row else { return Ok(None) };
         tx.who.depth = depth;
         let mut auto = engine::load(tx, auto).await?;

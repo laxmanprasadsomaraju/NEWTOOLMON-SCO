@@ -183,6 +183,7 @@ async fn nothing_happens_twice() {
     let id = flow(&t, Some(&b), json!([{"type": "item_created"}]), many.into(), json!({})).await;
     let mut items = vec![]; for n in 0..6 { items.push(item(&t, &b, json!({"name": format!("I{n}")})).await); }
     let (x, y, z) = (t.fork(), t.fork(), t.fork()); tokio::join!(run(&x), run(&y), run(&z)); run(&t).await;
+    let stuck = one(&t, "select coalesce(jsonb_agg(jsonb_build_array(status, attempts, error, lease_until > now(), lease_until is null)) filter (where status <> 'ok'), '[]') runs from automation_runs").await; assert_eq!(stuck["runs"], json!([]));
     for i in &items { let mut c = comments(&t, *i).await; c.sort(); assert_eq!(c, (0..6).map(|n| format!("step {n}")).collect::<Vec<_>>()); }
     // A server that died with a lease in its hand: nobody touches the run until it has run out, then it goes on where it was.
     let r = all(&t, &id).await[0]["id"].clone();
@@ -297,4 +298,16 @@ async fn a_simple_automation_grows_into_a_workflow() {
     let w = t.post(&format!("{at}/convert"), json!({})).await; assert_eq!((&w["kind"], &w["version"], &w["enabled"]), (&json!("workflow"), &json!(1), &json!(true)));
     let i = item(&t, &b, json!({"name": "A"})).await; run(&t).await; assert_eq!(comments(&t, i).await, ["hello"]);
     assert_eq!(t.req(Method::POST, &format!("{at}/convert"), json!({})).await.0, StatusCode::CONFLICT);
+}
+
+/// Looking for work locks a row for a moment. Whoever has just been given that run waits for it, instead of leaving it until its lease ends.
+#[tokio::test]
+async fn a_run_somebody_else_glances_at_still_moves_on() {
+    let t = boot().await; let b = board(&t, "main").await;
+    let id = flow(&t, Some(&b), json!([{"type": "item_created"}]), json!([say("a", "x"), say("b", "y")]), json!({})).await;
+    for n in 0..10 { item(&t, &b, json!({"name": format!("I{n}")})).await; }
+    let glance = async { loop { sql(&t, "with x as (select id from automation_runs where lease_until > now() for update skip locked) select pg_sleep(0.02) from (select count(*) from x) n").await; } };
+    tokio::select! { () = glance => {}, _ = run(&t) => {} }
+    let n = one(&t, &format!("select count(*) filter (where status = 'ok') ok, count(*) filter (where status in ('running','waiting')) open from automation_runs where automation_id = '{id}'")).await;
+    assert_eq!(n, json!({"ok": 10, "open": 0}));
 }

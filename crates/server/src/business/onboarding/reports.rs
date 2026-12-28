@@ -62,7 +62,8 @@ async fn surveys(tx: &mut Tx, ids: &[Uuid]) -> Result<Vec<Value>> {
 /// Published plans that point to documents nobody has touched for a year, or to things that are gone.
 async fn old(tx: &mut Tx) -> Result<Vec<Value>> {
     if !tx.who.can(Module::Onboarding, Access::Read) { return Ok(vec![]); }
-    Ok(sqlx::query_scalar("select jsonb_build_object('plan_id', p.id, 'plan', p.name, 'step', s->>'title', 'title', d.title, 'doc_id', d.id, 'updated_at', d.updated_at) from onboarding_plans p, jsonb_array_elements(p.draft->'phases') ph, jsonb_array_elements(coalesce(ph->'steps', '[]')) s, jsonb_array_elements(coalesce(s->'materials', '[]')) m join docs d on d.id::text = m->>'of' where p.deleted_at is null and p.status = 'live' and m->>'kind' = 'doc' and doc_access(d.id) <> 'none' and (d.updated_at < now() - interval '1 year' or d.deleted_at is not null) order by d.updated_at limit 50").fetch_all(&mut *tx.c).await?)
+    let l: Vec<Value> = sqlx::query_scalar("select jsonb_build_object('plan_id', p.id, 'plan', p.name, 'step', s->>'title', 'title', d.title, 'doc_id', d.id, 'updated_at', d.updated_at) from onboarding_plans p, jsonb_array_elements(p.draft->'phases') ph, jsonb_array_elements(coalesce(ph->'steps', '[]')) s, jsonb_array_elements(coalesce(s->'materials', '[]')) m join docs d on d.id::text = m->>'of' where p.deleted_at is null and p.status = 'live' and m->>'kind' = 'doc' and (d.updated_at < now() - interval '1 year' or d.deleted_at is not null) order by d.updated_at limit 50").fetch_all(&mut *tx.c).await?;
+    let mut out = vec![]; for v in l { if let Some(d) = id(&v["doc_id"]) && platform::visible_in_history(tx, "doc", d).await? { out.push(v); } } Ok(out)
 }
 #[cfg(test)] mod tests { use super::*;
     #[test] fn a_middle_needs_enough_people() { assert_eq!(middle(vec![3.0, 90.0]), Value::Null); assert_eq!(middle(vec![90.0, 30.0, 40.0]), json!({"median": 40.0, "from": 35.0, "to": 65.0})); }

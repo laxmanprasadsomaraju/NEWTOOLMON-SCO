@@ -27,6 +27,8 @@ async fn way(t: &T, j: &Value) -> Value { t.get(&format!("/onboarding/journeys/{
 fn step<'a>(v: &'a Value, title: &str) -> &'a Value { v["steps"].as_array().unwrap().iter().find(|s| s["title"] == title).unwrap_or_else(|| panic!("no {title} in {v}")) }
 fn at(v: &Value, title: &str, what: &str) -> String { format!("/onboarding/steps/{}{what}", id(step(v, title))) }
 fn titles(v: &Value) -> Vec<&str> { v.as_array().unwrap().iter().filter_map(|s| s["title"].as_str()).collect() }
+/// Sets something in somebody's profile, which is made when it isn't there yet.
+async fn profile(t: &T, u: &T, set: Value) { if kit::one(t, &format!("select id from people_profiles where user_id = '{}'", u.user)).await.is_null() { t.post("/r/people_profiles", json!({"user_id": u.user})).await; } let p = kit::one(t, &format!("select id from people_profiles where user_id = '{}'", u.user)).await; t.patch(&format!("/r/people_profiles/{}", id(&p)), set).await; }
 async fn notices(t: &T) -> Vec<String> { t.get("/notifications").await["data"].as_array().unwrap().iter().filter(|n| n["kind"] == "onboarding").map(|n| n["title"].as_str().unwrap().to_string()).collect() }
 
 #[tokio::test]
@@ -50,14 +52,14 @@ async fn a_new_person_goes_from_the_first_step_to_the_last() {
     f.new.fails(Method::POST, &at(&v, "How was it?", "/skip"), json!({}), 403).await; f.new.post(&at(&v, "Coffee", "/skip"), json!({"why": "No coffee for me"})).await; f.boss.post(&at(&v, "Order a laptop", "/done"), json!({})).await;
     let s = step(&v, "How was it?"); let r = f.new.post(&at(&v, "How was it?", "/done"), json!({"answers": {s["questions"][0]["id"].as_str().unwrap(): 5}})).await; assert_eq!(r["journey"]["status"], "done", "{r}");
     let v = way(&f.boss, &j).await; assert_eq!((v["days"].as_i64(), v["on_time"].as_bool(), v["steps_done"].as_i64()), (Some(0), Some(true), Some(6))); assert!(notices(&f.boss).await.iter().any(|n| n.contains("finished everything")));
-    let e = kit::one(&f.t, "select jsonb_agg(verb order by seq) l from events where object_type like 'onboarding_%'").await; for w in ["started", "step_done", "waits_for_yes", "step_sent_back", "step_skipped", "finished", "published"] { assert!(e["l"].as_array().unwrap().contains(&json!(w)), "{w} in {e}"); }
+    let e = kit::one(&f.t, "select jsonb_agg(verb order by created_at) l from events where object_type like 'onboarding_%'").await; for w in ["started", "step_done", "waits_for_yes", "step_sent_back", "step_skipped", "finished", "published"] { assert!(e["l"].as_array().unwrap().contains(&json!(w)), "{w} in {e}"); }
     // Taking the last one back opens the whole again.
     f.boss.post(&at(&v, "First work", "/undo"), Value::Null).await; assert_eq!(way(&f.boss, &j).await["status"], "active");
 }
 
 #[tokio::test]
 async fn everybody_sees_their_part_and_no_more() {
-    let f = firm().await; let today = f.t.today().await; let it = f.t.member("ivy", "member", &[]).await; let role = f.t.post("/r/job_roles", json!({"name": "IT"})).await; let pr = f.t.get(&format!("/r/people_profiles?filter={}", common::enc(json!({"field": "user_id", "op": "eq", "value": it.user})))).await; f.t.patch(&format!("/r/people_profiles/{}", id(&pr["data"][0])), json!({"job_role_id": role["id"]})).await;
+    let f = firm().await; let today = f.t.today().await; let it = f.t.member("ivy", "member", &[]).await; let role = f.t.post("/r/job_roles", json!({"name": "IT"})).await; profile(&f.t, &it, json!({"job_role_id": role["id"]})).await;
     let p = plan(&f.t, "Tools", json!({"phases": [{"name": "First day", "day": 0, "steps": [{"title": "Set up accounts", "who": {"kind": "role", "id": role["id"]}}, {"title": "Try them"}, {"title": "How is it?", "kind": "questions", "survey": true, "questions": [{"text": "Good?", "kind": "scale"}, {"text": "Words", "kind": "text"}]}]}]})).await;
     let j = f.t.post("/onboarding/journeys", json!({"people": [{"user_id": f.new.user}], "plan_ids": [p["id"]], "start_date": today, "buddy_id": f.buddy.user, "manager_id": f.boss.user})).await["data"][0].clone();
     // The helper: only their step, no names of others' steps, but progress.
@@ -67,7 +69,7 @@ async fn everybody_sees_their_part_and_no_more() {
     let far = f.t.member("far", "manager", &[]).await; for x in [&f.other, &far] { x.fails(Method::GET, &format!("/onboarding/journeys/{}", id(&j)), Value::Null, 404).await; assert_eq!(x.get("/onboarding/journeys?status=all").await["total"], 0); } assert_eq!(far.get("/r/onboarding_journeys").await["total"], 0); assert_eq!(far.get("/r/onboarding_steps").await["total"], 0);
     f.other.fails(Method::POST, "/updates", json!({"object_type": "onboarding_step", "object_id": step(&all, "Try them")["id"], "body_text": "Hi"}), 404).await; far.fails(Method::GET, &format!("/activity?object_type=onboarding_journey&object_id={}", id(&j)), Value::Null, 404).await;
     // The person's own manager sees it without being named on it.
-    let np = kit::one(&f.t, &format!("select id from people_profiles where user_id = '{}'", f.new.user)).await; f.t.patch(&format!("/r/people_profiles/{}", id(&np)), json!({"manager_id": far.user})).await; assert_eq!(way(&far, &j).await["me"]["manager"], true); let now = way(&f.t, &j).await; assert_eq!(now["manager"]["id"], json!(f.boss.user), "somebody was chosen for this on purpose");
+    profile(&f.t, &f.new, json!({"manager_id": far.user})).await; assert_eq!(way(&far, &j).await["me"]["manager"], true); let now = way(&f.t, &j).await; assert_eq!(now["manager"]["id"], json!(f.boss.user), "somebody was chosen for this on purpose");
     // Words in a survey: the person, the manager and who runs it. Not the buddy, not the helper.
     let s = step(&all, "How is it?"); let (a, b) = (s["questions"][0]["id"].as_str().unwrap(), s["questions"][1]["id"].as_str().unwrap()); f.new.post(&at(&all, "How is it?", "/done"), json!({"answers": {a: 2, b: "Too many meetings"}})).await;
     for (who, sees) in [(&f.new, true), (&f.boss, true), (&f.t, true), (&f.buddy, false), (&it, false)] { assert_eq!(way(who, &j).await.to_string().contains("Too many meetings"), sees); }
@@ -83,7 +85,7 @@ async fn versions_stay_and_people_come_along_only_when_told() {
     let d = f.t.get(&p).await; let find = |t: &str| d["draft"]["phases"].as_array().unwrap().iter().flat_map(|p| p["steps"].as_array().unwrap()).find(|s| s["title"] == t).unwrap()["id"].clone(); let week = d["draft"]["phases"][2]["id"].clone();
     let e = f.t.post(&format!("{p}/edit"), json!({"rev": d["rev"], "changes": [{"do": "add_step", "phase": week, "at": 1, "step": {"title": "Get a badge"}}, {"do": "change_step", "id": find("First work"), "set": {"title": "First real work"}}, {"do": "remove_step", "id": find("Coffee")}, {"do": "remove_step", "id": find("Meet your buddy")}]})).await; assert_eq!(e["changed"], true);
     f.t.fails(Method::POST, &format!("{p}/edit"), json!({"rev": d["rev"], "changes": [{"do": "remove_step", "id": find("Quiz")}]}), 409).await; f.t.fails(Method::PUT, &format!("{p}/draft"), json!({"rev": d["rev"], "content": d["draft"]}), 409).await; assert_eq!(way(&f.new, &j).await["steps_total"], 6, "a draft changes nothing");
-    let c = f.t.get(&format!("{p}/compare?from=1")).await; assert_eq!((c["added"].as_array().unwrap().len(), c["dropped"].as_array().unwrap().len(), c["changed"].as_array().unwrap().len()), (1, 2, 1), "{c}");
+    let c = f.t.get(&format!("{p}/compare?from=1")).await; assert_eq!((c["added"].as_i64(), c["dropped"].as_i64(), c["changed"].as_i64()), (Some(1), Some(2), Some(1)), "{c}");
     f.t.post(&format!("{p}/publish"), json!({"note": "Badges"})).await; f.t.fails(Method::POST, &format!("{p}/publish"), json!({}), 409).await; let l = f.t.get(&format!("{p}/versions")).await; assert_eq!((l["data"][0]["version"].as_i64(), l["data"][1]["under_way"].as_i64(), l["data"][0]["note"].as_str()), (Some(2), Some(1), Some("Badges")));
     // First a look, then the change. What is done stays, though the plan no longer has it.
     let v = way(&f.new, &j).await; assert!(v["steps"].as_array().unwrap().iter().all(|s| s["title"] != "Get a badge")); assert_eq!(v["plans"][0]["newer"], true); let see = f.t.get(&format!("{p}/along")).await; let x = &see["people"][0]; assert_eq!((titles(&x["added"]), titles(&x["changed"]), titles(&x["dropped"])), (vec!["Get a badge"], vec!["First real work"], vec!["Coffee"]), "{see}");
@@ -143,7 +145,7 @@ async fn questions_reach_the_buddy_and_answers_stay_for_the_next() {
 
 #[tokio::test]
 async fn one_word_a_day_and_figures_that_name_nobody() {
-    let f = firm().await; let today = f.t.today().await; let j = start(&f, today - Days::new(21)).await; let before = notices(&f.new).await.len(); let go = async || { let mut tx = f.t.system().await; f.t.sql("insert into work_schedules (hours) select '{\"mon\":8,\"tue\":8,\"wed\":8,\"thu\":8,\"fri\":8,\"sat\":8,\"sun\":8}' where not exists (select 1 from work_schedules where user_id is null)").await; onboarding::day(&mut tx, today).await.unwrap(); tx.commit().await.unwrap(); };
+    let f = firm().await; let today = f.t.today().await; let j = start(&f, today - Days::new(21)).await; let before = notices(&f.new).await.len(); let day = { let mut d = today; while matches!(chrono::Datelike::weekday(&d), chrono::Weekday::Sat | chrono::Weekday::Sun) { d = d - Days::new(1); } d }; let go = async || { let mut tx = f.t.system().await; onboarding::day(&mut tx, day).await.unwrap(); tx.commit().await.unwrap(); };
     go().await; go().await; let l = notices(&f.new).await; assert!(l.len() <= before + 1, "{l:?}"); let late = kit::one(&f.t, "select count(*) n, count(distinct object_id) d from events where verb = 'late' and object_type = 'onboarding_step'").await; assert_eq!(late["n"], late["d"], "each step is late once"); assert!(late["n"].as_i64().unwrap() >= 4); let v = way(&f.boss, &j).await; assert!(v["late"].as_i64().unwrap() >= 4);
     // Two finished people are too few for a figure; the third makes one.
     let mut l = vec![]; for (i, n) in ["one", "two", "three"].iter().enumerate() { let u = f.t.member(n, "member", &[]).await; let p = f.t.post("/onboarding/journeys", json!({"people": [{"user_id": u.user}], "plan_ids": [f.plan["id"]], "start_date": today - Days::new(10), "buddy_id": f.buddy.user, "manager_id": f.boss.user})).await["data"][0].clone(); l.push(p.clone()); f.t.sql(&format!("update onboarding_journeys set status = 'done', finished_on = org_today(), days = {}, on_time = {} where id = '{}'", 20 + i * 10, i > 0, id(&p))).await;
@@ -163,6 +165,6 @@ async fn ready_plans_tables_and_files_become_plans() {
 async fn rules_start_people_and_hear_of_it() {
     let f = firm().await; let role = f.t.post("/r/job_roles", json!({"name": "Lead"})).await; f.t.patch(&format!("/onboarding/plans/{}", id(&f.plan)), json!({"job_role_ids": [role["id"]]})).await;
     let a = f.t.post("/automations", json!({"name": "New role", "trigger": {"type": "record_changed", "resource": "people_profiles", "field": "job_role_id"}, "actions": [{"type": "start_onboarding"}]})).await; let b = f.t.post("/automations", json!({"name": "Say", "trigger": {"type": "onboarding_started"}, "actions": [{"type": "notify", "to": [f.t.user], "message": "{record.name} has begun"}]})).await;
-    let np = kit::one(&f.t, &format!("select id from people_profiles where user_id = '{}'", f.new.user)).await; f.t.patch(&format!("/r/people_profiles/{}", id(&np)), json!({"job_role_id": role["id"]})).await; kit::run(&f.t).await; kit::run(&f.t).await;
+    profile(&f.t, &f.new, json!({"job_role_id": role["id"]})).await; kit::run(&f.t).await; kit::run(&f.t).await;
     let l = f.t.get("/onboarding/journeys").await; assert_eq!((l["total"].as_i64(), l["data"][0]["role"].as_str()), (Some(1), Some("Lead")), "{l} {:?}", kit::runs(&f.t, &a).await); assert_eq!(kit::runs(&f.t, &b).await.len(), 1); assert!(f.t.get("/notifications").await.to_string().contains("nia has begun"));
 }

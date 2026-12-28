@@ -364,6 +364,7 @@
         "apps/web/src/components/shell/workspace-tree.tsx",
         "apps/web/src/components/ui/lifted.tsx",
         "apps/web/src/components/shell/full.tsx",
+        "apps/web/src/components/shell/make.tsx",
         "apps/web/src/components/shell/go.ts"
       ],
       "routes": [],

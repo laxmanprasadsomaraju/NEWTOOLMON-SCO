@@ -61,6 +61,8 @@ enum Cmd {
         #[arg(long)] types: Option<String> },
     /// What is assigned to you, by when it is due
     MyWork,
+    /// Add a task: keystead task "Send the draft" --due 2026-03-01
+    Task { name: String, /** Id of the project it belongs to. */ #[arg(long)] project: Option<String>, /** Id of a board, instead of a project. */ #[arg(long)] board: Option<String>, /** The day it is due, YYYY-MM-DD. */ #[arg(long)] due: Option<String>, /** User ids of who does it; you when left out. */ #[arg(long = "for", value_name = "USER")] people: Vec<String> },
     /// Ask about your data in your own words: `keystead ask which invoices are overdue`
     Ask { #[arg(required = true)] question: Vec<String>, /// Go on with a conversation
         #[arg(long)] chat: Option<String> },
@@ -314,6 +316,7 @@ async fn run(cli: Cli) -> Res<()> {
             }; print(&v, &[]);
         }
         Cmd::Search { words, types } => print(&c.get(&format!("/search{}", query(&[("q", Some(words.join(" "))), ("types", types)]))).await?, &[]),
+        Cmd::Task { name, project, board, due, people } => { let mut b = json!({"name": name}); for (k, v) in [("project_id", project), ("board_id", board), ("due", due)] { if let Some(v) = v { b[k] = json!(v); } } if !people.is_empty() { b["people"] = json!(people); } let v = c.post("/tasks", &b).await?; if cli.json { show::json(&v); } else { show::out(&format!("Added {} to {}", v["name"].as_str().unwrap_or_default(), v["board_name"].as_str().unwrap_or_default())); } }
         Cmd::MyWork => { let v = c.get("/my-work").await?; if cli.json { show::json(&v); return Ok(()); } let mut any = false; for (k, rows) in v["buckets"].as_object().into_iter().flatten() { if let Some(a) = rows.as_array().filter(|a| !a.is_empty()) { any = true; show::out(&format!("{} ({})", k.replace('_', " ").to_uppercase(), a.len())); for i in a { show::out(&format!("  {}  {}", show::cell(&i["id"]), show::cell(i.get("name").unwrap_or(&i["title"])))); } } } if !any { show::out("Nothing is assigned to you."); } }
         Cmd::Report { name, from, to, group_by, project, company, user, behind, open } if behind.is_some() || !open.is_empty() => {
             let mut path = vec![]; for o in &open { let (f, v) = split(o)?; let (f, b) = f.split_once(':').map_or((f, None), |(f, b)| (f, Some(b))); path.push(json!({"field": f, "bucket": b, "value": if v.is_empty() { Value::Null } else { json!(v) }})); }

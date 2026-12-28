@@ -201,6 +201,7 @@ fn texts(v: &Value, out: &mut std::collections::HashSet<String>) {
 fn only_shown(out: &mut Value) {
     let mut all = std::collections::HashSet::new();
     for w in out["widgets"].as_array_mut().into_iter().flatten() {
+        if let Some(s) = w["settings"].as_object_mut() { s.remove("change"); }
         without_filters(&mut w["settings"]); let mut seen = std::collections::HashSet::new(); for k in ["data", "before", "trend"] { texts(&w[k], &mut seen); }
         for (i, v) in w["slots"].as_array_mut().into_iter().flatten().enumerate() { let known = match &*v { Value::Null => true, Value::String(s) => seen.contains(s), o => seen.contains(&o.to_string()) }; if !known { *v = Value::String(format!("hidden {i}")); } }
         for k in ["values", "series"] { if let Some(m) = w.pointer_mut(&format!("/settings/look/{k}")).and_then(Value::as_object_mut) { m.retain(|k, _| seen.contains(k)); } }

@@ -117,9 +117,9 @@ source = Where the current number is read from, if it isn't typed in
 weight = How much it counts within its goal
 [docs] A written page: notes, a brief, a wiki page or a canvas | Knowledge and notes, often attached to a project or item | documents, pages, notes, wiki
 cover = Picture at the top
-[dashboards] A page of charts and figures | Shows figures and work side by side for a group of readers | reports, overviews
+[dashboards] A page of charts and figures | Shows figures and work side by side for a group of readers. A widget can follow a saved report, and folders keep pages and reports together | reports, overviews
 everyone = What people who can open it may do with it: look, change, or change and share
-[saved_reports] A report someone kept, with its question and filters | Answers the same question again with today's data, and can be mailed on a schedule | reports
+[saved_reports] A report someone kept, with its question and filters | Answers the same question again with today's data, can be mailed on a schedule, can stand on dashboards that follow it, and lets people change values in its lines when its maker allows that | reports, linked reports, editable reports
 type = How it is drawn
 everyone = What people who can open it may do with it: look, change, or change and share
 every = How often it is mailed

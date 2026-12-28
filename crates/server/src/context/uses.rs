@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 /// Something that reads data. `tables` holds the fields it looks at, by table.
 #[derive(Clone, Debug, Default, Serialize)]
-pub struct Use { /** metric, report, dashboard, goal, alert, automation or form */ pub kind: &'static str, pub name: String, pub url: String, #[serde(skip)] pub tables: BTreeMap<String, BTreeSet<String>>, #[serde(skip)] pub metrics: BTreeSet<String>, /** A dashboard the people in charge look at. */ pub lead: bool }
+pub struct Use { /** metric, report, dashboard, goal, alert, automation or form */ pub kind: &'static str, pub name: String, pub url: String, #[serde(skip)] pub tables: BTreeMap<String, BTreeSet<String>>, #[serde(skip)] pub metrics: BTreeSet<String>, /** A dashboard the people in charge look at. */ pub lead: bool, /** Addresses of the saved reports a dashboard shows. */ #[serde(skip_serializing_if = "BTreeSet::is_empty")] pub shows: BTreeSet<String>, /** What it reads without them. */ #[serde(skip)] own: BTreeMap<String, BTreeSet<String>> }
 impl Use {
     pub fn touches(&self, t: &str) -> bool { self.tables.contains_key(t) }
     pub fn reads(&self, t: &str, key: &str) -> bool { self.tables.get(t).is_some_and(|f| f.contains(key)) }
@@ -38,8 +38,10 @@ impl Reader {
         let names = |v: &Value| -> List { match v { Value::Array(a) => a.iter().filter_map(|x| x.as_str().or_else(|| x["field"].as_str()).map(Into::into)).collect(), Value::String(s) => s.split(',').map(|s| s.trim().trim_start_matches('-').to_string()).filter(|s| !s.is_empty()).collect(), _ => vec![] } };
         for q in [&s["query"], s] {
             let Some(src) = q["source"].as_str().or_else(|| q["resource"].as_str()).or_else(|| q["board_id"].as_str()) else { continue };
-            let mut f = filter_fields(&q["filter"]); f.extend(filter_fields(&q["conditions"])); f.extend(names(&q["group_by"]).into_iter().chain(names(&q["measures"])).chain(names(&q["columns"])).chain(names(&q["sort"])));
-            f.extend([&q["measure"]["field"], &q["measure"]["date_field"], &s["date_field"], &s["person_field"], &q["field"], &q["column"], &q["column_key"]].into_iter().filter_map(|x| x.as_str().map(Into::into))); f.retain(|k| k != "count" && !figure(k));
+            let mut f = filter_fields(&q["filter"]); f.extend(filter_fields(&q["conditions"])); f.extend(names(&q["group_by"]).into_iter().chain(names(&q["measures"])));
+            // Figures have names of their own in what is shown and sorted by.
+            f.extend(names(&q["columns"]).into_iter().chain(names(&q["sort"])).filter(|k| !figure(k)));
+            f.extend([&q["measure"]["field"], &q["measure"]["date_field"], &s["date_field"], &s["person_field"], &q["field"], &q["column"], &q["column_key"]].into_iter().filter_map(|x| x.as_str().map(Into::into))); f.retain(|k| k != "count");
             asks(src, f);
         }
         if let Some(n) = s["report"]["name"].as_str().or_else(|| s["measure"]["name"].as_str().filter(|_| s["measure"]["type"] == "report")) { for t in report_tables(n) { asks(t, vec![]); } }
@@ -48,17 +50,19 @@ impl Reader {
 }
 
 pub async fn uses(tx: &mut Tx, c: &Catalogue) -> Result<Vec<Use>> {
-    let r = Reader { by_board: c.tables.iter().filter_map(|t| Some((t.board?.to_string(), t.at.clone()))).collect() }; let mut out = vec![];
+    let r = Reader { by_board: c.tables.iter().filter_map(|t| Some((t.board?.to_string(), t.at.clone()))).collect() }; let mut out = vec![]; let mut kept: BTreeMap<Uuid, (String, Value)> = BTreeMap::new();
     for m in &c.metrics {
         let mut u = Use { kind: "metric", name: m.name.clone(), url: format!("/context?tab=metrics&metric={}", m.key), ..Default::default() };
         r.read(&mut u, &json!({"source": m.source, "measure": m.measure, "filter": m.filter, "group_by": m.dimensions})); out.push(u);
     }
     if let Some(mut q) = sees(tx, "select t.id, t.name, t.settings from saved_reports t where t.deleted_at is null", "saved_reports") {
-        for (id, name, s) in q.build_query_as::<(Uuid, String, Value)>().fetch_all(&mut *tx.c).await? { let mut u = Use { kind: "report", name, url: platform::path_of("saved_report", id, None), ..Default::default() }; r.read(&mut u, &s); out.push(u); }
+        for (id, name, s) in q.build_query_as::<(Uuid, String, Value)>().fetch_all(&mut *tx.c).await? { let mut u = Use { kind: "report", name, url: platform::path_of("saved_report", id, None), ..Default::default() }; r.read(&mut u, &s); kept.insert(id, (u.url.clone(), s)); out.push(u); }
     }
     if let Some(mut q) = sees(tx, "select t.id, t.name, t.visibility <> 'private' and exists (select 1 from memberships m where m.user_id = t.created_by and m.org_id = cur_org() and m.role in ('owner','admin')) or t.name ~* '\\m(executive|leadership|management|board pack|company overview|ceo|cfo|directors)\\M' as lead,
         coalesce((select jsonb_agg(w.settings || jsonb_build_object('type', w.type)) from widgets w where w.dashboard_id = t.id and w.deleted_at is null), '[]') from dashboards t where t.deleted_at is null", "dashboards") {
-        for (id, name, lead, ws) in q.build_query_as::<(Uuid, String, bool, Value)>().fetch_all(&mut *tx.c).await? { let mut u = Use { kind: "dashboard", name, lead, url: platform::path_of("dashboard", id, None), ..Default::default() }; for s in ws.as_array().into_iter().flatten() { r.read(&mut u, s); } out.push(u); }
+        for (id, name, lead, ws) in q.build_query_as::<(Uuid, String, bool, Value)>().fetch_all(&mut *tx.c).await? { let mut u = Use { kind: "dashboard", name, lead, url: platform::path_of("dashboard", id, None), ..Default::default() }; for s in ws.as_array().into_iter().flatten() { r.read(&mut u, s); }
+            // A linked report brings its question along, for those who may open the report.
+            u.own = u.tables.clone(); for s in ws.as_array().into_iter().flatten() { if let Some((url, s)) = s["report_id"].as_str().and_then(|i| kept.get(&i.parse().ok()?)) { u.shows.insert(url.clone()); r.read(&mut u, s); } } out.push(u); }
     }
     if let Some(mut q) = sees(tx, "select t.id, t.name, (select jsonb_agg(k.source) from key_results k where k.goal_id = t.id and k.deleted_at is null) from goals t where t.deleted_at is null and exists (select 1 from key_results k where k.goal_id = t.id and k.deleted_at is null and k.source <> '{}')", "goals") {
         for (_, name, ss) in q.build_query_as::<(Uuid, String, Value)>().fetch_all(&mut *tx.c).await? { let mut u = Use { kind: "goal", name, url: "/goals".into(), ..Default::default() }; for s in ss.as_array().into_iter().flatten() { r.read(&mut u, s); } out.push(u); }
@@ -174,6 +178,9 @@ pub fn lineage(c: &Catalogue, at: &str, changed: &[Flow]) -> Value {
         node(&mut nodes, &id, u.kind, &u.name, Some(&u.url), u.lead.then_some("Leads the organisation's figures"));
         // Through the metric it shows, when that is how it uses the field.
         let via: List = if metric.is_none() { u.metrics.iter().filter(|m| c.uses.iter().any(|x| x.kind == "metric" && c.metric(m).is_some_and(|k| k.name == x.name) && match from.split_once('.') { Some((t, k)) => x.reads(t, k), None => x.touches(&from) })).map(|m| format!("metric:{m}")).collect() } else { vec![] };
+        // A dashboard that shows a report has it from there, unless a widget of its own reads it as well.
+        let through: Vec<&String> = u.shows.iter().filter(|s| c.uses.iter().any(|x| x.url == **s && match from.split_once('.') { Some((t, k)) => x.reads(t, k), None => x.touches(&from) || metric.is_some_and(|m| x.metrics.contains(&m.key)) })).collect(); for s in &through { edges.push(json!({"from": s, "to": id, "how": "shown on"})); }
+        if !through.is_empty() && !match from.split_once('.') { Some((t, k)) => u.own.get(t).is_some_and(|f| f.contains(k)), None => u.own.contains_key(&from) } { users.push(u); continue; }
         if via.is_empty() { edges.push(json!({"from": from, "to": id, "how": "used by"})); } else { for v in via { edges.push(json!({"from": v, "to": id, "how": "used by"})); } }
         users.push(u);
     }

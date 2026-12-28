@@ -18,7 +18,7 @@ Last updated: 27 December 2026. This is the page to start from when picking the 
 
 ## Next: reporting
 
-The report builder and the first part of the dashboard builder are on `main`. Formula fields and the rest of the dashboard builder run side by side. What is in them, how they are built, their steps and what counts as done: [PLAN-REPORTING.md](PLAN-REPORTING.md).
+The report builder, formula fields and the first part of the dashboard builder are on `main`. What is in them, how they are built, their steps and what counts as done: [PLAN-REPORTING.md](PLAN-REPORTING.md).
 
 ## After reporting
 
@@ -77,6 +77,6 @@ These work against stand-ins or samples only. Try each one before relying on it.
 
 1. Read this page, then [WORK-IN-PROGRESS.md](WORK-IN-PROGRESS.md) and `CLAUDE.md`.
 2. Take the first open step from [PLAN-REPORTING.md](PLAN-REPORTING.md).
-3. Never change a migration that is on `main`. 0036 belongs to formula fields and 0038 to time logging, both not on `main` yet; 0037 is the dashboard builder. The next free number is 0039, or higher if a branch has taken it.
+3. Never change a migration that is on `main`. 0038 belongs to time logging and 0039 to the company's context, both not on `main` yet. The next free number is 0040.
 4. Run one full test run at a time: several at once overload a small machine and make browser walks fail.
 5. Merge to `main` only when everything passes, then update this page.

@@ -256,6 +256,12 @@ pub async fn fetch(tx: &mut Tx, r: &Resource, id: Uuid) -> Result<Value> {
     q.build_query_scalar().fetch_optional(&mut *tx.c).await?.ok_or_else(|| not_found(r.singular))
 }
 
+/// Many of them at once; what the caller may not open is left out.
+pub async fn fetch_all(tx: &mut Tx, r: &Resource, ids: &[Uuid]) -> Result<Vec<Value>> {
+    may_read(&tx.who, r)?; let mut q = QueryBuilder::new(format!("select {} from {} t where t.deleted_at is null and t.id = any(", select_sql(r, &tx.who), r.key));
+    q.push_bind(ids).push(")"); push_visible(&mut q, tx, r); Ok(q.build_query_scalar().fetch_all(&mut *tx.c).await?)
+}
+
 /// Checks that a referenced row exists *in this organisation* (foreign keys alone ignore tenancy).
 pub async fn check_ref(tx: &mut Tx, to: &str, id: Uuid) -> Result<bool> {
     if to == "files" { return crate::boards::files::may_open(tx, id).await; } // naming a file on a record shows it to everyone who sees the record

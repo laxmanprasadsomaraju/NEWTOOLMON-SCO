@@ -20,7 +20,7 @@ pub async fn before_write(tx: &mut Tx, b: &mut Body, old: Option<&Value>) -> Res
     if !s.is_object() { return field("settings", "Say what the report shows"); }
     if s.to_string().len() > 60_000 { return field("settings", "That report is too large"); }
     if super::linked::is_link(&s) { return field("settings", "A report can't stand for another one. Copy its settings instead"); }
-    super::look::must("settings.look", &s["look"], super::look::LOOK)?;
+    super::look::must("settings.look", &s["look"], super::look::LOOK)?; super::change::read("settings.change", &s["change"])?;
     if b.contains_key("settings") && s["query"]["source"].is_string() { let mut m = s.as_object().unwrap().clone(); super::dashboards::spell_out(&mut m); b.insert("settings".into(), m.into()); } let s = b.get("settings").cloned().unwrap_or(s);
     if !s["query"].is_null() { serde_json::from_value::<Query>(s["query"].clone()).map_err(|e| Error::Bad(format!("The report's question isn't valid: {e}")))?; }
     let mut ids: Vec<Uuid> = people.as_array().into_iter().flatten().filter_map(|x| x.as_str()?.parse().ok()).collect(); ids.sort(); ids.dedup();

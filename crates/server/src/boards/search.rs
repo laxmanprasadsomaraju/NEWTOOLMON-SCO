@@ -99,6 +99,34 @@ pub async fn open_with(tx: &mut Tx, user: Uuid) -> Result<Vec<(Uuid, Vec<(String
     let rows: Vec<Row> = sqlx::query_as(&format!("select {ROW} from items t left join groups g on g.id = t.group_id where t.cells @> any($1) and t.board_id = any($2) and t.deleted_at is null and t.archived_at is null order by t.created_at")).bind(&probes).bind(&bids).fetch_all(&mut *tx.c).await?;
     Ok(rows.into_iter().filter(|r| !boards[&r.board_id].is_done(r)).map(|r| { let sub = r.parent_id.is_some(); let cells = boards[&r.board_id].cols.iter().filter(|c| c.ty == T::People && c.sub == sub && ids(r.cell(&c.key)).contains(&user)).map(|c| (c.key.clone(), r.cell(&c.key).clone())).collect::<Vec<_>>(); (r.id, cells) }).filter(|x| !x.1.is_empty()).collect())
 }
+/// An unfinished task of somebody, with what a cover needs to know: when it runs, what is left of the estimate, who else is on it.
+pub struct Held { pub id: Uuid, pub name: String, pub board_id: Uuid, pub board: String, pub level: Level, pub start: Option<NaiveDate>, pub due: Option<NaiveDate>, pub hours: Option<f64>, pub others: Vec<Uuid>, /** The caller may change it. */ pub mine: bool, pub movable: bool }
+pub async fn held_by(tx: &mut Tx, user: Uuid) -> Result<Vec<Held>> {
+    let boards = open_boards(tx).await?; let mut keys: Vec<&str> = boards.values().flat_map(|b| b.cols.iter()).filter(|c| c.visible && c.ty == T::People).map(|c| c.key.as_str()).collect(); keys.sort(); keys.dedup();
+    let probes: Vec<Value> = keys.iter().map(|k| json!({*k: [{"id": user}]})).collect(); let bids: Vec<Uuid> = boards.keys().copied().collect();
+    let rows: Vec<Row> = sqlx::query_as(&format!("select {ROW} from items t left join groups g on g.id = t.group_id where t.cells @> any($1) and t.board_id = any($2) and t.deleted_at is null and t.archived_at is null order by t.created_at, t.id")).bind(&probes).bind(&bids).fetch_all(&mut *tx.c).await?;
+    let rows: Vec<Row> = rows.into_iter().filter(|r| { let b = &boards[&r.board_id]; !b.is_done(r) && b.seen(r.parent_id.is_some()).any(|c| c.ty == T::People && ids(r.cell(&c.key)).contains(&user)) }).collect();
+    let all: Vec<Uuid> = rows.iter().map(|r| r.id).collect(); let logged: HashMap<Uuid, f64> = sqlx::query_as::<_, (Uuid, f64)>("select item_id, sum(minutes)::float8 / 60 from time_entries where item_id = any($1) and status <> 'planned' and deleted_at is null group by 1").bind(&all).fetch_all(&mut *tx.c).await?.into_iter().collect();
+    let mut out = vec![];
+    for r in rows {
+        let b = &boards[&r.board_id]; let sub = r.parent_id.is_some(); let mine = b.need_item(tx, &r).await.is_ok(); let end = due(b, &r, sub);
+        let start = b.dates(sub).filter(|(s, _)| s.visible).and_then(|(s, _)| { let v = r.cell(&s.key); (if s.ty == T::Timeline { &v["start"] } else { &v["date"] }).as_str().and_then(parse_date) });
+        let hours = b.seen(sub).find(|c| c.ty == T::Number && matches!(c.settings["unit"].as_str().map(str::to_lowercase).as_deref(), Some("h" | "hour" | "hours"))).and_then(|c| r.cell(&c.key).as_f64()).filter(|h| *h > 0.0).map(|h| (h - logged.get(&r.id).copied().unwrap_or(0.0)).max(0.0));
+        let mut others: Vec<Uuid> = b.seen(sub).filter(|c| c.ty == T::People).flat_map(|c| ids(r.cell(&c.key))).filter(|i| *i != user).collect(); others.sort(); others.dedup();
+        out.push(Held { id: r.id, board_id: b.id, board: b.name.clone(), level: b.level, start: start.or(end), due: end, hours, others, mine, movable: mine && b.dates(sub).is_some_and(|(s, _)| s.visible), name: r.name });
+    }
+    Ok(out)
+}
+/// Whether a task is finished; `None` when it is gone.
+pub async fn finished(tx: &mut Tx, id: Uuid) -> Result<Option<bool>> {
+    let Some(r): Option<Row> = sqlx::query_as(&format!("select {ROW} from items t where t.id = $1 and t.deleted_at is null and t.archived_at is null for update")).bind(id).fetch_optional(&mut *tx.c).await? else { return Ok(None) };
+    let b = Board::load(tx, r.board_id).await?; Ok(Some(b.is_done(&r)))
+}
+/// The columns of a task that name people, with what is in them.
+pub async fn people_cells(tx: &mut Tx, id: Uuid) -> Result<Map<String, Value>> {
+    let r = Row::find(tx, id, false).await?; let b = Board::load(tx, r.board_id).await?; let sub = r.parent_id.is_some();
+    Ok(b.scope(sub).filter(|c| c.ty == T::People).map(|c| (c.key.clone(), r.cell(&c.key).clone())).collect())
+}
 /// A task as a list of work needs it: when it is due, how long it should take, and whether the reader may finish it.
 pub struct Task { pub id: Uuid, pub name: String, pub board_id: Uuid, pub due: Option<NaiveDate>, pub done: bool, pub assigned: bool, pub can_finish: bool, /** The board's estimate in hours. */ pub hours: Option<f64> }
 /// The option that means a task is done, on the column that says its status.

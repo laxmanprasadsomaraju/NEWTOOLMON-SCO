@@ -404,6 +404,34 @@
   ]
  },
  {
+  "id": "cover",
+  "group": "Delivering",
+  "title": "Cover for somebody who is away or leaves",
+  "who": "managers, and everybody who goes on holiday",
+  "needs": "work",
+  "result": "Work goes on while somebody is away, and what isn’t finished is back with them afterwards.",
+  "minutes": 3,
+  "steps": [
+   {
+    "text": "Cover shows who is away soon and what nobody has taken yet. Home and the planner lead here too.",
+    "href": "/cover",
+    "shot": "cover-1.webp"
+   },
+   {
+    "text": "You see every task and booked hour in these days. Suggest for all gives them to people who are free then, know the project and may open it.",
+    "shot": "cover-2.webp"
+   },
+   {
+    "text": "Change what you like. Hours can be shared between several people, and a task can wait until they are back.",
+    "shot": "cover-3.webp"
+   },
+   {
+    "text": "Put it in place. Everybody hears once what they take. After the last day the unfinished rest goes back by itself.",
+    "shot": "cover-4.webp"
+   }
+  ]
+ },
+ {
   "id": "log-time",
   "group": "Delivering",
   "title": "Track time without thinking about it",

@@ -1,15 +1,17 @@
 'use client'
 import { Check, ChevronLeft, ChevronRight, Palmtree, Plus, X } from 'lucide-react'
 import { addMonths, endOfMonth, format, parseISO, startOfMonth } from 'date-fns'
+import Link from 'next/link'
 import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { api, type Row } from '@/lib/api'
 import { useAction, useCan, useList, useMe, useMembers } from '@/lib/data'
 import { cn, human, iso, shortDate } from '@/lib/format'
 import { dayIndex, dayList, isWorkday, lanes, place, workdaysIn } from '@/lib/planner'
-import { Button, Empty, ErrorState, IconButton, PageFrame, Pill, StatusPill, Tabs, UserAvatar } from '@/components/ui'
+import { Button, buttonClass, Empty, ErrorState, IconButton, PageFrame, Pill, StatusPill, Tabs, UserAvatar } from '@/components/ui'
 import { RecordDialog } from '@/components/records'
 import { Gate, Rows, useManages, useParam } from '@/components/business'
+import { Uncovered, WorkThen } from '@/components/cover/mark'
 import { LeaveCheck, MyLeave, TeamLeave } from './leave'
 
 const COLOR: Record<string, string> = { vacation: '#2f7de1', sick: '#c4342d', parental: '#8a4fd0', public_holiday: '#b98900', other: '#6f7872' }
@@ -18,7 +20,7 @@ function Decide({ row }: { row: Row }) { const go = useAction((to: 'approve' | '
 function Requests({ onEdit }: { onEdit: (r: Row) => void }) {
   const drop = useAction((id: string) => api.del(`/r/time_off/${id}`), KEYS); const me = useMe().data!; const manages = useManages(); const q = useList('time_off', { limit: 300, sort: '-start_date', filter: manages ? undefined : { field: 'user_id', op: 'eq', value: me.user.id } }); if (q.error) return <ErrorState error={q.error} retry={() => q.refetch()} />; if (!q.data) return <Rows />
   const rows = q.data.data; if (!rows.length) return <Empty icon={Palmtree} title="No time off yet" body="Request days off here. A manager approves them, and the planner takes them into account." />; const wait = manages ? rows.filter((r) => r.status === 'requested') : [], rest = rows.filter((r) => !wait.includes(r))
-  const li = (r: Row, decide: boolean) => <li key={r.id} data-item={r.id} className="flex min-h-14 flex-wrap items-center gap-x-4 gap-y-2 px-3 py-2 text-sm"><span className="w-44"><UserAvatar id={r.user_id} withName /></span><button data-action="time.time-off-page.away" className="min-w-0 flex-1 text-left hover:underline" onClick={() => onEdit(r)}><span className="font-medium">{shortDate(r.start_date)}{r.end_date !== r.start_date && ` – ${shortDate(r.end_date)}`}</span><span className="block truncate text-xs text-ink-2">{r.kind ? human(r.kind) : 'Away'} · {len(r, me.org.workdays)}{r.note && ` · ${r.note}`}</span></button>{decide ? <Decide row={r} /> : <span className="flex items-center gap-2"><StatusPill status={r.status} />{r.status === 'requested' && r.user_id === me.user.id && <Button data-action="time.time-off-page.withdraw" variant="ghost" loading={drop.isPending && drop.variables === r.id} onClick={() => drop.mutate(r.id)}>Withdraw</Button>}</span>}</li>
+  const li = (r: Row, decide: boolean) => <li key={r.id} data-item={r.id} className="flex min-h-14 flex-wrap items-center gap-x-4 gap-y-2 px-3 py-2 text-sm"><span className="w-44"><UserAvatar id={r.user_id} withName /></span><button data-action="time.time-off-page.away" className="min-w-0 flex-1 text-left hover:underline" onClick={() => onEdit(r)}><span className="font-medium">{shortDate(r.start_date)}{r.end_date !== r.start_date && ` – ${shortDate(r.end_date)}`}</span><span className="block truncate text-xs text-ink-2">{r.kind ? human(r.kind) : 'Away'} · {len(r, me.org.workdays)}{r.note && ` · ${r.note}`}</span></button><Uncovered off={r.id} user={r.user_id} until={r.end_date} status={r.status} />{decide ? <Decide row={r} /> : <span className="flex items-center gap-2"><StatusPill status={r.status} />{r.status === 'requested' && r.user_id === me.user.id && <Button data-action="time.time-off-page.withdraw" variant="ghost" loading={drop.isPending && drop.variables === r.id} onClick={() => drop.mutate(r.id)}>Withdraw</Button>}</span>}</li>
   return <div className="grid gap-6">{wait.length > 0 && <section><h2 className="mb-2 text-base">Waiting for you</h2><ul className="card divide-y divide-line">{wait.map((r) => li(r, true))}</ul></section>}{rest.length > 0 && <section>{wait.length > 0 && <h2 className="mb-2 text-base">Earlier decisions and requests</h2>}<ul className="card divide-y divide-line">{rest.map((r) => li(r, false))}</ul></section>}</div>
 }
 function Calendar({ onEdit }: { onEdit: (r: Row) => void }) {
@@ -32,11 +34,11 @@ function Calendar({ onEdit }: { onEdit: (r: Row) => void }) {
 /** Asking for time off, or changing what was asked for, wherever somebody is. */
 export function TimeOffDialog({ row, start, user, onClose }: { row?: Row | null; start: string; user?: string; onClose: () => void }) {
   const qc = useQueryClient(), manages = useManages()
-  return <RecordDialog resource="time_off" open onOpenChange={onClose} row={row ?? null} title={row ? 'Time off' : 'Request time off'} defaults={{ kind: 'vacation', start_date: start, end_date: start, ...(user && { user_id: user }) }} fields={['start_date', 'end_date', 'kind', 'half_day', ...(manages ? ['user_id', 'status'] : []), 'note']} onSaved={() => { for (const k of [...KEYS, 'time_entries', 'timesheets', 'calendar']) void qc.invalidateQueries({ queryKey: [k] }) }} below={(v) => <LeaveCheck v={v} row={row ?? null} />} />
+  return <RecordDialog resource="time_off" open onOpenChange={onClose} row={row ?? null} title={row ? 'Time off' : 'Request time off'} defaults={{ kind: 'vacation', start_date: start, end_date: start, ...(user && { user_id: user }) }} fields={['start_date', 'end_date', 'kind', 'half_day', ...(manages ? ['user_id', 'status'] : []), 'note']} onSaved={() => { for (const k of [...KEYS, 'time_entries', 'timesheets', 'calendar']) void qc.invalidateQueries({ queryKey: [k] }) }} below={(v) => <><LeaveCheck v={v} row={row ?? null} /><WorkThen v={v} row={row ?? null} /></>} />
 }
 function TimeOff() {
   const [tab, setTab] = useParam('tab', 'calendar'); const manages = useManages(); const can = useCan()('time', true); const [edit, setEdit] = useState<Row | 'new' | null>(null); const wait = useList('time_off', { filter: { field: 'status', op: 'eq', value: 'requested' }, limit: 1 }, manages).data?.total; const today = iso(new Date())
-  return <PageFrame title="Time off" icon={Palmtree} actions={can && <Button data-action="time.time-off-page.request-time-off" variant="primary" icon={Plus} onClick={() => setEdit('new')}>Request time off</Button>}><MyLeave /><Tabs data-action="time.time-off-page.tabs" className="mb-4" value={tab} onChange={setTab} tabs={[{ value: 'calendar', label: 'Calendar' }, { value: 'requests', label: manages ? 'Requests' : 'My requests', count: wait || undefined }, ...(manages ? [{ value: 'leave', label: 'Allowances' }] : [])]} />{tab === 'requests' ? <Requests onEdit={setEdit} /> : tab === 'leave' && manages ? <TeamLeave /> : <Calendar onEdit={setEdit} />}
+  return <PageFrame title="Time off" icon={Palmtree} actions={can && <><Link data-action="time.time-off-page.cover" className={buttonClass({})} href="/cover">Cover</Link><Button data-action="time.time-off-page.request-time-off" variant="primary" icon={Plus} onClick={() => setEdit('new')}>Request time off</Button></>}><MyLeave /><Tabs data-action="time.time-off-page.tabs" className="mb-4" value={tab} onChange={setTab} tabs={[{ value: 'calendar', label: 'Calendar' }, { value: 'requests', label: manages ? 'Requests' : 'My requests', count: wait || undefined }, ...(manages ? [{ value: 'leave', label: 'Allowances' }] : [])]} />{tab === 'requests' ? <Requests onEdit={setEdit} /> : tab === 'leave' && manages ? <TeamLeave /> : <Calendar onEdit={setEdit} />}
     {edit && <TimeOffDialog row={edit === 'new' ? null : edit} start={today} onClose={() => setEdit(null)} />}</PageFrame>
 }
 export function TimeOffPage() { return <Gate module="time" title="Time off"><TimeOff /></Gate> }

@@ -519,6 +519,20 @@ DELETE /calendar/meetings/* crm:delete !delete
 GET /calendar/resources resourcing:view
 GET /bookings/preview resourcing:view
 POST /bookings/*/split resourcing:change
+GET /cover resourcing:view
+GET /cover/work work:view resourcing:view
+GET /cover/needs work:view resourcing:view
+GET /cover/mine work:view resourcing:view
+GET /cover/* work:view resourcing:view
+POST /cover/candidates work:view resourcing:view
+POST /cover/suggest work:view resourcing:view
+POST /cover/preview work:view resourcing:view
+POST /cover work:change resourcing:change !bulk
+POST /cover/*/accept work:change resourcing:change !approve !bulk
+POST /cover/*/decline resourcing:change !approve
+POST /cover/*/end work:change resourcing:change !bulk
+POST /cover/*/extend work:change resourcing:change !bulk
+POST /cover/*/undo work:change resourcing:change !bulk
 GET /time/* time:view
 POST /time/log time:create
 POST /time/skip time:change

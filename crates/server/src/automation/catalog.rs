@@ -59,6 +59,8 @@ pub static TRIGGERS: LazyLock<Vec<Spec>> = LazyLock::new(|| vec![
     on("record_date_arrives", "Record's date arrives", "On, before or after a date on a record: an invoice's due date, an agreement's renewal", "Business", "global", vec![f("resource", "resource", "Record type").req(), f("field", "field", "Date").of(&["date"]).req(), f("offset_days", "number", "Days after").help("0 is the day itself, -30 is thirty days before"), f("at", "time", "At")]),
     on("record_schedule", "On a schedule, for each record", "Every day, week or month, once for each record that matches the conditions", "Business", "global", vec![f("resource", "resource", "Record type").req(), f("unit", "enum", "Every").of(&["hour", "day", "week", "month"]).req(), f("interval", "number", "How many"), f("at", "time", "At"), f("weekday", "number", "Weekday").help("1 is Monday, 7 is Sunday"), f("day", "number", "Day of month")]),
     on("record_commented", "Comment on a record", "When someone comments on a record", "Business", "global", vec![f("resource", "resource", "Record type").req()]),
+    on("cover_started", "Cover starts", "When colleagues take over the work of somebody who is away or leaves", "Business", "global", vec![]),
+    on("cover_ended", "Cover ends", "When somebody is back and unfinished work returns to them", "Business", "global", vec![]),
     on("webhook_received", "Webhook is received", "When another system calls this automation's address", "Integrations", "any", vec![]),
 ]);
 

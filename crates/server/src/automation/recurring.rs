@@ -61,7 +61,8 @@ async fn make(tx: &mut Tx, rule: Uuid, t: &Value, by: Option<Uuid>, due: NaiveDa
     let mut body = json!({"name": name, "cells": t.get("cells").filter(|c| c.is_object()).cloned().unwrap_or_else(|| json!({}))});
     if t["group_id"].is_string() { body["group_id"] = t["group_id"].clone(); }
     let me = platform::become_who(tx, who).await?;
-    items::create(tx, board, body).await?;
+    let made = items::create(tx, board, body).await?;
     platform::become_who(tx, me).await?;
+    if let Some(item) = made["id"].as_str().and_then(|s| s.parse().ok()) { crate::business::cover::made_by_rule(tx, rule, item).await?; }
     Ok(())
 }

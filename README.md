@@ -23,6 +23,7 @@ One open-source system for running work and the business around it. Tasks, clien
 | **Deliver** | Projects with budgets, a resource planner, retainers, time off. |
 | **Bill** | Time tracking and timesheets, expenses with approval, invoices from tracked work, recurring invoices, payments, purchase orders, profitability reports. |
 | **Agree** | Agreements, signing, sealed PDFs and evidence. [Which rules apply where](docs/COMPLIANCE.md). |
+| **Bring on board** | A plan per role with pages, recordings and quizzes; one page for whoever is new, and figures on where people get stuck. |
 | **Share** | Access bundles decide which clients and projects each person sees. Clients get one login that shows only what you share: projects, tasks, documents, agreements and messages. |
 | **Report** | Ready-made reports for tasks, delivery, people, sales and money, and a builder for your own. Save, schedule and email them. |
 | **Protect** | Two-factor sign-in, passkeys, single sign-on, provisioning (SCIM), allowed networks, session rules and a tamper-evident security log. |

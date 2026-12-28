@@ -96,7 +96,8 @@ impl Team {
         match x.kind {
             "booking" => { m.book(a, z, h); if let Some((q, _)) = &x.project { *self.within.entry((m.id, *q)).or_default() += h; } }
             // The hours booked for a project are where its tasks get done; counting both would fill people up twice.
-            "task" => { m.tasks += 1; let inside = x.project.as_ref().and_then(|q| self.within.get_mut(&(m.id, q.0))); let mut left = h; if let Some(w) = inside { let use_ = w.min(left); *w -= use_; left -= use_; } if left > 0.0 { m.fill(a, z, left); } }
+            "task" => { m.tasks += 1; let inside = x.project.as_ref().and_then(|q| self.within.get_mut(&(m.id, q.0))); let mut left = h; if let Some(w) = inside { let use_ = w.min(left); *w -= use_; left -= use_; }
+            if left > 0.0 { m.fill(a, z, left); } }
             _ => m.tasks += 1,
         }
     }

@@ -78,7 +78,7 @@ pub async fn carry(tx: &mut Tx, plan_id: Uuid) -> Result<()> {
     for r in rows(tx, p.id).await?.into_iter().filter(|r| r.state == "waiting") {
         match (r.kind.as_str(), r.choice.as_str()) {
             ("booking", _) => { let from = p.start_date.max(today); match booking(tx, r.object_id).await? { Some(b) if id(&b["user_id"]) == Some(p.user_id) => { let g = gross(tx, p.user_id, &b).await?; let after = lay(tx, &b, &[], cut(&b, p.user_id, &g, from, last, p.half_day, &shares(&r))).await?; state(tx, &r, "given", None, Some(&json!({"row": b, "from": from})), Some(&after)).await?; } _ => state(tx, &r, "gone", Some("The booking is no longer theirs"), None, None).await? } }
-            ("task", "later") => { let was = cells(tx, r.object_id).await?; match r.new_date { Some(d) => match attempt(tx, async |tx| search::set_due(tx, r.object_id, d).await).await? { None => { let now = cells(tx, r.object_id).await?; let (a, b) = differ(&was, &now); state(tx, &r, "given", None, Some(&json!({"cells": a})), Some(&json!({"cells": b}))).await?; } Some(e) => state(tx, &r, "left", Some(&e), None, None).await? }, None => {} } }
+            ("task", "later") => { let was = cells(tx, r.object_id).await?; if let Some(d) = r.new_date { match attempt(tx, async |tx| search::set_due(tx, r.object_id, d).await).await? { None => { let now = cells(tx, r.object_id).await?; let (a, b) = differ(&was, &now); state(tx, &r, "given", None, Some(&json!({"cells": a})), Some(&json!({"cells": b}))).await?; } Some(e) => state(tx, &r, "left", Some(&e), None, None).await? } } }
             ("meeting", _) => { let Some(to) = r.to_ids.first() else { continue }; let old: Option<(Option<Uuid>, Vec<Uuid>)> = sqlx::query_as("select owner_id, attendee_ids from activities where id = $1 and deleted_at is null for update").bind(r.object_id).fetch_optional(&mut *tx.c).await?;
                 match old { Some((o, l)) if o == Some(p.user_id) => { let now: Vec<Uuid> = l.iter().filter(|x| **x != p.user_id && *x != to).copied().collect(); let v = json!({"owner_id": to, "attendee_ids": now}); match attempt(tx, async |tx| crud::update(tx, crud::resource("activities")?, r.object_id, v.clone()).await).await? { None => state(tx, &r, "given", None, Some(&json!({"owner_id": o, "attendee_ids": l})), Some(&v)).await?, Some(e) => state(tx, &r, "left", Some(&e), None, None).await? } } _ => state(tx, &r, "gone", Some("The meeting is no longer theirs"), None, None).await? } }
             ("approvals", _) => { let Some(to) = r.to_ids.first() else { continue }; let old: Option<Uuid> = sqlx::query_scalar("update stand_ins set deleted_at = now() where user_id = $1 and deleted_at is null returning id").bind(p.user_id).fetch_optional(&mut *tx.c).await?;
@@ -186,18 +186,23 @@ pub async fn finish(tx: &mut Tx, p: &Plan, why: Why) -> Result<()> {
 pub async fn result(tx: &mut Tx, p: &Plan) -> Result<(Value, String)> {
     let l = rows(tx, p.id).await?; let n = |k: &str| l.iter().filter(|r| r.kind == "task" && r.choice != "later" && r.state == k).count(); let ids: Vec<Uuid> = l.iter().filter(|r| r.kind == "task").map(|r| r.object_id).collect(); let on: Vec<Uuid> = l.iter().filter_map(|r| id(&r.before["row"]["project_id"])).collect(); let who: HashSet<Uuid> = l.iter().flat_map(|r| r.to_ids.clone()).collect();
     let minutes: i64 = sqlx::query_scalar("select coalesce(sum(minutes), 0)::bigint from time_entries where deleted_at is null and status <> 'planned' and user_id = any($1) and (item_id = any($2) or project_id = any($3)) and date between $4 and coalesce($5, org_today())").bind(who.iter().copied().collect::<Vec<_>>()).bind(&ids).bind(&on).bind(p.start_date).bind(p.end_date).fetch_one(&mut *tx.c).await?;
-    let (done, back, left) = (n("finished"), n("back"), n("left")); let h = r2(minutes as f64 / 60.0); let mut s = vec![]; if done > 0 { s.push(format!("{done} finished")); } if back > 0 { s.push(format!("{back} back with you")); } if left > 0 { s.push(format!("{left} stayed with somebody else")); } if h > 0.0 { s.push(format!("{h} h worked on them")); }
+    let (done, back, left) = (n("finished"), n("back"), n("left")); let h = r2(minutes as f64 / 60.0); let mut s = vec![]; if done > 0 { s.push(format!("{done} finished")); }
+    if back > 0 { s.push(format!("{back} back with you")); }
+    if left > 0 { s.push(format!("{left} stayed with somebody else")); }
+    if h > 0.0 { s.push(format!("{h} h worked on them")); }
     Ok((json!({"finished": done, "back": back, "stayed": left, "worked_hours": h}), if s.is_empty() { "Nothing had to be done.".into() } else { format!("Tasks: {}.", s.join(", ")) }))
 }
 
 /// Other days for a plan that is under way or still to come: longer, shorter, or moved.
 pub async fn shift(tx: &mut Tx, p: &Plan, start: NaiveDate, end: NaiveDate, half: bool) -> Result<()> {
-    let today = org(tx).await?.today; if end < today { return finish(tx, p, Why::Early).await; } if (p.start_date, p.end_date, p.half_day) == (start, Some(end), half) { return Ok(()); }
+    let today = org(tx).await?.today; if end < today { return finish(tx, p, Why::Early).await; }
+    if (p.start_date, p.end_date, p.half_day) == (start, Some(end), half) { return Ok(()); }
     let q = Plan { start_date: start, end_date: Some(end), half_day: half, ..p.clone() }; let again = p.status == "active" && start > today;
     sqlx::query("update cover_plans set start_date = $2, end_date = $3, half_day = $4, status = case when $5 then 'planned' else status end where id = $1").bind(p.id).bind(start).bind(end).bind(half).bind(again).execute(&mut *tx.c).await?; if p.status == "proposed" { return Ok(()); }
     for r in rows(tx, p.id).await?.into_iter().filter(|r| r.state == "given") {
         match r.kind.as_str() {
-            "booking" => { let mut r = r; if p.status == "planned" { r.before["from"] = json!(start.max(today)); state(tx, &r, "given", None, Some(&r.before), None).await?; } if !relay(tx, &q, &r, Some((start, end))).await? { state(tx, &r, "left", Some("Changed since, so it stays as it is"), None, None).await?; } }
+            "booking" => { let mut r = r; if p.status == "planned" { r.before["from"] = json!(start.max(today)); state(tx, &r, "given", None, Some(&r.before), None).await?; }
+            if !relay(tx, &q, &r, Some((start, end))).await? { state(tx, &r, "left", Some("Changed since, so it stays as it is"), None, None).await?; } }
             "meeting" => { let at: Option<Option<DateTime<Utc>>> = sqlx::query_scalar("select starts_at from activities where id = $1").bind(r.object_id).fetch_optional(&mut *tx.c).await?; if let Some(d) = at.flatten().map(|a| a.date_naive()) && (d > end || d < start) { take_back(tx, p, &r, Why::Early, today).await?; } }
             "approvals" => { sqlx::query("update stand_ins set start_date = $2, end_date = $3 where id = $1 and deleted_at is null").bind(id(&r.after["stand_in"])).bind(start).bind(end).execute(&mut *tx.c).await?; }
             "task" | "recurring" if again && r.choice != "later" => { take_back(tx, p, &r, Why::Early, today).await?; sqlx::query("update cover_pieces set state = 'waiting' where id = $1 and state = 'back'").bind(r.id).execute(&mut *tx.c).await?; }
@@ -214,7 +219,8 @@ pub fn time_off(tx: &mut Tx, id: Uuid, gone: bool) -> std::pin::Pin<Box<dyn Futu
 async fn with_time_off(tx: &mut Tx, id_: Uuid, gone: bool) -> Result<()> {
     let l: Vec<Uuid> = sqlx::query_scalar("select id from cover_plans where time_off_id = $1 and status in ('proposed','planned','active') and deleted_at is null").bind(id_).fetch_all(&mut *tx.c).await?; if l.is_empty() { return Ok(()); }
     let t: (NaiveDate, NaiveDate, bool, String) = sqlx::query_as("select start_date, end_date, half_day, status from time_off where id = $1").bind(id_).fetch_one(&mut *tx.c).await?; let who = server(tx, tx.who.user); let me = become_who(tx, who).await?;
-    let r = async { for x in l { let p = hold(tx, x).await?; if !p.live() { continue; } if gone || t.3 == "rejected" { if p.status == "proposed" { sqlx::query("update cover_plans set status = 'ended', ended_at = now() where id = $1").bind(x).execute(&mut *tx.c).await?; } else { finish(tx, &p, if p.status == "planned" { Why::Undo } else { Why::Early }).await?; } } else { shift(tx, &p, t.0, t.1, t.2).await?; let today = org(tx).await?.today; if p.status == "planned" && ready(tx, &p, today).await? && plan(tx, x).await?.status == "planned" { start(tx, x).await?; } } } Ok::<_, Error>(()) }.await; become_who(tx, me).await?; r
+    let r = async { for x in l { let p = hold(tx, x).await?; if !p.live() { continue; }
+    if gone || t.3 == "rejected" { if p.status == "proposed" { sqlx::query("update cover_plans set status = 'ended', ended_at = now() where id = $1").bind(x).execute(&mut *tx.c).await?; } else { finish(tx, &p, if p.status == "planned" { Why::Undo } else { Why::Early }).await?; } } else { shift(tx, &p, t.0, t.1, t.2).await?; let today = org(tx).await?.today; if p.status == "planned" && ready(tx, &p, today).await? && plan(tx, x).await?.status == "planned" { start(tx, x).await?; } } } Ok::<_, Error>(()) }.await; become_who(tx, me).await?; r
 }
 
 // ───────────── access ─────────────
@@ -244,7 +250,12 @@ async fn say(tx: &mut Tx, p: &Plan, to: &[Uuid], kind: &str, title: &str, body: 
 /// What one of them takes, in a few words.
 async fn takes(tx: &mut Tx, p: &Plan, u: Uuid) -> Result<String> {
     let l = rows(tx, p.id).await?; let mine: Vec<&Row> = l.iter().filter(|r| r.to_ids.contains(&u)).collect(); let n = |k: &str| mine.iter().filter(|r| r.kind == k).count(); let h: f64 = mine.iter().filter_map(|r| r.to_ids.iter().position(|x| *x == u).and_then(|i| r.hours.as_ref()?.get(i).copied())).sum(); let many = |n: usize, one: &str| format!("{n} {one}{}", if n == 1 { "" } else { "s" });
-    let known = ["task", "booking", "meeting", "recurring", "approvals"]; let rest = mine.iter().filter(|r| !known.contains(&r.kind.as_str())).count(); let mut s = vec![]; if n("task") > 0 { s.push(many(n("task"), "task")); } if h > 0.0 { s.push(format!("{} booked hours", r2(h))); } if n("meeting") > 0 { s.push(many(n("meeting"), "meeting")); } if n("recurring") > 0 { s.push(many(n("recurring"), "recurring task")); } if n("approvals") > 0 { s.push("approvals".into()); } if rest > 0 { s.push(many(rest, "other thing")); } Ok(s.join(", "))
+    let known = ["task", "booking", "meeting", "recurring", "approvals"]; let rest = mine.iter().filter(|r| !known.contains(&r.kind.as_str())).count(); let mut s = vec![]; if n("task") > 0 { s.push(many(n("task"), "task")); }
+    if h > 0.0 { s.push(format!("{} booked hours", r2(h))); }
+    if n("meeting") > 0 { s.push(many(n("meeting"), "meeting")); }
+    if n("recurring") > 0 { s.push(many(n("recurring"), "recurring task")); }
+    if n("approvals") > 0 { s.push("approvals".into()); }
+    if rest > 0 { s.push(many(rest, "other thing")); } Ok(s.join(", "))
 }
 /// One notice for each of those who help, however much it is, and one for the person.
 async fn tell(tx: &mut Tx, p: &Plan) -> Result<()> {

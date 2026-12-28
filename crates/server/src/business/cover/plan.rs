@@ -25,7 +25,8 @@ impl Ask {
     pub async fn period(&self, tx: &mut Tx) -> Result<Period> {
         if let Some(t) = self.time_off_id {
             let row: Option<(Uuid, NaiveDate, NaiveDate, bool, String)> = sqlx::query_as("select user_id, start_date, end_date, half_day, status from time_off where id = $1 and deleted_at is null").bind(t).fetch_optional(&mut *tx.c).await?;
-            let Some((user, a, z, half, status)) = row else { return Err(crate::error::not_found("Time off")) }; if self.user_id.is_some_and(|u| u != user) { return field("time_off_id", "That is somebody else's time off"); } if status == "rejected" { return field("time_off_id", "This time off was rejected"); }
+            let Some((user, a, z, half, status)) = row else { return Err(crate::error::not_found("Time off")) }; if self.user_id.is_some_and(|u| u != user) { return field("time_off_id", "That is somebody else's time off"); }
+            if status == "rejected" { return field("time_off_id", "This time off was rejected"); }
             return work::period(tx, user, a, Some(z), half).await;
         }
         let user = match self.user_id { Some(u) => u, None => tx.who.uid()? }; let today = org(tx).await?.today;
@@ -44,15 +45,19 @@ pub fn sort_out(list: &[Piece], choices: &[Choice], p: &Period) -> (Vec<Chosen>,
     let (mut out, mut wrong, mut seen): (Vec<Chosen>, Vec<Wrong>, HashSet<&str>) = (vec![], vec![], HashSet::new());
     for (at, c) in choices.iter().enumerate() {
         let mut no = |field: &'static str, message: String| wrong.push(Wrong { at, key: c.key.clone(), field, message, gone: false });
-        if !seen.insert(&c.key) { no("key", "This is in the list twice".into()); continue; } if c.choice == "keep" { continue; }
+        if !seen.insert(&c.key) { no("key", "This is in the list twice".into()); continue; }
+        if c.choice == "keep" { continue; }
         let Some(x) = list.iter().find(|x| x.key == c.key) else { wrong.push(Wrong { at, key: c.key.clone(), field: "key", message: "This isn't waiting for cover any more. Look again.".into(), gone: true }); continue };
         if !["give", "later", "open"].contains(&c.choice.as_str()) { no("choice", "Use give, keep, later or open".into()); continue; }
         if !x.may.contains(&c.choice.as_str()) { no("choice", x.why.clone().unwrap_or_else(|| match c.choice.as_str() { "later" => "Only tasks with a date can wait".into(), "open" => "Only tasks and booked hours can stay open".into(), _ => "This can't be given away".into() })); continue; }
         let mut to = vec![];
         match c.choice.as_str() {
             "give" => {
-                if c.to.is_empty() { no("to", "Choose who takes it".into()); continue; } if c.to.len() > 1 && !matches!(x.kind, "task" | "booking") { no("to", "Only one person can take this".into()); continue; } if c.to.len() > 10 { no("to", "Share it between up to ten people".into()); continue; }
-                if c.to.iter().any(|t| t.user_id == p.user) { no("to", "Choose somebody else".into()); continue; } if c.to.iter().map(|t| t.user_id).collect::<HashSet<_>>().len() < c.to.len() { no("to", "Somebody is named twice".into()); continue; }
+                if c.to.is_empty() { no("to", "Choose who takes it".into()); continue; }
+                if c.to.len() > 1 && !matches!(x.kind, "task" | "booking") { no("to", "Only one person can take this".into()); continue; }
+                if c.to.len() > 10 { no("to", "Share it between up to ten people".into()); continue; }
+                if c.to.iter().any(|t| t.user_id == p.user) { no("to", "Choose somebody else".into()); continue; }
+                if c.to.iter().map(|t| t.user_id).collect::<HashSet<_>>().len() < c.to.len() { no("to", "Somebody is named twice".into()); continue; }
                 if x.kind == "booking" {
                     let need = x.hours.unwrap_or(0.0); let said: f64 = c.to.iter().filter_map(|t| t.hours).sum(); let open = c.to.iter().filter(|t| t.hours.is_none()).count();
                     if c.to.iter().any(|t| t.hours.is_some_and(|h| !h.is_finite() || h < 0.01)) || said > need + 0.011 || open > 0 && need - said < 0.01 { no("hours", format!("There are {} hours to share", r2(need))); continue; }
@@ -113,7 +118,8 @@ pub async fn needs_yes(tx: &mut Tx, r: &Reach) -> Result<bool> { Ok(*r == Reach:
 
 /// Saves a plan, all of it or nothing, and does what is due already.
 pub async fn apply(tx: &mut Tx, ask: &Ask) -> Result<Uuid> {
-    if ask.note.as_ref().is_some_and(|n| n.chars().count() > 2000) { return field("note", "Use up to 2,000 characters"); } if ask.pieces.len() > 2000 { return field("pieces", "Up to 2,000 at once"); }
+    if ask.note.as_ref().is_some_and(|n| n.chars().count() > 2000) { return field("note", "Use up to 2,000 characters"); }
+    if ask.pieces.len() > 2000 { return field("pieces", "Up to 2,000 at once"); }
     // The same plan sent twice waits here, and then finds the work gone.
     if let Some(u) = ask.user_id.or(tx.who.user) { moves::lock(tx, u).await?; } let p = ask.period(tx).await?; moves::lock(tx, p.user).await?;
     let reach = work::reach(tx, p.user).await?; let f = work::find(tx, &p, &reach).await?; let mut t = team::load(tx, &p, &f.list).await?;

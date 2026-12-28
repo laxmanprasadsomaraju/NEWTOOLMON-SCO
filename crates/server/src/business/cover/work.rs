@@ -135,7 +135,8 @@ pub async fn find(tx: &mut Tx, p: &Period, reach: &Reach) -> Result<Found> {
     if !p.for_good() { return Ok(Found { list: out, hidden }); }
     // ── what they are responsible for ──
     for k in handover::KINDS {
-        let r = crud::resource(k.0)?; let ids = handover::rows(tx, p.user, *k).await?; if ids.is_empty() { continue; } if !tx.who.can_on(r, Access::Read) || !in_sight(&tx.who, r.key) { hidden += ids.len(); continue; }
+        let r = crud::resource(k.0)?; let ids = handover::rows(tx, p.user, *k).await?; if ids.is_empty() { continue; }
+        if !tx.who.can_on(r, Access::Read) || !in_sight(&tx.who, r.key) { hidden += ids.len(); continue; }
         let ok = tx.who.can_on(r, Access::Write); let rows = crud::fetch_all(tx, r, &ids).await?; hidden += ids.len() - rows.len();
         for v in rows {
             let Some(row) = id(&v["id"]) else { continue }; if settled.contains(&row) { continue; }
@@ -155,7 +156,11 @@ pub fn sum(l: &[Piece]) -> Value {
     let n = |k: &str| l.iter().filter(|x| x.kind == k).count(); let h = |k: &str| r2(l.iter().filter(|x| x.kind == k).filter_map(|x| x.hours).sum());
     let rest = l.iter().filter(|x| !["task", "booking", "meeting", "recurring", "approvals"].contains(&x.kind)).count();
     let (t, b, m) = (n("task"), h("booking"), n("meeting")); let many = |n: usize, one: &str| format!("{n} {one}{}", if n == 1 { "" } else { "s" });
-    let mut say = vec![]; if t > 0 { say.push(many(t, "task")); } if b > 0.0 { say.push(format!("{b} booked hours")); } if m > 0 { say.push(many(m, "meeting")); } if n("recurring") > 0 { say.push(many(n("recurring"), "recurring task")); } if rest > 0 { say.push(many(rest, "other thing")); }
+    let mut say = vec![]; if t > 0 { say.push(many(t, "task")); }
+    if b > 0.0 { say.push(format!("{b} booked hours")); }
+    if m > 0 { say.push(many(m, "meeting")); }
+    if n("recurring") > 0 { say.push(many(n("recurring"), "recurring task")); }
+    if rest > 0 { say.push(many(rest, "other thing")); }
     let words = match say.len() { 0 => String::new(), 1 => say.remove(0), n => format!("{} and {}", say[..n - 1].join(", "), say[n - 1]) };
     json!({"tasks": t, "task_hours": h("task"), "hours": b, "meetings": m, "recurring": n("recurring"), "approvals": n("approvals") > 0, "other": rest, "total": l.len(), "text": words})
 }

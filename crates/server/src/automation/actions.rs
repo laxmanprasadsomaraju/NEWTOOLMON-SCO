@@ -97,6 +97,7 @@ pub fn subject(r: &Run<'_>) -> Option<(String, Uuid)> {
     if let Some(id) = id_in(&r.item, "id") { return Some(("item".into(), id)); }
     if let (Some(res), Some(id)) = (r.resource, id_in(&r.record, "id")) { return Some((res.singular.into(), id)); }
     if r.created_item && let Some(id) = id_in(&r.created, "id") { return Some(("item".into(), id)); }
+    if let (None, Some("cover_plan"), Some(id)) = (r.resource, r.record["object_type"].as_str(), id_in(&r.record, "id")) { return Some(("cover_plan".into(), id)); }
     r.auto.board_id.map(|b| ("board".into(), b))
 }
 /// The triggering item without columns its author can't see.

@@ -25,7 +25,7 @@ async fn faces(tx: &mut Tx, l: impl IntoIterator<Item = Uuid>) -> Result<HashMap
 }
 
 // ───────────── looking ─────────────
-#[derive(Deserialize)] #[serde(deny_unknown_fields)] struct Q { #[serde(default)] user_id: Option<Uuid>, #[serde(default)] from: Option<NaiveDate>, #[serde(default)] to: Option<NaiveDate>, #[serde(default)] for_good: bool, #[serde(default)] half_day: bool, #[serde(default)] time_off_id: Option<Uuid> }
+#[derive(Deserialize)] #[serde(deny_unknown_fields)] struct Q { #[serde(default)] user_id: Option<Uuid>, #[serde(default, alias = "start_date")] from: Option<NaiveDate>, #[serde(default, alias = "end_date")] to: Option<NaiveDate>, #[serde(default)] for_good: bool, #[serde(default)] half_day: bool, #[serde(default)] time_off_id: Option<Uuid> }
 async fn show_work(ctx: Ctx, Query(q): Query<Q>) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?; let ask = Ask { user_id: q.user_id, start_date: q.from, end_date: q.to, for_good: q.for_good, half_day: q.half_day, time_off_id: q.time_off_id, ..Default::default() };
     let p = ask.period(&mut tx).await?; let reach = work::reach(&mut tx, p.user).await?; let f = work::find(&mut tx, &p, &reach).await?; let face = faces(&mut tx, [p.user]).await?;
@@ -59,7 +59,7 @@ async fn needs(ctx: Ctx, Query(q): Query<Soon>) -> Result<Json<Value>> {
         where t.deleted_at is null and t.status <> 'rejected' and t.end_date >= $1 and t.start_date <= $2 and ($3::uuid is null or t.user_id = $3) order by t.start_date, t.id limit 60").bind(today).bind(last).bind(q.user_id).fetch_all(&mut *tx.c).await?;
     let mut out = vec![]; let mut reaches: HashMap<Uuid, Option<Reach>> = HashMap::new();
     for (t, user, a, z, half, status, covered) in l {
-        if !reaches.contains_key(&user) { let r = match work::reach(&mut tx, user).await { Ok(r) => Some(r), Err(Error::Forbidden(_)) => None, Err(e) => return Err(e) }; reaches.insert(user, r); } let Some(Some(r)) = reaches.get(&user).cloned() else { continue };
+        if let std::collections::hash_map::Entry::Vacant(e) = reaches.entry(user) { let r = match work::reach(&mut tx, user).await { Ok(r) => Some(r), Err(Error::Forbidden(_)) => None, Err(e) => return Err(e) }; e.insert(r); } let Some(Some(r)) = reaches.get(&user).cloned() else { continue };
         let p = work::period(&mut tx, user, a, Some(z), half).await?; let f = work::find(&mut tx, &p, &r).await?; let s = work::sum(&f.list); if s["text"] == "" { continue; }
         out.push(json!({"time_off_id": t, "user_id": user, "start_date": a, "end_date": z, "half_day": half, "status": status, "plan_id": covered, "summary": s, "mine": me == Some(user)})); if out.len() == 30 { break; }
     }
@@ -73,7 +73,8 @@ async fn mine(ctx: Ctx) -> Result<Json<Value>> {
     let (mut tasks, mut books, mut plans) = (Map::new(), Map::new(), vec![]); let mut seen = HashSet::new();
     for (p, user, name, a, z, status, kind, o, after, own) in l {
         let v = json!({"plan_id": p, "user": {"id": user, "name": name}, "from": a, "until": z, "active": status == "active"});
-        if own && seen.insert(p) { plans.push(v.clone()); } if kind == "task" && own { tasks.insert(o.to_string(), v); }
+        if own && seen.insert(p) { plans.push(v.clone()); }
+        if kind == "task" && own { tasks.insert(o.to_string(), v); }
         else if kind == "booking" { for r in after["rows"].as_array().into_iter().flatten().filter(|r| id(&r["user_id"]) != Some(user) && !r["user_id"].is_null()) { if let Some(k) = r["id"].as_str() { books.insert(k.into(), v.clone()); } } }
     }
     Ok(Json(json!({"plans": plans, "tasks": tasks, "bookings": books})))
@@ -94,7 +95,7 @@ async fn list(ctx: Ctx, Query(q): Query<L>) -> Result<Json<Value>> {
 }
 /// Plans without their pieces: who, when, who helps and how much.
 async fn short(tx: &mut Tx, l: &[Plan]) -> Result<Vec<Value>> {
-    let ids: Vec<Uuid> = l.iter().map(|p| p.id).collect(); let n: Vec<(Uuid, i64, Option<Vec<Uuid>>, Option<f64>)> = sqlx::query_as("select c.plan_id, count(*), (select array_agg(distinct u) from cover_pieces x, unnest(x.to_ids) u where x.plan_id = c.plan_id and x.deleted_at is null), (sum((select sum(h) from unnest(c.hours) h)))::float8 from cover_pieces c where c.plan_id = any($1) and c.deleted_at is null group by 1").bind(&ids).fetch_all(&mut *tx.c).await?; let n: HashMap<Uuid, _> = n.into_iter().map(|x| (x.0, (x.1, x.2.unwrap_or_default(), x.3.unwrap_or(0.0)))).collect();
+    let ids: Vec<Uuid> = l.iter().map(|p| p.id).collect(); type N = (Uuid, i64, Option<Vec<Uuid>>, Option<f64>); let n: Vec<N> = sqlx::query_as("select c.plan_id, count(*), (select array_agg(distinct u) from cover_pieces x, unnest(x.to_ids) u where x.plan_id = c.plan_id and x.deleted_at is null), (sum((select sum(h) from unnest(c.hours) h)))::float8 from cover_pieces c where c.plan_id = any($1) and c.deleted_at is null group by 1").bind(&ids).fetch_all(&mut *tx.c).await?; let n: HashMap<Uuid, _> = n.into_iter().map(|x| (x.0, (x.1, x.2.unwrap_or_default(), x.3.unwrap_or(0.0)))).collect();
     let f = faces(tx, l.iter().map(|p| p.user_id).chain(n.values().flat_map(|x| x.1.clone()))).await?;
     Ok(l.iter().map(|p| { let e = (0, vec![], 0.0); let (c, who, h) = n.get(&p.id).unwrap_or(&e); json!({"id": p.id, "user": f.get(&p.user_id), "status": p.status, "for_good": p.for_good, "start_date": p.start_date, "end_date": p.end_date, "half_day": p.half_day, "time_off_id": p.time_off_id, "note": p.note, "pieces_count": c, "hours": work::r2(*h), "people": who.iter().filter_map(|u| f.get(u)).collect::<Vec<_>>(), "created_at": p.created_at}) }).collect())
 }
@@ -133,14 +134,19 @@ async fn done(mut tx: Tx, id: Uuid) -> Result<Json<Value>> { let v = full(&mut t
 async fn mayor(tx: &mut Tx, id: Uuid) -> Result<(Plan, Reach)> { let p = moves::hold(tx, id).await?; let Some(r) = sees(tx, &p).await? else { return Err(crate::error::not_found("Cover plan")) }; if matches!(r, Reach::Projects(_)) && p.created_by != tx.who.user { return Err(Error::Forbidden("Whoever made the plan, the person or a manager can change it".into())); } Ok((p, r)) }
 async fn as_server<T>(tx: &mut Tx, f: impl AsyncFnOnce(&mut Tx) -> Result<T>) -> Result<T> { let who = moves::server(tx, tx.who.user); let me = platform::become_who(tx, who).await?; let r = f(tx).await; platform::become_who(tx, me).await?; r }
 async fn end(ctx: Ctx, Path(id): Path<Uuid>) -> Result<Json<Value>> {
-    let mut tx = ctx.tx().await?; let (p, _) = mayor(&mut tx, id).await?; if p.for_good { return Err(Error::Conflict("Handing over for good has no end".into())); } if !p.live() { return Err(Error::Conflict("This is over already".into())); } if p.status == "proposed" { return Err(Error::Conflict("This hasn't been agreed yet. Take it back instead.".into())); }
+    let mut tx = ctx.tx().await?; let (p, _) = mayor(&mut tx, id).await?; if p.for_good { return Err(Error::Conflict("Handing over for good has no end".into())); }
+    if !p.live() { return Err(Error::Conflict("This is over already".into())); }
+    if p.status == "proposed" { return Err(Error::Conflict("This hasn't been agreed yet. Take it back instead.".into())); }
     // Ended before it began is the same as never.
     let why = if p.started_at.is_some() { Why::Early } else { Why::Undo }; as_server(&mut tx, async |tx| moves::finish(tx, &p, why).await).await?; done(tx, id).await
 }
 #[derive(Deserialize)] #[serde(deny_unknown_fields)] struct Till { end_date: NaiveDate }
 async fn extend(ctx: Ctx, Path(id): Path<Uuid>, Json(b): Json<Till>) -> Result<Json<Value>> {
-    let mut tx = ctx.tx().await?; let (p, r) = mayor(&mut tx, id).await?; if p.for_good { return Err(Error::Conflict("Handing over for good has no end".into())); } if !p.live() { return Err(Error::Conflict("This is over already".into())); } if plan::needs_yes(&mut tx, &r).await? { return Err(Error::Forbidden("Ask your manager to change the days".into())); }
-    let today = org(&mut tx).await?.today; if b.end_date < today.max(p.start_date) { return field("end_date", "Choose a day from today on, or end the cover now"); } if (b.end_date - p.start_date).num_days() > 730 { return field("end_date", "Choose up to two years, or hand over for good"); }
+    let mut tx = ctx.tx().await?; let (p, r) = mayor(&mut tx, id).await?; if p.for_good { return Err(Error::Conflict("Handing over for good has no end".into())); }
+    if !p.live() { return Err(Error::Conflict("This is over already".into())); }
+    if plan::needs_yes(&mut tx, &r).await? { return Err(Error::Forbidden("Ask your manager to change the days".into())); }
+    let today = org(&mut tx).await?.today; if b.end_date < today.max(p.start_date) { return field("end_date", "Choose a day from today on, or end the cover now"); }
+    if (b.end_date - p.start_date).num_days() > 730 { return field("end_date", "Choose up to two years, or hand over for good"); }
     as_server(&mut tx, async |tx| moves::shift(tx, &p, p.start_date, b.end_date, p.half_day).await).await?;
     // Whoever helps longer may be full or away by then: that is said, not decided.
     let q = work::Period { user: p.user_id, name: p.name.clone(), from: p.start_date, to: Some(b.end_date), half: p.half_day, today }; let help = moves::helpers(&mut tx, id).await?; let t = team::load(&mut tx, &q, &[]).await?; let full_: Vec<Value> = t.mates.iter().filter(|m| help.contains(&m.id) && !m.full().is_empty()).map(|m| json!({"user_id": m.id, "name": m.name, "days": m.full()})).collect();
@@ -149,6 +155,7 @@ async fn extend(ctx: Ctx, Path(id): Path<Uuid>, Json(b): Json<Till>) -> Result<J
 async fn undo(ctx: Ctx, Path(id): Path<Uuid>) -> Result<Json<Value>> {
     let mut tx = ctx.tx().await?; let (p, _) = mayor(&mut tx, id).await?;
     if p.status == "proposed" { sqlx::query("update cover_plans set status = 'undone', ended_at = now() where id = $1").bind(id).execute(&mut *tx.c).await?; platform::audit(&mut tx, "cover_undone", "cover_plan", id, &p.name, json!({"user_id": p.user_id})).await?; return done(tx, id).await; }
-    if !(p.live() || p.for_good && p.status == "ended") { return Err(Error::Conflict("This is over already".into())); } if p.applied_at.is_none_or(|a| a < chrono::Utc::now() - chrono::Duration::days(7)) { return Err(Error::Conflict("Too much has happened since. End the cover instead.".into())); }
+    if !(p.live() || p.for_good && p.status == "ended") { return Err(Error::Conflict("This is over already".into())); }
+    if p.applied_at.is_none_or(|a| a < chrono::Utc::now() - chrono::Duration::days(7)) { return Err(Error::Conflict("Too much has happened since. End the cover instead.".into())); }
     as_server(&mut tx, async |tx| moves::finish(tx, &p, Why::Undo).await).await?; done(tx, id).await
 }

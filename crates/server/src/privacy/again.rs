@@ -12,9 +12,11 @@ use uuid::Uuid;
 
 fn hashed(key: &crate::sealed::Key, email: &str) -> String { let mut m = Hmac::<Sha256>::new_from_slice(key.as_slice()).expect("any length"); m.update(b"erased "); m.update(email.trim().to_lowercase().as_bytes()); hex::encode(m.finalize().into_bytes()) }
 
+fn key() -> crate::sealed::Key { platform::mail::KEY.get().copied().unwrap_or_default() }
+
 /// Part of the erasure itself, so there is never one without its line to come.
 pub async fn note(tx: &mut Tx, p: &Person) -> Result<Uuid> {
-    let key = platform::mail::KEY.get().copied().unwrap_or_default();
+    let key = key();
     let keys: Vec<String> = p.users.iter().map(|u| format!("u:{u}")).chain(p.contacts.iter().map(|c| format!("c:{c}"))).chain(p.emails.iter().map(|e| format!("e:{}", hashed(&key, e)))).collect();
     Ok(sqlx::query_scalar("insert into erasures (keys) values ($1) returning id").bind(keys).fetch_one(&mut *tx.c).await?)
 }
@@ -63,11 +65,13 @@ async fn one(app: &App, x: &Line) -> Result<Option<bool>> {
     // Addresses are only known by their hash, so every address there is gets hashed.
     let of: Vec<String> = MAP.iter().filter(|t| t.name != "users" && cat.scope(t.name) != "false").flat_map(|t| t.of(&[K::Email, K::Addr]).into_iter().filter(|c| cat.ty(t.name, c) == Some("text")).map(|c| format!("select lower(t.{c}) e from {} t where {} and t.{c} is not null", t.name, cat.scope(t.name)))).collect();
     let all: Vec<String> = sqlx::query_scalar(&format!("select e from ({} union select lower(u.email) from users u where u.id = any($1) or exists (select 1 from memberships m where m.user_id = u.id and m.org_id = cur_org())) x where e like '%@%'", of.join(" union "))).bind(&x.users).fetch_all(&mut *tx.c).await?;
-    let emails: Vec<String> = all.into_iter().filter(|e| x.hashes.contains(&hashed(&app.key, e))).collect();
+    let emails: Vec<String> = all.into_iter().filter(|e| x.hashes.contains(&hashed(&key(), e))).collect();
     let mut users: Vec<Uuid> = sqlx::query_scalar("select id from users where id = any($1)").bind(&x.users).fetch_all(&mut *tx.c).await?;
     let mut contacts: Vec<Uuid> = sqlx::query_scalar("select id from contacts where id = any($1)").bind(&x.contacts).fetch_all(&mut *tx.c).await?;
     let mut all = vec![];
     for e in emails { if let Ok(p) = Person::by_email(&mut tx, &e).await { for u in p.users { if !users.contains(&u) { users.push(u); } } for c in p.contacts { if !contacts.contains(&c) { contacts.push(c); } } all.extend(p.emails); } }
+    // Their records say the address too: the hashes match nothing where the server got another secret key.
+    let own: Vec<String> = sqlx::query_scalar("select lower(email) from contacts where id = any($1) and email like '%@%' union select lower(email) from users where id = any($2)").bind(&contacts).bind(&users).fetch_all(&mut *tx.c).await?; all.extend(own); all.sort(); all.dedup();
     let there = !(users.is_empty() && contacts.is_empty() && all.is_empty());
     if there {
         // They could only be erased because they had left, and because nothing held them any more: both hold here too.

@@ -41,6 +41,8 @@ async fn whoever_was_erased_stays_erased() {
     assert!(again::run(&t.app).await.unwrap().starts_with("Erased again: 0"), "nothing to do where nothing was put back");
 
     restore(&mut t, &copy).await; let d = dump(&t).await; for w in ["ann lee", "kim@example.com", "zoe@client.test"] { assert!(d.contains(w), "{w}"); }
+    // Ann's address can't be recognised, as after a restore with another secret key: her record is enough, also where the backup still has the hold.
+    let l: String = l.lines().map(|x| if x.contains(ann.as_str().unwrap()) { x.split(' ').map(|w| if w.starts_with("e:") { format!("e:{}", "0".repeat(64)) } else { w.into() }).collect::<Vec<_>>().join(" ") } else { x.into() } + "\n").collect(); std::fs::write(&t.app.cfg.erased_list, &l).unwrap();
     let said = again::run(&t.app).await.unwrap(); assert_eq!(said, "Erased again: 3 people.");
     let d = dump(&t).await; for w in ["ann lee", "ann@client.test", "kim@example.com", "zoe@client.test"] { assert!(!d.contains(w), "{w} in {}", d.lines().filter(|l| l.contains(w)).map(|l| &l[..l.len().min(300)]).collect::<Vec<_>>().join("\n")); }
     assert!(d.contains("bob@client.test"), "nobody else"); assert_eq!(t.get(&format!("/r/contacts/{}", bob.as_str().unwrap())).await["name"], "Bob Stone");

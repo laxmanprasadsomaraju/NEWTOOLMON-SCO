@@ -45,7 +45,7 @@ async fn update(ctx: Ctx, Json(b): Json<Map<String, Value>>) -> Result<Json<Valu
             _ => return field(k, format!("`{k}` can't be changed")),
         }
     }
-    let old: Value = sqlx::query_scalar("select to_jsonb(o) from orgs o where id = $1 for update").bind(tx.who.org).fetch_one(&mut *tx.c).await?;
+    let old: Value = sqlx::query_scalar("select to_jsonb(o) from orgs o where id = $1 for no key update").bind(tx.who.org).fetch_one(&mut *tx.c).await?;
     let new: Value = sqlx::query_scalar("update orgs o set name = trim(p.name), base_currency = p.base_currency, timezone = p.timezone, week_start = p.week_start, workdays = p.workdays, hours_per_day = p.hours_per_day, time_locked_until = p.time_locked_until, require_2fa = p.require_2fa, default_reach = p.default_reach, settings = o.settings || p.settings
         from jsonb_populate_record((select x from orgs x where x.id = $1), $2) p where o.id = $1 returning to_jsonb(o)").bind(tx.who.org).bind(Value::Object(b)).fetch_one(&mut *tx.c).await?;
     let org = tx.who.org;
@@ -79,7 +79,8 @@ async fn members(ctx: Ctx) -> Result<Json<Value>> {
 
 /// Locks the organisation's memberships so two simultaneous demotions can't remove the last owner.
 pub(crate) async fn target_role(tx: &mut Tx, user: Uuid) -> Result<(String, bool)> {
-    sqlx::query("select 1 from orgs where id = cur_org() for update").execute(&mut *tx.c).await?;
+    // Not "for update": every row anybody writes names its organisation, and would wait for this.
+    sqlx::query("select 1 from orgs where id = cur_org() for no key update").execute(&mut *tx.c).await?;
     sqlx::query_as("select role, active from memberships where org_id = cur_org() and user_id = $1").bind(user).fetch_optional(&mut *tx.c).await?.ok_or_else(|| not_found("Member"))
 }
 pub(crate) async fn keep_an_owner(tx: &mut Tx, leaving: Uuid) -> Result<()> {

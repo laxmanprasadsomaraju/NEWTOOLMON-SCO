@@ -74,3 +74,17 @@ async fn a_colleague_only_gets_what_they_may_have() {
     // The last owner stays.
     let v = t.get(&format!("/org/members/{}/leave", t.user)).await; assert_eq!(v["last_owner"], true);
 }
+
+/// Calls that fail are being finished, one of them switches the webhook off, and its owner is let go in that moment.
+#[tokio::test]
+async fn leaving_never_gets_caught_in_calls_that_are_going_out() {
+    let t = boot().await; let bob = join(&t, "bob@example.com", "admin").await;
+    for n in 0..12 {
+        let who = join(&t, &format!("ann{n}@example.com"), "admin").await; let hook = who.post("/webhooks", json!({"url": "http://127.0.0.1:9/x", "events": ["*"]})).await["id"].as_str().unwrap().to_string();
+        sql(&t, &format!("update webhooks set failures = 1000000 where id = '{hook}'")).await;
+        sql(&t, &format!("insert into webhook_deliveries (org_id, webhook_id, payload) select '{}', '{hook}', '{{}}' from generate_series(1, 40)", t.org)).await;
+        let at = format!("/org/members/{}/leave", who.user);
+        let (sent, left) = tokio::join!(keystead_server::automation::webhooks::run_due(&t.app), async { tokio::time::sleep(std::time::Duration::from_millis(n * 5)).await; t.req(M::POST, &at, json!({"to": bob.user})).await });
+        sent.unwrap(); assert_eq!(left.0, S::OK, "{}", left.1);
+    }
+}

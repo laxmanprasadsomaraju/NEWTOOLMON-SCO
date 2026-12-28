@@ -159,6 +159,8 @@ async fn deliver(app: &App, (id, org, hook, automation, alert, url, method, secr
     let url = if alert.is_some() { sealed::open(app, &url).unwrap_or_default() } else { url };
     let out = call(app, id, &url, &method, secret.as_deref(), &body).await;
     let mut tx = Tx::begin(&app.pool, Who::system(org, "system")).await?;
+    // Always the webhook before its deliveries: several finish at once, one may switch the webhook off with all that wait, and somebody may be leaving just then.
+    if let Some(h) = hook { sqlx::query("select 1 from webhooks where id = $1 for update").bind(h).execute(&mut *tx.c).await?; }
     let (status, why) = match out {
         Ok(s) => {
             sqlx::query("update webhook_deliveries set status = $2, delivered_at = now(), next_attempt_at = null, error = null where id = $1").bind(id).bind(s).execute(&mut *tx.c).await?;

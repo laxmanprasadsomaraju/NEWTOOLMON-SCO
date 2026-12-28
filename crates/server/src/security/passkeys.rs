@@ -49,7 +49,7 @@ async fn add(ctx: Ctx, Json(b): Json<Add>) -> Result<impl IntoResponse> {
     let id: Option<Uuid> = sqlx::query_scalar("insert into passkeys (user_id, credential_id, data, name) values ($1, $2, $3, $4) on conflict (credential_id) do nothing returning id").bind(ctx.user).bind(id_of(&key)).bind(serde_json::to_value(&key).map_err(anyhow::Error::from)?).bind(name).fetch_optional(&mut *c).await?;
     let Some(id) = id else { return bad("That passkey is already in use") };
     // The first second step comes with ways in for the day the device is gone.
-    let first: bool = sqlx::query_scalar("select not mfa from users where id = $1 for update").bind(ctx.user).fetch_one(&mut *c).await?;
+    let first: bool = sqlx::query_scalar("select not mfa from users where id = $1 for no key update").bind(ctx.user).fetch_one(&mut *c).await?;
     let codes = first.then(recovery_codes);
     sqlx::query("update users set has_passkey = true, recovery_codes = coalesce($2, recovery_codes) where id = $1").bind(ctx.user).bind(codes.as_ref().map(|x| &x.1)).execute(&mut *c).await?; c.commit().await?;
     log::one(&ctx.app, ctx.who.org, Some(ctx.user), &ctx.client, "passkey_added", true, json!({"name": name})).await?;

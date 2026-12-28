@@ -74,6 +74,8 @@ impl Cut {
 pub(crate) async fn cut(tx: &mut Tx, user: Uuid, to: Option<(Uuid, &Who)>, on: &[Uuid]) -> Result<Cut> {
     // Private things end too, though the admin can't see them.
     let me = become_who(tx, Who { user: tx.who.user, ..Who::system(tx.who.org, tx.who.source) }).await?;
+    // First of all, so that nothing is held while waiting for calls that are just being finished.
+    sqlx::query("select 1 from webhooks where created_by = $1 order by id for update").bind(user).execute(&mut *tx.c).await?;
     let mut out = Cut::default();
     for k in KINDS {
         let mut goes = vec![]; let all = found(tx, k, user).await?;

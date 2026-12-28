@@ -92,7 +92,7 @@ Being built, in this order:
 
 ## Fewer clicks for everybody
 
-On `main`. `apps/web/e2e/clicks.cjs` does the daily jobs as consultant and project manager, counts the clicks and fails when a job takes more than it says. Finance, sales and the client are counted too. Still to count: the contractor.
+On `main`. `apps/web/e2e/clicks.cjs` does the daily jobs as consultant and project manager, counts the clicks and fails when a job takes more than it says. Finance, sales, clients and contractors are counted too.
 
 ## Looking after the application
 
@@ -101,7 +101,7 @@ Everything planned is on `main`: leavers in one action, the emergency stop, a li
 ## Where it stands (28 December)
 
 - On `main`: everything above marked so.
-- Next: the remaining [security checks](SECURITY-CHECKS.md), the daily jobs of contractors, connectors for mail.
+- Next: the remaining [security checks](SECURITY-CHECKS.md), connectors for mail.
 - Not tried yet: a payment file at a real bank, statements of real banks, an update from an older release.
 - A full engine run needs about 20 GB of disk, so it runs in batches that clear up after themselves. Not more than two compile at once, or memory runs out.
 - Browser checks: `security.cjs` tightens the sign-in rules of its company, so nothing can follow it in the same one; `workflows.cjs` needs a company the use cases haven't touched.

@@ -44,6 +44,19 @@ job('the client sees what waits and opens the invoice', 'client', 1, async (p) =
 job('the client writes to the team', 'client', 2, async (p) => { await press(p.getByText('Harbour website').first()); await act(p, 'portal.project-view.your-message').fill(`One more question ${T}`); await press(act(p, 'portal.project-view.send')); await p.waitForFunction(() => document.querySelector('[data-action="portal.project-view.your-message"]')?.value === ''); await p.getByText(`One more question ${T}`).waitFor(); await shot(p, 'client-message') })
 job('and the team hears of it', 'owner', 1, async (p) => { await press(p.locator('aside a[href="/inbox"]')); await p.getByText(new RegExp(`One more question ${T}|Mina`)).first().waitFor(); await shot(p, 'team-hears') })
 job('the client on a phone', 'client', 0, async (p) => { await p.setViewportSize({ width: 390, height: 844 }); await p.waitForTimeout(500); await shot(p, 'client-phone'); is(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'scrolls sideways'); await p.setViewportSize({ width: 1360, height: 860 }) })
+// Somebody from outside, on two tasks of one board and on nothing else.
+job('a contractor joins and has their tasks in front of them', 'owner', 0, async (p) => {
+  const b = await api(p, 'GET', `/boards/${d.ids.board}`), who = b.columns.find((c) => c.type === 'people' && c.scope !== 'subitem'), items = (await api(p, 'POST', `/boards/${d.ids.board}/items/query`, { limit: 50 })).data.filter((x) => /Plan photo shoot|Update the support/.test(x.name)); is(items.length === 2 && who, 'no tasks to give')
+  const inv = await api(p, 'POST', `/boards/${d.ids.board}/guests`, { email: `gil-${T}@example.com`, access: 'editor', item_ids: items.map((x) => x.id) }), c = await p.context().browser().newContext({ viewport: { width: 1360, height: 860 } }), g = await c.newPage(); g.setDefaultTimeout(10000)
+  try {
+    await g.goto(`${d.url}/invite/${inv.url.split('/').pop()}`); await g.getByLabel('Your name').fill('Gil Romero'); await g.getByLabel(/password/i).first().fill(d.password); await g.keyboard.press('Enter'); await g.waitForURL(/portal/); const me = await api(g, 'GET', '/auth/me')
+    for (const x of items) await api(p, 'PATCH', `/items/${x.id}`, { cells: { [who.key]: [me.user.id] } })
+    await g.reload(); await g.getByText('Your tasks').waitFor(); is((await act(g, 'portal.pages.task').count()) >= 1, 'no task listed'); await shot(g, 'contractor')
+    await act(g, 'boards.finish.done').first().click(); await g.getByText(/ is done$/).first().waitFor(); await g.waitForTimeout(500); const seen = (await api(g, 'POST', `/boards/${d.ids.board}/items/query`, { limit: 50 })).data; is(seen.length === 2, `sees ${seen.length} tasks`)
+    for (const u of ['/r/documents', '/r/deals', '/r/companies', '/r/projects', '/onboarding/journeys', '/r/time_entries']) { const r = await api(g, 'GET', u).catch(() => null); is(!r || !(r.data?.length), `${u} is open to somebody from outside`) }
+    await act(g, 'portal.pages.task').last().click(); await g.waitForURL(/items/); await shot(g, 'contractor-task')
+  } finally { await c.close() }
+})
 // A panel at the side never runs off the screen.
 job('side panels fit', 'owner', 0, async (p) => {
   const one = async (r) => (await api(p, 'GET', `/r/${r}?limit=1`)).data[0]?.id

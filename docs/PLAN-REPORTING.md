@@ -5,8 +5,8 @@ Last updated: 27 December 2026. Three pieces of work that run side by side: what
 | Piece | Branch | Database change | State |
 |---|---|---|---|
 | 1. Report builder | `main` | 0035 | Done |
-| 2. Formula fields | `wip/formulas` | 0036 | Being tested |
-| 3. Dashboard builder | `wip/dashboards` | 0037 | Being tested |
+| 2. Formula fields | `main` | 0036 | Done |
+| 3. Dashboard builder | `main` | 0037 | Done |
 
 ## The way we do it
 

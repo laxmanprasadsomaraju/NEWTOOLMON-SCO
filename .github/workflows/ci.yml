@@ -65,5 +65,13 @@ jobs:
           before=$(count); docker compose stop web api; deploy/restore.sh "$from" --yes; docker compose up -d --wait
           curl -fsS --retry 30 --retry-delay 2 --retry-all-errors http://localhost:3000/api/v1/ready
           echo "$before / $(count)"; [ "$before" = "$(count)" ]
+      # The same with a locked one: nothing open is left behind, it can't be opened without the private key, and it can with it.
+      - run: |
+          export GNUPGHOME=$(mktemp -d); gpg --batch --quiet --passphrase '' --quick-generate-key "Backup test" default default never; gpg --armor --export "Backup test" > "$RUNNER_TEMP/key.asc"
+          rm -rf backups/keystead-*; from=$(BACKUP_KEY=$RUNNER_TEMP/key.asc PRACTICE=1 deploy/backup.sh backups | tail -n 1)
+          case $from in *.tar.gpg) ;; *) exit 1;; esac; [ "$(find backups -mindepth 1 -maxdepth 1 ! -name erased.list | wc -l)" = 1 ]; [ "$(stat -c %a "$from")" = 600 ]
+          if GNUPGHOME=$(mktemp -d) deploy/practice.sh "$from"; then exit 1; fi
+          deploy/practice.sh; docker compose stop web api; deploy/restore.sh "$from" --yes; docker compose up -d --wait
+          curl -fsS --retry 30 --retry-delay 2 --retry-all-errors http://localhost:3000/api/v1/ready; [ "$(find backups -mindepth 1 -maxdepth 1 ! -name erased.list | wc -l)" = 1 ]
       - if: failure()
         run: docker compose logs --tail 200

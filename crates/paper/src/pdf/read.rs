@@ -9,6 +9,8 @@ use std::time::{Duration, Instant};
 
 const MAX_FILE: usize = 100 << 20;
 const MAX_OBJECTS: usize = 1_000_000;
+/// Far above what any file has, far enough below the end that numbers for new objects never run out.
+const MAX_NUMBER: u32 = 1_000_000_000;
 const MAX_UNPACKED: usize = 200 << 20;
 const MAX_TIME: Duration = Duration::from_secs(15);
 
@@ -73,6 +75,7 @@ impl<'a> Pdf<'a> {
     fn put(&mut self, n: u32, at: Option<At>, known: &mut HashSet<u32>) -> Result<()> {
         // The newest section is read first and wins, also when it says "deleted".
         if known.len() > MAX_OBJECTS { return Err(Error::TooLarge("it has more than a million objects")); }
+        if n > MAX_NUMBER { return Err(Error::Malformed("its index is broken")); }
         if !self.at.contains_key(&n) && known.insert(n) { self.at.insert(n, at.unwrap_or(At::Offset(usize::MAX))); }
         Ok(())
     }
@@ -130,7 +133,7 @@ impl<'a> Pdf<'a> {
             let back = |mut e: usize| { while e > 0 && is_space(data[e - 1]) { e -= 1; } let end = e; while e > 0 && data[e - 1].is_ascii_digit() { e -= 1; } (e, end) };
             let (g, ge) = back(k); let (n, ne) = back(g);
             if g == ge || n == ne || ne == g { continue; }
-            let Some(num) = std::str::from_utf8(&data[n..ne]).ok().and_then(|s| s.parse::<u32>().ok()) else { continue };
+            let Some(num) = std::str::from_utf8(&data[n..ne]).ok().and_then(|s| s.parse::<u32>().ok()).filter(|n| *n <= MAX_NUMBER) else { continue };
             if p.at.len() > MAX_OBJECTS { return Err(Error::TooLarge("it has more than a million objects")); }
             p.at.insert(num, At::Offset(n));
             streams.push((num, n));
@@ -143,7 +146,7 @@ impl<'a> Pdf<'a> {
             let Some(d) = o.dict() else { continue };
             match d.get(b"Type".as_slice()) {
                 Some(t) if t.is_name("XRef") => for k in ["Root", "Info", "Encrypt", "ID"] { if let Some(v) = d.get(k.as_bytes()) { p.trailer.insert(k.into(), v.clone()); } },
-                Some(t) if t.is_name("ObjStm") => if let Ok(pack) = p.pack(num) { for n in pack.at.keys().copied().collect::<Vec<_>>() { p.at.entry(n).or_insert(At::Packed(num)); } },
+                Some(t) if t.is_name("ObjStm") => if let Ok(pack) = p.pack(num) { for n in pack.at.keys().copied().filter(|n| *n <= MAX_NUMBER).collect::<Vec<_>>() { p.at.entry(n).or_insert(At::Packed(num)); } },
                 Some(t) if t.is_name("Catalog") => { p.trailer.entry(b"Root".to_vec()).or_insert(Obj::Ref(num, 0)); }
                 _ => {}
             }
@@ -212,7 +215,7 @@ impl<'a> Pdf<'a> {
     pub fn key(&self, d: &Dict, k: &str) -> Result<Rc<Obj>> { match d.get(k.as_bytes()) { Some(o) => self.get(o), None => Ok(Rc::new(Obj::Null)) } }
     pub fn catalog(&self) -> Result<Dict> { self.key(&self.trailer, "Root")?.dict().cloned().ok_or(Error::Malformed("it has no root")) }
     /// One more than the highest object number in use.
-    pub fn next(&self) -> u32 { let s = self.trailer.get(b"Size".as_slice()).and_then(Obj::int).unwrap_or(0).clamp(0, u32::MAX as i64 / 2) as u32; s.max(self.at.keys().max().copied().unwrap_or(0).saturating_add(1)) }
+    pub fn next(&self) -> u32 { let s = self.trailer.get(b"Size".as_slice()).and_then(Obj::int).unwrap_or(0).clamp(0, MAX_NUMBER as i64) as u32; s.max(self.at.keys().max().copied().unwrap_or(0).saturating_add(1)) }
 
     /// Unpacks a stream. Only Flate, which is all that structure needs; pictures are never opened.
     pub fn decode(&self, d: &Dict, raw: &[u8]) -> Result<Vec<u8>> {

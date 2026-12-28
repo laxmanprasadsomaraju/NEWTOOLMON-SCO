@@ -116,12 +116,24 @@ A backup holds the database, the uploaded files with `secret.key`, the media fil
 
 Restoring checks the checksums first, loads the dump beside the current database and only then swaps the two, so a damaged backup changes nothing. The files are replaced afterwards. It also works on an empty new machine with the same `.env`: clone, copy `.env`, `docker compose build`, restore, start.
 
-Run it every night from cron, copy the folder to another place, encrypted, because it can be read without any password.
+Run it every night from cron and copy the backups to another place. On the server only the account that runs the script can read them. Without a lock, whoever gets hold of a copy can read all of it.
+
+**Lock them.** Make a key pair on your own computer, not on the server, and keep the private key and its password somewhere safe: without them a locked backup can't be opened by anybody.
+
+```bash
+gpg --quick-generate-key "Keystead backups" default default never
+```
+
+```bash
+gpg --armor --export "Keystead backups" > backup-key.asc
+```
+
+Put `backup-key.asc` on the server and name it in `BACKUP_KEY`. Each backup is then one file, `keystead-….tar.gpg`. The server can lock but not open, so somebody who breaks into it can't read older backups. `deploy/restore.sh` and `deploy/practice.sh` take the locked file on a machine that has the private key; `PRACTICE=1` works without it, before the open copy is removed. The lock keeps others from reading, it doesn't prove who made the file: restore only from a place you trust. The backup made by `deploy/update.sh` stays open, so that going back works by itself; delete it once the new version runs well.
 
 **Practise a restore.** `deploy/practice.sh [backup]` compares the checksums, loads the backup into a throwaway database beside the real one, counts what is in it, reads through the file archives, and drops it again. Nothing in use is touched; it needs as much free disk as the database takes. `PRACTICE=1 deploy/backup.sh …` does it after a backup, once a week for example. The result is shown to owners too. It doesn't start the app on that data, and doesn't try the sign-in server's database or your copy of `.env`, so a real restore on a second machine is still worth doing now and then.
 
 ```
-15 2 * * * cd /srv/keystead && deploy/backup.sh /srv/backups >> /var/log/keystead-backup.log 2>&1
+15 2 * * * cd /srv/keystead && BACKUP_KEY=/srv/backup-key.asc deploy/backup.sh /srv/backups >> /var/log/keystead-backup.log 2>&1
 ```
 
 To lose less than a day, add Postgres' own continuous archiving, or use a managed Postgres that has it.

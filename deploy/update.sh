@@ -40,7 +40,8 @@ main() {
   dc build api web || { code_back; docker tag keystead-previous:api "$api_name"; docker tag keystead-previous:web "$web_name"; record update "$started" false "" "$was" "$now could not be built. Nothing was changed."; echo "It could not be built. Nothing was changed." >&2; exit 1; }
   # Nobody writes anything any more from here on, so the backup has everything.
   dc stop web api
-  backup=$(deploy/backup.sh "${BACKUPS:-backups}") || { code_back; docker tag keystead-previous:api "$api_name"; docker tag keystead-previous:web "$web_name"; dc up -d --no-build; echo "There was no backup, so nothing was updated. $was runs again." >&2; exit 1; }
+  # Open, because going back has to work by itself, without the private key.
+  backup=$(BACKUP_KEY= deploy/backup.sh "${BACKUPS:-backups}") || { code_back; docker tag keystead-previous:api "$api_name"; docker tag keystead-previous:web "$web_name"; dc up -d --no-build; echo "There was no backup, so nothing was updated. $was runs again." >&2; exit 1; }
   # The engine first, and only when it is ready the pages through which people come in.
   dc up -d --no-build --no-deps api || go_back "$now did not start."
   ready http://127.0.0.1:8080/api/v1/ready || go_back "$now did not become ready."

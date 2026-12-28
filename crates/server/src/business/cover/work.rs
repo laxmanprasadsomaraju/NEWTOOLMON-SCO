@@ -59,7 +59,7 @@ impl Piece {
             "start_date": self.start, "due_date": self.due, "starts_at": self.at, "hours": self.hours.map(r2), "days": self.days.len(), "role_id": self.role, "others": self.others, "choices": self.may, "why_not": self.why})
     }
 }
-pub fn r2(x: f64) -> f64 { (x * 100.0).round() / 100.0 }
+pub fn r2(x: f64) -> f64 { (x * 100.0).round() / 100.0 + 0.0 }
 pub struct Found { pub list: Vec<Piece>, /** More than the caller can see: how many, nothing else. */ pub hidden: usize }
 
 /// The project a board belongs to, among those the caller sees.
@@ -97,9 +97,10 @@ pub async fn find(tx: &mut Tx, p: &Period, reach: &Reach) -> Result<Found> {
         let mut need: HashMap<Uuid, BTreeMap<NaiveDate, f64>> = HashMap::new(); let part = if p.half { 0.5 } else { 1.0 };
         for (id, day, h) in sqlx::query_as::<_, (Uuid, NaiveDate, f64)>("select id, day, hours::float8 from cover_hours($1, $2, $3) where hours > 0").bind(p.user).bind(p.first()).bind(p.last()).fetch_all(&mut *tx.c).await? { need.entry(id).or_default().insert(day, h * part); }
         for (id, start, end, project, name, company, note, role, item) in rows {
-            let Some(days) = need.remove(&id) else { continue }; if !reach.project(project) { hidden += 1; continue; } let hours: f64 = days.values().sum(); if hours < 0.01 { continue; }
-            // Half a day off is seen as cover only for that half; what a colleague took already is known from the plan.
-            if p.half { let had: Option<f64> = sqlx::query_scalar("select sum(x)::float8 from cover_pieces c join cover_plans l on l.id = c.plan_id, unnest(c.hours) x where c.object_id = $1 and c.state = 'given' and l.half_day and l.status in ('planned','active') and l.start_date <= $3 and l.end_date >= $2 and c.deleted_at is null").bind(id).bind(p.first()).bind(p.last()).fetch_one(&mut *tx.c).await?; if had.is_some_and(|h| h + 0.01 >= hours) { continue; } }
+            let Some(mut days) = need.remove(&id) else { continue }; if !reach.project(project) { hidden += 1; continue; } let mut hours: f64 = days.values().sum(); if hours < 0.01 { continue; }
+            // On half days their own half stays booked. How much of the other half somebody has already is known from the plan.
+            if p.half { let had: (Option<f64>, Option<f64>) = sqlx::query_as("select max(c.need)::float8, sum((select sum(h) from unnest(c.hours) h))::float8 from cover_pieces c join cover_plans l on l.id = c.plan_id where c.after->'rows' @> jsonb_build_array(jsonb_build_object('id', $1::text)) and c.state = 'given' and l.half_day and l.status in ('planned','active') and l.start_date <= $3 and l.end_date >= $2 and c.deleted_at is null").bind(id).bind(p.first()).bind(p.last()).fetch_one(&mut *tx.c).await?;
+                if let (Some(need), given) = had { let left = need - given.unwrap_or(need); if left < 0.02 { continue; } days.values_mut().for_each(|d| *d *= left / hours); hours = left; } }
             let title = name.clone().or(item).or(note).unwrap_or_else(|| "Booked time".into());
             out.push(Piece { key: format!("booking:{id}"), kind: "booking", object_type: "booking".into(), id, title, url: Some(format!("/planner?booking={id}")), board: None, project: project.zip(name), company, start: Some(start), due: Some(end), at: None, hours: Some(hours), days, role, others: vec![], may: if may_plan { vec!["give", "open"] } else { vec![] }, why: (!may_plan).then(|| "You may not change bookings".into()) });
         }

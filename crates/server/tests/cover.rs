@@ -45,12 +45,12 @@ async fn a_booking_is_cut_shared_and_comes_back_whole() {
 
 #[tokio::test]
 async fn tasks_change_hands_on_the_first_day_and_come_back_after_the_last() {
-    let Shop { t, ann, bob, cat, board, .. } = shop().await; let today = Utc::now().date_naive(); let mk = async |n: &str| kit::item(&t, &board, json!({"name": n, "cells": {"owner": [{"id": ann.user}], "due": {"date": on(1)}}})).await;
-    let (open, done, moved, both, late) = (mk("Open").await, mk("Done").await, mk("Moved").await, mk("Both").await, mk("Late").await); kit::set(&t, both, json!({"owner": [{"id": ann.user}, {"id": cat.user}]})).await; let far = kit::item(&t, &board, json!({"name": "Far", "cells": {"owner": [{"id": ann.user}], "due": {"date": on(60)}}})).await;
+    let Shop { t, ann, bob, cat, board, .. } = shop().await; let today = Utc::now().date_naive(); let mk = async |n: &str| kit::item(&t, &board, json!({"name": n, "cells": {"owner": [{"id": ann.user}], "span": {"start": on(1), "end": on(1)}}})).await;
+    let (open, done, moved, both, late) = (mk("Open").await, mk("Done").await, mk("Moved").await, mk("Both").await, mk("Late").await); kit::set(&t, both, json!({"owner": [{"id": ann.user}, {"id": cat.user}]})).await; let far = kit::item(&t, &board, json!({"name": "Far", "cells": {"owner": [{"id": ann.user}], "span": {"start": on(60), "end": on(60)}}})).await;
     let w = t.get(&format!("/cover/work?user_id={}&from={}&to={}", ann.user, on(0), on(4))).await; assert_eq!(w["summary"]["tasks"], 5, "not what is due later: {w}");
     let give = |i: uuid::Uuid| json!({"key": format!("task:{i}"), "choice": "give", "to": [{"user_id": bob.user}]}); let bad = json!({"user_id": ann.user, "start_date": on(0), "end_date": on(4), "pieces": [{"key": format!("task:{late}"), "choice": "later", "date": on(2)}]}); t.fails(Method::POST, "/cover", bad, 422).await;
     let plan = t.post("/cover", json!({"user_id": ann.user, "start_date": on(0), "end_date": on(4), "note": "Thank you", "pieces": [give(open), give(done), give(moved), give(both), {"key": format!("task:{late}"), "choice": "later", "date": on(9)}]})).await;
-    assert_eq!(owners(&t, open).await, [ann.user.clone()], "not before the first day"); assert_eq!(kit::read(&t, late).await["cells"]["due"]["date"], json!(on(9))); cover::run_due(&t.app).await.unwrap(); assert_eq!(owners(&t, open).await, [ann.user.clone()]);
+    assert_eq!(owners(&t, open).await, [ann.user.clone()], "not before the first day"); assert_eq!(kit::read(&t, late).await["cells"]["span"]["end"], json!(on(9))); cover::run_due(&t.app).await.unwrap(); assert_eq!(owners(&t, open).await, [ann.user.clone()]);
     assert_eq!(bob.get("/cover/mine").await["tasks"][open.to_string()]["user"]["name"], "ann"); let n = |v: Value| v["data"].as_array().unwrap().iter().filter(|x| x["title"].as_str().is_some_and(|t| t.starts_with("You cover for ann"))).count(); assert_eq!(n(bob.get("/notifications").await), 1);
     let gap = (on(0) - today).num_days(); days_pass(&t, &plan, gap).await; assert_eq!(cover::run_due(&t.app).await.unwrap(), 1); assert_eq!(cover::run_due(&t.app).await.unwrap(), 0, "once");
     assert_eq!(owners(&t, open).await, [bob.user.clone()]); assert_eq!(owners(&t, both).await, [bob.user.clone(), cat.user.clone()]); assert_eq!(owners(&t, far).await, [ann.user.clone()]);
@@ -64,7 +64,7 @@ async fn tasks_change_hands_on_the_first_day_and_come_back_after_the_last() {
 
 #[tokio::test]
 async fn cover_of_the_cover_goes_back_to_whom_it_belongs() {
-    let Shop { t, ann, bob, cat, board, .. } = shop().await; let today = Utc::now().date_naive(); let i = kit::item(&t, &board, json!({"name": "One", "cells": {"owner": [{"id": ann.user}], "due": {"date": today}}})).await;
+    let Shop { t, ann, bob, cat, board, .. } = shop().await; let today = Utc::now().date_naive(); let i = kit::item(&t, &board, json!({"name": "One", "cells": {"owner": [{"id": ann.user}], "span": {"start": today, "end": today}}})).await;
     let plan = async |who: &T, to: &T, z: u64| t.post("/cover", json!({"user_id": who.user, "start_date": today, "end_date": today + Days::new(z), "pieces": [{"key": format!("task:{i}"), "choice": "give", "to": [{"user_id": to.user}]}]})).await;
     let first = plan(&ann, &bob, 9).await; assert_eq!((first["status"].as_str(), owners(&t, i).await), (Some("active"), vec![bob.user.clone()]), "it begins today");
     // Ann is away, so Bob can't hand it to her when he goes too.
@@ -97,10 +97,10 @@ async fn half_days_give_half_the_hours() {
 
 #[tokio::test]
 async fn who_may_and_who_is_asked() {
-    let Shop { t, ann, bob, cat, project, board } = shop().await; let i = kit::item(&t, &board, json!({"name": "One", "cells": {"owner": [{"id": ann.user}], "due": {"date": on(1)}}})).await; t.post("/r/bookings", json!({"user_id": ann.user, "project_id": project["id"], "start_date": on(0), "end_date": on(4), "hours_per_day": 2})).await;
+    let Shop { t, ann, bob, cat, project, board } = shop().await; let i = kit::item(&t, &board, json!({"name": "One", "cells": {"owner": [{"id": ann.user}], "span": {"start": on(1), "end": on(1)}}})).await; t.post("/r/bookings", json!({"user_id": ann.user, "project_id": project["id"], "start_date": on(0), "end_date": on(4), "hours_per_day": 2})).await;
     let look = format!("/cover/work?user_id={}&from={}&to={}", ann.user, on(0), on(4)); assert_eq!(bob.req(Method::GET, &look, Value::Null).await.0, 403); let g = t.member("gil", "guest", &[]).await; assert!(g.req(Method::GET, &look, Value::Null).await.0.is_client_error());
     // Whoever manages the project decides about that project only.
-    t.patch(&format!("/r/projects/{}", project["id"].as_str().unwrap()), json!({"manager_id": cat.user})).await; let other = kit::item(&t, &kit::board(&t, "main").await, json!({"name": "Elsewhere", "cells": {"owner": [{"id": ann.user}], "due": {"date": on(1)}}})).await;
+    t.patch(&format!("/r/projects/{}", project["id"].as_str().unwrap()), json!({"manager_id": cat.user})).await; let other = kit::item(&t, &kit::board(&t, "main").await, json!({"name": "Elsewhere", "cells": {"owner": [{"id": ann.user}], "span": {"start": on(1), "end": on(1)}}})).await;
     let v = cat.get(&look).await; assert_eq!((&v["summary"]["tasks"], &v["hidden"], &v["all"]), (&json!(1), &json!(1), &json!(false)), "{v}"); cat.fails(Method::POST, "/cover", json!({"user_id": ann.user, "start_date": on(0), "end_date": on(4), "pieces": [{"key": format!("task:{other}"), "choice": "give", "to": [{"user_id": bob.user}]}]}), 409).await;
     // Ann asks Bob herself. Nothing moves until he agrees; Cat has no say.
     let w = ann.get(&look).await; let pieces: Vec<Value> = w["pieces"].as_array().unwrap().iter().filter(|p| ["booking", "task"].contains(&p["kind"].as_str().unwrap())).map(|p| json!({"key": p["key"], "choice": "give", "to": [{"user_id": bob.user}]})).collect(); let ask = json!({"user_id": ann.user, "start_date": on(0), "end_date": on(4), "pieces": pieces});
@@ -117,7 +117,7 @@ async fn who_may_and_who_is_asked() {
 #[tokio::test]
 async fn private_boards_are_counted_and_doors_close_again() {
     let Shop { t, ann, bob, .. } = shop().await; let today = Utc::now().date_naive(); let b = kit::board(&t, "private").await; t.sql(&format!("insert into board_members (board_id, user_id, access) values ('{}', '{}', 'editor')", b.id, ann.user)).await;
-    let i = kit::item(&t, &b, json!({"name": "Secret plan", "cells": {"owner": [{"id": ann.user}], "due": {"date": today}}})).await; let adm = t.member("ada", "admin", &[]).await; let look = format!("/cover/work?user_id={}&from={today}&to={}", ann.user, today + Days::new(3)); let v = adm.get(&look).await; assert_eq!((&v["summary"]["tasks"], &v["hidden"]), (&json!(0), &json!(1)), "{v}"); assert!(!v.to_string().contains("Secret"));
+    let i = kit::item(&t, &b, json!({"name": "Secret plan", "cells": {"owner": [{"id": ann.user}], "span": {"start": today, "end": today}}})).await; let adm = t.member("ada", "admin", &[]).await; let look = format!("/cover/work?user_id={}&from={today}&to={}", ann.user, today + Days::new(3)); let v = adm.get(&look).await; assert_eq!((&v["summary"]["tasks"], &v["hidden"]), (&json!(0), &json!(1)), "{v}"); assert!(!v.to_string().contains("Secret"));
     let mut ask = json!({"user_id": ann.user, "start_date": today, "end_date": today + Days::new(3), "pieces": [{"key": format!("task:{i}"), "choice": "give", "to": [{"user_id": bob.user}]}]}); let p = t.post("/cover/preview", ask.clone()).await; assert_eq!((&p["needs_access"][0]["may_add"], &p["ok"]), (&json!(true), &json!(true)), "{p}");
     let s = t.post("/cover/suggest", json!({"user_id": ann.user, "start_date": today, "end_date": today + Days::new(3)})).await; assert!(!s["pieces"].to_string().contains(&bob.user), "never somebody who can't open it: {s}");
     t.fails(Method::POST, "/cover", ask.clone(), 422).await; ask["add_access"] = json!(true); let plan = t.post("/cover", ask).await; assert_eq!(owners(&t, i).await, [bob.user.clone()]); assert_eq!(bob.get(&format!("/boards/{}", b.id)).await["id"], json!(b.id));
@@ -127,7 +127,7 @@ async fn private_boards_are_counted_and_doors_close_again() {
 
 #[tokio::test]
 async fn for_good_goes_to_several_and_logged_time_stays() {
-    let Shop { t, ann, bob, cat, project, board } = shop().await; let today = Utc::now().date_naive(); t.patch(&format!("/r/projects/{}", project["id"].as_str().unwrap()), json!({"manager_id": ann.user, "status": "active"})).await;
+    let Shop { t, ann, bob, cat, project, board } = shop().await; let today = Utc::now().date_naive(); t.patch(&format!("/r/projects/{}", project["id"].as_str().unwrap()), json!({"manager_id": ann.user, "status": "active"})).await; t.patch(&format!("/org/members/{}", bob.user), json!({"role": "manager"})).await;
     let (x, y) = (kit::item(&t, &board, json!({"name": "X", "cells": {"owner": [{"id": ann.user}]}})).await, kit::item(&t, &board, json!({"name": "Y", "cells": {"owner": [{"id": ann.user}]}})).await);
     let start = today - Days::new(14); t.post("/r/bookings", json!({"user_id": ann.user, "project_id": project["id"], "start_date": start, "end_date": today + Days::new(13), "hours_per_day": 5})).await; ann.post("/r/time_entries", json!({"project_id": project["id"], "date": today - Days::new(3), "minutes": 90})).await; let past = load(&t, &ann, start, today - Days::new(1)).await;
     let w = t.get(&format!("/cover/work?user_id={}&for_good=true", ann.user)).await; assert_eq!((&w["summary"]["tasks"], w["pieces"].as_array().unwrap().iter().any(|p| p["kind"] == "projects")), (&json!(2), true), "{w}"); let k = key(piece(&w, "booking"));
@@ -143,7 +143,7 @@ async fn for_good_goes_to_several_and_logged_time_stays() {
 async fn meetings_repeating_work_and_approvals_come_along() {
     let Shop { t, ann, bob, board, .. } = shop().await; let today = Utc::now().date_naive(); let noon = |d: NaiveDate| format!("{d}T12:00:00Z"); let z = today + Days::new(6);
     let m = t.post("/r/activities", json!({"kind": "meeting", "subject": "Weekly", "owner_id": ann.user, "starts_at": noon(today + Days::new(2)), "ends_at": format!("{}T13:00:00Z", today + Days::new(2))})).await;
-    let r = t.post("/r/recurring_rules", json!({"name": "Backup", "kind": "item", "frequency": "daily", "next_run": today + Days::new(1), "template": {"board_id": board.id, "name": "Backup", "cells": {"owner": [{"id": ann.user}]}}})).await;
+    let r = t.post("/r/recurring_rules", json!({"name": "Backup", "kind": "item", "rrule": {"freq": "daily"}, "next_run": today + Days::new(1), "template": {"board_id": board.id, "name": "Backup", "cells": {"owner": [{"id": ann.user}]}}})).await;
     let w = t.get(&format!("/cover/work?user_id={}&from={today}&to={z}", ann.user)).await; let pieces: Vec<Value> = ["meeting", "recurring"].iter().map(|k| json!({"key": key(piece(&w, k)), "choice": "give", "to": [{"user_id": bob.user}]})).collect(); let plan = t.post("/cover", json!({"user_id": ann.user, "start_date": today, "end_date": z, "pieces": pieces})).await;
     let of = async |k: &str, v: &Value| t.get(&format!("/r/{k}/{}", v["id"].as_str().unwrap())).await; assert_eq!(of("activities", &m).await["owner_id"], bob.user); assert_eq!(of("recurring_rules", &r).await["template"]["cells"]["owner"][0]["id"], bob.user);
     // What the rule makes while she is away goes back with the rest.

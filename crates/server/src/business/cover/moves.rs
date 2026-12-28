@@ -39,15 +39,12 @@ fn field_of(by: &str) -> &'static str { match by { "share" => "share", "total" =
 fn cut(b: &Value, user: Uuid, g: &BTreeMap<NaiveDate, f64>, from: NaiveDate, to: NaiveDate, half: bool, share: &[(Option<Uuid>, Option<Uuid>, f64)]) -> Vec<Seg> {
     let (Some(s), Some(e)) = (date(&b["start_date"]), date(&b["end_date"])) else { return vec![] }; let by = b["measure"].as_str().unwrap_or("hours").to_string(); let amount = b[field_of(&by)].as_f64().unwrap_or(0.0); let own = id(&b["job_role_id"]);
     let (a, z) = (from.max(s), to.min(e)); let keep = |start, end, amount| Seg { user: Some(user), role: own, start, end, by: by.clone(), amount }; if a > z { return vec![keep(s, e, amount)]; }
-    let sum = |x: NaiveDate, y: NaiveDate| if x > y { 0.0 } else { g.range(x..=y).map(|d| d.1).sum::<f64>() }; let need = r2(sum(a, z) * if half { 0.5 } else { 1.0 }); let given: Vec<f64> = share.iter().map(|x| r2(x.2 * need)).collect(); let gone: f64 = given.iter().sum(); if need < 0.01 || gone < 0.01 { return vec![keep(s, e, amount)]; }
-    let total = by == "total"; let mut out = vec![]; let rest = r2(need - gone);
-    // On half days the person still does their half, which the time off itself takes off the booking.
-    if half { out.push(keep(s, e, if total { r2(amount - gone) } else { amount })); }
-    else {
-        let after = r2(sum(z + Days::new(1), e)); if a > s && sum(s, a - Days::new(1)) > 0.0 { out.push(keep(s, a - Days::new(1), if total { r2(amount - need - after) } else { amount })); }
-        if z < e && after > 0.0 { out.push(keep(z + Days::new(1), e, if total { after } else { amount })); }
-        if rest > 0.01 { out.push(Seg { user: Some(user), role: own, start: a, end: z, by: "total".into(), amount: rest }); }
-    }
+    let sum = |x: NaiveDate, y: NaiveDate| if x > y { 0.0 } else { g.range(x..=y).map(|d| d.1).sum::<f64>() }; let inside = r2(sum(a, z)); let need = if half { r2(inside * 0.5) } else { inside }; let given: Vec<f64> = share.iter().map(|x| r2(x.2 * need)).collect(); let gone: f64 = given.iter().sum(); if need < 0.01 || gone < 0.01 { return vec![keep(s, e, amount)]; }
+    let total = by == "total"; let mut out = vec![]; let rest = r2(inside - gone);
+    let after = r2(sum(z + Days::new(1), e)); if a > s && sum(s, a - Days::new(1)) > 0.0 { out.push(keep(s, a - Days::new(1), if total { r2(amount - inside - after) } else { amount })); }
+    if z < e && after > 0.0 { out.push(keep(z + Days::new(1), e, if total { after } else { amount })); }
+    // Their own half of half days is in here too.
+    if rest > 0.01 { out.push(Seg { user: Some(user), role: own, start: a, end: z, by: "total".into(), amount: rest }); }
     for ((who, role, _), h) in share.iter().zip(given) { if h > 0.009 { out.push(Seg { user: *who, role: role.or(own), start: a, end: z, by: "total".into(), amount: h }); } }
     out.retain(|x| x.amount > 0.0); out
 }

@@ -234,3 +234,14 @@ async fn people_can_be_given_change_without_delete_and_reports_without_records()
     hand(give(json!(["finance:analytics"])), m.user.clone()).await; assert_eq!(m.req(Method::GET, "/r/documents", Value::Null).await.0, 403); m.get("/reports/revenue-recognition").await; let a = t.get(&format!("/org/members/{}/access", m.user)).await; assert!(a["modules"].as_array().unwrap().iter().any(|x| x["module"] == "finance" && x["access"] == "analytics"));
     let _ = enc(json!({}));
 }
+
+/// A meeting with guests from outside is mail to them, so an agent that has to ask before it writes to clients asks here too: for a new one, a moved one and one called off.
+#[tokio::test]
+async fn inviting_guests_to_a_meeting_is_writing_to_them() {
+    let t = boot().await; let (_, k) = rules(&t, json!({"areas": {"crm": "delete"}, "acts": {"send": "ask", "delete": "yes"}})).await; let (_, no) = agent(&t, json!({"name": "Quiet", "rules": {"areas": {"crm": "delete"}, "acts": {"delete": "yes"}}})).await;
+    let meet = |g: Value| json!({"kind": "meeting", "subject": "Kick-off", "starts_at": "2031-03-03T09:00:00Z", "ends_at": "2031-03-03T10:00:00Z", "guests": g}); let guest = json!([{"email": "ann@client.example"}]);
+    let count = || async { let mut tx = t.system().await; sqlx::query_as::<_, (i64, i64)>("select (select count(*) from email_outbox where to_email = 'ann@client.example'), (select count(*) from activities where deleted_at is null)").fetch_one(&mut *tx.c).await.unwrap() };
+    assert_eq!(post(&t, &k, "/r/activities", meet(json!([]))).await.0, 201); let (s, v) = post(&t, &k, "/r/activities", meet(guest.clone())).await; assert_eq!(s, 202, "{v}"); assert_eq!(post(&t, &no, "/r/activities", meet(guest.clone())).await.0, 403); assert_eq!(count().await, (0, 1));
+    let a = t.post("/r/activities", meet(guest)).await; let p = format!("/calendar/meetings/{}", a["id"].as_str().unwrap()); assert_eq!(count().await, (1, 2));
+    assert_eq!(by(&t, &k, Method::PATCH, &p, json!({"starts_at": "2031-03-04T09:00:00Z"})).await.0, 202); assert_eq!(by(&t, &k, Method::DELETE, &p, Value::Null).await.0, 202); assert_eq!(by(&t, &no, Method::PATCH, &p, json!({"starts_at": "2031-03-04T09:00:00Z"})).await.0, 403); assert_eq!(count().await, (1, 2));
+}

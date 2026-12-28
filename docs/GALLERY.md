@@ -108,6 +108,18 @@ Taken from the running app with a made-up company. `tools/pictures.cjs` takes th
 
 ![Agents with their own access, which you can switch off](pictures/agents.webp)
 
+**People and prices: what everybody costs and is sold for, from when**
+
+![People and prices: what everybody costs and is sold for, from when](pictures/prices.webp)
+
+**A different role and price in each project, and why a price applies**
+
+![A different role and price in each project, and why a price applies](pictures/why-this-price.webp)
+
+**Somebody is away: tasks and booked hours go to colleagues, and come back**
+
+![Somebody is away: tasks and booked hours go to colleagues, and come back](pictures/cover.webp)
+
 **Somebody leaves: everything they could open ends in one step**
 
 ![Somebody leaves: everything they could open ends in one step](pictures/leaving.webp)

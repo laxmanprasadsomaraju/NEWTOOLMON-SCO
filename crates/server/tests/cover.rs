@@ -163,3 +163,45 @@ async fn agents_keep_their_limits_and_workflows_hear_of_it() {
     let does = key(json!({"areas": {"work": "change", "resourcing": "change"}, "acts": {"bulk": "yes"}, "daily_changes": 50})).await; let (s, v) = call(&does, Method::POST, "/cover", ask).await; assert_eq!(s, 201, "{v}"); assert_eq!(owners(&t, i).await, [bob.user.as_str()]);
     kit::run(&t).await; let runs = kit::runs(&t, &auto).await; assert!(t.get("/notifications").await.to_string().contains("Cover has begun for ann"), "{runs:?}");
 }
+
+#[tokio::test]
+async fn time_off_that_is_cancelled_or_refused_gives_everything_back() {
+    let Shop { t, ann, bob, project, .. } = shop().await; let b = t.post("/r/bookings", json!({"user_id": ann.user, "project_id": project["id"], "start_date": on(0), "end_date": on(11), "hours_per_day": 6})).await;
+    for gone in [true, false] {
+        let off = away(&t, &ann, on(0), on(4)).await; let w = t.get(&format!("/cover/work?time_off_id={off}")).await; let plan = t.post("/cover", json!({"time_off_id": off, "pieces": [{"key": key(piece(&w, "booking")), "choice": "give", "to": [{"user_id": bob.user}]}]})).await; assert_eq!(load(&t, &bob, on(0), on(4)).await.iter().sum::<f64>(), 30.0);
+        if gone { t.del(&format!("/r/time_off/{off}")).await; } else { t.patch(&format!("/r/time_off/{off}"), json!({"status": "rejected"})).await; }
+        let v = t.get(&format!("/cover/{}", plan["id"].as_str().unwrap())).await; assert!(!["planned", "active", "proposed"].contains(&v["status"].as_str().unwrap()), "{v}");
+        assert_eq!((load(&t, &ann, on(0), on(4)).await, load(&t, &bob, on(0), on(4)).await), (vec![6.; 5], vec![0.; 5])); let l = kit::one(&t, "select count(*) n, max(id::text) id from bookings where deleted_at is null").await; assert_eq!((&l["n"], &l["id"]), (&json!(1), &b["id"]), "one booking as before: {l}");
+    }
+}
+
+#[tokio::test]
+async fn a_no_leaves_everything_where_it_is() {
+    let Shop { t, ann, bob, cat, project, board } = shop().await; t.post("/r/bookings", json!({"user_id": ann.user, "project_id": project["id"], "start_date": on(0), "end_date": on(4), "hours_per_day": 6})).await; let i = kit::item(&t, &board, json!({"name": "Report", "cells": {"owner": [{"id": ann.user}], "span": {"start": on(1), "end": on(1)}}})).await;
+    let w = ann.get(&format!("/cover/work?user_id={}&from={}&to={}", ann.user, on(0), on(4))).await; let plan = ann.post("/cover", json!({"user_id": ann.user, "start_date": on(0), "end_date": on(4), "pieces": [{"key": key(piece(&w, "booking")), "choice": "give", "to": [{"user_id": bob.user}]}, {"key": format!("task:{i}"), "choice": "give", "to": [{"user_id": bob.user}]}]})).await;
+    assert_eq!(plan["status"], "proposed", "{plan}"); let at = format!("/cover/{}", plan["id"].as_str().unwrap()); assert_eq!(load(&t, &ann, on(0), on(4)).await, [6.; 5]);
+    assert!(cat.req(Method::POST, &format!("{at}/decline"), json!({})).await.0.is_client_error(), "nobody asked Cat");
+    let v = bob.post(&format!("{at}/decline"), json!({"note": "Away myself"})).await; assert_eq!(v["status"], "declined", "{v}"); assert_eq!((load(&t, &ann, on(0), on(4)).await, load(&t, &bob, on(0), on(4)).await), (vec![6.; 5], vec![0.; 5]));
+    let told = ann.get("/notifications").await; assert!(told["data"].as_array().unwrap().iter().any(|n| n.to_string().contains("Away myself")), "{told}");
+    days_pass(&t, &plan, (on(0) - Utc::now().date_naive()).num_days()).await; cover::run_due(&t.app).await.unwrap(); assert_eq!(owners(&t, i).await, [ann.user.as_str()]); assert!(bob.req(Method::POST, &format!("{at}/accept"), json!({})).await.0.is_client_error(), "a no is a no");
+    // The work is open again, so somebody else can be asked.
+    let w = t.get(&format!("/cover/work?user_id={}&from={}&to={}", ann.user, on(0), on(4))).await; assert_eq!(w["pieces"].as_array().unwrap().len(), 2, "{w}");
+}
+
+#[tokio::test]
+async fn a_helper_who_goes_away_too_shows_up_again() {
+    let Shop { t, ann, bob, cat, project, .. } = shop().await; t.post("/r/bookings", json!({"user_id": ann.user, "project_id": project["id"], "start_date": on(0), "end_date": on(4), "hours_per_day": 6})).await;
+    let annoff = away(&t, &ann, on(0), on(4)).await; let w = t.get(&format!("/cover/work?time_off_id={annoff}")).await; let first = t.post("/cover", json!({"time_off_id": annoff, "pieces": [{"key": key(piece(&w, "booking")), "choice": "give", "to": [{"user_id": bob.user}]}]})).await;
+    let off = away(&t, &bob, on(2), on(4)).await; let needs = t.get("/cover/needs?days=60").await; let n = needs["data"].as_array().unwrap().iter().find(|n| n["user_id"] == bob.user).unwrap_or_else(|| panic!("{needs}")); num!(n["summary"]["hours"], 18);
+    let w = t.get(&format!("/cover/work?time_off_id={off}")).await; let second = t.post("/cover", json!({"time_off_id": off, "pieces": [{"key": key(piece(&w, "booking")), "choice": "give", "to": [{"user_id": cat.user}]}]})).await;
+    assert_eq!((load(&t, &bob, on(0), on(4)).await, load(&t, &cat, on(0), on(4)).await), (vec![6., 6., 0., 0., 0.], vec![0., 0., 6., 6., 6.])); let sum = async || { let mut s = 0.0; for u in [&ann, &bob, &cat] { s += load(&t, u, on(0), on(4)).await.iter().sum::<f64>(); } s }; assert_eq!(sum().await, 30.0);
+    // Ann's holiday falls through while two have her work: she has all of it again, and nobody has it twice.
+    t.del(&format!("/r/time_off/{annoff}")).await; assert_eq!((load(&t, &ann, on(0), on(4)).await, sum().await), (vec![6.; 5], 30.0)); assert!(cat.get("/notifications").await.to_string().contains("Booked hours you had for bob went back")); let v = t.get(&format!("/cover/{}", first["id"].as_str().unwrap())).await; assert_eq!((&v["status"], &piece(&v, "booking")["state"]), (&json!("undone"), &json!("back")), "{v}"); let _ = t.req(Method::POST, &format!("/cover/{}/undo", second["id"].as_str().unwrap()), json!({})).await; assert_eq!((load(&t, &ann, on(0), on(4)).await, sum().await), (vec![6.; 5], 30.0));
+}
+
+#[tokio::test]
+async fn a_free_day_of_the_helper_is_no_reason_to_keep_the_work() {
+    let Shop { t, ann, bob, project, .. } = shop().await; t.post("/r/bookings", json!({"user_id": ann.user, "project_id": project["id"], "start_date": on(0), "end_date": on(4), "hours_per_day": 6})).await;
+    let off = away(&t, &ann, on(0), on(4)).await; let w = t.get(&format!("/cover/work?time_off_id={off}")).await; t.post("/cover", json!({"time_off_id": off, "pieces": [{"key": key(piece(&w, "booking")), "choice": "give", "to": [{"user_id": bob.user}]}]})).await;
+    away(&t, &bob, on(1), on(1)).await; t.del(&format!("/r/time_off/{off}")).await; assert_eq!((load(&t, &ann, on(0), on(4)).await, load(&t, &bob, on(0), on(4)).await), (vec![6.; 5], vec![0.; 5]));
+}

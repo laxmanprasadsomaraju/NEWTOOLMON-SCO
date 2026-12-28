@@ -60,12 +60,24 @@ async fn lay(tx: &mut Tx, b: &Value, made: &[Uuid], parts: Vec<Seg>) -> Result<V
     }
     for (x, _) in free { crud::delete(tx, r, x).await?; } let mut now = vec![]; for x in out { if let Some(v) = booking(tx, x).await? { now.push(pick(&v)); } } Ok(json!({"rows": now}))
 }
-async fn untouched(tx: &mut Tx, after: &Value) -> Result<bool> { for w in after["rows"].as_array().into_iter().flatten() { let Some(x) = id(&w["id"]) else { return Ok(false) }; match booking(tx, x).await? { Some(v) if pick(&v) == *w => {} _ => return Ok(false) } } Ok(true) }
+/// What somebody said about a booking. Of the three amounts only the one it is measured by: the others are worked out and move when its person takes a day off.
+fn said(mut v: Value) -> Value { let by = field_of(v["measure"].as_str().unwrap_or("hours")); if let Some(m) = v.as_object_mut() { m.retain(|k, _| !["hours_per_day", "share", "total_hours"].contains(&k.as_str()) || k == by); } v }
+async fn untouched(tx: &mut Tx, after: &Value) -> Result<bool> { for w in after["rows"].as_array().into_iter().flatten() { let Some(x) = id(&w["id"]) else { return Ok(false) }; match booking(tx, x).await? { Some(v) if said(pick(&v)) == said(w.clone()) => {} _ => return Ok(false) } } Ok(true) }
 fn made(r: &Row) -> Vec<Uuid> { let own = r.object_id; r.after["rows"].as_array().into_iter().flatten().filter_map(|w| id(&w["id"])).filter(|x| *x != own).collect() }
 fn shares(r: &Row) -> Vec<(Option<Uuid>, Option<Uuid>, f64)> { let need = r.need.unwrap_or(0.0).max(0.01); match &r.hours { _ if r.choice == "open" => vec![(None, r.job_role_id, 1.0)], Some(h) => r.to_ids.iter().zip(h).map(|(u, h)| (Some(*u), None, h / need)).collect(), None => vec![] } }
+/// Whoever took it went away too and gave it on: that comes back first, so that what this plan did can be changed at all. What is then without anybody shows up again as not covered.
+async fn unchain(tx: &mut Tx, p: &Plan, r: &Row) -> Result<()> {
+    let on: Vec<Uuid> = r.after["rows"].as_array().into_iter().flatten().filter_map(|w| id(&w["id"])).collect();
+    let l: Vec<(Uuid, Uuid)> = sqlx::query_as("select c.plan_id, c.id from cover_pieces c join cover_plans l on l.id = c.plan_id where c.kind = 'booking' and c.state = 'given' and c.object_id = any($1) and c.plan_id <> $2 and l.user_id = any($3) and l.status in ('planned','active') and l.applied_at >= $4 and c.deleted_at is null and l.deleted_at is null order by l.applied_at desc").bind(&on).bind(p.id).bind(&r.to_ids).bind(p.applied_at).fetch_all(&mut *tx.c).await?;
+    for (other, piece) in l {
+        let q = plan(tx, other).await?; let Some(x) = rows(tx, other).await?.into_iter().find(|x| x.id == piece) else { continue };
+        if Box::pin(relay(tx, &q, &x, None)).await? { state(tx, &x, "gone", Some("Went back to whom it belongs"), None, None).await?; let to: Vec<Uuid> = x.to_ids.clone(); say(tx, &q, &to, "assigned", &format!("Booked hours you had for {} went back", q.name), Some(&format!("They belong to {}, whose cover has changed.", p.name))).await?; }
+    }
+    Ok(())
+}
 /// Lays a covered booking out again for other days, or as it was. False: somebody changed it since, so it stays.
 async fn relay(tx: &mut Tx, p: &Plan, r: &Row, days: Option<(NaiveDate, NaiveDate)>) -> Result<bool> {
-    let b = r.before["row"].clone(); if b.is_null() || !untouched(tx, &r.after).await? { return Ok(false); } let Some(who) = id(&b["user_id"]) else { return Ok(false) }; let g = gross(tx, who, &b).await?;
+    let b = r.before["row"].clone(); if b.is_null() { return Ok(false); } unchain(tx, p, r).await?; if !untouched(tx, &r.after).await? { return Ok(false); } let Some(who) = id(&b["user_id"]) else { return Ok(false) }; let g = gross(tx, who, &b).await?;
     // What had come and gone when the plan was made was never part of it.
     let from = date(&r.before["from"]); let parts = match days { Some((a, z)) => cut(&b, who, &g, from.map_or(a, |f| f.max(a)), z, p.half_day, &shares(r)), None => { let by = b["measure"].as_str().unwrap_or("hours").to_string(); vec![Seg { user: Some(who), role: id(&b["job_role_id"]), start: date(&b["start_date"]).unwrap_or(p.start_date), end: date(&b["end_date"]).unwrap_or(p.start_date), amount: b[field_of(&by)].as_f64().unwrap_or(0.0), by }] } };
     let after = lay(tx, &b, &made(r), parts).await?; sqlx::query("update cover_pieces set after = $2 where id = $1").bind(r.id).bind(&after).execute(&mut *tx.c).await?; Ok(true)

@@ -40,6 +40,7 @@ Whole jobs, step by step. Every picture is taken by `apps/web/e2e/use-cases.cjs`
 - [Bill by time up to an agreed maximum](capped-contract.md): You hear in time that the money runs out, and no invoice goes over by accident.
 - [Bill a fixed price in parts](milestone-billing.md): Each part goes on an invoice when it is reached, once, with deposits and credit notes counted.
 - [Invoice against a client’s order](client-orders.md): The order number stands on every invoice, and you hear before an order is used up or ends.
+- [Price people by experience, and raise prices once a year](price-people.md): Everybody has a cost and a price with a first day, projects can differ, and old work keeps its price.
 - [Give invoices and quotes your own look](invoice-design.md): Every document that leaves the company looks and reads the way you want.
 - [Keep track of who still owes you](get-paid.md): Late invoices are chased, and part payments are booked properly.
 - [Claim an expense and get it approved](expense-approval.md): Receipts are attached, managers decide once, and billable costs reach the client’s invoice.

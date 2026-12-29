@@ -31,9 +31,10 @@ export function EInvoiceState({ doc, canEdit }: { doc: Row; canEdit: boolean }) 
     {v.ready && <p className="text-ink-2">{v.numbered ? 'Complete' : 'Complete. The file is made when you send it.'}{v.to && <> · goes to <span className="font-mono text-xs">{v.to}</span></>}</p>}
   </div>
 }
-export function EInvoiceCard({ doc, canEdit }: { doc: Row; canEdit: boolean }) {
-  const v = useQuery({ queryKey: key(doc.id), queryFn: () => api.get<State>(`/documents/${doc.id}/e-invoice`) }).data, get = useAction(() => saveFile(`/documents/${doc.id}/file?format=xml&download=1`))
-  return <Section title="Electronic invoice" actions={v?.ready && v.numbered ? <Button data-action="finance.e-invoice.download" size="sm" icon={Download} loading={get.isPending} onClick={() => get.mutate(undefined)}>Download</Button> : undefined}><div className="card p-3"><EInvoiceState doc={doc} canEdit={canEdit} /></div></Section>
+/** Quiet for clients who don't get them: one line, until somebody asks. */
+export function EInvoiceCard({ doc, canEdit, wanted }: { doc: Row; canEdit: boolean; wanted: boolean }) {
+  const [open, setOpen] = useState(wanted), v = useQuery({ queryKey: key(doc.id), queryFn: () => api.get<State>(`/documents/${doc.id}/e-invoice`) }).data, get = useAction(() => saveFile(`/documents/${doc.id}/file?format=xml&download=1`))
+  return <Section title="Electronic invoice" actions={v?.ready && v.numbered ? <Button data-action="finance.e-invoice.download" size="sm" icon={Download} loading={get.isPending} onClick={() => get.mutate(undefined)}>Download</Button> : undefined}><div className="card p-3">{open || v?.ready ? <EInvoiceState doc={doc} canEdit={canEdit} /> : <Button data-action="finance.e-invoice.see-missing" variant="link" size="sm" onClick={() => setOpen(true)}>See what it still needs</Button>}</div></Section>
 }
 
 const read = (f: File) => new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] ?? ''); r.onerror = () => no(new Error('This file can’t be read')); r.readAsDataURL(f) })

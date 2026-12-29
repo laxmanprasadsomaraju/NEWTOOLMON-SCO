@@ -56,7 +56,8 @@ pub fn write(v: &Invoice) -> Result<String, Vec<Problem>> {
     let mut out = vec![]; let (s, b) = (know(&v.seller, true, &mut out), know(&v.buyer, false, &mut out)); let mut say = |at: &'static str, t: &str| out.push(Problem { at, text: t.into() });
     let input: Vec<money::Line> = v.lines.iter().map(|l| money::Line { quantity: l.quantity, unit_price: l.unit_price, discount_pct: l.discount_pct, tax_rate: l.tax_rate, ..Default::default() }).collect(); let t = money::totals(&input, v.discount_pct);
     if v.number.trim().is_empty() { say("document.number", "It gets its number when it is sent"); }
-    if v.lines.is_empty() { say("document.lines", "There are no lines on it"); } if v.lines.iter().any(|l| l.name.trim().is_empty()) { say("document.lines", "A line has no name"); }
+    if v.lines.is_empty() { say("document.lines", "There are no lines on it"); }
+    if v.lines.iter().any(|l| l.name.trim().is_empty()) { say("document.lines", "A line has no name"); }
     let free = v.lines.iter().any(|l| l.tax_rate.is_zero()); let taxed = v.lines.iter().any(|l| !l.tax_rate.is_zero());
     if free { match v.no_tax {
         None => say("document.zero_tax", "Say why there is no tax on it"),
@@ -70,7 +71,9 @@ pub fn write(v: &Invoice) -> Result<String, Vec<Problem>> {
         let whole = |p: &Party| some(&p.street).is_some() && some(&p.city).is_some() && some(&p.zip).is_some(); let home = s.country == b.country;
         if matches!(s.country, "NL" | "DE" | "IT") && !whole(&v.seller) { say("seller.address", "Your address needs a street, a postal code and a city"); }
         if home && matches!(s.country, "NL" | "DE") && !whole(&v.buyer) { say("buyer.address", "The client’s address needs a street, a postal code and a city"); }
-        if s.country == "NL" { let reg = |p: &Party| some(&p.reg).is_some_and(|r| register("NL", r).0.is_some()); if !reg(&v.seller) { say("seller.reg_number", "Your Chamber of Commerce number (8 digits) is missing"); } if home && !reg(&v.buyer) { say("buyer.reg_number", "The client’s Chamber of Commerce number (8 digits) is missing"); } if v.kind == Kind::Credit && v.corrects.is_none() { say("document.source_id", "A Dutch credit note has to name the invoice it is about"); } }
+        if s.country == "NL" { let reg = |p: &Party| some(&p.reg).is_some_and(|r| register("NL", r).0.is_some()); if !reg(&v.seller) { say("seller.reg_number", "Your Chamber of Commerce number (8 digits) is missing"); }
+        if home && !reg(&v.buyer) { say("buyer.reg_number", "The client’s Chamber of Commerce number (8 digits) is missing"); }
+        if v.kind == Kind::Credit && v.corrects.is_none() { say("document.source_id", "A Dutch credit note has to name the invoice it is about"); } }
         if s.country == "DE" && home && [&v.seller.contact, &v.seller.phone, &v.seller.email].iter().any(|x| some(x).is_none()) { say("seller.contact", "German invoices name somebody to ask, with phone and email"); }
         if v.kind != Kind::Credit && some(&v.iban).is_none() && (s.country == "NL" || (s.country == "DE" && home)) { say("seller.iban", "Your bank account is missing"); }
     }

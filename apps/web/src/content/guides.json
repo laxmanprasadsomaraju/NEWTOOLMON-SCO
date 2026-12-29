@@ -584,6 +584,10 @@
    {
     "text": "Enter an order or a bill.",
     "at": "records.new"
+   },
+   {
+    "text": "Got an electronic invoice? Under Bills, read the file in and check the bill it becomes.",
+    "at": "finance.purchasing-page.tabs.bill"
    }
   ],
   "cases": [

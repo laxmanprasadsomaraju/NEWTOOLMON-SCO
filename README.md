@@ -27,7 +27,7 @@ Every installation has a public website at `/welcome` that explains the whole th
 | **Work** | Boards with typed columns, subitems, dependencies, sprints, baselines and forms. Table, kanban, calendar, timeline, Gantt, workload, map and chart views. Docs, goals, My work, Inbox. |
 | **Sell** | Companies, contacts, deal pipelines, quotes clients accept from a link, products and rate cards. |
 | **Deliver** | Projects with budgets, a resource planner, retainers, time off, and cover for holidays: tasks and booked hours go to colleagues and come back. |
-| **Bill** | Timesheets that show assigned tasks by themselves, targets, prices per person, role and project, expenses with approval, invoices from tracked work, milestones and capped contracts, recurring invoices, bank statements matched to invoices, supplier payments with a second approver, profitability. |
+| **Bill** | Timesheets that show assigned tasks by themselves, targets, prices per person, role and project, expenses with approval, invoices from tracked work, milestones and capped contracts, recurring invoices, electronic invoices written and read, bank statements matched to invoices, supplier payments with a second approver, profitability. |
 | **Agree** | Agreements, signing, sealed PDFs and evidence. [Which rules apply where](docs/COMPLIANCE.md). |
 | **Bring on board** | A plan per role with pages, recordings and quizzes; one page for whoever is new, and figures on where people get stuck. |
 | **Share** | Access bundles decide which clients and projects each person sees. Clients get one login that shows only what you share: projects, tasks, documents, agreements and messages. Contractors see their own tasks and nothing else. |

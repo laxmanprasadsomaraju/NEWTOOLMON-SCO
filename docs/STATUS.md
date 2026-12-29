@@ -27,6 +27,7 @@ There are two branches. `main` has everything that passed every check: use that 
 - **Email**: people connect their own Gmail or Outlook, read and answer mail with a client on the client's page, put a mail into the shared history, bring contacts over
 - **Time**: timesheets, conflicts, bank holidays, leave, reminders, connected calendars, booking links
 - **Money**: quotes, invoices with own designs, PDF and Word, capped contracts, milestone billing, client orders, approval rules, costs and margin
+- **Electronic invoices**: every invoice and credit note as a Peppol BIS Billing 3.0 file, with what is missing said beforehand; a supplier's file or PDF read in as a draft bill. Handing files to the Peppol network needs a provider and isn't built
 - **Agreements**: templates, fields, signing, audit trail, forms, client rooms
 - **Reports and dashboards**: ready-made reports, charts with own colours and labels, opening a figure to its records, filters, PDF, Excel, CSV and pictures, emails on a schedule, own addresses, history
 - **Dashboard builder and formula fields**: panels from any report, live figures, locked filters, folders, access; values changed right in a report, with undo

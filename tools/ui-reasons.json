@@ -172,5 +172,10 @@
   "calls": [
    "POST /mailboxes/connect"
   ]
+ },
+ "finance.e-invoice.download": {
+  "calls": [
+   "GET /documents/{id}/file"
+  ]
  }
 }

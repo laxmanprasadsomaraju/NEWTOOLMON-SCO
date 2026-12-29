@@ -31,7 +31,9 @@ fn extra(charge: bool, why: Option<String>, amount: Decimal, tax_rate: Decimal) 
 pub fn parse(xml: &str) -> Result<Bill, String> {
     let doc = roxmltree::Document::parse_with_options(xml.trim_start_matches('\u{feff}'), roxmltree::ParsingOptions { allow_dtd: false, nodes_limit: NODES, ..Default::default() }).map_err(|e| format!("This file can’t be read: {e}"))?; let r = doc.root_element();
     let b = match r.tag_name().name() { "Invoice" => ubl(r, false), "CreditNote" => ubl(r, true), "CrossIndustryInvoice" => cii(r), _ => return Err("This is not an electronic invoice".into()) };
-    if b.number.is_empty() || b.seller.name.is_empty() { return Err("This invoice names no number or no supplier".into()); } if b.lines.is_empty() { return Err("There are no lines on this invoice".into()); } if b.lines.len() > LINES { return Err(format!("Up to {LINES} lines fit on a bill")); }
+    if b.number.is_empty() || b.seller.name.is_empty() { return Err("This invoice names no number or no supplier".into()); }
+    if b.lines.is_empty() { return Err("There are no lines on this invoice".into()); }
+    if b.lines.len() > LINES { return Err(format!("Up to {LINES} lines fit on a bill")); }
     if b.currency.len() != 3 || !b.currency.bytes().all(|c| c.is_ascii_uppercase()) { return Err("This invoice names no currency".into()); }
     Ok(b)
 }
@@ -73,7 +75,8 @@ pub fn in_pdf(pdf: &[u8]) -> Option<String> {
     use std::io::Read; const MAX: u64 = 8 << 20; const PARTS: usize = 5000; let find = |from: usize, what: &[u8]| pdf.get(from..)?.windows(what.len()).position(|w| w == what).map(|i| from + i);
     let is = |b: &[u8]| { let head = &b[..b.len().min(4096)]; head.windows(20).any(|w| w == b"CrossIndustryInvoice") }; let mut at = 0;
     for _ in 0..PARTS {
-        let s = find(at, b"stream")?; let mut from = s + 6; if pdf.get(from) == Some(&b'\r') { from += 1; } if pdf.get(from) == Some(&b'\n') { from += 1; }
+        let s = find(at, b"stream")?; let mut from = s + 6; if pdf.get(from) == Some(&b'\r') { from += 1; }
+        if pdf.get(from) == Some(&b'\n') { from += 1; }
         let end = find(from, b"endstream")?; at = end + 9; let raw = &pdf[from..end]; if is(raw) { return String::from_utf8(raw.to_vec()).ok().map(|s| s.trim().to_string()); }
         if raw.first().is_none_or(|b| b & 0x0f != 8) { continue; }
         let mut head = Vec::new(); let _ = flate2::read::ZlibDecoder::new(raw).take(4096).read_to_end(&mut head); if !is(&head) { continue; }

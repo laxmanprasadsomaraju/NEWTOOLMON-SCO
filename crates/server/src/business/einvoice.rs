@@ -49,7 +49,8 @@ async fn get_h(ctx: Ctx, Path(id): Path<Uuid>) -> Result<Json<Value>> { let mut 
 #[derive(Deserialize)] #[serde(deny_unknown_fields)] struct Why { zero_tax: Option<String>, #[serde(default)] zero_tax_text: Option<String> }
 /// Also on an invoice that is out: it explains what the invoice says and changes none of its figures.
 async fn put_h(ctx: Ctx, Path(id): Path<Uuid>, Json(b): Json<Why>) -> Result<Json<Value>> {
-    let mut tx = ctx.tx().await?; tx.who.need(Module::Finance, Access::Write)?; let d = designs::allowed(&mut tx, id).await?; if !statutory(&d.kind) { return Err(Error::Conflict("Only invoices and credit notes have an electronic version".into())); } if d.status == "void" { return Err(Error::Conflict("This document is void".into())); }
+    let mut tx = ctx.tx().await?; tx.who.need(Module::Finance, Access::Write)?; let d = designs::allowed(&mut tx, id).await?; if !statutory(&d.kind) { return Err(Error::Conflict("Only invoices and credit notes have an electronic version".into())); }
+    if d.status == "void" { return Err(Error::Conflict("This document is void".into())); }
     if b.zero_tax.as_deref().is_some_and(|z| NoTax::parse(z).is_none()) { return field("zero_tax", "Use reverse_charge, exempt, export, zero_rate or outside"); } let text = b.zero_tax_text.as_deref().map(str::trim).filter(|t| !t.is_empty()); if text.is_some_and(|t| t.chars().count() > 300) { return field("zero_tax_text", "Use up to 300 characters"); }
     let was: (Option<String>, Option<String>) = sqlx::query_as("select zero_tax, zero_tax_text from documents where id = $1").bind(id).fetch_one(&mut *tx.c).await?;
     sqlx::query("update documents set zero_tax = $2, zero_tax_text = $3 where id = $1").bind(id).bind(&b.zero_tax).bind(text).execute(&mut *tx.c).await?;

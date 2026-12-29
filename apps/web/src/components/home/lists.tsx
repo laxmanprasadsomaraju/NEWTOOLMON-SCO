@@ -8,7 +8,7 @@ import { ago, compactMoney, hm, money, shortDate } from '@/lib/format'
 import { useRows } from '@/lib/rows'
 import { Icon } from '@/components/icon'
 import { useBoards } from '@/components/shell'
-import { IconButton, StatusPill, UserAvatar } from '@/components/ui'
+import { buttonClass, IconButton, StatusPill, UserAvatar } from '@/components/ui'
 import { RowLink, Rows, Section } from './section'
 import { useFinance } from '@/components/business'
 import { useChase } from '@/components/finance/chase'
@@ -31,7 +31,7 @@ export function Recent() {
 }
 export function Approvals() {
   const a = useApprovals(); if (!a.allowed || (!a.lead && !a.rows.length)) return null
-  return <Section title="Waiting for your approval" href="/inbox?tab=approvals" end={a.rows.length > 0 && <span className="text-xs text-ink-3">{a.rows.length}</span>}><Rows q={{ data: a.loading ? undefined : a.rows.slice(0, 5), isPending: a.loading, error: a.error, refetch: a.retry }} empty="Nothing needs your sign-off." count={2}>{(r) => <li key={r.key} data-item={r.key} className="flex items-center pr-1.5"><div className="min-w-0 flex-1"><RowLink href={r.url}><UserAvatar id={r.who} size={20} /><span className="min-w-0 truncate">{r.title}</span><span className="truncate text-xs text-ink-3">{r.detail}</span></RowLink></div><IconButton data-action="home.lists.approve" label="Approve" icon={Check} disabled={a.decide.isPending} onClick={() => a.decide.mutate({ a: r, ok: true })} /><IconButton data-action="home.lists.reject" label="Reject" icon={X} disabled={a.decide.isPending} onClick={() => a.decide.mutate({ a: r, ok: false })} /></li>}</Rows></Section>
+  return <Section title="Waiting for your approval" href="/inbox?tab=approvals" end={a.rows.length > 0 && <span className="text-xs text-ink-3">{a.rows.length}</span>}><Rows q={{ data: a.loading ? undefined : a.rows.slice(0, 5), isPending: a.loading, error: a.error, refetch: a.retry }} empty="Nothing needs your sign-off." count={2}>{(r) => <li key={r.key} data-item={r.key} className="flex items-center pr-1.5"><div className="min-w-0 flex-1"><RowLink href={r.url}><UserAvatar id={r.who} size={20} /><span className="min-w-0 truncate">{r.title}</span><span className="truncate text-xs text-ink-3">{r.detail}</span></RowLink></div>{r.look ? <Link data-action="home.lists.review" href={r.url} className={buttonClass({ size: 'sm' })}>Review</Link> : <><IconButton data-action="home.lists.approve" label="Approve" icon={Check} disabled={a.decide.isPending} onClick={() => a.decide.mutate({ a: r, ok: true })} /><IconButton data-action="home.lists.reject" label="Reject" icon={X} disabled={a.decide.isPending} onClick={() => a.decide.mutate({ a: r, ok: false })} /></>}</li>}</Rows></Section>
 }
 export function Overdue() {
   const q = useChase(), v = q.data, rows = v?.late ?? []

@@ -78,6 +78,27 @@ async fn a_quote_is_accepted_once_and_starts_the_project() {
     t.jobs().await; t.jobs().await; let n = t.get("/r/projects").await["total"].as_i64().unwrap(); assert_eq!(n, 1, "one project"); let a = t.agreement(&a).await; assert!(a["agreement"]["project_id"].is_string() && a["agreement"]["signed_file_id"].is_string());
 }
 
+/// Billed by time up to the agreed total, with the phases of a template. When that can't be done, the owner hears of it once and can put it right.
+#[tokio::test]
+async fn the_project_starts_as_chosen_and_a_failure_is_told() {
+    let t = boot().await; let c = t.company("Globex").await;
+    let signed = async |kickoff: Value, gone: Option<&str>| {
+        let q = t.doc("quote", &c, &[("Design", 10.0, 100.0, 20.0)]).await; let a = t.post(&format!("/agreements/from-document/{}", id(&q)), json!({})).await;
+        let who = format!("Ada{}", id(&q).to_string().split_off(30)); let mut r = a["recipients"].clone(); r[0]["name"] = json!(who); r[0]["email"] = json!(format!("{}@sign.example", who.to_lowercase())); t.put(&at(&a, "/recipients"), r).await;
+        t.patch(&format!("/r/agreements/{}", id(&a["agreement"])), json!({"kickoff": kickoff})).await; if let Some(x) = gone { t.del(&format!("/r/templates/{x}")).await; }
+        t.post(&at(&a, "/send"), json!({})).await; let ada = t.mailed(&who).await.unwrap(); ada.view().await; ada.sign().await; t.jobs().await; t.agreement(&a).await["agreement"].clone()
+    };
+    let plan = async || id(&t.post("/r/templates", json!({"kind": "project", "name": "Website", "content": {"phases": [{"name": "Handover", "tasks": [{"name": "Training"}]}]}})).await).to_string();
+    let a = signed(json!({"create_project": true, "with_tasks": true, "billing": "time_materials", "maximum": true, "template_id": plan().await}), None).await;
+    let p = t.get(&format!("/r/projects/{}", a["project_id"].as_str().expect("a project"))).await; assert_eq!((p["billing"].as_str(), p["cap_amount"].to_string().trim_matches('"').parse::<f64>().unwrap()), (Some("time_materials"), 1000.0));
+    assert!(t.get(&format!("/r/project_phases?filter={}", "%7B%22field%22%3A%22name%22%2C%22op%22%3A%22eq%22%2C%22value%22%3A%22Handover%22%7D")).await["total"] == 1);
+
+    let x = plan().await; let a = signed(json!({"create_project": true, "template_id": x}), Some(&x)).await; assert!(a["project_id"].is_null()); t.jobs().await;
+    let told = t.get("/notifications?limit=50").await; assert_eq!(told.to_string().matches("couldn’t be started").count(), 1, "{told}");
+
+    for bad in [json!({"billing": "free"}), json!({"create_project": "yes"}), json!({"template_id": 7})] { t.fails(Method::PATCH, &format!("/r/agreements/{}", a["id"].as_str().unwrap()), json!({"kickoff": bad}), 422).await; }
+}
+
 #[tokio::test]
 async fn codes_lock_after_five_tries() {
     let t = boot().await; let mut ada = person("Ada", 1); ada["auth"] = json!("access_code"); ada["access_code"] = json!("open-sesame");

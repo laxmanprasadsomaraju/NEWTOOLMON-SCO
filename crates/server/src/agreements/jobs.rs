@@ -21,6 +21,11 @@ async fn jobs(app: &App) -> Result<usize> {
         if let Err(e) = done {
             tracing::warn!(error = ?e, %agreement, kind, "agreement job failed");
             let mut c = Tx::all_orgs(&app.pool).await?; sqlx::query("update agreement_jobs set error = $2, next_attempt_at = now() + make_interval(secs => $3) where id = $1").bind(job).bind(e.to_string()).bind(backoff(attempts)).execute(&mut *c).await?; c.commit().await?;
+            // Tried again later, but often only a person can put it right, and nobody would find out.
+            if attempts == 1 && kind == "kickoff" && !matches!(e, Error::Internal(_)) {
+                let mut tx = Tx::begin(&app.pool, Who::system(org, "system")).await?; let a = access::load(&mut tx, agreement).await?;
+                access::tell_owner(&mut tx, &a, &format!("“{}” is signed, but its project couldn’t be started", a.title), Some(&format!("{e} Put it right, or start the project from the quote itself."))).await?; tx.commit().await?;
+            }
         }
     }
 }

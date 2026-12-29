@@ -107,7 +107,11 @@ async fn expenses_reasons_and_texts_people_saved() {
 async fn a_second_person_approves_and_changed_details_stop_it() {
     let t = boot().await; euros(&t).await; let a = account(&t).await; let co = t.company("Print House").await; let b = bill(&t, &co, 240.0, "R-77").await; let boss = t.member("bo", "manager", &["finance:write"]).await; let details = format!("/bank-details/companies/{}", id(&co));
     let due = t.get("/payment-runs/due").await; assert_eq!(due["data"][0]["why_not"], "No bank details yet", "{due}"); says(&t.fails(Method::PUT, &details, json!({"iban": "DE89370400440532013001"}), 422).await, "iban"); t.put(&details, json!({"iban": OTHER, "note": "called them"})).await;
-    let run = t.post("/payment-runs", json!({"items": [{"bill_id": b["id"]}], "submit": true})).await; assert_eq!(run["status"], "waiting"); let at = format!("/payment-runs/{}", id(&run)); assert_eq!(list(&t.get("/payment-runs/due").await["data"]).len(), 0, "a bill waits in one run only");
+    let run = t.post("/payment-runs", json!({"items": [{"bill_id": b["id"]}], "submit": true})).await; assert_eq!(run["status"], "waiting"); let at = format!("/payment-runs/{}", id(&run));
+    // It waits on the page of whoever may approve it, and of nobody else.
+    let mine = async |who: &T| who.get("/payment-runs?for_me=true").await["data"].as_array().unwrap().len(); assert_eq!((mine(&boss).await, mine(&t).await), (1, 0));
+    let ola = t.member("ola", "member", &["finance:write"]).await; assert_eq!(mine(&ola).await, 0); ola.fails(Method::POST, &format!("{at}/approve"), json!({}), 403).await;
+    assert_eq!(list(&t.get("/payment-runs/due").await["data"]).len(), 0, "a bill waits in one run only");
     let (s, v) = t.req(Method::POST, &format!("{at}/approve"), json!({})).await; assert_eq!(s, 403, "{v}"); assert!(file(&t, &format!("{at}/file?as=sepa")).await.0 >= 400, "no file before approval");
     // Whoever chose what is in it isn't the second person, not even when somebody else hands it in again.
     boss.put(&at, json!({"items": [{"bill_id": b["id"], "amount": "100"}]})).await; t.fails(Method::POST, &format!("{at}/submit"), json!({}), 409).await; t.member("cy", "manager", &["finance:write"]).await; t.post(&format!("{at}/submit"), json!({})).await; let (s, v) = boss.req(Method::POST, &format!("{at}/approve"), json!({})).await; assert_eq!(s, 403, "{v}"); assert_eq!(boss.get(&at).await["can_approve"], false);

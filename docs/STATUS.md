@@ -1,6 +1,6 @@
 # Where Keystead stands
 
-Last updated: 28 December 2026. This is the page to start from when picking the work up again.
+Last updated: 29 December 2026. This is the page to start from when picking the work up again.
 
 - What was checked for security, and what is still to check: [SECURITY-CHECKS.md](SECURITY-CHECKS.md)
 - Tests that failed once, and why: [WORK-IN-PROGRESS.md](WORK-IN-PROGRESS.md)
@@ -14,8 +14,6 @@ There are two branches. `main` has everything that passed every check: use that 
 | Finish the security checks | [Five left](SECURITY-CHECKS.md#still-to-do-in-this-order) |
 | Compare with other work platforms once more and build what is missing | Partly done |
 | Mail and contacts from Gmail and Microsoft | Not started |
-| Choices for starting a project from a signed agreement (bookings, billing, maximum) on the screen | Only through the API so far |
-| Payment runs waiting for a yes among the approvals on Home | Not started |
 | Several people typing in one document at the same time | Not started |
 | Move from Node 22 to the next long-term version | Before April 2027 |
 
@@ -72,6 +70,6 @@ These work against stand-ins or samples only. Try each one before relying on it.
 
 1. Read this page, then [WORK-IN-PROGRESS.md](WORK-IN-PROGRESS.md) and `CLAUDE.md`.
 2. Take the first open step from [PLAN-REPORTING.md](PLAN-REPORTING.md).
-3. Never change a migration that is on `main`. A test compares each with `crates/server/migrations.sums`. The next free number is 0043.
+3. Never change a migration that is on `main`. A test compares each with `crates/server/migrations.sums`. The next free number is 0046.
 4. Run one full test run at a time: several at once overload a small machine and make browser walks fail.
 5. Merge to `main` only when everything passes, then update this page.

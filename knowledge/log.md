@@ -441,3 +441,9 @@ Two workers looking for work at once could leave a workflow lying for the two mi
 
 ## [2026-12-28] tooling | One place says which Rust
 GitHub's jobs read the Rust version from `deploy/server.Dockerfile`. Written down in several places, a proposal for a newer one was tested with the old.
+
+## [2026-12-29] banking | Payments are looked at before they are approved
+A payment run waits on Home and in the inbox of everyone who may approve it, but with Review instead of Approve: accounts and warnings are only on the run itself. `GET /payment-runs?for_me=true` applies the rule of the approval, so the lists never offer what would be refused.
+
+## [2026-12-29] agreements | The project after signing is chosen like one started by hand
+Billing, maximum, template, tasks and bookings are on the agreement. A start that fails is told to the owner once; before, it was retried in silence.

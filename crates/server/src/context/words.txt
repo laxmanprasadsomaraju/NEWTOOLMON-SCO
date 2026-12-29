@@ -168,12 +168,14 @@ address = Postal address
 payment_terms_days = Days it has to pay an invoice
 credit_limit = The most it may owe you
 parent_id = The company it is part of
+score = Points from the rules for scores: the higher, the sooner to follow up; empty without rules
 [contacts] A person at a client, supplier or partner | Who to talk to, and who gets quotes, invoices and agreements | people, contact persons, clients
 first_name = First name
 last_name = Last name
 position = Their job at the company
 birthday = Birthday
 marketing_consent = Whether they agreed to get marketing mail
+score = Points from the rules for scores: the higher, the sooner to follow up; empty without rules
 [pipelines] A way of selling, made of stages | Splits deals by kind of sale, such as new business and renewals | sales processes, funnels
 [deal_stages] A step a deal goes through | Shows how far a deal is and how likely it is | sales stages, phases
 pipeline_id = The pipeline it belongs to
@@ -189,6 +191,7 @@ expected_close = Day it is expected to be decided
 closed_at < deals.stage_id = When it was won or lost; empty while it is open
 lost_reason = Why it was lost
 source = Where it came from
+score = Points from the rules for scores: the higher, the sooner to follow up; empty without rules
 [activities] A call, meeting, email, note or task with a client | The history and next steps with a client | calls, meetings, touchpoints, interactions
 attendee_ids = Colleagues who take part
 kind = Call, meeting, email, note or task

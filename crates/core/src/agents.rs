@@ -460,6 +460,12 @@ POST /companies/*/statement/send finance:change !send
 GET /documents/*/e-invoice finance:view
 PUT /documents/*/e-invoice finance:change
 POST /bills/from-e-invoice finance:create
+GET /scores/rules crm:view
+POST /scores/rules crm:change
+PUT /scores/rules/* crm:change
+DELETE /scores/rules/* crm:change !delete
+POST /scores/check crm:view
+GET /scores/*/* crm:view
 GET /email-series crm:view
 POST /email-series crm:change
 GET /email-series/* crm:view

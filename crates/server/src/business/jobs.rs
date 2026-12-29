@@ -21,6 +21,7 @@ pub async fn run(app: App) {
         if let Err(e) = super::cover::run_due(&app).await { tracing::error!(error = ?e, "cover failed"); }
         if let Err(e) = super::onboarding::run_due(&app).await { tracing::error!(error = ?e, "onboarding failed"); }
         if let Err(e) = super::feeds::run_due(&app).await { tracing::error!(error = ?e, "connected calendars failed"); }
+        if let Err(e) = super::scores::run_due(&app).await { tracing::error!(error = ?e, "scores failed"); }
         if let Err(e) = crate::mailbox::series::run_due(&app).await { tracing::error!(error = ?e, "email series failed"); }
         tokio::time::sleep(std::time::Duration::from_secs(60)).await;
     }

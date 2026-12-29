@@ -1,0 +1,65 @@
+// Connecting a mailbox, reading and answering mail with a client, contacts. Google and Microsoft are a stand-in on this machine, which the
+// server asks because of MAIL_PROVIDERS_URL=http://$MAIL_HOST:8098. Run it like core.cjs:
+//   node apps/web/e2e/mail.cjs demo.json [screenshot-dir]
+const { chromium } = require('playwright'), http = require('node:http')
+const d = JSON.parse(require('node:fs').readFileSync(process.argv[2], 'utf8')), shots = process.argv[3], HOST = process.env.MAIL_HOST ?? '127.0.0.1'
+const steps = []; let failed = 0
+const step = (name, who, fn) => steps.push({ name, who, fn })
+const api = async (p, m, u, x) => { const r = await p.evaluate(async ([m, u, x]) => { const r = await fetch(`/api/v1${u}`, { method: m, headers: { 'x-keystead': '1', 'content-type': 'application/json' }, body: x && JSON.stringify(x) }); return { status: r.status, body: await r.json().catch(() => null) } }, [m, u, x]); if (r.status >= 400) throw new Error(`${m} ${u} ${r.status} ${JSON.stringify(r.body)}`); return r.body }
+const is = (ok, why) => { if (!ok) throw new Error(why) }
+let at = 0; const shot = async (p, name) => { if (shots) { await p.waitForTimeout(400); await p.screenshot({ path: `${shots}/${String(++at).padStart(2, '0')}-${name}.png` }) } }
+const on = (p, id) => p.locator(`[data-action="${id}"]`)
+const b64 = (s) => Buffer.from(s).toString('base64url'), sent = [], h = (name, value) => ({ name, value })
+const MAILS = { m1: ['Mara Lind <mara@lind-and-sons.example>', 'me@demo.example', 'Dates for the workshop', '<p>Hello,</p><p>the <b>12th</b> or the 14th suits us. Who joins from your side?</p><p>Mara</p>', 1766570000000, 'agenda.pdf'], m2: ['me@demo.example', 'mara@lind-and-sons.example', 'Notes from Monday', '<p>As promised, the notes.</p>', 1766480000000], m0: ['Mara Lind <mara@lind-and-sons.example>', 'me@demo.example', 'First question', '<p>May we talk?</p>', 1760000000000] }
+const mail = (id) => { const m = MAILS[id]; return { id, threadId: `t${id}`, internalDate: String(m[4]), snippet: m[3].replace(/<[^>]+>/g, ' ').trim(), payload: { mimeType: 'multipart/mixed', headers: [h('From', m[0]), h('To', m[1]), h('Subject', m[2]), h('Message-ID', `<${id}-${d.url.length}@x.example>`)], parts: [{ mimeType: 'text/html', body: { data: b64(m[3]) } }, ...(m[5] ? [{ filename: m[5], body: {} }] : [])] } } }
+const stand = http.createServer((q, r) => {
+  let body = ''; q.on('data', (c) => (body += c)).on('end', () => {
+    const u = new URL(q.url, 'http://x'), say = (v, s = 200) => { r.writeHead(s, { 'content-type': 'application/json' }); r.end(JSON.stringify(v)) }, path = u.pathname
+    if (path.includes('/auth') && u.searchParams.get('redirect_uri')) { const to = new URL(u.searchParams.get('redirect_uri')); to.searchParams.set('state', u.searchParams.get('state')); to.searchParams.set('code', 'good'); r.writeHead(302, { location: String(to) }); return r.end() }
+    if (path.endsWith('/token')) return say({ access_token: 'open', refresh_token: 'lasting', expires_in: 3599, scope: 'gmail.readonly gmail.send' })
+    if (path.endsWith('/userinfo')) return say({ email: 'me@demo.example', name: 'Me' })
+    if (path.endsWith('/connections')) return say({ connections: [{ names: [{ givenName: 'Mara', familyName: 'Lind' }], emailAddresses: [{ value: 'mara@lind-and-sons.example' }] }, { names: [{ givenName: 'Ito', familyName: 'Baker' }], emailAddresses: [{ value: 'ito@harbour.example' }], organizations: [{ name: 'Harbour Works', title: 'Head of planning' }] }] })
+    if (path.endsWith('/messages/send')) { sent.push(JSON.parse(body)); const t = Buffer.from(sent.at(-1).raw, 'base64url').toString(); MAILS.s1 = ['me@demo.example', 'mara@lind-and-sons.example', /Subject: (.*)/.exec(t)[1].trim(), '<p>The 14th, with two of us.</p>', Date.now()]; return say({ id: 's1' }) }
+    if (path.endsWith('/messages')) return say(u.searchParams.get('pageToken') ? { messages: [{ id: 'm0' }] } : { messages: [...(MAILS.s1 ? [{ id: 's1' }] : []), { id: 'm1' }, { id: 'm2' }], nextPageToken: 'older' })
+    const id = path.split('/').at(-1); return MAILS[id] ? say(mail(id)) : say({}, 200)
+  })
+})
+const main = async () => {
+  await new Promise((ok, no) => stand.once('error', no).listen(8098, HOST, ok)); const b = await chromium.launch(); const people = {}
+  const page = async (who) => {
+    if (people[who]) return people[who]
+    const c = await b.newContext({ viewport: { width: 1360, height: 860 }, deviceScaleFactor: 2 }); c.setDefaultTimeout(15000); const p = await c.newPage(); p.bad = []
+    p.on('pageerror', (e) => p.bad.push(e.message)); p.on('response', (r) => r.status() >= 500 && r.url().startsWith(d.url) && p.bad.push(`${r.status()} ${r.url()}`))
+    await p.goto(`${d.url}/login`); await on(p, 'auth.parts.submit').and(p.locator(':enabled')).waitFor(); await p.getByLabel(/email/i).fill(d[who]); await p.getByLabel(/password/i).first().fill(d.password); await p.keyboard.press('Enter'); await p.waitForURL((u) => !u.pathname.startsWith('/login'))
+    return (people[who] = p)
+  }
+  for (const s of steps) { let p; try { p = await page(s.who); p.bad.length = 0; await s.fn(p, page); if (p.bad.length) throw new Error(p.bad.join(' | ')); console.log('ok  ', s.name) } catch (e) { failed++; console.log('FAIL', s.name, '\n     ', e.message.split('\n').slice(0, 6).join('\n      ')); if (p) await p.screenshot({ path: `${shots ?? '.'}/fail-mail-${failed}.png` }).catch(() => {}) } }
+  await b.close(); stand.close(); process.exit(failed ? 1 : 0)
+}
+const made = {}
+step('an owner sets Google up', 'owner', async (p) => {
+  made.company = (await api(p, 'POST', '/r/companies', { name: 'Lind and Sons', kind: 'client' })).id; await api(p, 'POST', '/r/contacts', { first_name: 'Mara', last_name: 'Lind', email: 'mara@lind-and-sons.example', company_id: made.company })
+  await p.goto(`${d.url}/settings/mailboxes`); await on(p, 'mail.settings.set-up').first().click(); is((await on(p, 'mail.settings.redirect').inputValue()).endsWith('/api/v1/mailboxes/callback'), 'no address to register'); await shot(p, 'set-up')
+  await on(p, 'mail.settings.client-id').fill('our-app'); await on(p, 'mail.settings.client-secret').fill('hush'); await on(p, 'mail.settings.save').click(); await p.getByText('Set up · 0 mailboxes connected').waitFor()
+})
+step('a member connects from the client’s page and is back there', 'member', async (p) => {
+  await p.goto(`${d.url}/companies/${made.company}?tab=emails`); await on(p, 'mail.emails.connect').first().click(); await p.getByText('Dates for the workshop').waitFor(); is(p.url().includes(`/companies/${made.company}`), p.url()); await shot(p, 'mails')
+})
+step('older mail comes below, and a mail opens in place', 'member', async (p) => {
+  await on(p, 'mail.emails.older').click(); await p.getByText('First question').waitFor(); await on(p, 'mail.emails.older').waitFor({ state: 'detached' }); await on(p, 'mail.emails.open').first().click(); await p.getByText('the 12th or the 14th suits us. Who joins from your side?', { exact: false }).last().waitFor(); await p.getByText('agenda.pdf (in your mailbox)').waitFor(); await shot(p, 'open')
+})
+step('a mail goes into the history, where a colleague reads it', 'member', async (p, page) => {
+  await on(p, 'mail.emails.keep').click(); await p.getByText('In the history').first().waitFor(); const o = await page('owner'); await o.goto(`${d.url}/companies/${made.company}?tab=activities`); await o.getByText('Dates for the workshop').first().waitFor()
+  await o.goto(`${d.url}/companies/${made.company}?tab=emails`); await on(o, 'mail.emails.connect').first().waitFor(); is(!(await o.getByText('Notes from Monday').count()), 'somebody else’s mail')
+})
+step('an answer is sent and kept', 'member', async (p) => {
+  await on(p, 'mail.emails.answer').click(); is((await on(p, 'mail.write.to').inputValue()) === 'mara@lind-and-sons.example', 'wrong person'); await on(p, 'mail.write.text').fill('The 14th, with two of us.'); await shot(p, 'answer'); await on(p, 'mail.write.send').click(); await on(p, 'mail.write.send').waitFor({ state: 'detached' })
+  is(sent.length === 1 && sent[0].threadId === 'tm1', JSON.stringify(sent)); await p.getByText('Re: Dates for the workshop').first().waitFor(); is((await api(p, 'GET', `/r/activities?filter=${encodeURIComponent(JSON.stringify({ field: 'company_id', op: 'eq', value: made.company }))}`)).data.length === 2, 'not in the history')
+})
+step('contacts come over once', 'member', async (p) => {
+  await p.goto(`${d.url}/contacts`); await on(p, 'mail.contacts.from-mailbox').click(); await p.getByText('Already here').waitFor(); await on(p, 'mail.contacts.all').click(); await shot(p, 'contacts'); await on(p, 'mail.contacts.add').click(); await p.getByText('1 contact added').waitFor(); await p.getByText('Ito Baker').first().waitFor()
+})
+step('disconnecting forgets the mailbox, and phones show all of it', 'member', async (p) => {
+  await p.setViewportSize({ width: 390, height: 800 }); await p.goto(`${d.url}/companies/${made.company}?tab=emails`); await p.getByText('Notes from Monday').waitFor(); is(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'wider than the phone'); await shot(p, 'phone'); await p.goto(`${d.url}/settings/mailboxes`); await on(p, 'mail.settings.disconnect').click(); await p.getByRole('alertdialog').or(p.getByRole('dialog')).getByRole('button', { name: 'Disconnect' }).click(); await on(p, 'mail.settings.disconnect').waitFor({ state: 'detached' }); is(!(await api(p, 'GET', '/mailboxes')).data.length, 'still there')
+})
+main()

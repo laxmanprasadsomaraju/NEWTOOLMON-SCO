@@ -55,7 +55,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 22 }
       - run: |
-          sed -E "s/^(POSTGRES_PASSWORD|APP_DB_PASSWORD|PAYLOAD_SECRET|PROXY_SECRET)=$/\1=$(openssl rand -hex 32)/; s/^OPEN_SIGNUP=.*/OPEN_SIGNUP=true/; s/^AI_PRIVATE_HOSTS=.*/AI_PRIVATE_HOSTS=172.17.0.1:8095/" .env.example > .env
+          sed -E "s/^(POSTGRES_PASSWORD|APP_DB_PASSWORD|PAYLOAD_SECRET|PROXY_SECRET)=$/\1=$(openssl rand -hex 32)/; s/^OPEN_SIGNUP=.*/OPEN_SIGNUP=true/; s/^AI_PRIVATE_HOSTS=.*/AI_PRIVATE_HOSTS=172.17.0.1:8095/; s/^SSO_PRIVATE_HOSTS=.*/SSO_PRIVATE_HOSTS=172.17.0.1:8098/; s#^MAIL_PROVIDERS_URL=.*#MAIL_PROVIDERS_URL=http://172.17.0.1:8098#" .env.example > .env
           docker compose up -d --build --wait
           curl -fsS --retry 30 --retry-delay 2 --retry-all-errors http://localhost:3000/api/v1/health
       - run: npm i --no-save --prefix apps/web playwright && npx --prefix apps/web playwright install --with-deps chromium
@@ -65,7 +65,7 @@ jobs:
         run: node tools/demo.mjs http://localhost:3000 > demo.json && node apps/web/e2e/core.cjs demo.json && node apps/web/e2e/formulas.cjs demo.json && node apps/web/e2e/access.cjs demo.json && node apps/web/e2e/agents.cjs demo.json && node apps/web/e2e/assistant.cjs demo.json && node apps/web/e2e/workflows.cjs demo.json && node apps/web/e2e/panes.cjs demo.json && node apps/web/e2e/duplicates.cjs demo.json && node apps/web/e2e/charts.cjs demo.json && node apps/web/e2e/builder.cjs demo.json && node apps/web/e2e/dashboards.cjs demo.json && node apps/web/e2e/values.cjs demo.json && node apps/web/e2e/exports.cjs demo.json && node apps/web/e2e/daily.cjs demo.json && node apps/web/e2e/money.cjs demo.json && node apps/web/e2e/snippets.cjs demo.json && node apps/web/e2e/ids.cjs demo.json && node apps/web/e2e/agreements.cjs demo.json && node apps/web/e2e/graph.cjs demo.json && node apps/web/e2e/context.cjs demo.json && node apps/web/e2e/security.cjs demo.json && node tools/demo.mjs http://localhost:3000 > week.json && node apps/web/e2e/logging.cjs week.json && node tools/demo.mjs http://localhost:3000 > prices.json && node apps/web/e2e/rates.cjs prices.json && node tools/demo.mjs http://localhost:3000 > demo2.json && node apps/web/e2e/guides.cjs demo2.json && node apps/web/e2e/use-cases.cjs demo2.json
       - run: |
           node apps/web/e2e/website.cjs http://localhost:3000
-          node tools/demo.mjs http://localhost:3000 > demo8.json && node apps/web/e2e/together.cjs demo8.json
+          node tools/demo.mjs http://localhost:3000 > demo8.json && node apps/web/e2e/together.cjs demo8.json && MAIL_HOST=172.17.0.1 node apps/web/e2e/mail.cjs demo8.json
           node tools/demo.mjs http://localhost:3000 > demo3.json && node apps/web/e2e/banking.cjs demo3.json && node apps/web/e2e/page-rules.cjs demo3.json
           node tools/demo.mjs http://localhost:3000 > demo7.json && node apps/web/e2e/clicks.cjs demo7.json
           node tools/demo.mjs http://localhost:3000 > demo6.json && node apps/web/e2e/onboarding.cjs demo6.json

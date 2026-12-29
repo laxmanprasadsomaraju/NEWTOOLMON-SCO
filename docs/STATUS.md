@@ -13,7 +13,6 @@ There are two branches. `main` has everything that passed every check: use that 
 |---|---|
 | Finish the security checks | [Five left](SECURITY-CHECKS.md#still-to-do-in-this-order) |
 | Compare with other work platforms once more and build what is missing | Partly done |
-| Mail and contacts from Gmail and Microsoft | Not started |
 | Several people drawing on one canvas, or writing in one item description, at the same time | Not started; pages do it already |
 | Move from Node 22 to the next long-term version | Before April 2027 |
 
@@ -26,6 +25,7 @@ There are two branches. `main` has everything that passed every check: use that 
 - **Context**: what the company's data means, formulas and outside systems included, for people and agents
 - **Bank**: statements matched to invoices, supplier payments with a second approver, client statements, tax overview, mileage
 - **Safety**: leavers in one action, emergency stop, erasures that survive a restore, backups and updates seen in the app
+- **Email**: people connect their own Gmail or Outlook, read and answer mail with a client on the client's page, put a mail into the shared history, bring contacts over
 - **Time**: timesheets, conflicts, bank holidays, leave, reminders, connected calendars, booking links
 - **Money**: quotes, invoices with own designs, PDF and Word, capped contracts, milestone billing, client orders, approval rules, costs and margin
 - **Agreements**: templates, fields, signing, audit trail, forms, client rooms
@@ -53,6 +53,7 @@ There are two branches. `main` has everything that passed every check: use that 
 These work against stand-ins or samples only. Try each one before relying on it.
 
 - A real AI provider, mail server, SMS service, signing provider and calendar account
+- A real Gmail or Microsoft mailbox: built from their published descriptions, tried against a stand-in
 - SAML and LDAP through the optional sign-in server
 - A payment file at a real bank, and statements as real banks write them
 - An update from an older release

@@ -16,6 +16,7 @@ pub mod events;
 pub mod hooks;
 pub mod context;
 pub mod insight;
+pub mod mailbox;
 pub mod mcp;
 pub mod migrate;
 pub mod ops;
@@ -96,7 +97,7 @@ pub fn router(app: App) -> Router {
         .merge(agreements::routes())
         .merge(boards::routes())
         .merge(platform::routes())
-        .merge(automation::routes())
+        .merge(automation::routes()).merge(mailbox::routes())
         .merge(crud::routes())
         .merge(bulk::routes())
         .merge(migrate::routes())

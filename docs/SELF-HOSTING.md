@@ -91,6 +91,7 @@ With a proxy on the same machine, publish the port to that machine only: `PORT=1
 | `OPEN_SIGNUP` | api, web | `true` lets anyone create an organisation. |
 | `SMTP_URL`, `MAIL_FROM` | api | `smtp://user:password@host:587`. Without it, email waits under Settings, Email. |
 | `SSO_PRIVATE_HOSTS` | api | Sign-in servers on private addresses that may be used, as `host` or `host:port` with commas between. |
+| `MAIL_PROVIDERS_URL` | api | Only for testing: a stand-in asked instead of Google and Microsoft. Leave it empty. |
 | `AI_PRIVATE_HOSTS` | api | Model servers of your own on private addresses that the assistant may use, as `host` or `host:port` with commas between. |
 | `METRICS_TOKEN` | api | Opens `/api/v1/metrics`. |
 | `LOG_FORMAT`, `RUST_LOG` | api | `json` for one JSON object a line. `RUST_LOG=debug` says more. |
@@ -247,6 +248,15 @@ The realm `keystead` is imported once with the client, PKCE required, one exact 
 - **People kept in Keycloak itself**: create them there, with a verified address.
 
 Set a mail server for the realm if Keycloak should confirm addresses or reset passwords. Upgrade by changing the version in `docker-compose.yml`, after a backup.
+
+## Gmail and Microsoft mailboxes
+
+People can connect their own mailbox to read and answer mail with clients and to bring contacts over. An admin sets each provider up once, under Settings, Email accounts, where the steps and the redirect address to register are shown.
+
+- **Google**: a project with the Gmail API and the People API switched on, a consent screen, and an OAuth client of the type "Web application". It asks for `gmail.readonly`, `gmail.send` and `contacts.readonly`. Choose "Internal" for the consent screen if everybody is in your own Google Workspace; otherwise Google wants to review the app before people outside your list of test users can connect.
+- **Microsoft**: an app registration with a redirect URI of the type "Web", a client secret, and the delegated Graph permissions `User.Read`, `Mail.Read`, `Mail.Send`, `Contacts.Read` and `offline_access`. Client secrets run out; put the date in your calendar. In many organisations an administrator has to consent for everybody.
+
+Mail is read from the provider when somebody looks and isn't stored. Keystead keeps one sealed key per mailbox (see `SECRET_KEY`), which goes when its owner disconnects, when the account is handed over on leaving, and when the provider is removed. The server needs to reach `accounts.google.com`, `oauth2.googleapis.com`, `openidconnect.googleapis.com`, `gmail.googleapis.com`, `people.googleapis.com`, `login.microsoftonline.com` and `graph.microsoft.com`.
 
 ## Locked out
 

@@ -45,6 +45,7 @@ graph LR
   meetings["Meetings: series, guests, reminders, rooms and equipment"]
   utilisation["Utilisation targets"]
   leave["Leave: allowance, balance and rules"]
+  mailbox["Mailboxes at Google and Microsoft: mail with a client, contacts"]
   calendar["Calendar, connected calendars, what to log"]
   expenses["Expenses"]
   work-billing["Invoicing tracked work"]
@@ -303,6 +304,9 @@ graph LR
   utilisation --> planner
   leave --> planner
   leave --> people
+  mailbox --> crm
+  mailbox --> sso
+  mailbox --> leaving
   calendar --> time
   calendar --> people
   calendar --> planner
@@ -780,7 +784,7 @@ graph LR
 | **Public forms** (`forms`) | items, boards, files, column_types | — | `crates/server/src/boards/forms.rs` |
 | **Search, my work & trash** (`search`) | items, boards, files, registry | calendar-feed | `crates/server/src/boards/search.rs`<br>`crates/server/src/boards/quick.rs` |
 | **Exact money maths & exchange rates** (`money`) | tenancy | crm, projects, rates, documents, expenses, bank-statements, ui-documents | `crates/core/src/money.rs`<br>`crates/server/src/business/util.rs`<br>`crates/server/migrations/0003_business.sql` |
-| **Companies, contacts, deals** (`crm`) | registry, money | agreements, projects, documents, meetings, metrics, duplicates, ui-crm | `crates/server/src/business/crm.rs` |
+| **Companies, contacts, deals** (`crm`) | registry, money | agreements, projects, documents, meetings, mailbox, metrics, duplicates, ui-crm | `crates/server/src/business/crm.rs` |
 | **Projects, phases, financials** (`projects`) | registry, crm, money | billing-plan, client-orders, quote-grid, caps, rates, project-kickoff, time, meetings, calendar, expenses, planner, cover, reports, client-portal, ui-projects | `crates/server/src/business/crm.rs`<br>`crates/server/src/business/financials.rs` |
 | **People, roles, calendars** (`people`) | registry | rates, time, utilisation, leave, calendar, planner, cover, onboarding, ui-settings | `crates/server/src/business/people.rs`<br>`crates/server/src/business/holidays.rs` |
 | **A price paid in parts** (`billing-plan`) | work-billing, projects, documents | — | `crates/server/src/business/plan.rs` |
@@ -800,6 +804,7 @@ graph LR
 | **Meetings: series, guests, reminders, rooms and equipment** (`meetings`) | calendar, projects, crm | — | `crates/server/src/business/meetings.rs` |
 | **Utilisation targets** (`utilisation`) | time, people, planner | — | `crates/server/src/business/utilisation.rs` |
 | **Leave: allowance, balance and rules** (`leave`) | planner, people | — | `crates/server/src/business/leave.rs` |
+| **Mailboxes at Google and Microsoft: mail with a client, contacts** (`mailbox`) | crm, sso, leaving | — | `crates/server/src/mailbox/mod.rs`<br>`crates/server/src/mailbox/provider.rs`<br>`apps/web/src/components/mail` |
 | **Calendar, connected calendars, what to log** (`calendar`) | time, people, planner, projects, boards | my-week, meetings, ui-calendar | `crates/server/src/business/calendar.rs`<br>`crates/server/src/business/feeds.rs`<br>`crates/server/src/business/suggest.rs`<br>`crates/server/src/business/tasks.rs`<br>`crates/server/src/business/free.rs`<br>`crates/server/src/business/booking.rs`<br>`crates/core/src/slots.rs`<br>`crates/core/src/ical.rs` |
 | **Expenses** (`expenses`) | projects, money | work-billing, reports, bank-statements, tax-overview, mileage, demo, ui-from-work, ui-expenses | `crates/server/src/business/expenses.rs` |
 | **Invoicing tracked work** (`work-billing`) | time, expenses, documents | billing-plan, caps, ui-from-work | `crates/server/src/business/billing.rs`<br>`crates/server/src/business/fixed.rs`<br>`crates/server/src/business/ready.rs` |
@@ -855,7 +860,7 @@ graph LR
 | **Setup status, page guides and use cases** (`guides`) | account, ui-map | ui-help | `crates/server/src/platform/guide.rs`<br>`apps/web/src/content/guides.json`<br>`apps/web/src/content/use-cases.json`<br>`apps/web/e2e/use-cases.cjs` |
 | **Permanent ids for every control, what each does, and a map to search** (`ui-map`) | account, agent-tools | guides | `crates/server/src/platform/ui_map.rs`<br>`crates/server/src/ui-map.json`<br>`tools/ui-ids.mjs`<br>`tools/ui-calls.mjs`<br>`tools/ui-reasons.json` |
 | **Handing over someone's open work** (`handover`) | organisation, registry, items | leaving | `crates/server/src/platform/handover.rs` |
-| **Somebody leaves: every way in ends in one action** (`leaving`) | organisation, handover, agents, share, sso, scim | — | `crates/server/src/platform/leave.rs`<br>`apps/web/src/components/settings/leave.tsx` |
+| **Somebody leaves: every way in ends in one action** (`leaving`) | organisation, handover, agents, share, sso, scim | mailbox | `crates/server/src/platform/leave.rs`<br>`apps/web/src/components/settings/leave.tsx` |
 | **Organisation, members, teams, audit & export** (`organisation`) | account, tenancy, events, visibility, email | outside-people, access-bundles, handover, leaving, security-policy, domains, directory-groups, ui-settings | `crates/server/src/platform/org.rs`<br>`crates/server/src/platform/takeaway.rs` |
 | **Personal calendar address** (`calendar-feed`) | account, visibility, search, rate-limits | — | `crates/server/src/platform/calendar.rs`<br>`crates/server/migrations/0019_assigned_and_objects.sql` |
 | **Rate limits & client address** (`rate-limits`) | — | account, calendar-feed, share, automations, privacy-requests, security-policy | `crates/server/src/platform/limits.rs`<br>`apps/web/src/instrumentation-node.ts`<br>`apps/web/src/lib/visitor.ts` |
@@ -888,7 +893,7 @@ graph LR
 | **Security policy, checklist, everyone's sessions, tokens and links** (`security-policy`) | auth, tenancy, organisation, rate-limits | server-state, emergency-stop, security-log, sso, ui-security | `crates/server/src/security/mod.rs`<br>`crates/server/migrations/0018_enterprise.sql` |
 | **Security log: hash chain, export, copy to a webhook, retention** (`security-log`) | events, webhooks, security-policy | exports, domains, scim, ui-security | `crates/server/src/security/log.rs` |
 | **Verified email domains** (`domains`) | organisation, security-log | sso, scim, ui-security | `crates/server/src/security/domains.rs` |
-| **Single sign-on with OpenID Connect** (`sso`) | domains, account, security-policy, directory-groups | leaving, ui-security | `crates/server/src/security/sso.rs`<br>`crates/server/src/security/oidc.rs`<br>`deploy/keycloak-realm.json`<br>`deploy/keycloak-db.sh`<br>`deploy/keycloak-start.sh` |
+| **Single sign-on with OpenID Connect** (`sso`) | domains, account, security-policy, directory-groups | mailbox, leaving, ui-security | `crates/server/src/security/sso.rs`<br>`crates/server/src/security/oidc.rs`<br>`deploy/keycloak-realm.json`<br>`deploy/keycloak-db.sh`<br>`deploy/keycloak-start.sh` |
 | **Groups from the provider give teams and bundles** (`directory-groups`) | access-bundles, organisation | sso, scim, ui-security | `crates/server/src/security/directory.rs` |
 | **SCIM 2.0 provisioning** (`scim`) | domains, directory-groups, security-log | leaving, ui-security | `crates/server/src/security/scim.rs` |
 | **Passkeys** (`passkeys`) | auth, account | ui-security | `crates/server/src/security/passkeys.rs` |

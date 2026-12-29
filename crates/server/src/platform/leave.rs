@@ -36,6 +36,8 @@ const KINDS: &[Kind] = &[
         end: Some("update booking_links set enabled = false, deleted_at = now() where user_id = $1 and deleted_at is null and id <> all($2)") },
     Kind { key: "calendars", label: "Connected calendars", by_default: false, hand: None, find: "select id, name, null, null, null::uuid from calendar_sources where user_id = $1 and deleted_at is null",
         end: Some("delete from calendar_sources where user_id = $1 and id <> all($2)") },
+    Kind { key: "mailboxes", label: "Connected mailboxes", by_default: false, hand: None, find: "select id, email, null, null, null::uuid from mailboxes where user_id = $1",
+        end: Some("delete from mailboxes where user_id = $1 and id <> all($2)") },
     Kind { key: "ai", label: "Their own AI key", by_default: false, hand: None, find: "select id, provider, null, null, null::uuid from ai_connections where user_id = $1 and deleted_at is null",
         end: Some("delete from ai_connections where user_id = $1 and id <> all($2)") },
     Kind { key: "onboarding", label: "Their own onboarding", by_default: false, hand: None, find: "select id, null, null, null, null::uuid from onboarding_journeys where user_id = $1 and purpose <> 'leaving' and status in ('active','paused') and deleted_at is null",

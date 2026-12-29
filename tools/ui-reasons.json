@@ -157,5 +157,20 @@
   "calls": [
    "POST /onboarding/steps/{id}/approve"
   ]
+ },
+ "mail.emails.connect": {
+  "calls": [
+   "POST /mailboxes/connect"
+  ]
+ },
+ "mail.settings.again": {
+  "calls": [
+   "POST /mailboxes/connect"
+  ]
+ },
+ "mail.settings.connect": {
+  "calls": [
+   "POST /mailboxes/connect"
+  ]
  }
 }

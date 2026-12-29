@@ -56,7 +56,7 @@ fn t(name: &'static str, label: &'static str, rows: Rows, cols: &'static str) ->
 }
 
 /// Lists, settings and counters that aren't about people.
-pub const NOTHING: &[&str] = &["counters", "ai_settings", "exchange_rates", "expense_rates", "server_runs", "taxes", "ledger_accounts", "job_roles", "job_levels", "work_types", "holidays", "holiday_calendars", "time_policies", "leave_policies", "pipelines", "deal_stages", "link_types", "rate_cards", "file_orphans", "restricted_records", "duplicate_index", "duplicate_keys", "org_domains", "security_log_heads", "agent_days", "agent_marks"];
+pub const NOTHING: &[&str] = &["counters", "ai_settings", "exchange_rates", "expense_rates", "server_runs", "taxes", "ledger_accounts", "job_roles", "job_levels", "work_types", "holidays", "holiday_calendars", "time_policies", "leave_policies", "pipelines", "deal_stages", "link_types", "rate_cards", "file_orphans", "restricted_records", "duplicate_index", "duplicate_keys", "org_domains", "security_log_heads", "agent_days", "agent_marks", "mail_apps", "logged_mails"];
 /// Added to tenant tables by `std()`, so not repeated in every line below.
 pub const STANDARD: &[(&str, K)] = &[("custom", K::Json), ("created_by", K::User)];
 
@@ -75,6 +75,7 @@ pub static MAP: LazyLock<Vec<Table>> = LazyLock::new(|| { use Rows::*; vec![
     t("agent_calls", "Calls of agents", Scrub, "method path:text outcome note:text"),
     t("sessions", "Sign-ins", Delete, "token_hash:secret user_id:who method user_agent:own ip:own"),
     t("calendar_sources", "Connected calendars", Delete, "user_id:who provider name:own color address:secret host:own share emails:own enabled etag:secret modified read_at synced_at next_sync_at failures last_error"),
+    t("mailboxes", "Connected mailboxes", Delete, "user_id:who provider email:own name:own secret:secret scopes used_at last_error"),
     t("booking_links", "Booking links", Delete, "user_id:who token:secret name:own about:own place:own enabled minutes before_minutes after_minutes notice_minutes days_ahead hours"),
     t("booked_meetings", "Meetings booked by link", Clear("name = 'Removed person', email = null, note = null"), "user_id:user token:secret title:text place:text name:own email:email note:own timezone cancelled_at"),
     t("calendar_events", "Events of connected calendars", Delete, "user_id:who key:secret title:own starts_at ends_at all_day start_date end_date location:own url:own organizer:own attendees:own answer free private"),

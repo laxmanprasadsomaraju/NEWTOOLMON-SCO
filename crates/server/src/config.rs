@@ -13,6 +13,8 @@ pub struct Config {
     pub sso_private_hosts: Vec<String>,
     /// The same for model servers, which the assistant may use.
     pub ai_private_hosts: Vec<String>,
+    /// A stand-in that is asked instead of Google and Microsoft, to try mailboxes out. It has to be on `sso_private_hosts` when it is private.
+    pub mail_providers_url: Option<String>,
     /// What a monitoring system has to show to read `/metrics`. Without it there is no such page.
     pub metrics_token: Option<String>,
     /// Lets webhooks and importers reach private addresses. Development and tests only.
@@ -45,6 +47,7 @@ impl Config {
             smtp_url: var("SMTP_URL"), mail_from: var("MAIL_FROM").unwrap_or_else(|| "keystead@localhost".into()),
             proxy_secret: var("PROXY_SECRET"), secret_key: var("SECRET_KEY"),
             sso_private_hosts: hosts("SSO_PRIVATE_HOSTS"), ai_private_hosts: hosts("AI_PRIVATE_HOSTS"),
+            mail_providers_url: var("MAIL_PROVIDERS_URL"),
             metrics_token: var("METRICS_TOKEN"),
             allow_private_egress: flag("ALLOW_PRIVATE_EGRESS", false),
             import_space: var("IMPORT_SPACE_GB").map(|v| v.parse::<u64>().context("IMPORT_SPACE_GB is a whole number of gigabytes")).transpose()?.unwrap_or(20).saturating_mul(1 << 30),

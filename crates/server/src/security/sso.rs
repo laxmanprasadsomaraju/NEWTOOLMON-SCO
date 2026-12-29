@@ -38,7 +38,7 @@ async fn by_domain(app: &App, domain: &str) -> Result<Option<(Uuid, String)>> {
     Ok(sqlx::query_as("select c.org_id, c.name from org_domains d join sso_connections c on c.org_id = d.org_id and c.enabled where d.domain = $1 and d.verified_at is not null").bind(domain).fetch_optional(&mut *c).await?)
 }
 /// Where to go afterwards: a page of ours, never an address.
-fn page(s: Option<String>) -> String { s.filter(|s| s.len() < 1000 && s.starts_with('/') && !s.starts_with("//") && !s.contains(['\\', '\r', '\n', '\t']) && !s.starts_with("/api/")).unwrap_or_else(|| "/".into()) }
+pub(crate) fn page(s: Option<String>) -> String { s.filter(|s| s.len() < 1000 && s.starts_with('/') && !s.starts_with("//") && !s.contains(['\\', '\r', '\n', '\t']) && !s.starts_with("/api/")).unwrap_or_else(|| "/".into()) }
 #[derive(Deserialize)] struct Start { #[serde(default)] email: Option<String>, /** Short name of the organisation. */ #[serde(default)] org: Option<String>, #[serde(default)] next: Option<String> }
 async fn start(State(app): State<App>, client: Client, Json(b): Json<Start>) -> Result<Response> {
     app.limits.take("sso-start", &client.ip, 30, 300)?;

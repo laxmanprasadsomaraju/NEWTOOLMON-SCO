@@ -1,0 +1,49 @@
+'use client'
+import { Copy, Mail, Trash2, UserPlus } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { toast } from 'sonner'
+import { api, ApiError, type Row } from '@/lib/api'
+import { useAction, useCan, useMe } from '@/lib/data'
+import { ago, cn } from '@/lib/format'
+import { Button, Confirm, Empty, ErrorState, FormField, IconButton, Input } from '@/components/ui'
+import { Rows } from '@/components/business'
+import { Panel } from '../settings/parts'
+import { Contacts } from './contacts'
+import { connect, MAIL, NAMES, problem, useMailboxes } from './mail'
+
+export function Mailboxes() { const role = useMe().data?.role, can = useCan(); return <>{can('crm') ? <Mine /> : <Empty title="This is for people who work with clients" body="Ask an administrator for access to clients and deals." />}{(role === 'owner' || role === 'admin') && <Setup />}</> }
+function Mine() {
+  const q = useMailboxes(); const may = useCan()('crm', true); const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null), [gone, setGone] = useState<Row | null>(null), [from, setFrom] = useState<Row | null>(null)
+  useEffect(() => { const w = new URLSearchParams(location.search).get('mailbox'); if (!w) return; const bad = problem(w); setNote({ ok: !bad, text: bad ?? 'Connected. Your mail with a client is on their page, under Emails.' }); history.replaceState(null, '', location.pathname) }, [])
+  const go = useAction((p: string) => connect(p)), del = useAction((id: string) => api.del(`/mailboxes/${id}`), ['mailboxes', 'mail'])
+  return <Panel title="Your mailbox" body="Read and answer mail with a client on their page, and bring contacts over. Nothing is copied: mail is read from your mailbox when you look. Colleagues, administrators and agents can’t see it, except for what you add to a client’s history.">
+    {note && <p role={note.ok ? 'status' : 'alert'} className={cn('mb-4 rounded-md px-3 py-2 text-sm', note.ok ? 'bg-sunken' : 'bg-danger-soft')}>{note.text}</p>}
+    {q.error ? <ErrorState error={q.error} retry={() => q.refetch()} /> : !q.data ? <Rows n={2} /> : <div className="grid grid-cols-1 gap-4">
+      {!!q.data.data.length && <ul className="divide-y divide-line rounded-lg border border-line">{q.data.data.map((m) => <li key={m.id} data-item={m.id} className="flex flex-wrap items-center gap-3 px-3 py-2.5"><Mail className="size-4 text-ink-3" /><div className="min-w-40 flex-1"><p className="truncate text-sm font-medium">{m.email}</p><p className={cn('text-xs', m.last_error ? 'text-danger' : 'text-ink-3')}>{MAIL[m.provider]} · {m.last_error ?? `connected ${ago(m.created_at)}`}</p></div>{m.last_error ? <Button data-action="mail.settings.again" size="sm" loading={go.isPending} onClick={() => go.mutate(m.provider)}>Connect again</Button> : may && <Button data-action="mail.settings.contacts" size="sm" icon={UserPlus} onClick={() => setFrom(m)}>Bring contacts over</Button>}<IconButton data-action="mail.settings.disconnect" label={`Disconnect ${m.email}`} icon={Trash2} onClick={() => setGone(m)} /></li>)}</ul>}
+      {q.data.available.length ? <div className="flex flex-wrap gap-2">{q.data.available.map((p) => <Button data-action="mail.settings.connect" key={p} data-item={p} variant={q.data.data.length ? 'secondary' : 'primary'} loading={go.isPending && go.variables === p} onClick={() => go.mutate(p)}>Connect {MAIL[p]}</Button>)}</div> : <p className="text-sm text-ink-2">An administrator has to set up Google or Microsoft first. It is done once for everybody.</p>}</div>}
+    <Contacts boxes={from ? [from] : []} open={!!from} onClose={() => setFrom(null)} />
+    <Confirm data-action="mail.settings.disconnect-this" open={!!gone} onOpenChange={() => setGone(null)} title={`Disconnect ${gone?.email}?`} body={`Keystead forgets its key to this mailbox. What you added to a client’s history stays.${gone?.provider === 'microsoft' ? ' To withdraw the permission at Microsoft as well, remove the app in your Microsoft account.' : ''}`} action="Disconnect" loading={del.isPending} onConfirm={() => del.mutate(gone!.id, { onSuccess: () => setGone(null) })} />
+  </Panel>
+}
+type AppRow = { provider: string; client_id: string; tenant: string; mailboxes: number }
+const STEPS: Record<string, string[]> = {
+  google: ['In the Google Cloud console, make a project and switch on the Gmail API and the People API.', 'Set up the consent screen. Choose “Internal” if everybody has an address in your own Google Workspace.', 'Make an OAuth client of the type “Web application” and add the address below as an authorised redirect URI.', 'Paste its client ID and client secret here.'],
+  microsoft: ['In the Microsoft Entra admin centre, register an app and add the address below as a redirect URI of the type “Web”.', 'Under API permissions, add these delegated permissions of Microsoft Graph: User.Read, Mail.Read, Mail.Send, Contacts.Read and offline_access.', 'Make a client secret and note when it runs out.', 'Paste the application (client) ID and the secret’s value here. For one organisation only, also its directory (tenant) ID.'],
+}
+function Setup() {
+  const q = useQuery({ queryKey: ['mail_apps'], queryFn: () => api.get<{ data: AppRow[]; redirect_uri: string }>('/mail-apps') })
+  return <Panel title="For your organisation" body="Set up each provider once. People then connect their own mailbox with their own sign-in. Only administrators see this part.">{q.error ? <ErrorState error={q.error} retry={() => q.refetch()} /> : !q.data ? <Rows n={2} /> : <div className="grid grid-cols-1 gap-4">{Object.keys(NAMES).map((p) => <Provider key={p} p={p} now={q.data.data.find((a) => a.provider === p)} redirect={q.data.redirect_uri} />)}</div>}</Panel>
+}
+function Provider({ p, now, redirect }: { p: string; now?: AppRow; redirect: string }) {
+  const K = ['mail_apps', 'mailboxes', 'mail']; const [open, setOpen] = useState(false), [ask, setAsk] = useState(false), [id, setId] = useState(now?.client_id ?? ''), [secret, setSecret] = useState(''), [tenant, setTenant] = useState(now && now.tenant !== 'common' ? now.tenant : '')
+  const save = useAction(() => api.put(`/mail-apps/${p}`, { client_id: id.trim(), ...(secret.trim() && { client_secret: secret.trim() }), ...(p === 'microsoft' && { tenant: tenant.trim() }) }), K, true), del = useAction(() => api.del(`/mail-apps/${p}`), K); const err = (k: string) => (save.error instanceof ApiError && save.error.field === k ? save.error.message : undefined); const same = !!now && id.trim() === now.client_id
+  return <section data-item={p} className="rounded-lg border border-line p-4"><div className="flex flex-wrap items-center gap-3"><div className="min-w-40 flex-1"><h3 className="text-sm font-medium">{NAMES[p]}</h3><p className="text-sm text-ink-2">{now ? `Set up · ${now.mailboxes} ${now.mailboxes === 1 ? 'mailbox' : 'mailboxes'} connected` : p === 'google' ? 'Gmail and Google Workspace' : 'Outlook and Microsoft 365'}</p></div>{now && <IconButton data-action="mail.settings.remove-app" label={`Remove ${NAMES[p]}`} icon={Trash2} onClick={() => setAsk(true)} />}<Button data-action="mail.settings.set-up" size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Close' : now ? 'Change' : 'Set up'}</Button></div>
+    {open && <form className="mt-4 grid grid-cols-1 gap-4" onSubmit={(e) => { e.preventDefault(); if (!save.isPending) save.mutate(undefined, { onSuccess: () => { setSecret(''); setOpen(false); toast.success(`${NAMES[p]} is set up`) } }) }}><ol className="grid list-decimal gap-1.5 pl-5 text-sm text-ink-2">{STEPS[p]!.map((s) => <li key={s}>{s}</li>)}</ol>
+      <FormField label="Redirect address to register there">{(f) => <div className="flex gap-2"><Input data-action="mail.settings.redirect" {...f} readOnly className="font-mono text-xs" value={redirect} onFocus={(e) => e.target.select()} /><IconButton data-action="mail.settings.copy" label="Copy the address" icon={Copy} onClick={(e) => { e.preventDefault(); void navigator.clipboard.writeText(redirect).then(() => toast.success('Copied')) }} /></div>}</FormField>
+      <div className="grid gap-3 sm:grid-cols-2"><FormField label="Client ID" required error={err('client_id')}>{(f) => <Input data-action="mail.settings.client-id" {...f} value={id} autoComplete="off" spellCheck={false} onChange={(e) => setId(e.target.value)} />}</FormField><FormField label="Client secret" required={!same} error={err('client_secret')} hint={same ? 'Empty keeps the one you saved.' : 'Kept sealed and never shown again.'}>{(f) => <Input data-action="mail.settings.client-secret" {...f} type="password" value={secret} autoComplete="new-password" onChange={(e) => setSecret(e.target.value)} />}</FormField>
+        {p === 'microsoft' && <FormField className="sm:col-span-2" label="Tenant" error={err('tenant')} hint="The directory ID when only your organisation may connect. Empty lets any Microsoft account connect.">{(f) => <Input data-action="mail.settings.tenant" {...f} value={tenant} autoComplete="off" spellCheck={false} onChange={(e) => setTenant(e.target.value)} />}</FormField>}</div>
+      <Button data-action="mail.settings.save" type="submit" variant="primary" className="justify-self-start" loading={save.isPending} disabled={!id.trim() || (!same && !secret.trim())}>Save</Button></form>}
+    <Confirm data-action="mail.settings.remove-this-app" open={ask} onOpenChange={setAsk} title={`Remove ${NAMES[p]}?`} body={now?.mailboxes ? `${now.mailboxes} connected ${now.mailboxes === 1 ? 'mailbox is' : 'mailboxes are'} disconnected. What people added to a client’s history stays.` : 'Nobody can connect a mailbox there until it is set up again.'} action="Remove" loading={del.isPending} onConfirm={() => del.mutate(undefined, { onSuccess: () => { setAsk(false); setId(''); setTenant('') } })} />
+  </section>
+}

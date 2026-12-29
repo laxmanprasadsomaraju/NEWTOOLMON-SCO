@@ -6,7 +6,7 @@ const d = JSON.parse(require('node:fs').readFileSync(process.argv[2], 'utf8')), 
 const steps = []; let failed = 0
 const step = (name, who, fn) => steps.push({ name, who, fn })
 const run = async () => {
-  const b = await chromium.launch(); const people = {}
+  const b = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] }); const people = {}
   const page = async (who) => {
     if (people[who]) return people[who]
     const c = await b.newContext({ timezoneId: 'Europe/Berlin', viewport: { width: 1360, height: 860 }, acceptDownloads: true }); c.setDefaultTimeout(8000); const p = await c.newPage(); p.bad = []
@@ -37,6 +37,15 @@ step('open an item and comment', 'owner', async (p) => {
   const it = (await api(p, 'POST', `/boards/${d.ids.board}/items/query`, { q: 'Typed live' })).data[0]; await p.goto(`${d.url}/boards/${d.ids.board}?item=${it.id}`)
   await p.getByText(/write an update/i).last().click(); await p.locator('[contenteditable=true]').last().waitFor()
   await p.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Post update'); await p.keyboard.type('Looks good to me'); await p.getByRole('button', { name: /^(post|send|update|comment)/i }).last().click(); await p.getByText('Looks good to me').first().waitFor(); for (let n = 0; !(await api(p, 'GET', `/updates?object_type=item&object_id=${it.id}`)).data.length; n++) { if (n > 20) throw new Error('the comment was not saved'); await p.waitForTimeout(250) }
+})
+step('a voice note and the screen are recorded into a comment', 'owner', async (p) => {
+  const it = (await api(p, 'POST', `/boards/${d.ids.board}/items/query`, { q: 'Typed live' })).data[0], act = (a) => p.locator(`[data-action="${a}"]`).last(); await p.getByText(/write an update/i).last().click()
+  await act('recorder.voice').click(); await p.waitForTimeout(500); await act('recorder.discard').click(); await act('recorder.stop').waitFor({ state: 'hidden' }); if (await p.locator('[contenteditable=true] audio').count()) throw new Error('a recording thrown away was kept')
+  await act('recorder.voice').click(); await p.getByRole('timer').getByText('0:02').waitFor(); await act('recorder.stop').click(); const heard = p.locator('.ProseMirror audio'); await heard.waitFor()
+  await act('recorder.screen').click(); await p.getByRole('timer').getByText('0:02').waitFor(); await act('recorder.stop').click(); await p.locator('.ProseMirror video').waitFor(); await act('updates.send').click()
+  await p.locator('.ProseMirror').last().waitFor({ state: 'hidden' }).catch(() => {}); const u = (await api(p, 'GET', `/updates?object_type=item&object_id=${it.id}`)).data.find((x) => x.body_text.includes('Voice note')); if (!u || !u.body_text.includes('Screen recording')) throw new Error('the comment lacks its recordings: ' + JSON.stringify(u))
+  await p.reload(); const a = p.locator('.prose-ks audio').first(); await a.waitFor(); await p.waitForFunction(() => { const x = document.querySelector('.prose-ks audio'), v = document.querySelector('.prose-ks video'); return x && v && Number.isFinite(x.duration) && x.duration > 1 && Number.isFinite(v.duration) && v.duration > 1 })
+  if (process.argv[3]) { await a.scrollIntoViewIfNeeded(); await p.screenshot({ path: `${process.argv[3]}/record.png` }) }
 })
 let link
 step('client accepts a quote from a link', 'visitor', async (p, page) => {

@@ -122,7 +122,8 @@
         "apps/web/src/components/boards/item-panel.tsx",
         "apps/web/src/components/boards/item-page.tsx",
         "apps/web/src/components/updates.tsx",
-        "apps/web/src/components/editor.tsx"
+        "apps/web/src/components/editor.tsx",
+        "apps/web/src/components/recorder.tsx"
       ],
       "routes": [],
       "tables": [],

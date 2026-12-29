@@ -471,3 +471,6 @@ Only there can an answer be noticed, and mail between two people arrives better 
 
 ## [2026-12-29] crm | A score is stored on the record, its reasons too
 Stored, so lists, reports, alerts and agents have it like any number. Worked out by the server for everybody alike, not per reader. Working it out isn't an edit: `updated_at` stays, no events go out. A closed deal keeps the score it closed with, so people can later see whether scores told the truth.
+
+## [2026-12-29] files | Recordings are ordinary files
+A voice note or screen recording is made in the browser and uploaded like any attachment, so access, export, erasure and limits need nothing new. Pages of our own site may ask for the microphone and the screen; pages shown inside others may not. Safari writes m4a, others weba (sound only, so the type is not taken for video).

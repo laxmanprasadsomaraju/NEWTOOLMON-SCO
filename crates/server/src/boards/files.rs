@@ -15,7 +15,7 @@ use uuid::Uuid;
 pub const MAX_BYTES: usize = 100 * 1024 * 1024;
 pub const FILE: &str = "to_jsonb(f) - 'org_id' - 'custom' - 'deleted_at' - 'storage_key' || jsonb_build_object('url', '/api/v1/files/' || f.id || '/content')";
 /// Types a browser shows without running anything. Everything else downloads.
-const INLINE: &[&str] = &["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif", "application/pdf", "video/mp4", "video/webm", "audio/mpeg", "audio/ogg", "audio/wav", "audio/webm", "text/plain"];
+const INLINE: &[&str] = &["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif", "application/pdf", "video/mp4", "video/webm", "audio/mpeg", "audio/ogg", "audio/wav", "audio/webm", "audio/m4a", "text/plain"];
 
 fn io(e: std::io::Error) -> Error { Error::Internal(e.into()) }
 fn clean_name(n: &str) -> String { let n: String = n.rsplit(['/', '\\']).next().unwrap_or("").chars().filter(|c| !c.is_control()).take(200).collect(); let n = n.trim().trim_matches('.').trim(); if n.is_empty() { "file".into() } else { n.into() } }

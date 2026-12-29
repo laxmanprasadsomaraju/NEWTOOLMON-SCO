@@ -1,7 +1,7 @@
 'use client'
 /** Showing files and web addresses in place: one viewer and one card, used wherever either can appear. */
 import { ChevronLeft, ChevronRight, Download, ExternalLink, File as FileIcon, FileSpreadsheet, FileText, FileVideo, Music, Play } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type SyntheticEvent } from 'react'
 import { cn } from '@/lib/format'
 import { embedFor } from '@/lib/embeds'
 import { Dialog, Empty, IconButton, Spinner } from '@/components/ui'
@@ -19,11 +19,13 @@ function TextFrame({ url }: { url: string }) {
   const [text, setText] = useState<string | null>(null); useEffect(() => { let live = true; fetch(url).then((r) => (r.ok ? r.text() : Promise.reject(new Error()))).then((t) => live && setText(t.slice(0, 200_000))).catch(() => live && setText('The preview could not be loaded.')); return () => { live = false } }, [url])
   return text === null ? <Spinner /> : <pre className="max-h-[68vh] w-full overflow-auto p-3 text-left text-xs whitespace-pre-wrap">{text}</pre>
 }
+/** A recording made in the browser doesn't say how long it is until its end has been looked at. */
+const measure = (e: SyntheticEvent<HTMLMediaElement>) => { const m = e.currentTarget; if (Number.isFinite(m.duration)) return; m.addEventListener('durationchange', () => { m.currentTime = 0 }, { once: true }); m.currentTime = 1e7 }
 export function MediaBody({ f }: { f: MediaFile }) {
   if (f.mime.startsWith('image/') && f.mime !== 'image/svg+xml') return <img src={f.url} alt={f.name} className="max-h-[68vh] max-w-full rounded" /> // eslint-disable-line @next/next/no-img-element
   if (f.mime === 'application/pdf') return <PdfFrame url={f.url} name={f.name} />
-  if (f.mime === 'video/mp4' || f.mime === 'video/webm') return <video src={f.url} controls className="max-h-[68vh] max-w-full" />
-  if (f.mime.startsWith('audio/')) return <audio src={f.url} controls className="w-full max-w-md" />
+  if (f.mime === 'video/mp4' || f.mime === 'video/webm') return <video src={f.url} onLoadedMetadata={measure} controls className="max-h-[68vh] max-w-full" />
+  if (f.mime.startsWith('audio/')) return <audio src={f.url} onLoadedMetadata={measure} controls className="w-full max-w-md" />
   if (f.mime === 'text/plain') return <TextFrame url={f.url} />
   return <Empty icon={fileIcon(f.mime)} title="No preview for this kind of file" body="Download it to open it." />
 }
@@ -50,6 +52,6 @@ export function LinkCard({ href, label }: { href: string; label?: string }) {
 export function InlineFile({ f }: { f: MediaFile }) {
   const [open, setOpen] = useState(false), I = fileIcon(f.mime)
   return <span className="my-1.5 block">{f.mime.startsWith('image/') ? <button data-action="media.open" type="button" onClick={() => setOpen(true)} aria-label={`Open ${f.name}`} className="block overflow-hidden rounded-lg border border-line"><img src={f.url} alt={f.name} loading="lazy" className="max-h-80 max-w-full" /></button> /* eslint-disable-line @next/next/no-img-element */
-    : f.mime.startsWith('video/') ? <video src={f.url} controls preload="metadata" className="max-h-80 max-w-full rounded-lg border border-line" /> : f.mime.startsWith('audio/') ? <audio src={f.url} controls preload="metadata" className="w-full max-w-md" />
+    : f.mime.startsWith('video/') ? <video src={f.url} onLoadedMetadata={measure} controls preload="metadata" className="max-h-80 max-w-full rounded-lg border border-line" /> : f.mime.startsWith('audio/') ? <audio src={f.url} onLoadedMetadata={measure} controls preload="metadata" className="w-full max-w-md" />
     : <button data-action="media.inline-file.open-name" type="button" onClick={() => setOpen(true)} className="inline-flex max-w-full items-center gap-2 rounded-lg border border-line bg-surface px-3 py-2 text-sm font-medium hover:border-ink-3"><I className="size-4 shrink-0 text-ink-3" /><span className="truncate">{f.name}</span></button>}{open && <MediaViewer files={[f]} at={0} onAt={() => {}} onClose={() => setOpen(false)} />}</span>
 }

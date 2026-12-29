@@ -13,11 +13,11 @@ export function embedFor(address: string): Embed | null {
   if (host === 'drive.google.com' && p[0] === 'file' && p[1] === 'd' && id(p[2])) return frame(`https://drive.google.com/file/d/${p[2]}/preview`, 'Google Drive', true)
   if (host === 'miro.com' && p[0] === 'app' && p[1] === 'board' && /^[\w=-]+$/.test(p[2] ?? '')) return frame(`https://miro.com/app/live-embed/${p[2]}/`, 'Miro', true)
   const ext = /\.([a-z0-9]+)$/i.exec(u.pathname)?.[1]?.toLowerCase() ?? '', file = (kind: Embed['kind']): Embed => ({ kind, src: u.href, from: host })
-  return ['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif'].includes(ext) ? file('image') : ['mp4', 'webm'].includes(ext) ? file('video') : ['mp3', 'ogg', 'wav'].includes(ext) ? file('audio') : null
+  return ['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif'].includes(ext) ? file('image') : ['mp4', 'webm'].includes(ext) ? file('video') : ['mp3', 'ogg', 'wav', 'weba', 'm4a'].includes(ext) ? file('audio') : null
 }
 /** A file uploaded here, from the address our own editor puts in the text. */
 export function ownFile(href: string, name: string): { id: string; name: string; mime: string } | null {
   const m = /^\/api\/v1\/files\/([0-9a-f-]{36})\/content/.exec(href); if (!m) return null
-  const ext = name.split('.').pop()?.toLowerCase() ?? '', mime = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', mp4: 'video/mp4', webm: 'video/webm', mp3: 'audio/mpeg', ogg: 'audio/ogg', wav: 'audio/wav', pdf: 'application/pdf' }[ext]
+  const ext = name.split('.').pop()?.toLowerCase() ?? '', mime = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', mp4: 'video/mp4', webm: 'video/webm', mp3: 'audio/mpeg', ogg: 'audio/ogg', wav: 'audio/wav', weba: 'audio/webm', m4a: 'audio/m4a', pdf: 'application/pdf' }[ext]
   return mime ? { id: m[1]!, name, mime } : null
 }

@@ -28,6 +28,7 @@ There are two branches. `main` has everything that passed every check: use that 
 - **Time**: timesheets, conflicts, bank holidays, leave, reminders, connected calendars, booking links
 - **Money**: quotes, invoices with own designs, PDF and Word, capped contracts, milestone billing, client orders, approval rules, costs and margin
 - **Electronic invoices**: every invoice and credit note as a Peppol BIS Billing 3.0 file, with what is missing said beforehand; a supplier's file or PDF read in as a draft bill. Handing files to the Peppol network needs a provider and isn't built
+- **Voice notes and screen recordings** in comments and task descriptions, up to 15 minutes, played where they stand
 - **Scores**: points by rule for deals, contacts and companies, with the reasons a click away
 - **Email series**: mails that follow each other from one's own mailbox until the person answers, with a check beforehand, a daily limit and a way out in every mail
 - **Commission**: rules per person and role, on the invoice or when the client pays, of the amount or the margin; statements that are settled once and corrected on the next one

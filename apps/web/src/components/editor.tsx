@@ -18,6 +18,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { safeUrl } from '@/lib/boards/cells'
 import { embedFor, ownFile } from '@/lib/embeds'
 import { InlineFile, LinkCard } from '@/components/media'
+import { Recorder } from '@/components/recorder'
 import { useMembers } from '@/lib/data'
 import { cn } from '@/lib/format'
 import { Avatar, Button, Input, Popover, Tip } from '@/components/ui'
@@ -45,7 +46,7 @@ export function RichEditor({ value, onChange, placeholder = 'Write something, or
     const open = (p: SuggestionProps<Entry>) => show(p.items.length ? { items: p.items, at: 0, rect: p.clientRect?.() ?? null, pick: (x) => p.command(x) } : null)
     return { onStart: open, onUpdate: open, onExit: () => show(null), onKeyDown: ({ event }) => { const m = menuRef.current; if (!m) return false; if (event.key === 'Escape') { event.stopPropagation(); show(null); return true } if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { show({ ...m, at: (m.at + (event.key === 'ArrowDown' ? 1 : -1) + m.items.length) % m.items.length }); return true } if (event.key === 'Enter' || event.key === 'Tab') { m.pick(m.items[m.at]!); return true } return false } }
   }, [])
-  const upload = async (e: Editor, files: File[]) => { const up = live.current.onUpload; if (!up || !files.length) return; setBusy(true); try { for (const f of files) { const r = await up(f); if (r) e.chain().focus().insertContent([{ type: 'text', text: r.name, marks: [{ type: 'link', attrs: { href: r.url } }] }, { type: 'text', text: ' ' }]).run() } } finally { setBusy(false) } }
+  const upload = async (e: Editor, files: File[], /** On a line of its own, where it can be played. */ apart?: boolean) => { const up = live.current.onUpload; if (!up || !files.length) return; setBusy(true); try { for (const f of files) { const r = await up(f); if (!r) continue; const link = { type: 'text', text: r.name, marks: [{ type: 'link', attrs: { href: r.url } }] }; e.chain().focus().insertContent(apart ? [{ type: 'paragraph', content: [link] }, { type: 'paragraph' }] : [link, { type: 'text', text: ' ' }]).run() } } finally { setBusy(false) } }
   const editor = useEditor({
     immediatelyRender: false, editable, autofocus: autoFocus ? 'end' : false, content: isDoc(value) ? value : undefined,
     extensions: [
@@ -67,13 +68,13 @@ export function RichEditor({ value, onChange, placeholder = 'Write something, or
   useEffect(() => { if (!editor) return; const s = isDoc(value) ? JSON.stringify(value) : ''; if (s === last.current || (s && editor.isFocused)) return; last.current = s; if (s !== JSON.stringify(editor.getJSON())) editor.commands.setContent(isDoc(value) ? value : '', { emitUpdate: false }) }, [editor, value])
   const box = wrap.current?.getBoundingClientRect()
   return <div ref={wrap} className={cn('relative', className)} onKeyDown={(e) => { if (e.key === 'Escape' && menu) e.stopPropagation() }}>
-    {editable && editor && <Toolbar editor={editor} minimal={minimal} mentions={mentions} busy={busy} onFiles={onUpload && ((f) => void upload(editor, f))} />}
+    {editable && editor && <Toolbar editor={editor} minimal={minimal} mentions={mentions} busy={busy} onFiles={onUpload && ((f, apart) => void upload(editor, f, apart))} />}
     <EditorContent editor={editor} className={cn('[&_.ProseMirror]:min-h-16', !minimal && '[&_.ProseMirror]:min-h-28')} />
     {menu && box && menu.rect && <div role="listbox" aria-label="Suggestions" className="absolute z-[60] max-h-64 w-60 overflow-y-auto rounded-lg border border-line bg-raised p-1 shadow-2" style={{ left: Math.max(0, Math.min(menu.rect.left - box.left, box.width - 240)), top: menu.rect.bottom - box.top + 4 }}>{menu.items.map((x, i) => <button data-action="editor.open-label" type="button" key={x.id} data-item={x.id} role="option" aria-selected={i === menu.at} ref={i === menu.at ? (n) => n?.scrollIntoView({ block: 'nearest' }) : undefined} onMouseDown={(e) => { e.preventDefault(); menu.pick(x) }} className={cn('flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-hover', i === menu.at && 'bg-hover')}>{x.icon ? <x.icon className="size-4 text-ink-3" /> : <Avatar name={x.label} color={x.avatar?.color} src={x.avatar?.src} size={20} />}<span className="truncate">{x.label}</span></button>)}</div>}
   </div>
 }
 
-function Toolbar({ editor, minimal, mentions, busy, onFiles }: { editor: Editor; minimal?: boolean; mentions?: boolean; busy: boolean; onFiles?: (f: File[]) => void }) {
+function Toolbar({ editor, minimal, mentions, busy, onFiles }: { editor: Editor; minimal?: boolean; mentions?: boolean; busy: boolean; onFiles?: (f: File[], apart?: boolean) => void }) {
   const on = useEditorState({ editor, selector: ({ editor: e }) => ({ bold: e.isActive('bold'), italic: e.isActive('italic'), underline: e.isActive('underline'), strike: e.isActive('strike'), h2: e.isActive('heading', { level: 2 }), h3: e.isActive('heading', { level: 3 }), ul: e.isActive('bulletList'), ol: e.isActive('orderedList'), todo: e.isActive('taskList'), quote: e.isActive('blockquote'), code: e.isActive('code'), table: e.isActive('table'), href: e.getAttributes('link').href as string | undefined }) })
   const file = useRef<HTMLInputElement>(null), c = () => editor.chain().focus(), btn = (label: string, I: LucideIcon, active: boolean, run: () => void) => <Tip key={label} label={label}><button data-action="editor.run" type="button" aria-label={label} aria-pressed={active} onMouseDown={(e) => e.preventDefault()} onClick={run} className={cn('grid size-7 place-items-center rounded-md text-ink-2 hover:bg-hover hover:text-ink [&_svg]:size-4', active && 'bg-accent-soft text-accent-ink')}><I /></button></Tip>
   return <div role="toolbar" aria-label="Formatting" className="mb-1 flex flex-wrap items-center gap-0.5">
@@ -81,7 +82,7 @@ function Toolbar({ editor, minimal, mentions, busy, onFiles }: { editor: Editor;
     {!minimal && <>{btn('Heading', Heading2, on.h2, () => c().toggleHeading({ level: 2 }).run())}{btn('Subheading', Heading3, on.h3, () => c().toggleHeading({ level: 3 }).run())}</>}
     {btn('Bulleted list', List, on.ul, () => c().toggleBulletList().run())}{!minimal && btn('Numbered list', ListOrdered, on.ol, () => c().toggleOrderedList().run())}{btn('Checklist', ListChecks, on.todo, () => c().toggleTaskList().run())}<LinkButton editor={editor} href={on.href} />
     {mentions && btn('Mention someone', AtSign, false, () => c().insertContent('@').run())}{!minimal && <>{btn('Quote', Quote, on.quote, () => c().toggleBlockquote().run())}{btn('Code', Code, on.code, () => c().toggleCode().run())}{btn('Table', Table, false, () => c().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run())}</>}
-    {onFiles && <><Tip label="Attach files"><Button data-action="editor.attach-files" size="icon" variant="ghost" aria-label="Attach files" loading={busy} icon={Paperclip} onClick={() => file.current?.click()} /></Tip><input data-action="editor.file" ref={file} type="file" multiple hidden onChange={(e) => { onFiles([...(e.target.files ?? [])]); e.target.value = '' }} /></>}
+    {onFiles && <><Tip label="Attach files"><Button data-action="editor.attach-files" size="icon" variant="ghost" aria-label="Attach files" loading={busy} icon={Paperclip} onClick={() => file.current?.click()} /></Tip><input data-action="editor.file" ref={file} type="file" multiple hidden onChange={(e) => { onFiles([...(e.target.files ?? [])]); e.target.value = '' }} />{mentions && <Recorder onDone={(f) => onFiles([f], true)} />}</>}
     {on.table && <span className="ml-1 flex items-center gap-1 border-l border-line pl-2">{([['Add row', () => c().addRowAfter().run()], ['Add column', () => c().addColumnAfter().run()], ['Remove row', () => c().deleteRow().run()], ['Remove column', () => c().deleteColumn().run()], ['Remove table', () => c().deleteTable().run()]] as const).map(([l, run]) => <Button data-action="editor.toolbar.run" key={l} data-item={l} size="xs" variant="ghost" onMouseDown={(e) => e.preventDefault()} onClick={run}>{l}</Button>)}</span>}
   </div>
 }

@@ -465,3 +465,6 @@ The European transfer code (EPC069-12) before card payments: no provider, no fee
 
 ## [2026-12-29] money | Commission is worked out, statements are kept
 Open commission is never stored: it follows from invoices, payments and rules, so nothing can drift. A statement stores its lines, and each sale is settled once per role even when its owner or the rule changes. What happens to a settled invoice later is the difference between now and what was settled, on the next statement. People see only their own; nobody but the owner settles their own.
+
+## [2026-12-29] mail | Email series leave from a person's own mailbox
+Only there can an answer be noticed, and mail between two people arrives better than bulk mail. A person starts a series; agents may only write one. `sending` is set in its own transaction before a mail leaves, so a crash never leads to a second one: the series stops and its owner says whether it left. The opt-out link names the run, not the series, whose name is for colleagues.

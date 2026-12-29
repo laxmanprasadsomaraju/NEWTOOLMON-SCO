@@ -577,6 +577,26 @@
    "get-paid"
   ]
  },
+ "/email-series": {
+  "title": "Email series",
+  "what": "Mails that follow each other to a contact from your own mailbox, until they answer.",
+  "steps": [
+   {
+    "text": "Write the mails and how many working days lie between them.",
+    "at": "mail.series.new"
+   },
+   {
+    "text": "Start it for one or more contacts. You see first who is left out and why."
+   },
+   {
+    "text": "See who answered, who still gets mails, and what needs a look.",
+    "at": "mail.series.tabs.people"
+   }
+  ],
+  "cases": [
+   "win-client"
+  ]
+ },
  "/commission": {
   "title": "Commission",
   "what": "What people earn on sales, worked out from invoices and payments.",

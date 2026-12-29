@@ -28,6 +28,7 @@ There are two branches. `main` has everything that passed every check: use that 
 - **Time**: timesheets, conflicts, bank holidays, leave, reminders, connected calendars, booking links
 - **Money**: quotes, invoices with own designs, PDF and Word, capped contracts, milestone billing, client orders, approval rules, costs and margin
 - **Electronic invoices**: every invoice and credit note as a Peppol BIS Billing 3.0 file, with what is missing said beforehand; a supplier's file or PDF read in as a draft bill. Handing files to the Peppol network needs a provider and isn't built
+- **Email series**: mails that follow each other from one's own mailbox until the person answers, with a check beforehand, a daily limit and a way out in every mail
 - **Commission**: rules per person and role, on the invoice or when the client pays, of the amount or the margin; statements that are settled once and corrected on the next one
 - **Scan to pay**: a code on euro invoices that fills in the transfer in a banking app, and account, name and reference to copy on the client's page. Card payments aren't built
 - **Agreements**: templates, fields, signing, audit trail, forms, client rooms
@@ -74,6 +75,6 @@ These work against stand-ins or samples only. Try each one before relying on it.
 
 1. Read this page, then [WORK-IN-PROGRESS.md](WORK-IN-PROGRESS.md) and `CLAUDE.md`.
 2. Take the first open step from [PLAN-REPORTING.md](PLAN-REPORTING.md).
-3. Never change a migration that is on `main`. A test compares each with `crates/server/migrations.sums`. The next free number is 0050.
+3. Never change a migration that is on `main`. A test compares each with `crates/server/migrations.sums`. The next free number is 0051.
 4. Run one full test run at a time: several at once overload a small machine and make browser walks fail.
 5. Merge to `main` only when everything passes, then update this page.

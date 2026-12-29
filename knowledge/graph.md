@@ -45,6 +45,7 @@ graph LR
   meetings["Meetings: series, guests, reminders, rooms and equipment"]
   utilisation["Utilisation targets"]
   leave["Leave: allowance, balance and rules"]
+  email-series["Email series"]
   mailbox["Mailboxes at Google and Microsoft: mail with a client, contacts"]
   calendar["Calendar, connected calendars, what to log"]
   expenses["Expenses"]
@@ -307,6 +308,7 @@ graph LR
   utilisation --> planner
   leave --> planner
   leave --> people
+  email-series --> mailbox
   mailbox --> crm
   mailbox --> sso
   mailbox --> leaving
@@ -815,7 +817,8 @@ graph LR
 | **Meetings: series, guests, reminders, rooms and equipment** (`meetings`) | calendar, projects, crm | — | `crates/server/src/business/meetings.rs` |
 | **Utilisation targets** (`utilisation`) | time, people, planner | — | `crates/server/src/business/utilisation.rs` |
 | **Leave: allowance, balance and rules** (`leave`) | planner, people | — | `crates/server/src/business/leave.rs` |
-| **Mailboxes at Google and Microsoft: mail with a client, contacts** (`mailbox`) | crm, sso, leaving | — | `crates/server/src/mailbox/mod.rs`<br>`crates/server/src/mailbox/provider.rs`<br>`apps/web/src/components/mail` |
+| **Email series** (`email-series`) | mailbox | — | `crates/server/src/mailbox/series.rs`<br>`apps/web/src/components/mail/series.tsx` |
+| **Mailboxes at Google and Microsoft: mail with a client, contacts** (`mailbox`) | crm, sso, leaving | email-series | `crates/server/src/mailbox/mod.rs`<br>`crates/server/src/mailbox/provider.rs`<br>`apps/web/src/components/mail` |
 | **Calendar, connected calendars, what to log** (`calendar`) | time, people, planner, projects, boards | my-week, meetings, ui-calendar | `crates/server/src/business/calendar.rs`<br>`crates/server/src/business/feeds.rs`<br>`crates/server/src/business/suggest.rs`<br>`crates/server/src/business/tasks.rs`<br>`crates/server/src/business/free.rs`<br>`crates/server/src/business/booking.rs`<br>`crates/core/src/slots.rs`<br>`crates/core/src/ical.rs` |
 | **Expenses** (`expenses`) | projects, money | work-billing, reports, bank-statements, tax-overview, mileage, demo, ui-from-work, ui-expenses | `crates/server/src/business/expenses.rs` |
 | **Invoicing tracked work** (`work-billing`) | time, expenses, documents | billing-plan, caps, ui-from-work | `crates/server/src/business/billing.rs`<br>`crates/server/src/business/fixed.rs`<br>`crates/server/src/business/ready.rs` |

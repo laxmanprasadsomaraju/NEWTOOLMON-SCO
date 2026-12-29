@@ -34,6 +34,10 @@ Taken from the running app with a made-up company. `tools/pictures.cjs` takes th
 
 ![The same board in the dark](pictures/board-dark.webp)
 
+**A voice note in a comment; the button beside it records the screen**
+
+![A voice note in a comment; the button beside it records the screen](pictures/recording.webp)
+
 **A project: hours, budget, revenue and margin**
 
 ![A project: hours, budget, revenue and margin](pictures/project.webp)
@@ -47,6 +51,18 @@ Taken from the running app with a made-up company. `tools/pictures.cjs` takes th
 **Deals by stage, with their weighted value**
 
 ![Deals by stage, with their weighted value](pictures/deals.webp)
+
+**Scores: rules that show which deal to follow up first**
+
+![Scores: rules that show which deal to follow up first](pictures/scores.webp)
+
+**A click on a score says why**
+
+![A click on a score says why](pictures/score-why.webp)
+
+**An email series: the next mail goes out only while nobody has answered**
+
+![An email series: the next mail goes out only while nobody has answered](pictures/email-series.webp)
 
 **A client: money, projects, files and logins in one place**
 
@@ -63,6 +79,10 @@ Taken from the running app with a made-up company. `tools/pictures.cjs` takes th
 **Bank: each line of a statement finds its invoice, and you confirm**
 
 ![Bank: each line of a statement finds its invoice, and you confirm](pictures/bank.webp)
+
+**Commission: what each person has earned, invoice by invoice**
+
+![Commission: what each person has earned, invoice by invoice](pictures/commission.webp)
 
 **Agreement templates, ready to send for signing**
 

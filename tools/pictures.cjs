@@ -32,6 +32,11 @@ const bank = async (p) => {
   const r = await post(p, `/bank/accounts/${a.id}/import`, { name: 'statement.csv', text: ['Date;Amount;Name;Text', ...rows.map((x) => x.join(';'))].join('\n') }); if (r.error) throw new Error(JSON.stringify(r.error)); return '/bank'
 }
 const act = (p, id, v) => p.locator(`[data-action="${id}"]${v ? `[data-value="${v}"]` : ''}:visible`).first()
+const post2 = async (p, u, b) => { const r = await post(p, u, b); if (r.error) throw new Error(JSON.stringify(r.error)); return r }
+let scored; const scores = async (p) => {
+  if (scored) return; scored = true; const r = (x) => post2(p, '/scores/rules', { resource: 'deals', ...x })
+  await r({ name: 'Worth 10,000 or more', points: 30, filter: { field: 'value', op: 'gte', value: 10000 } }); await r({ name: 'Already our client', points: 25, about: 'company', filter: { field: 'kind', op: 'eq', value: 'client' } }); await r({ name: 'In touch lately', points: 20, signal: 'any', days: 14 }); await r({ name: 'Large project', points: 15, filter: { field: 'value', op: 'gte', value: 25000 } }); await r({ name: 'Gone quiet', points: -20, signal: 'any', days: 45, absent: true })
+}
 // name, who, where, how the screen looks, and what to do before the picture
 const LIST = [
   ['home', 'owner', '/home'], ['board', 'owner', `/boards/${ids.board}`], ['board-dark', 'owner', `/boards/${ids.board}`, { dark: true }], ['dashboard', 'owner', dashboard], ['dashboard-dark', 'owner', dashboard, { dark: true }],
@@ -42,12 +47,16 @@ const LIST = [
   ['prices', 'owner', '/people-prices'], ['why-this-price', 'owner', `/projects/${ids.project}?tab=people`, { then: async (p) => { await act(p, 'prices.why.open').click(); await p.getByText('The first one counts').waitFor() } }],
   ['cover', 'owner', async (p) => { const n = (await get(p, '/cover/needs?days=60')).data[0]; return `/cover?user=${n.user_id}&time_off=${n.time_off_id}` }, { then: async (p) => { await act(p, 'cover.suggest').click(); await p.waitForTimeout(2500) } }],
   ['onboarding', 'member', async (p) => `/onboarding/journeys/${(await get(p, '/onboarding/mine')).journeys[0].id}`], ['onboarding-plan', 'owner', async (p) => `/onboarding/plans/${(await get(p, '/onboarding/plans')).data.find((x) => x.steps_count > 9).id}`, { then: async (p) => { await p.locator('[data-action="onboarding.plan.step-open"]').nth(3).click(); await p.waitForTimeout(1200) } }],
+  ['scores', 'owner', async (p) => { await scores(p); return '/scores' }], ['score-why', 'owner', async (p) => { await scores(p); return `/deals?view=list&deal=${(await get(p, '/r/deals?sort=-score&limit=1')).data[0].id}` }, { then: async (p) => { await act(p, 'crm.scores.why').click(); await p.getByText(/^Why /).waitFor(); await p.waitForTimeout(600) } }],
+  ['email-series', 'owner', async (p) => { await post2(p, '/email-series', { name: 'After a first talk', steps: [{ days: 0, subject: 'Good to meet you, {first_name}', text: 'Dear {first_name},\n\nthank you for your time today. I will send you a first idea this week.\n\n{my_name}' }, { days: 3, text: 'Did you have a chance to look at it?' }, { days: 5, subject: 'Shall we talk again?', text: 'Dear {first_name},\n\nwould a short call next week suit you?\n\n{my_name}' }] }); return '/email-series' }, { then: async (p) => { await act(p, 'mail.series.open').click(); await p.waitForTimeout(1200) } }],
+  ['commission', 'owner', async (p) => { await post2(p, '/commission/rules', { name: 'Sales', rate: 7.5, who: 'invoice_owner', earned: 'invoiced', of: 'net', starts_on: '2020-01-01' }); return '/commission' }, { then: async (p) => { await act(p, 'finance.commission-page.person').click(); await p.waitForTimeout(1200) } }],
+  ['recording', 'owner', async (p) => `/boards/${ids.board}?item=${(await post(p, `/boards/${ids.board}/items/query`, { limit: 5 })).data[3].id}`, { then: async (p) => { await p.getByText(/write an update/i).last().click(); await p.keyboard.type('The new layout, explained in two minutes:'); await act(p, 'recorder.voice').click(); await p.getByRole('timer').getByText('0:03').waitFor(); await act(p, 'recorder.stop').click(); const a = p.locator('.ProseMirror audio'); await a.waitFor(); await a.scrollIntoViewIfNeeded(); await p.waitForTimeout(1500) } }],
   ['company-details', 'owner', '/settings/company'],
   ['leaving', 'owner', '/settings/members', { then: async (p) => { await act(p, 'settings.members.options-for').click(); await act(p, 'settings.members.deactivate').click(); await p.getByRole('dialog').waitFor() } }],
   ['phone-home', 'owner', '/home', { phone: true }], ['phone-board', 'owner', `/boards/${ids.board}`, { phone: true }], ['phone-dashboard', 'owner', dashboard, { phone: true, dark: true }],
 ]
 void (async () => {
-  const b = await chromium.launch(), open = {}
+  const b = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] }), open = {}
   const page = async (who, o) => { const k = `${who}${o.phone ? ' phone' : ''}${o.dark ? ' dark' : ''}`; if (open[k]) return open[k]
     const c = await b.newContext({ viewport: o.phone ? { width: 390, height: 844 } : { width: 1440, height: 900 }, deviceScaleFactor: 2, colorScheme: o.dark ? 'dark' : 'light', reducedMotion: 'reduce' }); c.setDefaultTimeout(20000); const p = await c.newPage()
     await p.goto(`${d.url}/login`); await p.locator('[data-action="auth.parts.submit"]:enabled').waitFor(); await p.getByLabel(/email/i).fill(d[who]); await p.getByLabel(/password/i).first().fill(d.password); await p.keyboard.press('Enter'); await p.waitForURL(/home|portal/); return (open[k] = p) }

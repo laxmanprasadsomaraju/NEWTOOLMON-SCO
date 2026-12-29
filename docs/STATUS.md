@@ -12,7 +12,7 @@ There are two branches. `main` has everything that passed every check: use that 
 | What | State |
 |---|---|
 | Finish the security checks | [Five left](SECURITY-CHECKS.md#still-to-do-in-this-order) |
-| Compare with other work platforms once more and build what is missing | Partly done |
+| Connect accounting software; card payments; chat messages out; meeting notes from a recording | Not started, on purpose: waits for a decision |
 | Move from Node 22 to the next long-term version | Before April 2027 |
 
 ## Done and on `main`
@@ -47,7 +47,7 @@ There are two branches. `main` has everything that passed every check: use that 
 
 | Test | State |
 |---|---|
-| Engine tests (954), on `main` | All pass |
+| Engine tests (1004), on `main` | All pass, on GitHub for every change |
 | Web tests, types, code style, build, on `main` | All pass |
 | Fresh install with Docker and browser walks through the main journeys, on `main` | All pass, on GitHub for every change |
 | Moving a filled database up to the newest version | Passes with test data |

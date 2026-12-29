@@ -46,8 +46,8 @@ async fn odd_values_never_break_a_route() {
     let n = asks.len(); assert!(described > 150 && n > 3000, "{described} routes, {n} tries");
     let mut bad = BTreeSet::new(); let mut seen = std::collections::BTreeMap::new(); for (a, s, b) in with_session(&t, asks).await { *seen.entry(s.as_u16()).or_insert(0) += 1; if s.is_server_error() && s != S::SERVICE_UNAVAILABLE && s != S::BAD_GATEWAY { let a = a.split('?').next().unwrap().to_string(); bad.insert(format!("{a} → {s} {}", b.chars().take(300).collect::<String>())); } }
     println!("{n} tries: {seen:?}");
-    // Counted, so that a pass can't come from being turned away at the door.
-    let read = |c: u16| seen.get(&c).copied().unwrap_or(0); assert!(read(429) + read(401) + read(403) < n / 20, "{seen:?}"); assert!(read(200) + read(201) > n / 20 && read(422) + read(400) > n / 5, "{seen:?}"); assert!(bad.is_empty(), "{} kinds of odd input broke a route:\n{}", bad.len(), bad.into_iter().collect::<Vec<_>>().join("\n"));
+    // Counted, so that a pass can't come from being turned away at the door. Which tries meet a record another one changed first (409) depends on their order.
+    let read = |c: u16| seen.get(&c).copied().unwrap_or(0); assert!(read(429) + read(401) + read(403) < n / 20, "{seen:?}"); assert!(read(200) + read(201) + read(409) > n / 20 && read(422) + read(400) > n / 5, "{seen:?}"); assert!(bad.is_empty(), "{} kinds of odd input broke a route:\n{}", bad.len(), bad.into_iter().collect::<Vec<_>>().join("\n"));
 }
 /// As `all`, and says what was sent when something broke.
 async fn with_session(t: &T, asks: Vec<(String, String, Value)>) -> Vec<(String, S, String)> {

@@ -40,6 +40,7 @@ Nothing is waiting on it at the moment. Open items are in [STATUS.md](STATUS.md)
 | Panel of a deal | Ran off the screen, so “Lost” could not be reached | Fixed; a walk now measures all side panels |
 | Payment runs | Whoever changed a run somebody else had prepared could approve it | Found in review, closed, with a test |
 | Engine check of d101d89, `nothing_happens_twice` | A real fault: with several workers, a workflow could lie idle for up to two minutes | Fixed in f02b2b9, with a test that failed every time before |
+| Engine tests on 494a545, `odd_values_never_break_a_route` | No route broke. The test counts how many tries got through, and too many had met a record changed by another try just before | Those count as well now |
 | `tools/test.sh`, two programs crashed | The script started tests without the deeper stack the server has | Fixed in the script |
 
 ## For whoever runs the tests

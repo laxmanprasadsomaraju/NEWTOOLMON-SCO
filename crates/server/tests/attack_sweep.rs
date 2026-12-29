@@ -24,7 +24,7 @@ async fn nothing_opens_without_signing_in() {
     assert!(bad.is_empty(), "{} of {n} answered somebody who isn't signed in:\n{}", bad.len(), bad.join("\n"));
     // Which ones are open is decided here, not by accident. A new public route has to be added on purpose.
     let doors: BTreeSet<String> = routes().into_iter().filter(|(m, p)| open(m, p)).map(|(_, p)| p).filter(|p| !p.starts_with("/public/")).collect();
-    assert_eq!(doors.iter().map(String::as_str).collect::<Vec<_>>(), ["/auth/forgot", "/auth/invite/{token}", "/auth/login", "/auth/passkey", "/auth/register", "/auth/reset", "/auth/sso/callback", "/auth/sso/discover", "/auth/sso/start", "/charts/look", "/health", "/openapi.json", "/ready"]);
+    assert_eq!(doors.iter().map(String::as_str).collect::<Vec<_>>(), ["/auth/forgot", "/auth/invite/{token}", "/auth/login", "/auth/passkey", "/auth/register", "/auth/reset", "/auth/sso/callback", "/auth/sso/discover", "/auth/sso/start", "/charts/look", "/health", "/mailboxes/callback", "/openapi.json", "/ready"]);
     assert_eq!(before, state(&t).await);
 }
 

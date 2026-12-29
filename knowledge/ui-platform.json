@@ -110,12 +110,15 @@
         "updates"
       ],
       "code": [
-        "apps/web/src/components/docs"
+        "apps/web/src/components/docs",
+        "apps/web/src/lib/merge.ts"
       ],
       "routes": [],
       "tables": [],
       "tests": [
         "apps/web/src/lib/autosave.test.ts",
+        "apps/web/src/lib/merge.test.ts",
+        "apps/web/e2e/together.cjs",
         "apps/web/src/lib/doc-markdown.test.ts",
         "apps/web/src/lib/tree.test.ts"
       ]

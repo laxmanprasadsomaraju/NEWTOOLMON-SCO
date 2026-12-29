@@ -60,12 +60,25 @@ async fn realtime_is_filtered_per_person_and_ends_with_the_session() {
 }
 
 #[tokio::test]
+async fn whoever_has_a_doc_open_is_shown_to_those_who_may_see_it() {
+    let t = boot().await; keystead_server::spawn_workers(&t.app); let (ann, bob) = (join(&t, "ann@example.com", "member").await, join(&t, "bob@example.com", "member").await); let mut far = t.fork(); far.signup("far@example.com", "Other").await;
+    let open = t.post("/r/docs", json!({"title": "Open"})).await["id"].as_str().unwrap().to_string(); let own = ann.post("/r/docs", json!({"title": "Diary", "visibility": "private"})).await["id"].as_str().unwrap().to_string(); let tab = "5f0c1b9e-3f0b-4d0e-9d57-0a4c6f7f7c11";
+    tokio::time::sleep(Duration::from_millis(1500)).await; let (mut b, mut f) = (listen(&bob).await, listen(&far).await); let before = t.get("/events?limit=200").await["data"].as_array().unwrap().len();
+    ann.post(&format!("/docs/{own}/here"), json!({"tab": tab})).await; ann.post(&format!("/docs/{open}/here"), json!({"tab": tab, "version": 1, "anchor": 3, "head": 9})).await;
+    let got = until(&mut b, &open).await; assert!(got.contains("\"here\"") && got.contains("\"head\":9") && got.contains(&ann.user) && !got.contains(&own) && !got.contains("example.com"), "{got}");
+    for (who, doc) in [(&bob, &own), (&far, &open)] { assert_eq!(who.req(Method::POST, &format!("/docs/{doc}/here"), json!({"tab": tab})).await.0, StatusCode::NOT_FOUND); } assert_eq!(t.req(Method::POST, &format!("/docs/{open}/here"), json!({"tab": "me"})).await.0, StatusCode::UNPROCESSABLE_ENTITY);
+    far.post("/r/docs", json!({"title": "Mark"})).await; let there = until(&mut f, "created").await; assert!(!there.contains(&open), "{there}");
+    assert_eq!(t.get("/events?limit=200").await["data"].as_array().unwrap().len(), before, "nothing is kept");
+}
+#[tokio::test]
 async fn docs_keep_history_and_refuse_stale_writes() {
     let t = boot().await; let d = t.post("/r/docs", json!({"title": "One", "content": {"type": "doc", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "first words"}]}]}})).await; let p = format!("/r/docs/{}", d["id"].as_str().unwrap());
     let save = async |v: Option<&str>, title: &str| { let mut h = vec![("cookie", t.cookie.as_str()), ("x-keystead", "1")]; if let Some(v) = v { h.push(("if-match", v)); } let (s, _, b) = raw(&t, Method::PATCH, &p, &h, json!({"title": title})).await; (s.as_u16(), b["version"].clone()) };
     assert_eq!(save(Some("1"), "Two").await, (200, json!(2))); assert_eq!(save(Some("1"), "Lost").await.0, 409); assert_eq!(save(Some("\"2\""), "Three").await, (200, json!(3))); assert_eq!(save(Some("junk"), "x").await.0, 409); assert_eq!(save(None, "Four").await, (200, json!(4)));
     let v = t.get(&p.replace("/r/docs", "/docs").to_string().add("/versions")).await; assert_eq!((v["total"].clone(), &v["data"][0]["title"]), (json!(1), &json!("One")), "one snapshot per few minutes");
     let r = t.post(&p.replace("/r/docs", "/docs").add("/versions/1/restore"), json!({})).await; assert_eq!((&r["title"], &r["version"]), (&json!("One"), &json!(5))); assert_eq!(t.get(&p.replace("/r/docs", "/docs").add("/versions")).await["total"], 2);
+    // The log says that the text changed; the words stay in the doc and its versions.
+    t.patch(&p, json!({"content": {"type": "doc", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "zebra"}]}]}})).await; let log = t.get(&format!("/events?object_type=doc&object_id={}", d["id"].as_str().unwrap())).await; assert!(log["data"][0]["data"]["changes"].get("content").is_some() && !log.to_string().contains("zebra") && !log.to_string().contains("first words"), "{log}");
     assert_eq!(t.req(Method::PATCH, &p, json!({"content": {"type": "doc", "content": [{"type": "text", "text": "x", "marks": [{"type": "link", "attrs": {"href": "javascript:x"}}]}]}})).await.0, StatusCode::UNPROCESSABLE_ENTITY);
 }
 use std::ops::Add;

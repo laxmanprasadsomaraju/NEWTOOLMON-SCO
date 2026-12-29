@@ -5,7 +5,7 @@ use axum::{Json, Router, extract::Path, http::{HeaderMap, header}, routing::{get
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
-pub fn routes() -> Router<App> { Router::new().route("/docs/{id}/versions", get(versions)).route("/docs/{id}/versions/{version}/restore", post(restore)) }
+pub fn routes() -> Router<App> { Router::new().route("/docs/{id}/versions", get(versions)).route("/docs/{id}/versions/{version}/restore", post(restore)).route("/docs/{id}/here", post(here)) }
 
 /// `If-Match: <version>` is what the editor had loaded; a different current version means someone else saved in between.
 /// The row stays locked until this save is done, so two editors can't both pass.
@@ -53,4 +53,16 @@ async fn restore(ctx: Ctx, Path((id, version)): Path<(Uuid, i32)>) -> Result<Jso
     let v = crud::update(&mut tx, docs, id, json!({"title": title, "content": content})).await?;
     tx.commit().await?;
     Ok(Json(v))
+}
+
+/// `anchor` and `head` are places in the text of `version`.
+#[derive(serde::Deserialize)] #[serde(deny_unknown_fields)] struct Here { tab: Uuid, version: Option<i32>, anchor: Option<u32>, head: Option<u32>, /** Just came: whoever is here answers. */ #[serde(default)] hello: bool, #[serde(default)] left: bool }
+/// Who has the doc open, and where. Told to everyone who may see the doc, through the event stream, and kept nowhere.
+async fn here(ctx: Ctx, Path(id): Path<Uuid>, Json(h): Json<Here>) -> Result<Json<Value>> {
+    let mut tx = ctx.tx().await?;
+    crud::fetch(&mut tx, crud::resource("docs")?, id).await?;
+    sqlx::query("select pg_notify('events', json_build_object('id', 0, 'org_id', cur_org(), 'verb', 'here', 'object_type', 'doc', 'object_id', $1, 'actor_id', u.id, 'name', left(coalesce((select g.name from agents g where g.id = $9), u.name), 200), 'color', u.color, 'tab', $2, 'version', $3, 'anchor', $4, 'head', $5, 'left', $6, 'hello', $8)::text) from users u where u.id = $7")
+        .bind(id).bind(h.tab).bind(h.version).bind(h.anchor.map(i64::from)).bind(h.head.map(i64::from)).bind(h.left).bind(ctx.user).bind(h.hello).bind(tx.who.agent.as_ref().map(|a| a.id)).execute(&mut *tx.c).await?;
+    tx.commit().await?;
+    Ok(Json(json!({"ok": true})))
 }

@@ -85,3 +85,9 @@
 
 /* What closes is gone at once. Otherwise a menu closed while it was still coming in lingers, and one opened again in that moment closes itself. */
 .animate-in[data-state='closed'] { animation: none; }
+
+/* Others writing in the same page. The name shows for a moment after they move. */
+.other-selection { background: color-mix(in srgb, var(--who) 22%, transparent) }
+.other-caret { position: relative; border-left: 2px solid color-mix(in oklab, var(--who) 82%, black); margin-inline: -1px; pointer-events: none; & > span { position: absolute; bottom: 100%; left: -2px; padding: 0 5px; border-radius: 4px 4px 4px 0; background: color-mix(in oklab, var(--who) 82%, black); color: #fff; font-size: 11px; font-weight: 500; line-height: 17px; white-space: nowrap; animation: other-name 3s forwards } }
+@keyframes other-name { 0%, 80% { opacity: 1 } 100% { opacity: 0 } }
+@media print { .other-caret { display: none } .other-selection { background: none } }

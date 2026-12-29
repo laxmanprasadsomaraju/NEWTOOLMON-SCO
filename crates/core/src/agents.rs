@@ -384,6 +384,7 @@ GET /tasks/places work:view
 GET /docs/*/versions work:view
 GET /docs/*/versions/* work:view
 POST /docs/*/versions/*/restore work:change
+POST /docs/*/here work:view
 GET /files any:view
 POST /files any:create
 GET /files/*/content any:view

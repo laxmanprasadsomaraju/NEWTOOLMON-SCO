@@ -70,6 +70,11 @@ pub(crate) fn public(r: &Resource, mut row: Value) -> Value {
         if let Some(m) = row.get_mut("_labels").and_then(Value::as_object_mut) { m.shift_remove(*f); } }
     row
 }
+/// Pages are saved every other second while people write. Their versions keep the text; the log says that it changed.
+fn wordless(r: &Resource, mut v: Value) -> Value {
+    if r.key == "docs" && let Some(m) = v.as_object_mut() { m.shift_remove("content_text"); if let Some(c) = m.get_mut("content") { *c = Value::Null; } }
+    v
+}
 
 /// `select_sql` narrowed to the requested fields. Names are checked against the registry before reaching SQL.
 fn projection(r: &Resource, who: &Who, fields: Option<&str>) -> Result<String> {
@@ -376,7 +381,7 @@ pub async fn insert(tx: &mut Tx, r: &Resource, body: Value) -> Result<Value> {
     hooks::after_write(tx, r, id, None).await?;
     let row = fetch(tx, r, id).await?;
     let title = row.get(r.title).and_then(Value::as_str);
-    events::emit(tx, Ev { verb: "created", object_type: r.singular, object_id: id, board_id: board_of(&row), title, data: json!({"after": public(r, row.clone())}) }).await?;
+    events::emit(tx, Ev { verb: "created", object_type: r.singular, object_id: id, board_id: board_of(&row), title, data: json!({"after": wordless(r, public(r, row.clone()))}) }).await?;
     Ok(row)
 }
 
@@ -397,7 +402,7 @@ pub async fn update(tx: &mut Tx, r: &Resource, id: Uuid, body: Value) -> Result<
     let row = fetch(tx, r, id).await?;
     let changes = events::diff(&public(r, old.clone()), &public(r, row.clone()));
     if changes != json!({}) || events::diff(&old, &row) != json!({}) {
-        events::emit(tx, Ev { verb: "updated", object_type: r.singular, object_id: id, board_id: board_of(&row), title: row.get(r.title).and_then(Value::as_str), data: json!({"changes": changes}) }).await?;
+        events::emit(tx, Ev { verb: "updated", object_type: r.singular, object_id: id, board_id: board_of(&row), title: row.get(r.title).and_then(Value::as_str), data: json!({"changes": wordless(r, changes)}) }).await?;
     }
     Ok(row)
 }
@@ -411,7 +416,7 @@ pub async fn delete(tx: &mut Tx, r: &Resource, id: Uuid) -> Result<()> {
     hooks::before_delete(tx, r, id, &old).await?; crate::boards::leaving(tx, &[id]).await?;
     sqlx::query(&format!("update {} set deleted_at = now() where id = $1", r.key)).bind(id).execute(&mut *tx.c).await?;
     hooks::after_delete(tx, r, id, &old).await?;
-    events::emit(tx, Ev { verb: "deleted", object_type: r.singular, object_id: id, board_id: board_of(&old), title: old.get(r.title).and_then(Value::as_str), data: json!({"before": public(r, old.clone())}) }).await?;
+    events::emit(tx, Ev { verb: "deleted", object_type: r.singular, object_id: id, board_id: board_of(&old), title: old.get(r.title).and_then(Value::as_str), data: json!({"before": wordless(r, public(r, old.clone()))}) }).await?;
     Ok(())
 }
 

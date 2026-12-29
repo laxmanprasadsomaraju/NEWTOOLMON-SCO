@@ -447,3 +447,6 @@ A payment run waits on Home and in the inbox of everyone who may approve it, but
 
 ## [2026-12-29] agreements | The project after signing is chosen like one started by hand
 Billing, maximum, template, tasks and bookings are on the agreement. A start that fails is told to the owner once; before, it was retried in silence.
+
+## [2026-12-29] docs | Several people write in one page
+No second store and no library for it. A save still names the version it was made on; whoever comes second joins their text with the first in the browser (`lib/merge.ts`: blocks, then letters) and saves again. So programs and agents that write through the API join in too, and the text in the database is always the whole text. What somebody wrote wins over somebody else's removal of the block around it. Cursors travel over the event stream and are kept nowhere. Since pages are now saved every half second while others are there, events about docs no longer carry the text.

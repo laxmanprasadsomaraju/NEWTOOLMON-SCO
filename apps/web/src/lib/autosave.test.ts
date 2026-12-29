@@ -25,4 +25,13 @@ describe('autosave', () => {
     let n = 0; const a = setup(async (_p, v) => { if (!n++) throw new ApiError(0, 'offline', 'offline'); return { version: v + 1 } }); a.s.change({ title: 'a' }); await vi.advanceTimersByTimeAsync(100); expect(a.s.state).toBe('error'); await vi.advanceTimersByTimeAsync(8000); expect(a.s.state).toBe('saved')
     let m = 0; const b = setup(async () => { m++; throw new ApiError(403, 'forbidden', 'locked') }); b.s.change({ title: 'a' }); await vi.advanceTimersByTimeAsync(60_000); expect(m).toBe(1); expect(b.s.dirty).toBe(true)
   })
+  it('goes on by itself when others saved first and their text can be joined', async () => {
+    const calls: unknown[] = []; const { s } = setup(async (p, v) => { calls.push([p, v]); if (v < 4) throw new ApiError(409, 'conflict', 'x'); return { version: v + 1 } }); s.onStale = async () => ({ version: 4, patch: { body: 'theirs and mine' } })
+    s.change({ body: 'mine' }); await vi.advanceTimersByTimeAsync(300); expect(calls).toEqual([[{ body: 'mine' }, 1], [{ body: 'theirs and mine' }, 4]]); expect(s.state).toBe('saved'); expect(s.version).toBe(5)
+    s.onStale = async () => null; s.version = 2; s.change({ body: 'x' }); await vi.advanceTimersByTimeAsync(100); expect(s.state).toBe('conflict')
+  })
+  it('with others around, saves while somebody keeps typing', async () => {
+    let n = 0; const { s } = setup(async (_p, v) => { n++; return { version: v + 1 } }); const type = async () => { for (let i = 0; i < 30; i++) { s.change({ body: String(i) }); await vi.advanceTimersByTimeAsync(20) } }
+    await type(); expect(n).toBe(0); s.live = true; await type(); expect(n).toBeGreaterThan(3)
+  })
 })

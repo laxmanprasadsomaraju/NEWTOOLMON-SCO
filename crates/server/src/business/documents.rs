@@ -88,7 +88,14 @@ async fn create(tx: &mut Tx, b: &mut Body) -> Result<()> {
         let year = date(&b["issue_date"]).map_or(o.today.year(), |d| d.year());
         b.insert("number".into(), next_number(tx, "documents", Some(&kind), prefix(&kind), year).await?.into());
     }
+    if kind == "bill" { once(tx, b, None).await?; }
     Ok(())
+}
+/// A bill carries its supplier's number, so two suppliers may use the same one, and the same supplier's twice is the same bill.
+async fn once(tx: &mut Tx, b: &Body, old: Option<&Value>) -> Result<()> {
+    let (Some(c), Some(n)) = (id(after(b, old, "company_id")), after(b, old, "number").as_str()) else { return Ok(()) }; let me = old.and_then(|o| id(&o["id"]));
+    let there: bool = sqlx::query_scalar("select exists (select 1 from documents where kind = 'bill' and company_id = $1 and lower(btrim(number)) = lower(btrim($2)) and id is distinct from $3 and status <> 'void' and deleted_at is null)").bind(c).bind(n).bind(me).fetch_one(&mut *tx.c).await?;
+    if there { return field("number", format!("Bill {} of this supplier is here already", n.trim())); } Ok(())
 }
 
 /// Keeps `fx_rate` on the published rate for the issue date unless someone typed their own.
@@ -126,6 +133,7 @@ async fn change(tx: &mut Tx, b: &mut Body, old: &Value) -> Result<()> {
         if d.statutory() && tx.who.source != "import" { return field("number", "Numbers are assigned when the document is issued"); }
         if text(b, "number").is_none_or(|n| n.trim().is_empty()) { return field("number", "Enter a number"); }
     }
+    if d.kind == "bill" && edits.iter().any(|k| matches!(k.as_str(), "number" | "company_id")) { once(tx, b, Some(old)).await?; }
     if d.statutory() && d.source_id.is_some() && edits.iter().any(|k| matches!(k.as_str(), "currency" | "company_id")) { return Err(Error::Conflict(format!("{} was created from another document, so its client and currency are fixed", d.name()))); }
     if d.status == "draft" { rate(tx, b, Some(old)).await?; due(tx, b, Some(old), &d.kind).await?; }
     in_order(b, Some(old), "issue_date", "due_date")?;

@@ -19,7 +19,7 @@ async fn show(ctx: Ctx) -> Result<Json<Value>> {
     Ok(Json(sqlx::query_scalar("select case when $2 then org_outside(o) else to_jsonb(o) end from orgs o where id = $1").bind(ctx.who.org).bind(ctx.who.role == "guest").fetch_one(&ctx.app.pool).await?))
 }
 /// What the company's papers say about it. Checked here, because it ends up on every invoice.
-const BRANDING: &[(&str, usize)] = &[("color", 7), ("vat_number", 40), ("bank_details", 1000), ("logo", 90_000)];
+const BRANDING: &[(&str, usize)] = &[("color", 7), ("vat_number", 40), ("bank_details", 1000), ("logo", 90_000), ("reg_number", 40), ("e_address", 60), ("email", 200), ("phone", 40)];
 const ADDRESS: &[&str] = &["street", "line1", "line2", "city", "region", "state", "postal_code", "zip", "country"];
 async fn check_branding(v: &Value) -> Result<()> {
     let wrong = |k: &str, m: &str| field::<()>(&format!("settings.branding.{k}"), m.to_string());
@@ -32,6 +32,8 @@ async fn check_branding(v: &Value) -> Result<()> {
         }
         let Some((_, max)) = BRANDING.iter().find(|x| x.0 == k) else { return wrong(k, "Is not one of the company's details") };
         let Some(s) = v.as_str().filter(|s| s.len() <= *max) else { return wrong(k, if k == "logo" { "This picture is too large. Use one under 65 KB" } else { "Must be text, and shorter" }) };
+        if k == "e_address" && !s.trim().is_empty() && let Err(e) = keystead_core::einvoice::address(s) { return wrong(k, &e); }
+        if k == "email" && !s.trim().is_empty() && !crate::auth::valid_email(s.trim()) { return wrong(k, "Enter a valid email address"); }
         if k == "color" && !(s.len() == 7 && s.starts_with('#') && s[1..].chars().all(|c| c.is_ascii_hexdigit())) { return wrong(k, "Use a colour such as #1a6b4f"); }
         if k == "logo" {
             let bytes = s.strip_prefix("data:image/").and_then(|l| l.split_once(";base64,")).filter(|(t, _)| matches!(*t, "png" | "jpeg")).and_then(|(_, d)| base64::Engine::decode(&base64::engine::general_purpose::STANDARD, d).ok());

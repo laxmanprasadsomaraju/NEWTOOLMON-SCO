@@ -133,7 +133,7 @@ pub static MAP: LazyLock<Vec<Table>> = LazyLock::new(|| { use Rows::*; vec![
     t("goals", "Goals", Scrub, "name:text description:text owner_id:user status color"),
     t("key_results", "Key results", Scrub, "name:text kind source:json owner_id:user"),
     // ── clients ──
-    t("companies", "Companies", Scrub, "name:text kind email:addr phone:text website:text vat_number reg_number industry size address:json currency owner_id:user tags:texts notes:text"),
+    t("companies", "Companies", Scrub, "name:text kind email:addr phone:text website:text vat_number reg_number e_address buyer_reference:text industry size address:json currency owner_id:user tags:texts notes:text"),
     t("deals", "Deals", Scrub, "name:text contact_id:contact currency lost_reason:text source:text owner_id:user tags:texts notes:text"),
     t("activities", "Calls, meetings and notes", Clear("subject = 'Removed', body = null, custom = '{}', guests = '[]', place = null, video_url = null"), "kind subject:own body:own contact_id:about owner_id:user attendee_ids:users guests:json place:text video_url:text shows_as repeats reminders reminded resource_ids:computed"),
     t("bookable_resources", "Rooms and equipment", Scrub, "name:text kind place:text note:text"),
@@ -176,7 +176,7 @@ pub static MAP: LazyLock<Vec<Table>> = LazyLock::new(|| { use Rows::*; vec![
     t("rates", "Rates", Scrub, "user_id:user"),
     t("budget_targets", "Targets", Scrub, "scope user_id:user metric"),
     // ── money ──
-    t("documents", "Quotes, invoices and other financial documents", Scrub, "kind number title:text status contact_id:contact currency intro:text terms:text reference:text owner_id:user approved_by:user accepted_by_name:text kept_contact:text kept_company:json kept_design:json kept_order grid:json"),
+    t("documents", "Quotes, invoices and other financial documents", Scrub, "kind number title:text status contact_id:contact currency intro:text terms:text reference:text owner_id:user approved_by:user accepted_by_name:text kept_contact:text kept_company:json kept_design:json kept_order grid:json zero_tax_text:text"),
     t("document_designs", "Document designs", Scrub, "name:text description:text kinds settings:json before:json after:json email_subject:text email_message:text reminder_subject:text reminder_message:text"),
     t("document_lines", "Document lines", Scrub, "section:text name:text description:text unit grid_key"),
     t("payments", "Payments", Scrub, "method reference:text"),

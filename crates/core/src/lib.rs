@@ -4,6 +4,7 @@ pub mod bank;
 pub mod caps;
 pub mod columns;
 pub mod dedupe;
+pub mod einvoice;
 pub mod filter;
 pub mod filter_eval;
 pub mod formula;

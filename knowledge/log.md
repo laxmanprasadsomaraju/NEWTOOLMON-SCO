@@ -456,3 +456,6 @@ People connect their own Gmail or Outlook. A copy of everybody's mail here would
 
 ## [2026-12-29] docs | Canvases and item descriptions join too
 A canvas is joined shape by shape: every shape has an id and a version, so both people's changes stay, and on one shape both sides work out the same winner. A description used to be saved over whatever was there, and words could vanish without a sign. Now a save from the screen names the text it started from (`was`), gets a 409 when that has moved on, and joins like a page. Programs that don't send `was` write as before.
+
+## [2026-12-29] money | Electronic invoices, both ways
+Written as Peppol BIS Billing 3.0 (UBL), because it is the one form of EN 16931 taken in the most countries; read from UBL, CII and PDFs with an invoice inside. `tools/einvoice-check.sh` holds our samples against the official rules; they aren't copied here. The reason for "no tax" is always a person's word: we suggest, never decide. What is owed on a supplier's bill is their total, so a cent of rounding becomes a line. The file never carries payments, so it is the same file whenever it is made. Sending over the Peppol network needs an accredited provider and stays outside. A bill's number is now unique per supplier; before, two suppliers with "1001" collided.

@@ -53,6 +53,7 @@ These work against stand-ins or samples only. Try each one before relying on it.
 
 - A real AI provider, mail server, SMS service, signing provider and calendar account
 - A real Gmail or Microsoft mailbox: built from their published descriptions, tried against a stand-in
+- Electronic invoices at a real receiver or delivery network: 21 samples keep all official rules, and all 44 official examples can be read (`tools/einvoice-check.sh`)
 - SAML and LDAP through the optional sign-in server
 - A payment file at a real bank, and statements as real banks write them
 - An update from an older release
@@ -70,6 +71,6 @@ These work against stand-ins or samples only. Try each one before relying on it.
 
 1. Read this page, then [WORK-IN-PROGRESS.md](WORK-IN-PROGRESS.md) and `CLAUDE.md`.
 2. Take the first open step from [PLAN-REPORTING.md](PLAN-REPORTING.md).
-3. Never change a migration that is on `main`. A test compares each with `crates/server/migrations.sums`. The next free number is 0046.
+3. Never change a migration that is on `main`. A test compares each with `crates/server/migrations.sums`. The next free number is 0048.
 4. Run one full test run at a time: several at once overload a small machine and make browser walks fail.
 5. Merge to `main` only when everything passes, then update this page.

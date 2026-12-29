@@ -96,7 +96,7 @@ async fn sole_trader(tx: &mut Tx, p: &Person, pass: &Pass<'_>, out: &mut Report)
     if !stay.is_empty() { out.stays.push(Stays { what: "Companies".into(), count: stay.len(), why: "The name and address are on documents that have to be kept".into(), until: None }); }
     let ids: Vec<Uuid> = go.iter().map(|r| r.0).collect();
     if !ids.is_empty() {
-        sqlx::query("update companies set name = 'Removed person', email = null, phone = null, website = null, vat_number = null, reg_number = null, address = '{}', notes = null, custom = '{}' where id = any($1)").bind(&ids).execute(&mut *tx.c).await?;
+        sqlx::query("update companies set name = 'Removed person', email = null, phone = null, website = null, vat_number = null, reg_number = null, e_address = null, buyer_reference = null, address = '{}', notes = null, custom = '{}' where id = any($1)").bind(&ids).execute(&mut *tx.c).await?;
         out.goes.push(Goes { what: "Companies", how: "details cleared", count: ids.len() as u64 }); out.touched.extend(ids);
     }
     Ok(())

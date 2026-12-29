@@ -457,6 +457,9 @@ GET /invoices/chase finance:view
 GET /companies/*/statement finance:view
 GET /companies/*/statement/file finance:view !export
 POST /companies/*/statement/send finance:change !send
+GET /documents/*/e-invoice finance:view
+PUT /documents/*/e-invoice finance:change
+POST /bills/from-e-invoice finance:create
 GET /tax-overview finance:view
 GET /tax-overview/file finance:view !export
 GET /rates/people finance:view

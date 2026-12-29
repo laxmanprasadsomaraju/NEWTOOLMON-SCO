@@ -15,4 +15,5 @@ unicode-normalization = "0.1"
 regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
 csv = "1"
 # Bank statements. It has no external entities; document types are refused before it sees the file.
+flate2 = "1"
 roxmltree = { version = "0.21", default-features = false, features = ["std", "positions"] }

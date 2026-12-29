@@ -3102,6 +3102,7 @@ dependencies = [
  "chrono",
  "chrono-tz",
  "csv",
+ "flate2",
  "regex",
  "roxmltree",
  "rust_decimal",

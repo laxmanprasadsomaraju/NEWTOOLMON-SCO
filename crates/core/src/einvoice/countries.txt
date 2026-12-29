@@ -1,0 +1,249 @@
+AD|andorra|andorre
+AE|united arab emirates|vereinigte arabische emirate|émirats arabes unis|uae
+AF|afghanistan
+AG|antigua & barbuda|antigua und barbuda|antigua-et-barbuda
+AI|anguilla
+AL|albania|albanien|albanie
+AM|armenia|armenien|arménie
+AO|angola
+AQ|antarctica|antarktis|antarctique
+AR|argentina|argentinien|argentine
+AS|american samoa|amerikanisch-samoa|samoa américaines
+AT|austria|österreich|autriche
+AU|australia|australien|australie
+AW|aruba
+AX|åland islands|ålandinseln|îles åland
+AZ|azerbaijan|aserbaidschan|azerbaïdjan
+BA|bosnia & herzegovina|bosnien und herzegowina|bosnie-herzégovine
+BB|barbados|barbade
+BD|bangladesh|bangladesch
+BE|belgium|belgien|belgique|belgië
+BF|burkina faso
+BG|bulgaria|bulgarien|bulgarie|българия
+BH|bahrain|bahreïn
+BI|burundi
+BJ|benin|bénin
+BL|st. barthélemy|saint-barthélemy
+BM|bermuda|bermudes
+BN|brunei|brunei darussalam
+BO|bolivia|bolivien|bolivie
+BQ|caribbean netherlands|karibische niederlande|pays-bas caribéens
+BR|brazil|brasilien|brésil
+BS|bahamas
+BT|bhutan|bhoutan
+BV|bouvet island|bouvetinsel|île bouvet
+BW|botswana|botsuana
+BY|belarus|biélorussie
+BZ|belize
+CA|canada|kanada
+CC|cocos (keeling) islands|kokosinseln|îles cocos
+CD|congo - kinshasa|kongo-kinshasa|congo-kinshasa
+CF|central african republic|zentralafrikanische republik|république centrafricaine
+CG|congo - brazzaville|kongo-brazzaville|congo-brazzaville
+CH|switzerland|schweiz|suisse|svizzera
+CI|côte d’ivoire|ivory coast
+CK|cook islands|cookinseln|îles cook
+CL|chile|chili
+CM|cameroon|kamerun|cameroun
+CN|china|chine
+CO|colombia|kolumbien|colombie
+CR|costa rica
+CU|cuba|kuba
+CV|cape verde|cabo verde|cap-vert
+CW|curaçao
+CX|christmas island|weihnachtsinsel|île christmas
+CY|cyprus|zypern|chypre|κύπρος
+CZ|czechia|tschechien|tchéquie|česko|czech republic
+DE|germany|deutschland|allemagne
+DJ|djibouti|dschibuti
+DK|denmark|dänemark|danemark|danmark
+DM|dominica|dominique
+DO|dominican republic|dominikanische republik|république dominicaine
+DZ|algeria|algerien|algérie
+EC|ecuador|équateur
+EE|estonia|estland|estonie|eesti
+EG|egypt|ägypten|égypte
+EH|western sahara|westsahara|sahara occidental
+ER|eritrea|érythrée
+ES|spain|spanien|espagne|españa
+ET|ethiopia|äthiopien|éthiopie
+FI|finland|finnland|finlande|suomi
+FJ|fiji|fidschi|fidji
+FK|falkland islands|falklandinseln|îles malouines
+FM|micronesia|mikronesien|micronésie
+FO|faroe islands|färöer|îles féroé
+FR|france|frankreich
+GA|gabon|gabun
+GB|united kingdom|vereinigtes königreich|royaume-uni|uk|great britain|england|scotland|wales|northern ireland
+GD|grenada|grenade
+GE|georgia|georgien|géorgie
+GF|french guiana|französisch-guayana|guyane française
+GG|guernsey|guernesey
+GH|ghana
+GI|gibraltar
+GL|greenland|grönland|groenland
+GM|gambia|gambie
+GN|guinea|guinée
+GP|guadeloupe
+GQ|equatorial guinea|äquatorialguinea|guinée équatoriale
+GR|greece|griechenland|grèce|ελλάδα|hellas
+GS|south georgia & south sandwich islands|südgeorgien und die südlichen sandwichinseln|géorgie du sud-et-les îles sandwich du sud
+GT|guatemala
+GU|guam
+GW|guinea-bissau|guinée-bissau
+GY|guyana
+HK|hong kong sar china|sonderverwaltungsregion hongkong|r.a.s. chinoise de hong kong
+HM|heard & mcdonald islands|heard und mcdonaldinseln|îles heard-et-macdonald
+HN|honduras
+HR|croatia|kroatien|croatie|hrvatska
+HT|haiti|haïti
+HU|hungary|ungarn|hongrie|magyarország
+ID|indonesia|indonesien|indonésie
+IE|ireland|irland|irlande|republic of ireland
+IL|israel|israël
+IM|isle of man|île de man
+IN|india|indien|inde
+IO|british indian ocean territory|britisches territorium im indischen ozean|territoire britannique de l’océan indien
+IQ|iraq|irak
+IR|iran
+IS|iceland|island|islande
+IT|italy|italien|italie|italia
+JE|jersey
+JM|jamaica|jamaika|jamaïque
+JO|jordan|jordanien|jordanie
+JP|japan|japon
+KE|kenya|kenia
+KG|kyrgyzstan|kirgisistan|kirghizstan
+KH|cambodia|kambodscha|cambodge
+KI|kiribati
+KM|comoros|komoren|comores
+KN|st. kitts & nevis|st. kitts und nevis|saint-christophe-et-niévès
+KP|north korea|nordkorea|corée du nord
+KR|south korea|südkorea|corée du sud
+KW|kuwait|koweït
+KY|cayman islands|kaimaninseln|îles caïmans
+KZ|kazakhstan|kasachstan
+LA|laos
+LB|lebanon|libanon|liban
+LC|st. lucia|sainte-lucie
+LI|liechtenstein
+LK|sri lanka
+LR|liberia
+LS|lesotho
+LT|lithuania|litauen|lituanie|lietuva
+LU|luxembourg|luxemburg
+LV|latvia|lettland|lettonie|latvija
+LY|libya|libyen|libye
+MA|morocco|marokko|maroc
+MC|monaco
+MD|moldova|republik moldau|moldavie
+ME|montenegro|monténégro
+MF|st. martin|saint-martin
+MG|madagascar|madagaskar
+MH|marshall islands|marshallinseln|îles marshall
+MK|north macedonia|nordmazedonien|macédoine du nord
+ML|mali
+MM|myanmar (burma)|myanmar|myanmar (birmanie)
+MN|mongolia|mongolei|mongolie
+MO|macao sar china|sonderverwaltungsregion macau|r.a.s. chinoise de macao
+MP|northern mariana islands|nördliche marianen|îles mariannes du nord
+MQ|martinique
+MR|mauritania|mauretanien|mauritanie
+MS|montserrat
+MT|malta|malte
+MU|mauritius|maurice
+MV|maldives|malediven
+MW|malawi
+MX|mexico|mexiko|mexique
+MY|malaysia|malaisie
+MZ|mozambique|mosambik
+NA|namibia|namibie
+NC|new caledonia|neukaledonien|nouvelle-calédonie
+NE|niger
+NF|norfolk island|norfolkinsel|île norfolk
+NG|nigeria
+NI|nicaragua
+NL|netherlands|niederlande|pays-bas|nederland|the netherlands|holland
+NO|norway|norwegen|norvège|norge
+NP|nepal|népal
+NR|nauru
+NU|niue
+NZ|new zealand|neuseeland|nouvelle-zélande
+OM|oman
+PA|panama
+PE|peru|pérou
+PF|french polynesia|französisch-polynesien|polynésie française
+PG|papua new guinea|papua-neuguinea|papouasie-nouvelle-guinée
+PH|philippines|philippinen
+PK|pakistan
+PL|poland|polen|pologne|polska
+PM|st. pierre & miquelon|st. pierre und miquelon|saint-pierre-et-miquelon
+PN|pitcairn islands|pitcairninseln|îles pitcairn
+PR|puerto rico|porto rico
+PS|palestinian territories|palästinensische autonomiegebiete|territoires palestiniens
+PT|portugal
+PW|palau|palaos
+PY|paraguay
+QA|qatar|katar
+RE|réunion|la réunion
+RO|romania|rumänien|roumanie|românia
+RS|serbia|serbien|serbie
+RU|russia|russland|russie|russian federation
+RW|rwanda|ruanda
+SA|saudi arabia|saudi-arabien|arabie saoudite
+SB|solomon islands|salomonen|îles salomon
+SC|seychelles|seychellen
+SD|sudan|soudan
+SE|sweden|schweden|suède|sverige
+SG|singapore|singapur|singapour
+SH|st. helena|sainte-hélène
+SI|slovenia|slowenien|slovénie|slovenija
+SJ|svalbard & jan mayen|spitzbergen und jan mayen|svalbard et jan mayen
+SK|slovakia|slowakei|slovaquie|slovensko
+SL|sierra leone
+SM|san marino|saint-marin
+SN|senegal|sénégal
+SO|somalia|somalie
+SR|suriname
+SS|south sudan|südsudan|soudan du sud
+ST|são tomé & príncipe|são tomé und príncipe|sao tomé-et-principe
+SV|el salvador|salvador
+SX|sint maarten|saint-martin (partie néerlandaise)
+SY|syria|syrien|syrie
+SZ|eswatini
+TC|turks & caicos islands|turks- und caicosinseln|îles turques-et-caïques
+TD|chad|tschad|tchad
+TF|french southern territories|französische süd- und antarktisgebiete|terres australes françaises
+TG|togo
+TH|thailand|thaïlande
+TJ|tajikistan|tadschikistan|tadjikistan
+TK|tokelau
+TL|timor-leste|timor oriental
+TM|turkmenistan|turkménistan
+TN|tunisia|tunesien|tunisie
+TO|tonga
+TR|türkiye|türkei|turquie|turkey
+TT|trinidad & tobago|trinidad und tobago|trinité-et-tobago
+TV|tuvalu
+TW|taiwan|taïwan
+TZ|tanzania|tansania|tanzanie
+UA|ukraine
+UG|uganda|ouganda
+UM|u.s. outlying islands|amerikanische überseeinseln|îles mineures éloignées des états-unis
+US|united states|vereinigte staaten|états-unis|usa|united states of america|u.s.a.
+UY|uruguay
+UZ|uzbekistan|usbekistan|ouzbékistan
+VA|vatican city|vatikanstadt|état de la cité du vatican
+VC|st. vincent & grenadines|st. vincent und die grenadinen|saint-vincent-et-les grenadines
+VE|venezuela
+VG|british virgin islands|britische jungferninseln|îles vierges britanniques
+VI|u.s. virgin islands|amerikanische jungferninseln|îles vierges des états-unis
+VN|vietnam|viêt nam|viet nam
+VU|vanuatu
+WF|wallis & futuna|wallis und futuna|wallis-et-futuna
+WS|samoa
+YE|yemen|jemen|yémen
+YT|mayotte
+ZA|south africa|südafrika|afrique du sud
+ZM|zambia|sambia|zambie
+ZW|zimbabwe|simbabwe

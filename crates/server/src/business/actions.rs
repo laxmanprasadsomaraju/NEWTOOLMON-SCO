@@ -73,7 +73,8 @@ struct Send {
     to: Option<String>, cc: Vec<String>, bcc: Vec<String>, message: Option<String>, subject: Option<String>, share_url: Option<String>,
     /// The message goes out as written, without the total and due date added below it.
     exact: bool,
-    /// Files to send along: pdf, docx or html. A PDF unless something else is asked for.
+    /// Files to send along: pdf, docx, html or xml, the electronic invoice. A PDF unless something else is asked for, and the
+    /// electronic invoice with it where the client gets them.
     attach: Option<Vec<super::designs::Format>>,
     /** Marks it sent without emailing anyone. */ silent: bool,
 }
@@ -99,7 +100,7 @@ async fn letter(tx: &mut Tx, app: Option<&App>, d: &Doc, s: &Send, to: &str, rem
         if let Some(due) = d.due_date.filter(|_| d.kind.ends_with("invoice")) { body += &format!("\nDue: {due}"); }
     }
     let mut files = vec![];
-    if let Some(app) = app { let mut formats = s.attach.clone().unwrap_or_else(|| vec![super::designs::Format::Pdf]); formats.dedup(); for f in formats.into_iter().take(3) { files.push(super::designs::attach(tx, app, d, f).await?); } }
+    if let Some(app) = app { use super::designs::Format as F; let mut formats = match &s.attach { Some(f) => f.clone(), None if !reminder && super::einvoice::wanted(tx, d).await? => vec![F::Pdf, F::Xml], None => vec![F::Pdf] }; formats.dedup(); for f in formats.into_iter().take(4) { files.push(super::designs::attach(tx, app, d, f).await?); } }
     let button = s.share_url.as_deref().map(|u| ("View it online", u));
     crate::platform::mail::queue(tx, crate::platform::mail::Mail { to, subject: &subject, heading: &subject, body: &body, button, related: Some(("document", d.id)), purpose: crate::platform::mail::Purpose::Transactional, cc: &cc, bcc: &bcc, files: &files, ..Default::default() }).await?;
     Ok(())

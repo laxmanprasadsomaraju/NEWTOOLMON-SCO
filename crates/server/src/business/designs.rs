@@ -223,15 +223,17 @@ async fn values(tx: &mut Tx, d: &Doc, st: &Style) -> Result<content::Values> {
 // ───────────── files ─────────────
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)] #[serde(rename_all = "lowercase")]
-pub enum Format { #[default] Pdf, Docx, Html }
+pub enum Format { #[default] Pdf, Docx, Html, /** For the client's program: see `einvoice`. */ Xml }
 impl Format {
-    fn parts(self) -> (&'static str, &'static str) { match self { Self::Pdf => ("pdf", "application/pdf"), Self::Docx => ("docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"), Self::Html => ("html", "text/html") } }
+    fn parts(self) -> (&'static str, &'static str) { match self { Self::Pdf => ("pdf", "application/pdf"), Self::Docx => ("docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"), Self::Html => ("html", "text/html"), Self::Xml => ("xml", "application/xml") } }
 }
 pub struct Made { pub bytes: Vec<u8>, pub name: String, pub mime: &'static str }
 pub async fn make(tx: &mut Tx, app: &App, d: &Doc, x: &Design, f: Format) -> Result<Made> {
-    let (b, brand) = bill(tx, app, d, x).await?; let (ext, mime) = f.parts();
+    let (ext, mime) = f.parts();
+    if f == Format::Xml { let bytes = super::einvoice::file(tx, d).await?; return Ok(Made { bytes, name: format!("{}.xml", d.name()), mime }); }
+    let (b, brand) = bill(tx, app, d, x).await?;
     let name = format!("{}.{ext}", [Some(d.name()), text(&json!(b.to.name)).filter(|n| n != "–")].into_iter().flatten().collect::<Vec<_>>().join(" ").chars().take(100).collect::<String>());
-    let bytes = tokio::task::spawn_blocking(move || match f { Format::Pdf => lib::bill(&b, &brand), Format::Docx => lib::bill_word(&b, &brand), Format::Html => lib::bill_html(&b, &brand).map(String::into_bytes) }).await.map_err(|e| Error::Internal(e.into()))?.map_err(paper::wrong)?;
+    let bytes = tokio::task::spawn_blocking(move || match f { Format::Pdf => lib::bill(&b, &brand), Format::Docx => lib::bill_word(&b, &brand), Format::Html | Format::Xml => lib::bill_html(&b, &brand).map(String::into_bytes) }).await.map_err(|e| Error::Internal(e.into()))?.map_err(paper::wrong)?;
     Ok(Made { bytes, name, mime })
 }
 pub fn respond(m: Made, download: bool) -> Result<Response> {
@@ -248,7 +250,7 @@ pub async fn attach(tx: &mut Tx, app: &App, d: &Doc, f: Format) -> Result<Uuid> 
 
 #[derive(Default, Deserialize)] #[serde(default)] struct FileQ { format: Format, design_id: Option<Uuid>, download: Option<String> }
 /// Reading the row through the usual path applies everything that decides who may see it.
-async fn allowed(tx: &mut Tx, id: Uuid) -> Result<Doc> { tx.who.need(Module::Finance, Access::Read)?; crud::fetch(tx, crud::resource("documents")?, id).await?; load(tx, id).await }
+pub(super) async fn allowed(tx: &mut Tx, id: Uuid) -> Result<Doc> { tx.who.need(Module::Finance, Access::Read)?; crud::fetch(tx, crud::resource("documents")?, id).await?; load(tx, id).await }
 async fn file_h(ctx: Ctx, Path(id): Path<Uuid>, Query(q): Query<FileQ>) -> Result<Response> {
     ctx.app.limits.take("document_file", &ctx.user.to_string(), 120, 60)?;
     let mut tx = ctx.tx().await?; let d = allowed(&mut tx, id).await?; let x = design_of(&mut tx, &d, q.design_id).await?;

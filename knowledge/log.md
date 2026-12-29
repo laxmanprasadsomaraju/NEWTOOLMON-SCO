@@ -462,3 +462,6 @@ Written as Peppol BIS Billing 3.0 (UBL), because it is the one form of EN 16931 
 
 ## [2026-12-29] money | A code to scan and pay
 The European transfer code (EPC069-12) before card payments: no provider, no fee, no money through us. The account is the default bank account in that currency. If the typed payment details name another one, there is no code, because paper and code must never disagree. `pay_into()` lets people and agents who can't see the bank still send an invoice with it; it gives away only the account printed on invoices.
+
+## [2026-12-29] money | Commission is worked out, statements are kept
+Open commission is never stored: it follows from invoices, payments and rules, so nothing can drift. A statement stores its lines, and each sale is settled once per role even when its owner or the rule changes. What happens to a settled invoice later is the difference between now and what was settled, on the next statement. People see only their own; nobody but the owner settles their own.

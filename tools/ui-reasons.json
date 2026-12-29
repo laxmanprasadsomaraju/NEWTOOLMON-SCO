@@ -177,5 +177,15 @@
   "calls": [
    "GET /documents/{id}/file"
   ]
+ },
+ "finance.commission-page.excel": {
+  "calls": [
+   "GET /commission/statements/{id}/file"
+  ]
+ },
+ "finance.commission-page.pdf": {
+  "calls": [
+   "GET /commission/statements/{id}/file"
+  ]
  }
 }

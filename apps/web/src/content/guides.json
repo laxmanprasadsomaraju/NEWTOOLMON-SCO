@@ -577,6 +577,26 @@
    "get-paid"
   ]
  },
+ "/commission": {
+  "title": "Commission",
+  "what": "What people earn on sales, worked out from invoices and payments.",
+  "steps": [
+   {
+    "text": "Say who earns what percentage, and whether it counts when the invoice goes out or when the client pays.",
+    "at": "finance.commission-page.tabs.rules"
+   },
+   {
+    "text": "Open a person to see every invoice and payment behind the amount, then settle it."
+   },
+   {
+    "text": "Mark statements as paid. A payment that is taken back later is corrected on the next one.",
+    "at": "finance.commission-page.tabs.statements"
+   }
+  ],
+  "cases": [
+   "get-paid"
+  ]
+ },
  "/purchasing": {
   "title": "Purchasing",
   "what": "Orders to suppliers and the bills they send you.",

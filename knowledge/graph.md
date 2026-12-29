@@ -71,6 +71,7 @@ graph LR
   client-statement["A client's statement of account"]
   e-invoice["Electronic invoices, written and read"]
   scan-to-pay["A code on invoices to scan and pay"]
+  commission["Sales commission"]
   tax-overview["Tax by rate for an accountant"]
   mileage["Mileage and daily allowances"]
   onboarding["Bringing people on board: plans, journeys, questions, figures"]
@@ -379,6 +380,8 @@ graph LR
   scan-to-pay --> documents
   scan-to-pay --> designs
   scan-to-pay --> bank-statements
+  commission --> documents
+  commission --> crm
   tax-overview --> documents
   tax-overview --> expenses
   mileage --> expenses
@@ -792,7 +795,7 @@ graph LR
 | **Public forms** (`forms`) | items, boards, files, column_types | — | `crates/server/src/boards/forms.rs` |
 | **Search, my work & trash** (`search`) | items, boards, files, registry | calendar-feed | `crates/server/src/boards/search.rs`<br>`crates/server/src/boards/quick.rs` |
 | **Exact money maths & exchange rates** (`money`) | tenancy | crm, projects, rates, documents, expenses, bank-statements, ui-documents | `crates/core/src/money.rs`<br>`crates/server/src/business/util.rs`<br>`crates/server/migrations/0003_business.sql` |
-| **Companies, contacts, deals** (`crm`) | registry, money | agreements, projects, documents, meetings, mailbox, metrics, duplicates, ui-crm | `crates/server/src/business/crm.rs` |
+| **Companies, contacts, deals** (`crm`) | registry, money | agreements, projects, documents, meetings, mailbox, metrics, commission, duplicates, ui-crm | `crates/server/src/business/crm.rs` |
 | **Projects, phases, financials** (`projects`) | registry, crm, money | billing-plan, client-orders, quote-grid, caps, rates, project-kickoff, time, meetings, calendar, expenses, planner, cover, reports, client-portal, ui-projects | `crates/server/src/business/crm.rs`<br>`crates/server/src/business/financials.rs` |
 | **People, roles, calendars** (`people`) | registry | rates, time, utilisation, leave, calendar, planner, cover, onboarding, ui-settings | `crates/server/src/business/people.rs`<br>`crates/server/src/business/holidays.rs` |
 | **A price paid in parts** (`billing-plan`) | work-billing, projects, documents | — | `crates/server/src/business/plan.rs` |
@@ -802,7 +805,7 @@ graph LR
 | **Agreed maximums on work billed by time** (`caps`) | work-billing, projects, documents | approval-rules | `crates/server/src/business/caps.rs` |
 | **Rate cards, people and prices** (`rates`) | people, projects, money | time, ui-documents, ui-catalog, ui-prices, ui-settings | `crates/server/src/business/rates.rs`<br>`crates/server/src/business/pricing/mod.rs`<br>`crates/server/src/business/pricing/people.rs`<br>`crates/server/src/business/pricing/reasons.rs`<br>`crates/server/src/business/pricing/cost.rs`<br>`crates/server/src/business/pricing/change.rs`<br>`crates/server/src/business/pricing/reprice.rs` |
 | **Designs of documents: PDF, Word and web page, and the email that goes with them** (`designs`) | documents, email | e-invoice, scan-to-pay, ui-designs | `crates/server/src/business/designs.rs`<br>`crates/server/src/business/design_words.json`<br>`crates/paper/src/office.rs` |
-| **Quotes, orders, invoices, bills** (`documents`) | crm, money, events | agreements, billing-plan, client-orders, quote-grid, approval-rules, caps, designs, payments, conversions, project-kickoff, chase, work-billing, retainers, recurring, metrics, bank-statements, client-statement, e-invoice, scan-to-pay, tax-overview, demo, client-portal, ui-documents | `crates/server/src/business/documents.rs`<br>`crates/server/src/business/lines.rs`<br>`crates/server/src/business/actions.rs` |
+| **Quotes, orders, invoices, bills** (`documents`) | crm, money, events | agreements, billing-plan, client-orders, quote-grid, approval-rules, caps, designs, payments, conversions, project-kickoff, chase, work-billing, retainers, recurring, metrics, bank-statements, client-statement, e-invoice, scan-to-pay, commission, tax-overview, demo, client-portal, ui-documents | `crates/server/src/business/documents.rs`<br>`crates/server/src/business/lines.rs`<br>`crates/server/src/business/actions.rs` |
 | **Payments, credit & overdue** (`payments`) | documents | conversions, reports, ui-documents | `crates/server/src/business/payments.rs`<br>`crates/server/src/business/jobs.rs` |
 | **Converting documents** (`conversions`) | documents, payments | ui-documents | `crates/server/src/business/convert.rs` |
 | **Quote to project** (`project-kickoff`) | documents, projects | — | `crates/server/src/business/kickoff.rs` |
@@ -838,6 +841,7 @@ graph LR
 | **A client's statement of account** (`client-statement`) | documents | — | `crates/server/src/business/client_statement.rs`<br>`crates/server/src/business/papers.rs` |
 | **Electronic invoices, written and read** (`e-invoice`) | documents, designs, bank-statements | — | `crates/core/src/einvoice/mod.rs`<br>`crates/core/src/einvoice/write.rs`<br>`crates/core/src/einvoice/read.rs`<br>`crates/server/src/business/einvoice.rs` |
 | **A code on invoices to scan and pay** (`scan-to-pay`) | documents, designs, bank-statements | — | `crates/core/src/bank/scan.rs`<br>`crates/paper/src/code.rs`<br>`apps/web/src/components/finance/pay-box.tsx` |
+| **Sales commission** (`commission`) | documents, crm | — | `crates/server/src/business/commission.rs`<br>`apps/web/src/components/finance/commission-page.tsx` |
 | **Tax by rate for an accountant** (`tax-overview`) | documents, expenses | — | `crates/server/src/business/tax.rs` |
 | **Mileage and daily allowances** (`mileage`) | expenses | — | `crates/server/src/business/expenses.rs` |
 | **Bringing people on board: plans, journeys, questions, figures** (`onboarding`) | people, docs, files, updates, notifications, agreements, automations, boards, registry | ui-onboarding | `crates/server/src/business/onboarding` |

@@ -460,6 +460,17 @@ POST /companies/*/statement/send finance:change !send
 GET /documents/*/e-invoice finance:view
 PUT /documents/*/e-invoice finance:change
 POST /bills/from-e-invoice finance:create
+GET /commission finance:view
+GET /commission/rules finance:view
+POST /commission/rules finance:change !money
+PUT /commission/rules/* finance:change !money
+DELETE /commission/rules/* finance:change !money
+GET /commission/statements finance:view
+POST /commission/statements finance:change !money
+GET /commission/statements/* finance:view
+PATCH /commission/statements/* finance:change !money
+DELETE /commission/statements/* finance:change !money
+GET /commission/statements/*/file finance:view !export
 GET /tax-overview finance:view
 GET /tax-overview/file finance:view !export
 GET /rates/people finance:view

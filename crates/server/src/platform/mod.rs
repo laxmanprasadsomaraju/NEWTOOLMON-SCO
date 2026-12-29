@@ -54,6 +54,7 @@ async fn check(tx: &mut Tx, object_type: &str, id: Uuid, trashed: bool) -> Resul
         k => (k.to_string(), id),
     };
     if let Some(ok) = crate::business::onboarding::sees(tx, &kind, id, trashed).await? { return Ok(ok); }
+    if kind == "commission_statement" { return crate::business::commission::sees_one(tx, id).await; }
     if let Some(r) = resource_for(&kind) {
         if !tx.who.can_on(r, Access::Read) { return Ok(false); }
         let mut q = QueryBuilder::new(format!("select exists(select 1 from {} t where ", r.key));

@@ -13,7 +13,6 @@ There are two branches. `main` has everything that passed every check: use that 
 |---|---|
 | Finish the security checks | [Five left](SECURITY-CHECKS.md#still-to-do-in-this-order) |
 | Compare with other work platforms once more and build what is missing | Partly done |
-| Several people drawing on one canvas, or writing in one item description, at the same time | Not started; pages do it already |
 | Move from Node 22 to the next long-term version | Before April 2027 |
 
 ## Done and on `main`

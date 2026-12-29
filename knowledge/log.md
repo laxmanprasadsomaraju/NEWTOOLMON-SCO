@@ -453,3 +453,6 @@ No second store and no library for it. A save still names the version it was mad
 
 ## [2026-12-29] mailbox | Mail is read at the provider, not copied
 People connect their own Gmail or Outlook. A copy of everybody's mail here would be the most sensitive thing in the product, so there is none: the client's page asks the provider when somebody looks. What a colleague should see, its owner adds to the history, where it is an activity like any other; a hash of the mail's own id keeps two people from adding the same one. Only a signed-in person reaches a mailbox, never a token or an agent, because mail is where strangers write what they like. Written from Google's discovery documents and Microsoft's published docs, tried against a stand-in only.
+
+## [2026-12-29] docs | Canvases and item descriptions join too
+A canvas is joined shape by shape: every shape has an id and a version, so both people's changes stay, and on one shape both sides work out the same winner. A description used to be saved over whatever was there, and words could vanish without a sign. Now a save from the screen names the text it started from (`was`), gets a 409 when that has moved on, and joins like a page. Programs that don't send `was` write as before.

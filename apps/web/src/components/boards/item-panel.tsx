@@ -9,7 +9,7 @@ import { Archive, ArchiveRestore, ChevronRight, Columns2, Copy, Download, Square
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import { api, qs, type Page, type Row } from '@/lib/api'
+import { api, ApiError, qs, type Page, type Row } from '@/lib/api'
 import { isDone, isEmpty, optionOf, valueOf } from '@/lib/boards/cells'
 import { today } from '@/lib/boards/dates'
 import type { Item } from '@/lib/boards/types'
@@ -17,6 +17,8 @@ import { useAction, useCan, useList, useMe, useRemove, useSave, useSchema } from
 import { cn, date, hm, human, parseDuration } from '@/lib/format'
 import { Button, Confirm, Dialog, Drawer, Empty, ErrorState, FormField, IconButton, Input, Menu, Pill, Select, Skeleton, TabPanel, Tabs, UserAvatar } from '@/components/ui'
 import { RichEditor, RichText, type JSONDoc } from '@/components/editor'
+import { jointOf } from '@/components/docs/together'
+import type { Joint } from '@/components/docs/use-doc'
 import { ActivityFeed } from './activity'
 import { MoveDialog } from './batch'
 import { Cell } from './cell'
@@ -40,7 +42,7 @@ export function ItemPanel({ id, onClose, page }: { id: string; onClose: () => vo
     {item.archived_at && <div className="mt-3 flex items-center gap-3 rounded-md bg-warn-soft px-3 py-2 text-sm">This item is archived.<Button data-action="boards.item-panel.put-back" size="xs" icon={ArchiveRestore} onClick={() => void api.post(`/items/${id}/restore`).then(() => { void act.refresh(); toast('Item is back on the board') }, (e: Error) => toast.error(e.message))}>Put back</Button></div>}
     <dl className={cn('mt-4 grid gap-x-6', page ? '' : 'sm:grid-cols-2')}>{!item.parent_id && groups.length > 0 && <div className="flex min-h-9 items-center gap-2 border-b border-line/60"><dt className="flex w-32 shrink-0 items-center gap-1.5 text-sm text-ink-2">Group</dt><dd className="min-w-0 flex-1"><Select data-action="boards.item-panel.group" aria-label="Group" className="h-8 border-transparent bg-transparent px-1.5 text-sm shadow-none" disabled={!edit} value={item.group_id} options={groups.map((g) => ({ value: g.id, label: g.name, color: g.color }))} onChange={(g) => g && g !== item.group_id && void act.edit([{ item, patch: { group_id: g } }], 'Move')} /></dd></div>}
       {show.map((c) => <div key={c.id} className="flex min-h-9 items-center gap-2 border-b border-line/60"><dt className="flex w-32 shrink-0 items-center gap-1.5 text-sm text-ink-2" title={c.description ?? c.name}><TypeIcon name={types?.find((t) => t.type === c.type)?.icon} className="size-3.5" /><span className="truncate">{c.name}</span>{c.required && <span className="text-danger" title="Required">*</span>}</dt><dd className="min-w-0 flex-1"><Cell variant="field" col={c} item={item} readOnly={!edit} done={isDone(item, cols)} /></dd></div>)}</dl>{show.length < cols.length && <Button data-action="boards.item-panel.show-empty-fields" variant="ghost" size="xs" className="mt-1" onClick={() => setAll(true)}>Show {cols.length - show.length} empty fields</Button>}
-    <Description item={item} edit={edit} />{!item.parent_id && <Subitems parent={item} edit={edit} />}</>
+    <Description key={item.id} item={item} edit={edit} />{!item.parent_id && <Subitems parent={item} edit={edit} />}</>
   const side = <Tabs data-action="boards.item-panel.tabs" value={tab} onChange={setTab} tabs={[{ value: 'updates', label: 'Updates', count: item.update_count || undefined }, { value: 'files', label: 'Files', count: item.file_count || undefined }, { value: 'links', label: 'Links' }, { value: 'graph', label: 'Connections' }, ...(may('time') ? [{ value: 'time', label: 'Time' }] : []), { value: 'activity', label: 'Activity' }]} className={cn('flex flex-col', page ? '' : 'mt-6')}><div className="pt-4"><TabPanel value="updates"><UpdatesThread objectType="item" objectId={id} /></TabPanel><TabPanel value="files"><FileList itemId={id} /></TabPanel><TabPanel value="links"><Links item={item} edit={edit} /></TabPanel><TabPanel value="graph"><Connections type="item" id={id} /></TabPanel><TabPanel value="time"><Time item={item} me={me} /></TabPanel><TabPanel value="activity"><ActivityFeed itemId={id} /></TabPanel></div></Tabs>
   return <div className="flex h-full min-h-0 flex-col"><header className="flex items-center gap-1 border-b border-line py-2 pr-2 pl-4 sm:pl-5"><nav aria-label="Breadcrumb" className="flex min-w-0 flex-1 items-center gap-1 text-xs text-ink-3"><Link data-action="boards.item-panel.open-boards" href={`/boards/${board.id}`} className="truncate hover:text-ink hover:underline">{board.name}</Link>{item.parent_id && <><ChevronRight className="size-3 shrink-0" /><button data-action="boards.item-panel.parent-item" onClick={() => openItem(item.parent_id)} className="truncate hover:text-ink hover:underline">{names.labels.get(item.parent_id) ?? 'Parent item'}</button></>}<ChevronRight className="size-3 shrink-0" /><span className="shrink-0 font-mono">{item.key}</span>{state && !page && <Pill color={state.color} className="ml-2">{state.label}</Pill>}</nav>
       {edit && logs && <Button data-action="boards.item-panel.stop-timer" variant="ghost" size={page ? 'sm' : 'icon'} icon={running ? Pause : Play} aria-label={running ? 'Stop timer' : 'Start timer'} title={running ? 'Stop timer' : 'Start timer'} className={cn(running && 'text-signal')} onClick={() => void act.timer(item, !running)}>{page ? (running ? 'Stop timer' : 'Start timer') : null}</Button>}<IconButton data-action="boards.item-panel.copy-link" label="Copy link" icon={Link2} onClick={() => { void navigator.clipboard.writeText(`${location.origin}/items/${id}`); toast('Link copied') }} />{!page && <Link data-action="boards.item-panel.open-full-page" href={`/items/${id}`} aria-label="Open full page" title="Open full page" className="grid size-7.5 place-items-center rounded-md text-ink-2 hover:bg-hover"><ExternalLink className="size-4" /></Link>}
@@ -54,10 +56,36 @@ function NameField({ item, edit, done }: { item: Item; edit: boolean; done: bool
 }
 /** Saves itself a moment after typing stops, and at once when the panel closes. */
 function Description({ item, edit }: { item: Item; edit: boolean }) {
-  const qc = useQueryClient(), [open, setOpen] = useState(false), [state, setState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle'), last = useRef<JSONDoc | null>(null), timer = useRef<ReturnType<typeof setTimeout>>(undefined), value = (item.description ?? null) as JSONDoc | null
-  const send = async () => { clearTimeout(timer.current); const d = last.current; if (!d) return; last.current = null; setState('saving'); try { await api.put(`/items/${item.id}/description`, { content: d }); qc.setQueryData<Item>(['item', item.id], (o) => (o ? { ...o, description: d } : o)); setState(last.current ? 'saving' : 'saved') } catch (e) { last.current ??= d; setState('error'); toast.error(`The description was not saved. ${(e as Error).message}`) } }, ref = useRef(send); ref.current = send; useEffect(() => () => void ref.current(), [])
+  const [open, setOpen] = useState(false), value = (item.description ?? null) as JSONDoc | null
   if (!edit) return value ? <section className="mt-5"><h3 className="pb-1.5 text-sm">Description</h3><RichText value={value} /></section> : null
-  return <section className="mt-5"><div className="flex items-center justify-between pb-1.5"><h3 className="text-sm">Description</h3><span aria-live="polite" className="text-xs text-ink-3">{state === 'saving' ? 'Saving…' : state === 'saved' ? 'Saved' : state === 'error' ? <Button data-action="boards.item-panel.save-again" size="xs" onClick={() => void send()}>Save again</Button> : ''}</span></div>{value || open ? <div className="rounded-lg border border-line px-3 py-2 focus-within:border-accent"><RichEditor label="Description" autoFocus={open} value={value} onChange={(d) => { last.current = d; setState('saving'); clearTimeout(timer.current); timer.current = setTimeout(() => void send(), 900) }} onUpload={(f) => uploadTo('item', item.id, f)} /></div> : <button data-action="boards.item-panel.add-a-description" onClick={() => setOpen(true)} className="w-full rounded-lg border border-dashed border-line-strong px-3 py-2.5 text-left text-sm text-ink-3 hover:bg-hover">Add a description</button>}</section>
+  return value || open ? <Describe item={item} autoFocus={open} /> : <section className="mt-5"><h3 className="pb-1.5 text-sm">Description</h3><button data-action="boards.item-panel.add-a-description" onClick={() => setOpen(true)} className="w-full rounded-lg border border-dashed border-line-strong px-3 py-2.5 text-left text-sm text-ink-3 hover:bg-hover">Add a description</button></section>
+}
+/** Several people may write here at once: each save says what it started from, and what somebody else saved meanwhile is joined into the open text. */
+function Describe({ item, autoFocus }: { item: Item; autoFocus: boolean }) {
+  const qc = useQueryClient(), [state, setState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle'), text = (i: Item) => (i.description ?? null) as JSONDoc | null
+  const [start] = useState(() => text(item)), known = useRef({ text: start, at: item.version }), mine = useRef<JSONDoc | null>(null), busy = useRef(false), timer = useRef<ReturnType<typeof setTimeout>>(undefined), joint = useRef<Joint | null>(null), latest = useRef(item); latest.current = item
+  const later = (ms = 900) => { clearTimeout(timer.current); timer.current = setTimeout(() => void ref.current(), ms) }
+  /** What the server has now, into the open text. An answer older than what we know is left alone. */
+  const join = (i: Item) => {
+    if (i.version <= known.current.at) return true; const theirs = text(i); if (JSON.stringify(theirs) !== JSON.stringify(known.current.text)) { const t = joint.current?.take(known.current.text as never, theirs as never); if (!t) return false; if (mine.current) mine.current = t.same ? null : (t.content as JSONDoc) }
+    known.current = { text: theirs, at: i.version }; return true
+  }
+  const send = async () => {
+    clearTimeout(timer.current); const d = mine.current; if (!d || busy.current) return; busy.current = true; mine.current = null; setState('saving')
+    try {
+      const r = await api.put<Item>(`/items/${item.id}/description`, { content: d, was: known.current.text }); known.current = { text: text(r), at: r.version }; qc.setQueryData<Item>(['item', item.id], (o) => (o && o.updated_at < r.updated_at ? { ...o, description: r.description, updated_at: r.updated_at } : o)); setState(mine.current ? 'saving' : 'saved')
+    } catch (e) {
+      mine.current ??= d
+      try { if (!(e instanceof ApiError && e.status === 409)) throw e; while (joint.current?.busy()) await new Promise((r) => setTimeout(r, 200)); if (!join(await api.get<Item>(`/items/${item.id}`))) throw e; if (!mine.current) setState('saved') }
+      catch (e) { setState('error'); toast.error(`The description was not saved. ${(e as Error).message}`); return } finally { busy.current = false }
+    }
+    busy.current = false; if (mine.current) later(0); else settle()
+  }, ref = useRef(send); ref.current = send
+  const settle = () => { if (busy.current) return; if (joint.current?.busy()) { setTimeout(settle, 300); return } join(latest.current) }
+  useEffect(settle, [item.version]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => void ref.current(), [])
+  return <section className="mt-5"><div className="flex items-center justify-between pb-1.5"><h3 className="text-sm">Description</h3><span aria-live="polite" className="text-xs text-ink-3">{state === 'saving' ? 'Saving…' : state === 'saved' ? 'Saved' : state === 'error' ? <Button data-action="boards.item-panel.save-again" size="xs" onClick={() => void send()}>Save again</Button> : ''}</span></div>
+    <div className="rounded-lg border border-line px-3 py-2 focus-within:border-accent"><RichEditor label="Description" autoFocus={autoFocus} value={start} onEditor={(e) => { joint.current = e && jointOf(e) }} onChange={(d) => { mine.current = d; setState('saving'); later() }} onUpload={(f) => uploadTo('item', item.id, f)} /></div></section>
 }
 function Subitems({ parent, edit }: { parent: Item; edit: boolean }) {
   const { act, subColumns, openItem } = useBoard(), { items, isPending } = useItems({ parent_id: parent.id }, parent.subitem_count > 0 || edit), [t, setT] = useState(''), status = subColumns.find((c) => c.type === 'status'), who = subColumns.find((c) => c.type === 'people'), due = subColumns.find((c) => c.type === 'date'), done = items.filter((i) => isDone(i, subColumns)).length

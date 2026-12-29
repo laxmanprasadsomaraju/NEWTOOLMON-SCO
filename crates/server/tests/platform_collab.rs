@@ -131,3 +131,13 @@ async fn the_contract_is_well_formed() {
     for f in ["src/auth.rs", "src/platform/account.rs", "src/platform/org.rs", "src/platform/updates.rs", "src/platform/notify.rs", "src/platform/feed.rs", "src/platform/docs.rs", "src/platform/share.rs", "src/automation/mod.rs", "src/automation/webhooks.rs"] {
         let src = std::fs::read_to_string(format!("{}/{f}", env!("CARGO_MANIFEST_DIR"))).unwrap(); for part in src.split("route(\"").skip(1) { let p: String = part.split('"').next().unwrap().split('/').map(|s| if s.starts_with('{') { "{}" } else { s }).collect::<Vec<_>>().join("/"); assert!(known.contains(&p), "{f}: {p} is not in the contract"); } }
 }
+
+#[tokio::test]
+async fn a_description_is_not_written_over_what_somebody_else_saved() {
+    let t = common::boot().await; let mut t = t; t.signup("d@example.com", "D").await; let b = kit::board(&t, "main").await; let i = kit::item(&t, &b, json!({"name": "Task"})).await; let p = format!("/items/{i}/description"); let text = |s: &str| json!({"type": "doc", "content": [{"type": "paragraph", "content": [{"type": "text", "text": s}]}]});
+    // From nothing, then on what is there; key order doesn't matter.
+    let v = t.put(&p, json!({"content": text("one"), "was": null})).await; assert_eq!(v["description"], text("one")); t.put(&p, json!({"content": text("two"), "was": text("one")})).await;
+    assert_eq!(t.req(Method::PUT, &p, json!({"content": text("mine"), "was": text("one")})).await.0, StatusCode::CONFLICT); assert_eq!(t.req(Method::PUT, &p, json!({"content": text("mine"), "was": null})).await.0, StatusCode::CONFLICT); assert_eq!(t.get(&format!("/items/{i}")).await["description"], text("two"));
+    // Programs that don't say it write as before.
+    t.put(&p, json!({"content": text("three")})).await;
+}

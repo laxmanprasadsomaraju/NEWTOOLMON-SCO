@@ -40,13 +40,14 @@ export const Together = Extension.create({ name: 'together', addProseMirrorPlugi
 
 const BEAT = 20_000
 /** Tells the others that this doc is open here and where the cursor stands, and shows the same of them. Places are given in the last saved text, which everybody has. */
-export function useTogether(id: string, editor: Editor | null, known: React.RefObject<Doc | null>, state: string, joined: unknown) {
+export function useTogether(id: string, editor: Editor | null, known: React.RefObject<Doc | null>, state: string, joined: unknown, /** Where the pointer is, on a canvas. */ point?: React.RefObject<{ x: number; y: number } | null>) {
   const [others, setOthers] = useState<Map<string, Here & { seen: number }>>(new Map()), tab = useMemo(() => crypto.randomUUID(), [id]), me = useMe().data?.user.id, say = useRef<(now?: boolean) => void>(() => {}) // eslint-disable-line react-hooks/exhaustive-deps
   const company = useRef(false); company.current = others.size > 0
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined, last = ''
     const tell = (beat = false, hello = false) => {
-      const k = known.current, at: { version?: number; anchor?: number; head?: number } = {}
+      const k = known.current, at: { version?: number; anchor?: number; head?: number; x?: number; y?: number } = {}
+      if (company.current && point?.current) Object.assign(at, point.current)
       if (company.current && editor && !editor.isDestroyed && editor.isFocused && k) try { const back = new Transform(editor.state.doc), s = editor.state.selection; steps(back, parse(editor, k.content)); Object.assign(at, { version: k.version, anchor: back.mapping.map(s.anchor, -1), head: back.mapping.map(s.head, -1) }) } catch { /* only that the page is open */ }
       const what = JSON.stringify(at); if (!beat && what === last) return; last = what; api.post(`/docs/${id}/here`, { tab, ...at, ...(hello && { hello }) }).catch(() => {})
     }
@@ -54,7 +55,7 @@ export function useTogether(id: string, editor: Editor | null, known: React.RefO
     tell(true, true); const off = onLive(() => tell(true, true)), beat = setInterval(() => { if (document.visibilityState === 'visible') tell(true); setOthers((o) => { const old = [...o].filter(([, h]) => Date.now() - h.seen > BEAT * 2.5); if (!old.length) return o; const n = new Map(o); for (const [k] of old) n.delete(k); return n }) }, BEAT)
     const seen = () => { if (document.visibilityState === 'visible') tell(true) }, move = () => say.current(); document.addEventListener('visibilitychange', seen); editor?.on('selectionUpdate', move); editor?.on('focus', move); editor?.on('blur', move)
     return () => { off(); clearTimeout(timer); clearInterval(beat); document.removeEventListener('visibilitychange', seen); editor?.off('selectionUpdate', move); editor?.off('focus', move); editor?.off('blur', move) }
-  }, [id, editor, tab, known])
+  }, [id, editor, tab, known, point])
   useEffect(() => () => { api.post(`/docs/${id}/here`, { tab, left: true }).catch(() => {}); setOthers(new Map()) }, [id, tab])
   useEffect(() => { const away = () => { void fetch(`/api/v1/docs/${id}/here`, { method: 'POST', keepalive: true, headers: { 'content-type': 'application/json', 'x-keystead': '1' }, body: JSON.stringify({ tab, left: true }) }).catch(() => {}) }; addEventListener('pagehide', away); return () => removeEventListener('pagehide', away) }, [id, tab])
   const met = useRef(new Set<string>())
@@ -75,7 +76,7 @@ export function useTogether(id: string, editor: Editor | null, known: React.RefO
     if (next.length !== was.size || next.some((c) => was.get(c.tab) !== c)) editor.view.dispatch(editor.state.tr.setMeta(carets, next).setMeta('addToHistory', false))
   }, [others, joined, state, editor, known])
   const people = [...new Map([...others.values()].filter((h) => h.actor_id !== me).map((h) => [h.actor_id, h])).values()]
-  return { people, company: others.size > 0 }
+  return { people, others, company: others.size > 0, moved: () => say.current() }
 }
 export function AlsoHere({ people }: { people: Here[] }) {
   if (!people.length) return null

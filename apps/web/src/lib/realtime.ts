@@ -3,8 +3,8 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { useSchema } from './data'
 export type LiveEvent = { id: number; verb: string; object_type: string; object_id: string; board_id: string | null; actor_id: string | null }
-/** Somebody has a doc open, and where in the text they are. */
-export type Here = LiveEvent & { name: string; color: string | null; tab: string; version: number | null; anchor: number | null; head: number | null; hello: boolean; left: boolean }
+/** Somebody has a doc open, and where in the text or on the canvas they are. */
+export type Here = LiveEvent & { name: string; color: string | null; tab: string; version: number | null; anchor: number | null; head: number | null; x?: number | null; y?: number | null; hello: boolean; left: boolean }
 const hearing = new Set<(h: Here) => void>(), opening = new Set<() => void>()
 /** News arrives from now on, for the first time or again. */
 export const onLive = (f: () => void) => { opening.add(f); return () => { opening.delete(f) } }

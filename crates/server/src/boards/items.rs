@@ -230,7 +230,13 @@ async fn guard(tx: &mut Tx, id: Uuid, h: &axum::http::HeaderMap) -> Result<()> {
     if !h.contains_key(axum::http::header::IF_MATCH) { return Ok(()); }
     board_for(tx, id).await?; let row = Row::find(tx, id, true).await?; crate::wire::if_match(h, &row.version.to_string())
 }
-pub async fn describe_h(ctx: Ctx, Path(id): Path<Uuid>, Json(b): Json<Value>) -> Result<Json<Value>> { let Some(c) = b.get("content") else { return bad("Send {content}") }; let mut tx = ctx.tx().await?; let v = update(&mut tx, id, json!({"description": c})).await?; tx.commit().await?; Ok(Json(v)) }
+pub async fn describe_h(ctx: Ctx, Path(id): Path<Uuid>, Json(b): Json<Value>) -> Result<Json<Value>> { let Some(c) = b.get("content") else { return bad("Send {content}") }; let mut tx = ctx.tx().await?;
+    // Who says what they started from doesn't write over what somebody else saved meanwhile.
+    if let Some(was) = b.get("was") {
+        board_for(&mut tx, id).await?; let same: Option<bool> = sqlx::query_scalar("select coalesce(description, 'null') = $2 from items where id = $1 for update").bind(id).bind(was).fetch_optional(&mut *tx.c).await?;
+        if same == Some(false) { return Err(Error::Conflict("Somebody else changed this description".into())); }
+    }
+    let v = update(&mut tx, id, json!({"description": c})).await?; tx.commit().await?; Ok(Json(v)) }
 
 /// Everything linked to an item, in either direction, that the caller may open.
 pub async fn links_h(ctx: Ctx, Path(id): Path<Uuid>) -> Result<Json<Value>> {

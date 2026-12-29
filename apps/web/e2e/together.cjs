@@ -58,4 +58,22 @@ step('the title too, and somebody who leaves is gone', 'owner', async (p, page) 
   const m = await page('manager'); await m.getByLabel('Title').fill('Kick-off, agreed'); await para(p, 0).click(); await p.keyboard.press('End'); await p.keyboard.type(' Done.'); await agree(p, m, ['Done.']); is((await p.getByLabel('Title').inputValue()) === 'Kick-off, agreed', 'the title did not arrive')
   await shot(p, 'end'); await m.goto(`${d.url}/home`); await p.getByRole('group', { name: /^Also here: / }).waitFor({ state: 'detached' }); is(!(await p.locator('.other-caret').count()), 'a cursor stayed behind')
 })
+const drawn = async (p) => (await api(p, 'GET', `/r/docs/${made.canvas}`)).content.elements?.filter((e) => !e.isDeleted) ?? []
+const draw = async (p, what, x, y) => { await p.getByTestId(`toolbar-${what}`).click({ force: true }); await p.mouse.move(x, y); await p.mouse.down(); await p.mouse.move(x + 60, y + 40, { steps: 6 }); await p.mouse.move(x + 120, y + 80, { steps: 6 }); await p.mouse.up() }
+const until = async (p, ok, why) => { let v; for (let i = 0; i < 60; i++) { v = await drawn(p); if (ok(v)) return v; await p.waitForTimeout(250) } throw new Error(`${why}: ${JSON.stringify(v.map((e) => [e.type, e.version]))}`) }
+step('two people draw on one canvas at once', 'owner', async (p, page) => {
+  const m = await page('manager'); made.canvas = (await api(p, 'POST', '/r/docs', { title: 'Workshop wall', kind: 'canvas' })).id
+  for (const x of [p, m]) { await x.goto(`${d.url}/canvas/${made.canvas}`); await x.locator('canvas.interactive').waitFor() } for (const x of [p, m]) await x.getByRole('group', { name: /^Also here: / }).waitFor()
+  await Promise.all([(async () => { await draw(p, 'rectangle', 540, 300); await draw(p, 'rectangle', 540, 450) })(), (async () => { await draw(m, 'ellipse', 780, 300); await draw(m, 'ellipse', 780, 450) })()])
+  await until(p, (v) => v.length === 4 && v.filter((e) => e.type === 'ellipse').length === 2, 'a shape is missing'); await calm(p); await calm(m); await m.mouse.move(700, 620); await p.waitForTimeout(1200); await shot(p, 'canvas')
+})
+step('undo on a canvas leaves the other’s shapes', 'owner', async (p, page) => {
+  const m = await page('manager'); await p.keyboard.press('Control+z'); const v = await until(p, (v) => v.length === 3, 'undo was not saved'); is(v.filter((e) => e.type === 'ellipse').length === 2, 'took away the other’s shape'); await draw(m, 'diamond', 660, 600); await until(p, (v) => v.length === 4 && v.filter((e) => e.type === 'rectangle').length === 1, 'the undone shape came back')
+})
+step('two people write one description', 'owner', async (p, page) => {
+  const m = await page('manager'), w = (await api(p, 'GET', '/r/workspaces?limit=1')).data[0].id, b = await api(p, 'POST', '/boards', { name: 'Together', workspace_id: w }), i = await api(p, 'POST', `/boards/${b.id}/items`, { name: 'Write it up' }); await api(p, 'PUT', `/items/${i.id}/description`, { content: { type: 'doc', content: ['First line', 'Second line'].map(p_) } })
+  const line = (x, n) => x.getByRole('textbox', { name: 'Description' }).locator(':scope > p').nth(n); for (const x of [p, m]) { await x.goto(`${d.url}/items/${i.id}`); await line(x, 1).waitFor() }
+  await line(p, 0).click(); await p.keyboard.press('End'); await line(m, 1).click(); await m.keyboard.press('End'); await Promise.all([p.keyboard.type(' with the plan of the owner.', { delay: 60 }), m.keyboard.type(' with the figures of the manager.', { delay: 60 })])
+  const want = JSON.stringify(['First line with the plan of the owner.', 'Second line with the figures of the manager.']); let got; for (let n = 0; n < 60; n++) { await p.waitForTimeout(250); const saved = (await api(p, 'GET', `/items/${i.id}`)).description.content.map((x) => x.content?.[0].text ?? ''), seen = await Promise.all([p, m].map((x) => x.getByRole('textbox', { name: 'Description' }).locator(':scope > p').allTextContents())); got = [saved, ...seen].map((x) => JSON.stringify(x)); if (got.every((x) => x === want)) return } throw new Error(got.join(' | '))
+})
 main()

@@ -91,3 +91,5 @@
 .other-caret { position: relative; border-left: 2px solid color-mix(in oklab, var(--who) 82%, black); margin-inline: -1px; pointer-events: none; & > span { position: absolute; bottom: 100%; left: -2px; padding: 0 5px; border-radius: 4px 4px 4px 0; background: color-mix(in oklab, var(--who) 82%, black); color: #fff; font-size: 11px; font-weight: 500; line-height: 17px; white-space: nowrap; animation: other-name 3s forwards } }
 @keyframes other-name { 0%, 80% { opacity: 1 } 100% { opacity: 0 } }
 @media print { .other-caret { display: none } .other-selection { background: none } }
+/* The faces of who else is here stand in our own bar. */
+.excalidraw .UserList.UserList { display: none !important; }

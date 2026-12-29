@@ -3,7 +3,8 @@
 //! A mailbox is private. Only the person who connected it reads from it, signed in, never an agent or an access token.
 //! Nothing read is kept: a mail becomes part of the client's history when its owner puts it there.
 pub mod provider;
-use crate::{auth::valid_email, business::util::id as uuid_of, crud, ctx::{App, Ctx, Tx, cookie, hash_token, new_token}, error::{Error, Result, bad, field, not_found}, platform, sealed, security::{begin, finish}};
+pub mod series;
+use crate::{auth::valid_email, business::util::id as uuid_of, crud, ctx::{App, Ctx, Tx, Who, cookie, hash_token, new_token}, error::{Error, Result, bad, field, not_found}, platform, sealed, security::{begin, finish}};
 use axum::{Json, Router, extract::{FromRequestParts, Path, Query, Request, State}, http::{StatusCode, header}, response::{AppendHeaders, IntoResponse, Response}, routing::{delete, get, post, put}};
 use chrono::Utc;
 use keystead_core::caps::{Access, Module};
@@ -15,7 +16,7 @@ use uuid::Uuid;
 
 pub fn routes() -> Router<App> {
     Router::new().route("/mail-apps", get(apps)).route("/mail-apps/{provider}", put(save_app).delete(drop_app)).route("/mailboxes", get(list)).route("/mailboxes/connect", post(connect)).route("/mailboxes/callback", get(callback)).route("/mailboxes/{id}", delete(disconnect))
-        .route("/mail", get(letters)).route("/mailboxes/{id}/mail/{mail}", get(one)).route("/mailboxes/{id}/mail/{mail}/keep", post(keep)).route("/mailboxes/{id}/send", post(send)).route("/mailboxes/{id}/contacts", get(cards).post(bring))
+        .route("/mail", get(letters)).route("/mailboxes/{id}/mail/{mail}", get(one)).route("/mailboxes/{id}/mail/{mail}/keep", post(keep)).route("/mailboxes/{id}/send", post(send)).route("/mailboxes/{id}/contacts", get(cards).post(bring)).merge(series::routes())
 }
 /// Somebody sitting here. What is in a mailbox can hold instructions somebody planted, so no agent reads it.
 fn person(ctx: &Ctx) -> Result<()> { if ctx.session.is_none() || ctx.who.agent.is_some() { return Err(Error::Forbidden("Mailboxes are only for people who are signed in".into())); } ctx.who.need(Module::Crm, Access::Read) }
@@ -96,14 +97,14 @@ static FRESH: LazyLock<Mutex<HashMap<Uuid, (String, Instant)>>> = LazyLock::new(
 fn remember(id: Uuid, t: &provider::Tokens) { let mut f = FRESH.lock().unwrap(); f.retain(|_, v| v.1 > Instant::now()); f.insert(id, (t.access_token.clone(), Instant::now() + Duration::from_secs(t.expires_in.clamp(0, 3600).saturating_sub(120) as u64))); }
 pub fn forget(id: Uuid) { FRESH.lock().unwrap().remove(&id); }
 struct Mailbox { id: Uuid, provider: Provider, email: String, name: String, token: String }
-async fn open(ctx: &Ctx, id: Uuid) -> Result<Mailbox> {
-    let mut tx = ctx.tx().await?; let r: Option<(String, String, String, String)> = sqlx::query_as("select provider, email, name, secret from mailboxes where id = $1 and user_id = cur_user()").bind(id).fetch_optional(&mut *tx.c).await?; let Some((p, email, name, secret)) = r else { return Err(not_found("Mailbox")) };
-    let provider = Provider::parse(&p)?; let k = keys(&ctx.app, &mut tx, provider).await?; tx.commit().await?;
+async fn open(app: &App, who: &Who, id: Uuid) -> Result<Mailbox> {
+    let mut tx = Tx::begin(&app.pool, who.clone()).await?; let r: Option<(String, String, String, String)> = sqlx::query_as("select provider, email, name, secret from mailboxes where id = $1 and user_id = cur_user()").bind(id).fetch_optional(&mut *tx.c).await?; let Some((p, email, name, secret)) = r else { return Err(not_found("Mailbox")) };
+    let provider = Provider::parse(&p)?; let k = keys(app, &mut tx, provider).await?; tx.commit().await?;
     let kept = FRESH.lock().unwrap().get(&id).filter(|v| v.1 > Instant::now()).map(|v| v.0.clone()); if let Some(token) = kept { return Ok(Mailbox { id, provider, email, name, token }); }
-    let got = provider::renew(&ctx.app, &k, &sealed::open(&ctx.app, &secret)?).await?; let mut tx = ctx.tx().await?;
+    let got = provider::renew(app, &k, &sealed::open(app, &secret)?).await?; let mut tx = Tx::begin(&app.pool, who.clone()).await?;
     let Some(t) = got else { sqlx::query("update mailboxes set last_error = 'Connect it again' where id = $1").bind(id).execute(&mut *tx.c).await?; tx.commit().await?; return bad(format!("{} no longer accepts the connection to {email}. Connect it again in Settings, Email accounts.", provider.name())) };
     // Some providers hand out a new lasting key each time, and the old one ends some day.
-    let next = t.refresh_token.as_deref().map(|r| sealed::seal(&ctx.app, r)).transpose()?; sqlx::query("update mailboxes set secret = coalesce($2, secret), used_at = now(), last_error = null where id = $1").bind(id).bind(next).execute(&mut *tx.c).await?; tx.commit().await?;
+    let next = t.refresh_token.as_deref().map(|r| sealed::seal(app, r)).transpose()?; sqlx::query("update mailboxes set secret = coalesce($2, secret), used_at = now(), last_error = null where id = $1").bind(id).bind(next).execute(&mut *tx.c).await?; tx.commit().await?;
     remember(id, &t); Ok(Mailbox { id, provider, email, name, token: t.access_token })
 }
 
@@ -122,7 +123,7 @@ async fn letters(ctx: Ctx, Query(q): Query<Look>) -> Result<Json<Value>> {
     person(&ctx)?; ctx.app.limits.take("mail-read", &ctx.user.to_string(), 120, 60)?; let mut tx = ctx.tx().await?; let with = addresses(&mut tx, &About { company_id: q.company_id, contact_id: q.contact_id, deal_id: q.deal_id }).await?;
     let ids: Vec<Uuid> = sqlx::query_scalar("select id from mailboxes where user_id = cur_user() and ($1::uuid is null or id = $1) order by created_at").bind(q.mailbox).fetch_all(&mut *tx.c).await?; tx.commit().await?;
     // One mailbox that fails doesn't hide the others.
-    let got = futures::future::join_all(ids.iter().map(|id| async { let b = open(&ctx, *id).await?; let r = provider::letters(&ctx.app, b.provider, &b.token, &with, q.page.as_deref().filter(|_| q.mailbox.is_some())).await?; Ok::<_, Error>((b, r)) })).await;
+    let got = futures::future::join_all(ids.iter().map(|id| async { let b = open(&ctx.app, &ctx.who, *id).await?; let r = provider::letters(&ctx.app, b.provider, &b.token, &with, q.page.as_deref().filter(|_| q.mailbox.is_some())).await?; Ok::<_, Error>((b, r)) })).await;
     let (mut all, mut boxes): (Vec<(Uuid, String, Letter)>, Vec<Value>) = Default::default();
     for (id, g) in ids.iter().zip(got) { match g { Ok((b, (l, next))) => { boxes.push(json!({"id": id, "email": b.email, "next": next})); all.extend(l.into_iter().filter(|l| l.with(&with)).map(|l| (b.id, b.email.clone(), l))); } Err(e @ (Error::Internal(_) | Error::Db(_))) => return Err(e), Err(e) => boxes.push(json!({"id": id, "error": e.to_string()})) } }
     all.sort_by_key(|x| std::cmp::Reverse(x.2.at)); let marks: Vec<String> = all.iter().filter_map(|x| x.2.message_id.as_deref().map(provider::fingerprint)).collect(); let mut tx = ctx.tx().await?; let kept = kept(&mut tx, &marks).await?;
@@ -131,7 +132,7 @@ async fn letters(ctx: Ctx, Query(q): Query<Look>) -> Result<Json<Value>> {
 async fn kept(tx: &mut Tx, marks: &[String]) -> Result<HashMap<String, Uuid>> { Ok(sqlx::query_as("select l.fingerprint, a.id from logged_mails l join activities a on a.id = l.activity_id and a.deleted_at is null where l.fingerprint = any($1)").bind(marks).fetch_all(&mut *tx.c).await?.into_iter().collect()) }
 fn shown(mailbox: Uuid, email: &str, l: &Letter, kept: &HashMap<String, Uuid>) -> Value { let mut v = json!(l); v["mailbox"] = json!(mailbox); v["sent"] = json!(l.from.address == email); v["activity_id"] = json!(l.message_id.as_deref().and_then(|m| kept.get(&provider::fingerprint(m)))); v }
 async fn one(ctx: Ctx, Path((id, mail)): Path<(Uuid, String)>) -> Result<Json<Value>> {
-    person(&ctx)?; ctx.app.limits.take("mail-read", &ctx.user.to_string(), 120, 60)?; let b = open(&ctx, id).await?; let l = provider::letter(&ctx.app, b.provider, &b.token, &mail).await?; let mut tx = ctx.tx().await?;
+    person(&ctx)?; ctx.app.limits.take("mail-read", &ctx.user.to_string(), 120, 60)?; let b = open(&ctx.app, &ctx.who, id).await?; let l = provider::letter(&ctx.app, b.provider, &b.token, &mail).await?; let mut tx = ctx.tx().await?;
     let k = kept(&mut tx, &l.message_id.as_deref().map(provider::fingerprint).into_iter().collect::<Vec<_>>()).await?; Ok(Json(shown(id, &b.email, &l, &k)))
 }
 /// Into the client's history, where colleagues who may see the client read it too.
@@ -151,7 +152,7 @@ async fn put_down(tx: &mut Tx, a: &About, l: &Letter) -> Result<Value> {
     if let (Some(m), Some(id)) = (mark, uuid_of(&v["id"])) { sqlx::query("insert into logged_mails (activity_id, fingerprint) values ($1, $2)").bind(id).bind(m).execute(&mut *tx.c).await?; } Ok(v)
 }
 async fn keep(ctx: Ctx, Path((id, mail)): Path<(Uuid, String)>, Json(a): Json<About>) -> Result<(StatusCode, Json<Value>)> {
-    person(&ctx)?; ctx.app.limits.take("mail-read", &ctx.user.to_string(), 120, 60)?; let b = open(&ctx, id).await?; let l = provider::letter(&ctx.app, b.provider, &b.token, &mail).await?; let mut tx = ctx.tx().await?; let v = put_down(&mut tx, &a, &l).await?; tx.commit().await?; Ok((StatusCode::CREATED, Json(v)))
+    person(&ctx)?; ctx.app.limits.take("mail-read", &ctx.user.to_string(), 120, 60)?; let b = open(&ctx.app, &ctx.who, id).await?; let l = provider::letter(&ctx.app, b.provider, &b.token, &mail).await?; let mut tx = ctx.tx().await?; let v = put_down(&mut tx, &a, &l).await?; tx.commit().await?; Ok((StatusCode::CREATED, Json(v)))
 }
 #[derive(Deserialize)] #[serde(deny_unknown_fields)] struct Send { to: Vec<String>, #[serde(default)] cc: Vec<String>, #[serde(default)] subject: String, text: String, /** The mail this answers. */ answers: Option<String>, company_id: Option<Uuid>, contact_id: Option<Uuid>, deal_id: Option<Uuid>, /** Into the client's history too. */ #[serde(default)] keep: bool }
 async fn send(ctx: Ctx, Path(id): Path<Uuid>, Json(b): Json<Send>) -> Result<(StatusCode, Json<Value>)> {
@@ -164,9 +165,9 @@ async fn send(ctx: Ctx, Path(id): Path<Uuid>, Json(b): Json<Send>) -> Result<(St
     let about = About { company_id: b.company_id, contact_id: b.contact_id, deal_id: b.deal_id };
     // Checked before anything leaves: a mail can't be taken back.
     if b.keep { let mut tx = ctx.tx().await?; tx.who.need(Module::Crm, Access::Write)?; addresses(&mut tx, &about).await?; }
-    ctx.app.limits.take("mail-send", &ctx.user.to_string(), 60, 3600)?; let m = open(&ctx, id).await?; let answers = match &b.answers { Some(a) => Some(provider::letter(&ctx.app, m.provider, &m.token, a).await?), None => None };
+    ctx.app.limits.take("mail-send", &ctx.user.to_string(), 60, 3600)?; let m = open(&ctx.app, &ctx.who, id).await?; let answers = match &b.answers { Some(a) => Some(provider::letter(&ctx.app, m.provider, &m.token, a).await?), None => None };
     let subject = match &answers { Some(a) => if a.subject.to_lowercase().starts_with("re:") { a.subject.clone() } else { format!("Re: {}", a.subject) }, None => subject };
-    let new = provider::send(&ctx.app, m.provider, &m.token, &Draft { from: &m.email, name: &m.name, to: &to, cc: &cc, subject: &subject, text: &b.text, answers: answers.as_ref() }).await?;
+    let new = provider::send(&ctx.app, m.provider, &m.token, &Draft { from: &m.email, name: &m.name, to: &to, cc: &cc, subject: &subject, text: &b.text, answers: answers.as_ref(), stop: None }).await?;
     let mut tx = ctx.tx().await?; platform::audit(&mut tx, "mailed", "mailbox", id, &m.email, json!({"to": to.len() + cc.len()})).await?; tx.commit().await?; if !b.keep { return Ok((StatusCode::CREATED, Json(json!({"sent": true, "kept": false})))); }
     // It has left. Whatever goes wrong from here on is said, and never looks like a mail that wasn't sent.
     let there = match &new { Some(n) => provider::letter(&ctx.app, m.provider, &m.token, n).await.ok(), None => None }; let p = |v: &[String]| v.iter().map(|a| provider::Person { name: String::new(), address: a.clone() }).collect::<Vec<_>>();
@@ -177,7 +178,7 @@ async fn send(ctx: Ctx, Path(id): Path<Uuid>, Json(b): Json<Send>) -> Result<(St
 // ── contacts ──
 #[derive(Deserialize)] struct Page { page: Option<String> }
 async fn cards(ctx: Ctx, Path(id): Path<Uuid>, Query(q): Query<Page>) -> Result<Json<Value>> {
-    person(&ctx)?; ctx.app.limits.take("mail-read", &ctx.user.to_string(), 120, 60)?; let b = open(&ctx, id).await?; let (l, next) = provider::cards(&ctx.app, b.provider, &b.token, q.page.as_deref()).await?; let mut tx = ctx.tx().await?; let known = known(&mut tx, l.iter().filter_map(|c| c.email.clone()).collect()).await?;
+    person(&ctx)?; ctx.app.limits.take("mail-read", &ctx.user.to_string(), 120, 60)?; let b = open(&ctx.app, &ctx.who, id).await?; let (l, next) = provider::cards(&ctx.app, b.provider, &b.token, q.page.as_deref()).await?; let mut tx = ctx.tx().await?; let known = known(&mut tx, l.iter().filter_map(|c| c.email.clone()).collect()).await?;
     Ok(Json(json!({"data": l.iter().map(|c| { let mut v = json!(c); v["contact_id"] = json!(c.email.as_ref().and_then(|e| known.get(e))); v }).collect::<Vec<_>>(), "next": next})))
 }
 async fn known(tx: &mut Tx, emails: Vec<String>) -> Result<HashMap<String, Uuid>> { Ok(sqlx::query_as("select lower(email), id from contacts where lower(email) = any($1) and deleted_at is null").bind(emails).fetch_all(&mut *tx.c).await?.into_iter().collect()) }

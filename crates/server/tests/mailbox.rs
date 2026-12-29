@@ -7,7 +7,7 @@ use kit::{join, one, raw, sql};
 use serde_json::{Value, json};
 use std::{collections::HashMap, sync::{Arc, Mutex}};
 
-#[derive(Default)] struct Seen { asked: Vec<(String, String)>, sent: Vec<Value>, tokens: Vec<HashMap<String, String>>, refuse: bool, scope: Option<String> }
+#[derive(Default)] struct Seen { asked: Vec<(String, String)>, sent: Vec<Value>, tokens: Vec<HashMap<String, String>>, refuse: bool, scope: Option<String>, /** A new answer from Ada. */ answered: bool, /** The provider breaks off while sending. */ broken: bool }
 #[derive(Clone)] struct Stand { url: String, seen: Arc<Mutex<Seen>> }
 fn g(id: &str, from: &str, to: &str, subject: &str) -> Value {
     let h = |n: &str, v: &str| json!({"name": n, "value": v}); json!({"id": id, "threadId": format!("t-{id}"), "internalDate": "1766000000000", "snippet": "Hello &amp; welcome", "payload": {"mimeType": "multipart/mixed", "headers": [h("From", from), h("To", to), h("Subject", subject), h("Message-ID", &format!("<{id}@mail.example>"))],
@@ -26,6 +26,9 @@ async fn answer(State(s): State<Stand>, r: Request) -> axum::response::Response 
     let id = path.rsplit('/').next().unwrap().to_string();
     match path.as_str() {
         "/openidconnect.googleapis.com/v1/userinfo" => Json(json!({"email": "Me@Corp.example", "name": "Me Myself"})).into_response(), "/graph.microsoft.com/v1.0/me" => Json(json!({"displayName": "Me", "mail": null, "userPrincipalName": "me@corp.example"})).into_response(),
+        "/gmail.googleapis.com/gmail/v1/users/me/messages" if n.answered => Json(json!({"messages": [{"id": "new"}]})).into_response(),
+        "/gmail.googleapis.com/gmail/v1/users/me/messages/send" if n.broken => S::BAD_GATEWAY.into_response(),
+        "/gmail.googleapis.com/gmail/v1/users/me/messages/new" => { let mut v = g("new", "Ada <ada@client.example>", "me@corp.example", "Re: Our workshop"); v["internalDate"] = json!((chrono::Utc::now().timestamp_millis() + 5000).to_string()); Json(v).into_response() }
         "/gmail.googleapis.com/gmail/v1/users/me/messages" => Json(json!({"messages": [{"id": "g1"}, {"id": "g2"}, {"id": "other"}], "nextPageToken": "more"})).into_response(),
         "/gmail.googleapis.com/gmail/v1/users/me/messages/send" => { n.sent.push(serde_json::from_slice(&b).unwrap()); Json(json!({"id": "g9"})).into_response() }
         "/people.googleapis.com/v1/people/me/connections" => Json(json!({"connections": [{"names": [{"givenName": "Ada", "familyName": "L"}], "emailAddresses": [{"value": "ADA@client.example"}]}, {"names": [{"displayName": "Bob"}], "emailAddresses": [{"value": "bob@new.example"}], "organizations": [{"name": "New Ltd", "title": "Buyer"}]}, {"phoneNumbers": [{"value": "1"}]}]})).into_response(),
@@ -112,4 +115,42 @@ async fn contacts_come_over_once_and_a_withdrawn_permission_is_said() {
     s.seen.lock().unwrap().refuse = false; for _ in 0..2 { keystead_server::mailbox::forget(id.parse().unwrap()); t.get(&format!("/mailboxes/{id}/mail/g1")).await; } { let n = s.seen.lock().unwrap(); let l = &n.tokens; assert_eq!(l[l.len() - 1]["refresh_token"], format!("lasting-{}", l.len() - 1)); }
     // Leaving takes the connection away.
     sql(&t, &format!("delete from users where id = '{}'", other.user)).await; assert_eq!(one(&t, &format!("select count(*)::int as n from mailboxes where id = '{theirs}'")).await["n"], 0);
+}
+
+fn series(name: &str) -> Value { json!({"name": name, "steps": [{"days": 0, "subject": "A workshop for {company}", "text": "Dear {first_name},\n\nshall we meet?\n\n{my_name}"}, {"days": 3, "text": "Did you see my mail?"}, {"days": 5, "subject": "Last word", "text": "All the best"}]}) }
+async fn tick(t: &T) -> usize { keystead_server::mailbox::series::run_due(&t.app).await.unwrap() }
+async fn hurry(t: &T) { sql(t, "update mail_runs set next_at = now() where status = 'active'").await; }
+fn letter(v: &Value) -> String { String::from_utf8(URL_SAFE.decode(v["raw"].as_str().unwrap()).unwrap()).unwrap().replace("=\r\n", "").replace("\r\n", "\n") }
+
+#[tokio::test]
+async fn a_series_goes_out_step_by_step_until_somebody_answers() {
+    let (t, s) = boot().await; let (_, ada) = client(&t).await; let b = connect(&t, "google").await; let id = t.post("/email-series", series("Follow up")).await["id"].as_str().unwrap().to_string(); let go = |x: Value| { let mut v = json!({"contact_ids": [ada], "mailbox_id": b}); for (k, y) in x.as_object().unwrap() { v[k] = y.clone(); } v };
+    let v = t.post(&format!("/email-series/{id}/start"), go(json!({"check": true}))).await; assert_eq!(v["example"][0]["subject"], "A workshop for Client", "{v}"); assert_eq!(tick(&t).await, 0);
+    assert_eq!(t.post(&format!("/email-series/{id}/start"), go(json!({}))).await["started"].as_array().unwrap().len(), 1); assert!(t.post(&format!("/email-series/{id}/start"), go(json!({"again": true}))).await["skipped"][0]["why"].as_str().unwrap().contains("Follow up"));
+    // Twice at the same moment is still one mail.
+    let (x, y) = tokio::join!(tick(&t), tick(&t)); assert_eq!(x + y, 1); { let n = s.seen.lock().unwrap(); assert_eq!(n.sent.len(), 1); let m = letter(&n.sent[0]); assert!(m.contains("Dear Ada") && m.contains("Subject: A workshop for Client") && m.contains("List-Unsubscribe-Post: List-Unsubscribe=One-Click") && m.contains("/unsubscribe/"), "{m}"); }
+    let r = t.get(&format!("/email-series/runs?contact_id={ada}")).await["data"][0].clone(); assert_eq!((r["sent"].as_i64(), r["status"].as_str()), (Some(1), Some("active"))); assert_eq!(one(&t, "select next_at::date > current_date + 2 and extract(isodow from next_at at time zone 'UTC') < 6 as ok from mail_runs").await["ok"], json!(true)); assert_eq!(tick(&t).await, 0);
+    assert_eq!(one(&t, "select count(*) as n from activities where kind = 'email'").await["n"], json!(1));
+    hurry(&t).await; assert_eq!(tick(&t).await, 1); assert!(letter(&s.seen.lock().unwrap().sent[1]).contains("Subject: Re: A workshop for Client"));
+    // An answer ends it before the next one leaves, and the sender hears of it.
+    s.seen.lock().unwrap().answered = true; hurry(&t).await; assert_eq!(tick(&t).await, 0); assert_eq!(s.seen.lock().unwrap().sent.len(), 2); assert_eq!(t.get("/email-series").await["data"][0]["replied"], 1); assert!(t.get("/notifications").await.to_string().contains("answered, so"));
+    assert!(t.post(&format!("/email-series/{id}/start"), go(json!({}))).await["skipped"][0]["why"].as_str().unwrap().contains("before"));
+}
+
+#[tokio::test]
+async fn a_series_stops_when_asked_and_never_sends_twice() {
+    let (t, s) = boot().await; let (_, ada) = client(&t).await; let b = connect(&t, "google").await; let id = t.post("/email-series", series("Follow up")).await["id"].as_str().unwrap().to_string(); let at = format!("/email-series/{id}/start"); let go = json!({"contact_ids": [ada], "mailbox_id": b, "again": true});
+    // Nobody writes from a colleague's mailbox, and an unknown word or a gap is told before anything leaves.
+    let eve = join(&t, "eve@corp.example", "member").await; assert_eq!(eve.req(Method::POST, &at, go.clone()).await.0, S::UNPROCESSABLE_ENTITY); let mut bad = series("Bad"); bad["steps"][0]["text"] = json!("{password}"); assert_eq!(t.req(Method::POST, "/email-series", bad).await.0, S::UNPROCESSABLE_ENTITY);
+    let bob = t.post("/r/contacts", json!({"first_name": "Bob"})).await["id"].clone(); assert_eq!(t.post(&at, json!({"contact_ids": [bob], "mailbox_id": b})).await["skipped"][0]["why"], "No email address");
+    // The provider breaks off: nobody knows whether it left, so a person decides.
+    s.seen.lock().unwrap().broken = true; t.post(&at, go.clone()).await; tick(&t).await; let r = t.get("/email-series/runs").await["data"][0].clone(); assert_eq!(r["status"], "failed", "{r}"); tick(&t).await; let run = r["id"].as_str().unwrap().to_string(); s.seen.lock().unwrap().broken = false;
+    assert_eq!(eve.req(Method::POST, &format!("/email-series/runs/{run}/resume"), json!({})).await.0, S::FORBIDDEN); t.post(&format!("/email-series/runs/{run}/resume"), json!({"skip": true})).await; hurry(&t).await; assert_eq!(tick(&t).await, 1); assert!(letter(&s.seen.lock().unwrap().sent[0]).contains("Did you see my mail"));
+    // The same when the server stopped halfway.
+    sql(&t, "update mail_runs set sending = true, next_at = now()").await; assert_eq!(tick(&t).await, 0); assert_eq!(t.get("/email-series/runs").await["data"][0]["status"], "failed"); t.post(&format!("/email-series/runs/{run}/resume"), json!({})).await;
+    // Paused, or sending stopped for the whole company: nothing leaves.
+    let mut v = series("Follow up"); v["paused"] = json!(true); t.put(&format!("/email-series/{id}"), v).await; hurry(&t).await; assert_eq!(tick(&t).await, 0); t.put(&format!("/email-series/{id}"), series("Follow up")).await;
+    // The link in the mail ends it for good, without signing in.
+    let m = letter(&s.seen.lock().unwrap().sent[0]); let token = m.split("/unsubscribe/").last().unwrap().split_whitespace().next().unwrap().trim_end_matches('>').to_string(); let i = t.get(&format!("/public/unsubscribe/{token}")).await; assert_eq!((i["email"].as_str(), i["from"].as_str()), (Some("a…@client.example"), Some("Corp")), "{i}"); assert!(!i.to_string().contains("Follow"));
+    t.post(&format!("/public/unsubscribe/{token}"), json!({})).await; hurry(&t).await; assert_eq!(tick(&t).await, 0); assert_eq!(t.get("/email-series/runs").await["data"][0]["status"], "unsubscribed"); assert_eq!(t.post(&at, go.clone()).await["skipped"][0]["why"], "On the do-not-contact list"); assert_eq!(t.req(Method::POST, &format!("/email-series/runs/{run}/resume"), json!({})).await.0, S::CONFLICT);
 }

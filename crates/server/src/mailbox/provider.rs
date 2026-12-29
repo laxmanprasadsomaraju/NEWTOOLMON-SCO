@@ -25,7 +25,7 @@ pub struct Keys { pub provider: Provider, pub client_id: String, pub client_secr
     #[serde(skip_serializing_if = "Option::is_none")] pub text: Option<String>, /** The id every copy of this mail carries. */ #[serde(skip)] pub message_id: Option<String>, #[serde(skip)] hidden: Vec<Person>, #[serde(skip)] pub references: String }
 impl Letter { pub fn with(&self, l: &[String]) -> bool { std::iter::once(&self.from).chain(&self.to).chain(&self.cc).chain(&self.hidden).any(|p| l.contains(&p.address)) } }
 impl Letter { pub fn written(from: Person, to: Vec<Person>, cc: Vec<Person>, subject: String, text: String) -> Self { Letter { id: String::new(), thread: None, subject, from, to, cc, at: Some(Utc::now()), snippet: String::new(), attachments: vec![], text: Some(text), message_id: None, hidden: vec![], references: String::new() } } }
-pub struct Draft<'a> { pub from: &'a str, pub name: &'a str, pub to: &'a [String], pub cc: &'a [String], pub subject: &'a str, pub text: &'a str, pub answers: Option<&'a Letter> }
+pub struct Draft<'a> { pub from: &'a str, pub name: &'a str, pub to: &'a [String], pub cc: &'a [String], pub subject: &'a str, pub text: &'a str, pub answers: Option<&'a Letter>, /** Where a mail program's own button asks for no more of these. */ pub stop: Option<&'a str> }
 
 const NOT_NOW: &str = "The mail provider can't answer right now. Try again in a moment.";
 fn enc(s: &str) -> String { byte_serialize(s.as_bytes()).collect() }
@@ -143,6 +143,7 @@ pub async fn send(app: &App, p: Provider, t: &str, d: &Draft<'_>) -> Result<Opti
             use lettre::message::{Mailbox, Message, header::{ContentType, InReplyTo, References}}; let a = |s: &str| s.parse::<lettre::Address>().map_err(|_| Error::Bad(format!("{s} isn't an address")));
             let mut m = Message::builder().from(Mailbox::new(Some(d.name.to_string()).filter(|n| !n.is_empty()), a(d.from)?)).subject(d.subject).header(ContentType::TEXT_PLAIN); for x in d.to { m = m.to(Mailbox::new(None, a(x)?)); } for x in d.cc { m = m.cc(Mailbox::new(None, a(x)?)); }
             if let Some(id) = d.answers.and_then(|l| l.message_id.clone()) { let refs = format!("{} {id}", d.answers.map(|l| l.references.as_str()).unwrap_or("")).trim().to_string(); m = m.header(InReplyTo::from(id)).header(References::from(refs)); }
+            if let Some(u) = d.stop { use lettre::message::header::{HeaderName, HeaderValue}; let h = |n: &'static str, v: String| HeaderValue::new(HeaderName::new_from_ascii_str(n), v); m = m.raw_header(h("List-Unsubscribe", format!("<{u}>"))).raw_header(h("List-Unsubscribe-Post", "List-Unsubscribe=One-Click".into())); }
             let raw = m.body(d.text.to_string()).map_err(anyhow::Error::from)?.formatted(); let mut b = json!({"raw": URL_SAFE.encode(raw)}); if let Some(th) = d.answers.and_then(|l| l.thread.as_ref()) { b["threadId"] = json!(th); }
             Ok(read(call(app, Method::POST, "https://gmail.googleapis.com/gmail/v1/users/me/messages/send", Some(t), |r| r.json(&b)).await?, "Mailbox")?["id"].as_str().map(Into::into))
         }

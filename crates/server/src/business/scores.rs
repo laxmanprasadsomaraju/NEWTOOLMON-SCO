@@ -27,7 +27,8 @@ fn tidy(mut r: Rule) -> Result<Rule> {
     if r.points == 0 || !(-100..=100).contains(&r.points) { return field("points", "Between -100 and 100, but not 0"); }
     match (&r.filter, &r.signal) {
         (Some(f), None) => { if !f.is_object() || f.as_object().is_some_and(|o| o.is_empty()) { return field("filter", "Add at least one condition"); } r.days = None; r.absent = false; }
-        (None, Some(s)) => { if !["any", "call", "meeting", "email", "answered"].contains(&s.as_str()) { return field("signal", "Use any, call, meeting, email or answered"); } if !r.days.is_some_and(|d| (1..=730).contains(&d)) { return field("days", "Between 1 and 730 days"); } }
+        (None, Some(s)) => { if !["any", "call", "meeting", "email", "answered"].contains(&s.as_str()) { return field("signal", "Use any, call, meeting, email or answered"); }
+            if !r.days.is_some_and(|d| (1..=730).contains(&d)) { return field("days", "Between 1 and 730 days"); } }
         _ => return field("filter", "Give either conditions or something that happened"),
     }
     Ok(r)

@@ -108,7 +108,8 @@ fn select_sql(r: &Resource, who: &Who) -> String {
     let apart = match r.key { "documents" => " - 'grid'",
         // Right answers, drafts and what somebody wrote about a person are read under /onboarding, by those who may.
         k if k.starts_with("onboarding_") => " - 'content' - 'draft' - 'note' - 'email' - 'confirmed' - 'why' - 'custom'", _ => "" };
-    format!("(to_jsonb(t) - 'org_id'{apart}{hidden}{computed} || jsonb_build_object('_labels', jsonb_strip_nulls(jsonb_build_object({}))))", labels.join(","))
+    // Which rules counted is told with their names, by /scores/{resource}/{id}.
+    format!("(to_jsonb(t) - 'org_id' - 'score_rules'{apart}{hidden}{computed} || jsonb_build_object('_labels', jsonb_strip_nulls(jsonb_build_object({}))))", labels.join(","))
 }
 
 /// Rows that stop existing when their parent is deleted: (table, parent, column).

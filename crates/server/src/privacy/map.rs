@@ -63,7 +63,7 @@ pub const STANDARD: &[(&str, K)] = &[("custom", K::Json), ("created_by", K::User
 pub static MAP: LazyLock<Vec<Table>> = LazyLock::new(|| { use Rows::*; vec![
     // ── people ──
     t("contacts", "Contacts", Clear("first_name = 'Removed person', last_name = '', email = null, phone = null, position = null, birthday = null, tags = '{}', notes = null, custom = '{}', marketing_consent = false"),
-        "first_name:own last_name:own name:computed email:email phone:own position:own tags:own owner_id:user notes:own"),
+        "first_name:own last_name:own name:computed email:email phone:own position:own tags:own owner_id:user notes:own score_rules"),
     t("users", "Account", Apart, "email:email name:own password_hash:secret avatar_url:own color title:own phone:own timezone locale totp_secret:secret settings:own recovery_codes:secret"),
     t("memberships", "Membership", Delete, "user_id:who role grants bundle_grants reach reach_companies:computed reach_projects:computed"),
     t("agents", "Agents", Delete, "user_id:who name:own description:own color template rules:json status approver_id:user"),
@@ -137,8 +137,8 @@ pub static MAP: LazyLock<Vec<Table>> = LazyLock::new(|| { use Rows::*; vec![
     t("goals", "Goals", Scrub, "name:text description:text owner_id:user status color"),
     t("key_results", "Key results", Scrub, "name:text kind source:json owner_id:user"),
     // ── clients ──
-    t("companies", "Companies", Scrub, "name:text kind email:addr phone:text website:text vat_number reg_number e_address buyer_reference:text industry size address:json currency owner_id:user tags:texts notes:text"),
-    t("deals", "Deals", Scrub, "name:text contact_id:contact currency lost_reason:text source:text owner_id:user tags:texts notes:text"),
+    t("companies", "Companies", Scrub, "name:text kind email:addr phone:text website:text vat_number reg_number e_address buyer_reference:text industry size address:json currency owner_id:user tags:texts notes:text score_rules"),
+    t("deals", "Deals", Scrub, "name:text contact_id:contact currency lost_reason:text source:text owner_id:user tags:texts notes:text score_rules"),
     t("activities", "Calls, meetings and notes", Clear("subject = 'Removed', body = null, custom = '{}', guests = '[]', place = null, video_url = null"), "kind subject:own body:own contact_id:about owner_id:user attendee_ids:users guests:json place:text video_url:text shows_as repeats reminders reminded resource_ids:computed"),
     t("bookable_resources", "Rooms and equipment", Scrub, "name:text kind place:text note:text"),
     // ── projects and time ──

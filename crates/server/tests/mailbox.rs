@@ -154,3 +154,12 @@ async fn a_series_stops_when_asked_and_never_sends_twice() {
     let m = letter(&s.seen.lock().unwrap().sent[0]); let token = m.split("/unsubscribe/").last().unwrap().split_whitespace().next().unwrap().trim_end_matches('>').to_string(); let i = t.get(&format!("/public/unsubscribe/{token}")).await; assert_eq!((i["email"].as_str(), i["from"].as_str()), (Some("a…@client.example"), Some("Corp")), "{i}"); assert!(!i.to_string().contains("Follow"));
     t.post(&format!("/public/unsubscribe/{token}"), json!({})).await; hurry(&t).await; assert_eq!(tick(&t).await, 0); assert_eq!(t.get("/email-series/runs").await["data"][0]["status"], "unsubscribed"); assert_eq!(t.post(&at, go.clone()).await["skipped"][0]["why"], "On the do-not-contact list"); assert_eq!(t.req(Method::POST, &format!("/email-series/runs/{run}/resume"), json!({})).await.0, S::CONFLICT);
 }
+
+/// Two entries for one person, each in a series: after merging, one series goes on and nobody gets both.
+#[tokio::test]
+async fn merged_contacts_get_one_series() {
+    let (t, s) = boot().await; let (c, ada) = client(&t).await; let b = connect(&t, "google").await; let two = t.post("/r/contacts", json!({"first_name": "Ada", "last_name": "L", "email": "ada@client.example", "company_id": c})).await["id"].clone();
+    for (n, who) in [("One", json!(ada)), ("Two", two.clone())] { let id = t.post("/email-series", series(n)).await["id"].as_str().unwrap().to_string(); assert_eq!(t.post(&format!("/email-series/{id}/start"), json!({"contact_ids": [who], "mailbox_id": b})).await["started"].as_array().unwrap().len(), 1); }
+    let (st, v) = t.req(Method::POST, "/duplicates/merge", json!({"resource": "contacts", "keep": ada, "remove": two})).await; assert!(st.is_success(), "{st} {v}");
+    for _ in 0..3 { tick(&t).await; } assert_eq!(s.seen.lock().unwrap().sent.len(), 1); assert_eq!(one(&t, "select count(*) as n from mail_runs where status = 'active'").await["n"], json!(1));
+}

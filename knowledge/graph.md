@@ -45,6 +45,7 @@ graph LR
   meetings["Meetings: series, guests, reminders, rooms and equipment"]
   utilisation["Utilisation targets"]
   leave["Leave: allowance, balance and rules"]
+  scores["Scores for deals, contacts and companies"]
   email-series["Email series"]
   mailbox["Mailboxes at Google and Microsoft: mail with a client, contacts"]
   calendar["Calendar, connected calendars, what to log"]
@@ -308,6 +309,7 @@ graph LR
   utilisation --> planner
   leave --> planner
   leave --> people
+  scores --> crm
   email-series --> mailbox
   mailbox --> crm
   mailbox --> sso
@@ -797,7 +799,7 @@ graph LR
 | **Public forms** (`forms`) | items, boards, files, column_types | — | `crates/server/src/boards/forms.rs` |
 | **Search, my work & trash** (`search`) | items, boards, files, registry | calendar-feed | `crates/server/src/boards/search.rs`<br>`crates/server/src/boards/quick.rs` |
 | **Exact money maths & exchange rates** (`money`) | tenancy | crm, projects, rates, documents, expenses, bank-statements, ui-documents | `crates/core/src/money.rs`<br>`crates/server/src/business/util.rs`<br>`crates/server/migrations/0003_business.sql` |
-| **Companies, contacts, deals** (`crm`) | registry, money | agreements, projects, documents, meetings, mailbox, metrics, commission, duplicates, ui-crm | `crates/server/src/business/crm.rs` |
+| **Companies, contacts, deals** (`crm`) | registry, money | agreements, projects, documents, meetings, scores, mailbox, metrics, commission, duplicates, ui-crm | `crates/server/src/business/crm.rs` |
 | **Projects, phases, financials** (`projects`) | registry, crm, money | billing-plan, client-orders, quote-grid, caps, rates, project-kickoff, time, meetings, calendar, expenses, planner, cover, reports, client-portal, ui-projects | `crates/server/src/business/crm.rs`<br>`crates/server/src/business/financials.rs` |
 | **People, roles, calendars** (`people`) | registry | rates, time, utilisation, leave, calendar, planner, cover, onboarding, ui-settings | `crates/server/src/business/people.rs`<br>`crates/server/src/business/holidays.rs` |
 | **A price paid in parts** (`billing-plan`) | work-billing, projects, documents | — | `crates/server/src/business/plan.rs` |
@@ -817,6 +819,7 @@ graph LR
 | **Meetings: series, guests, reminders, rooms and equipment** (`meetings`) | calendar, projects, crm | — | `crates/server/src/business/meetings.rs` |
 | **Utilisation targets** (`utilisation`) | time, people, planner | — | `crates/server/src/business/utilisation.rs` |
 | **Leave: allowance, balance and rules** (`leave`) | planner, people | — | `crates/server/src/business/leave.rs` |
+| **Scores for deals, contacts and companies** (`scores`) | crm | — | `crates/server/src/business/scores.rs`<br>`apps/web/src/components/crm/scores.tsx` |
 | **Email series** (`email-series`) | mailbox | — | `crates/server/src/mailbox/series.rs`<br>`apps/web/src/components/mail/series.tsx` |
 | **Mailboxes at Google and Microsoft: mail with a client, contacts** (`mailbox`) | crm, sso, leaving | email-series | `crates/server/src/mailbox/mod.rs`<br>`crates/server/src/mailbox/provider.rs`<br>`apps/web/src/components/mail` |
 | **Calendar, connected calendars, what to log** (`calendar`) | time, people, planner, projects, boards | my-week, meetings, ui-calendar | `crates/server/src/business/calendar.rs`<br>`crates/server/src/business/feeds.rs`<br>`crates/server/src/business/suggest.rs`<br>`crates/server/src/business/tasks.rs`<br>`crates/server/src/business/free.rs`<br>`crates/server/src/business/booking.rs`<br>`crates/core/src/slots.rs`<br>`crates/core/src/ical.rs` |

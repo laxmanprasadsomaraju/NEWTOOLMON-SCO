@@ -468,3 +468,6 @@ Open commission is never stored: it follows from invoices, payments and rules, s
 
 ## [2026-12-29] mail | Email series leave from a person's own mailbox
 Only there can an answer be noticed, and mail between two people arrives better than bulk mail. A person starts a series; agents may only write one. `sending` is set in its own transaction before a mail leaves, so a crash never leads to a second one: the series stops and its owner says whether it left. The opt-out link names the run, not the series, whose name is for colleagues.
+
+## [2026-12-29] crm | A score is stored on the record, its reasons too
+Stored, so lists, reports, alerts and agents have it like any number. Worked out by the server for everybody alike, not per reader. Working it out isn't an edit: `updated_at` stays, no events go out. A closed deal keeps the score it closed with, so people can later see whether scores told the truth.

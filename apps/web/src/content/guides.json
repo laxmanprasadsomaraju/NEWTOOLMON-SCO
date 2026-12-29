@@ -577,6 +577,26 @@
    "get-paid"
   ]
  },
+ "/scores": {
+  "title": "Scores",
+  "what": "Points that show which deals, contacts and companies to follow up first, and why.",
+  "steps": [
+   {
+    "text": "Add rules: points for what a record says, or for what happened lately.",
+    "at": "crm.scores.new"
+   },
+   {
+    "text": "Choose whether they count for deals, contacts or companies.",
+    "at": "crm.scores.tabs.contacts"
+   },
+   {
+    "text": "Sort the list by score. Click a score to see what it is made of."
+   }
+  ],
+  "cases": [
+   "win-client"
+  ]
+ },
  "/email-series": {
   "title": "Email series",
   "what": "Mails that follow each other to a contact from your own mailbox, until they answer.",

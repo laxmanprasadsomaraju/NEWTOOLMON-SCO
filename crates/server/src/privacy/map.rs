@@ -176,7 +176,7 @@ pub static MAP: LazyLock<Vec<Table>> = LazyLock::new(|| { use Rows::*; vec![
     t("rates", "Rates", Scrub, "user_id:user"),
     t("budget_targets", "Targets", Scrub, "scope user_id:user metric"),
     // ── money ──
-    t("documents", "Quotes, invoices and other financial documents", Scrub, "kind number title:text status contact_id:contact currency intro:text terms:text reference:text owner_id:user approved_by:user accepted_by_name:text kept_contact:text kept_company:json kept_design:json kept_order grid:json zero_tax_text:text"),
+    t("documents", "Quotes, invoices and other financial documents", Scrub, "kind number title:text status contact_id:contact currency intro:text terms:text reference:text owner_id:user approved_by:user accepted_by_name:text kept_contact:text kept_company:json kept_design:json kept_order grid:json zero_tax zero_tax_text:text"),
     t("document_designs", "Document designs", Scrub, "name:text description:text kinds settings:json before:json after:json email_subject:text email_message:text reminder_subject:text reminder_message:text"),
     t("document_lines", "Document lines", Scrub, "section:text name:text description:text unit grid_key"),
     t("payments", "Payments", Scrub, "method reference:text"),

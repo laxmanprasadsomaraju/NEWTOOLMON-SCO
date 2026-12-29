@@ -98,8 +98,8 @@ pub fn write(v: &Invoice) -> Result<String, Vec<Problem>> {
         let means = if v.currency == "EUR" && s.country != "SE" || s.country == "DK" { 58 } else { 30 };
         let _ = writeln!(x, "<cac:PaymentMeans><cbc:PaymentMeansCode>{means}</cbc:PaymentMeansCode>{}<cac:PayeeFinancialAccount>{}{}{}</cac:PayeeFinancialAccount></cac:PaymentMeans>", el("PaymentID", Some(&v.number)), el("ID", Some(&bare(i))), el("Name", some(&v.holder)), some(&v.bic).map(|b| format!("<cac:FinancialInstitutionBranch>{}</cac:FinancialInstitutionBranch>", el("ID", Some(&bare(b))))).unwrap_or_default());
     }
-    // Money that goes back is settled between the two; the format still wants a line about it.
-    if credit { x += "<cac:PaymentMeans><cbc:PaymentMeansCode>1</cbc:PaymentMeansCode></cac:PaymentMeans>\n"; }
+    // Money that goes back is settled between the two; the format needs no line about it, only Germany's rules ask for one.
+    if credit && s.country == "DE" { x += "<cac:PaymentMeans><cbc:PaymentMeansCode>1</cbc:PaymentMeansCode></cac:PaymentMeans>\n"; }
     // A receiver has to learn when to pay. A credit note has no such day.
     let terms = some(&v.terms).or(if credit { Some("This is a credit") } else if v.due.is_none() { Some("Payable on receipt") } else { None }); if let Some(t) = terms { let _ = writeln!(x, "<cac:PaymentTerms>{}</cac:PaymentTerms>", el("Note", Some(&t.replace('#', " ")))); }
     let mut by: BTreeMap<Decimal, (Decimal, Decimal, Decimal)> = BTreeMap::new(); for (l, a) in input.iter().zip(&t.lines) { let e = by.entry(l.tax_rate.normalize()).or_default(); e.0 += a.net; e.1 += a.tax; e.2 += a.amount - a.net; }

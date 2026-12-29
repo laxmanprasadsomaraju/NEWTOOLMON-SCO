@@ -11,6 +11,7 @@ import { ago, money } from '@/lib/format'
 import { Button, Checkbox, FormField, Input, Spinner } from '@/components/ui'
 import { saveFile } from './paper-preview'
 import { DocumentPaper, type Paper } from './document-paper'
+import { PayBox } from './pay-box'
 
 const RichText = dynamic(() => import('@/components/editor').then((m) => m.RichText)), SharedBoard = dynamic(() => import('@/components/boards/shared-board').then((m) => m.SharedBoard)), SharedDashboard = dynamic(() => import('@/components/dashboards/shared-dashboard').then((m) => m.SharedDashboard))
 type Shared = { object_type: 'document' | 'doc' | 'dashboard' | 'saved_report' | 'board'; access: 'view' | 'approve'; decided: boolean; org: { name: string; logo?: string; color?: string }; object: any } // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -26,6 +27,7 @@ function SharedDocument({ s, token, password }: { s: Shared; token: string; pass
   const [paper, setPaper] = useState<Paper>(() => ({ ...s.object, org: { ...s.org, ...s.object.org } })); const d = paper.document; const open = s.access === 'approve' && !s.decided && ['sent', 'viewed'].includes(d.status); const options = paper.lines.filter((l) => l.optional); const [ids, setIds] = useState<string[]>(options.filter((l) => l.selected).map((l) => l.id)); const [done, setDone] = useState(false)
   const view = open && options.length ? { ...paper, lines: paper.lines.map((l) => (l.optional ? { ...l, selected: ids.includes(l.id) } : l)) } : paper
   return <>{done && <p role="status" className="no-print mx-auto mb-4 flex max-w-[820px] items-center gap-2 rounded-lg bg-ok-soft px-4 py-3 text-sm"><Check className="size-4 text-ok" />{d.status === 'declined' ? `You declined this ${kindInfo(d.kind).one}.` : `Thank you. You accepted this ${kindInfo(d.kind).one}, and ${paper.org.name} has been told.`}</p>}
+    {paper.pay && <PayBox pay={paper.pay} />}
     <DocumentPaper data={view} optional={open ? (l) => <label className="mt-1 flex w-fit items-center gap-2 rounded-md border border-[#cfcbbf] px-2 py-1 text-xs"><Checkbox data-action="finance.share-page.include" label={`Include ${l.name}`} checked={ids.includes(l.id)} onChange={(v) => setIds((x) => (v ? [...x, l.id] : x.filter((y) => y !== l.id)))} />Include this extra</label> : undefined} />
     {open && <Decision token={token} password={password} paper={paper} ids={options.length ? ids : null} onDone={(p) => { setPaper((o) => ({ ...p, org: { ...o.org, ...p.org } })); setDone(true) }} />}</>
 }

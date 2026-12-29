@@ -459,3 +459,6 @@ A canvas is joined shape by shape: every shape has an id and a version, so both 
 
 ## [2026-12-29] money | Electronic invoices, both ways
 Written as Peppol BIS Billing 3.0 (UBL), because it is the one form of EN 16931 taken in the most countries; read from UBL, CII and PDFs with an invoice inside. `tools/einvoice-check.sh` holds our samples against the official rules; they aren't copied here. The reason for "no tax" is always a person's word: we suggest, never decide. What is owed on a supplier's bill is their total, so a cent of rounding becomes a line. The file never carries payments, so it is the same file whenever it is made. Sending over the Peppol network needs an accredited provider and stays outside. A bill's number is now unique per supplier; before, two suppliers with "1001" collided.
+
+## [2026-12-29] money | A code to scan and pay
+The European transfer code (EPC069-12) before card payments: no provider, no fee, no money through us. The account is the default bank account in that currency. If the typed payment details name another one, there is no code, because paper and code must never disagree. `pay_into()` lets people and agents who can't see the bank still send an invoice with it; it gives away only the account printed on invoices.

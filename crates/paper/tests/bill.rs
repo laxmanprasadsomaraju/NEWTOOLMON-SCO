@@ -42,3 +42,11 @@ fn right_to_left_and_uneven_rows() {
     let mut b = sample(Layout::Classic); b.language = "ar".into(); assert!(bill(&b, &brand()).is_ok() && bill_html(&b, &brand()).unwrap().contains("dir=\"rtl\""));
     b.lines.rows[1].cells.pop(); assert!(matches!(bill(&b, &brand()), Err(Error::Render(_))));
 }
+
+#[test]
+fn a_code_to_scan_stands_in_every_file() {
+    let mut b = sample(Layout::Classic); let plain = bill(&b, &brand()).unwrap().len(); let png = code_png("BCD\n002\n1\nSCT\n\nHarbour\nBE68539007547034\nEUR1.00\n\n\nINV-1").unwrap(); save("code.png", &png); assert!(code_png(&"x".repeat(400)).is_err()); b.code = Some(("Scan <to> pay".into(), png));
+    let pdf = bill(&b, &brand()).unwrap(); save("bill-code.pdf", &pdf); assert!(text_of(&pdf).contains("Scan <to> pay") && pdf.len() > plain);
+    let html = bill_html(&b, &brand()).unwrap(); assert!(html.contains("data:image/png;base64,") && html.contains("Scan &lt;to&gt; pay") && !html.contains("<to>"));
+    let mut z = zip::ZipArchive::new(std::io::Cursor::new(bill_word(&b, &brand()).unwrap())).unwrap(); assert!(z.file_names().any(|n| n.is_ok_and(|n| n.starts_with("word/media/")))); let mut xml = String::new(); z.by_name("word/document.xml").unwrap().read_to_string(&mut xml).unwrap(); assert!(xml.contains("Scan &lt;to&gt; pay") && xml.contains("<w:drawing"));
+}

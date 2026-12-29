@@ -30,6 +30,7 @@
 "amount_due":{"en":"Amount due","de":"Offener Betrag","fr":"Reste à payer","es":"Importe pendiente","it":"Importo dovuto","nl":"Te betalen","pt":"Valor em dívida"},
 "terms":{"en":"Terms and notes","de":"Bedingungen und Hinweise","fr":"Conditions et remarques","es":"Condiciones y notas","it":"Condizioni e note","nl":"Voorwaarden en opmerkingen","pt":"Condições e notas"},
 "payment_details":{"en":"Payment details","de":"Zahlungsangaben","fr":"Coordonnées de paiement","es":"Datos de pago","it":"Dati di pagamento","nl":"Betaalgegevens","pt":"Dados de pagamento"},
+"scan_to_pay":{"en":"Scan with your banking app to pay","de":"Zum Bezahlen mit der Banking-App scannen","fr":"À scanner avec votre application bancaire pour payer","es":"Escanee con la app de su banco para pagar","it":"Inquadra con l’app della tua banca per pagare","nl":"Scan met uw bankapp om te betalen","pt":"Leia com a app do seu banco para pagar"},
 "optional":{"en":"optional","de":"optional","fr":"en option","es":"opcional","it":"opzionale","nl":"optioneel","pt":"opcional"},
 "hours_list":{"en":"Hours in detail","de":"Stundennachweis","fr":"Détail des heures","es":"Detalle de horas","it":"Dettaglio delle ore","nl":"Urenspecificatie","pt":"Detalhe das horas"},
 "person":{"en":"Person","de":"Person","fr":"Personne","es":"Persona","it":"Persona","nl":"Persoon","pt":"Pessoa"},

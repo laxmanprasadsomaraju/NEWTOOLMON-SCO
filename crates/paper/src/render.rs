@@ -327,10 +327,11 @@ pub(crate) fn bill_blocks(b: &Bill) -> Result<(Vec<Value>, Vec<Value>, Files)> {
 pub fn bill(b: &Bill, brand: &Brand) -> Result<Vec<u8>> {
     let (before, after, mut files) = bill_blocks(b)?;
     let mut data = base("bill", &b.heading, &b.language, b.paper, brand, &mut files)?;
+    let code = match &b.code { Some((t, p)) => json!({"text": t, "key": files.add(p)?.0}), None => Value::Null };
     data["watermark"] = json!(b.watermark);
     data["footer"] = json!(b.footer.as_deref().unwrap_or(&b.heading));
     data["bill"] = json!({"layout": b.layout, "size": if b.size > 0.0 { b.size.clamp(8.0, 13.0) } else { 10.0 }, "show_logo": b.show_logo && brand.logo.is_some(), "heading": b.heading, "state": b.state, "from": b.from, "to": b.to, "facts": b.facts,
-        "title": b.title, "intro": b.intro, "before": before, "after": after, "lines": b.lines, "sums": b.sums, "notes": b.notes, "annexes": b.annexes});
+        "title": b.title, "intro": b.intro, "before": before, "after": after, "lines": b.lines, "sums": b.sums, "notes": b.notes, "code": code, "annexes": b.annexes});
     Ok(compile(data, files, true)?.pdf)
 }
 

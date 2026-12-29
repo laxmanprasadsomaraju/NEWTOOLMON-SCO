@@ -1,6 +1,7 @@
 //! What a bank and a consulting firm have to say to each other: reading statements, telling what a line pays for, and writing
 //! the file a bank takes payments from. Nothing here talks to a bank.
 pub mod iban;
+pub mod scan;
 pub mod read;
 pub mod sepa;
 pub mod suggest;

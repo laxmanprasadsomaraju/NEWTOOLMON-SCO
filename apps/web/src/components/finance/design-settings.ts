@@ -7,7 +7,7 @@ export const LAYOUTS = [{ value: 'classic', label: 'Classic' }, { value: 'modern
 export const COLUMNS = [{ key: 'quantity', label: 'Quantity' }, { key: 'unit_price', label: 'Price' }, { key: 'discount', label: 'Discount' }, { key: 'tax', label: 'Tax' }, { key: 'amount', label: 'Amount' }]
 export const SHOW: { key: string; label: string; on: boolean }[] = [
   { key: 'logo', label: 'Logo', on: true }, { key: 'contact', label: 'Name of the contact', on: true }, { key: 'tax_numbers', label: 'Tax numbers', on: true }, { key: 'reference', label: 'Reference', on: true }, { key: 'project', label: 'Project', on: false }, { key: 'hours_total', label: 'Total hours', on: false },
-  { key: 'descriptions', label: 'Descriptions under lines', on: true }, { key: 'section_sums', label: 'Sum of each section', on: true }, { key: 'terms', label: 'Terms and notes', on: true }, { key: 'bank', label: 'Payment details', on: true },
+  { key: 'descriptions', label: 'Descriptions under lines', on: true }, { key: 'section_sums', label: 'Sum of each section', on: true }, { key: 'terms', label: 'Terms and notes', on: true }, { key: 'bank', label: 'Payment details', on: true }, { key: 'pay_code', label: 'Code to scan and pay', on: true },
 ]
 export const LANGUAGES = [['en', 'English'], ['de', 'Deutsch'], ['fr', 'Français'], ['es', 'Español'], ['it', 'Italiano'], ['nl', 'Nederlands'], ['pt', 'Português']].map(([value, label]) => ({ value: value!, label: label! }))
 export const VARIABLES = [

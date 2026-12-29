@@ -3,6 +3,7 @@
 use super::{documents::{Doc, load}, util::*};
 use crate::{agreements::{content, paper::{self, nodes}}, boards::files, crud, ctx::{App, Ctx, Tx}, error::{Error, Result, field, not_found}, platform::share};
 use axum::{Json, Router, body::Body as Out, extract::{Path, Query}, http::{HeaderValue, header}, response::Response, routing::{get, post}};
+use base64::Engine as _;
 use chrono::NaiveDate;
 use keystead_core::{caps::{Access, Module}, money};
 use keystead_paper as lib;
@@ -20,7 +21,7 @@ static WORDS: LazyLock<BTreeMap<String, BTreeMap<String, String>>> = LazyLock::n
 /// Columns after the description, in the order a design gives them. The amount is always there.
 const COLUMNS: &[&str] = &["quantity", "unit_price", "discount", "tax", "amount"];
 /// What can be switched on or off, and whether it is on when a design says nothing.
-const SHOW: &[(&str, bool)] = &[("logo", true), ("descriptions", true), ("section_sums", true), ("contact", true), ("tax_numbers", true), ("reference", true), ("project", false), ("hours_total", false), ("terms", true), ("bank", true), ("people", true)];
+const SHOW: &[(&str, bool)] = &[("logo", true), ("descriptions", true), ("section_sums", true), ("contact", true), ("tax_numbers", true), ("reference", true), ("project", false), ("hours_total", false), ("terms", true), ("bank", true), ("pay_code", true), ("people", true)];
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -177,6 +178,7 @@ pub async fn bill(tx: &mut Tx, app: &App, d: &Doc, x: &Design) -> Result<(lib::B
     let mut notes = vec![];
     if on("terms") && let Some(t) = text(&doc["terms"]) { notes.push((st.w("terms"), t)); }
     if on("bank") && matches!(d.kind.as_str(), "invoice" | "prepayment_invoice") && let Some(t) = text(&org["bank_details"]) { notes.push((st.w("payment_details"), t)); }
+    let code = v["pay"]["code"].as_str().filter(|_| on("pay_code")).and_then(|c| base64::engine::general_purpose::STANDARD.decode(c).ok()).map(|png| (st.w("scan_to_pay"), png));
     let own = |v: &Value| { let v = if v.is_object() { content::fill_doc(v, &vals, &mut BTreeSet::new()) } else { Value::Null }; nodes(&v, &[]) };
     let (before, after) = (own(&x.before), own(&x.after)); let mut images = BTreeMap::new();
     for v in [&before, &after] { images.extend(crate::agreements::freeze::images(tx, app, v).await?); }
@@ -184,7 +186,7 @@ pub async fn bill(tx: &mut Tx, app: &App, d: &Doc, x: &Design) -> Result<(lib::B
     let annexes = hours(tx, d, s, &st, on("people")).await?.into_iter().collect();
     let heading = format!("{}{}", st.w(&d.kind), d.number.as_ref().map(|n| format!(" {n}")).unwrap_or_default());
     let footer = Some(s.footer.as_deref().filter(|f| !f.trim().is_empty()).map(&mut fill).unwrap_or_else(|| [Some(heading.clone()), Some(brand.name.clone())].into_iter().flatten().collect::<Vec<_>>().join(" · ")));
-    Ok((lib::Bill { layout: s.layout, language: st.lang.clone(), paper: s.paper, size: s.size.unwrap_or(10.0), show_logo: on("logo"), watermark: state.clone(), state, heading, from: us, to: them, facts: facts.into_iter().filter_map(|(k, v)| Some((k, v?))).collect(), title: text(&doc["title"]), intro: text(&doc["intro"]), before, after, lines, sums, notes, annexes, images, footer }, brand))
+    Ok((lib::Bill { layout: s.layout, language: st.lang.clone(), paper: s.paper, size: s.size.unwrap_or(10.0), show_logo: on("logo"), watermark: state.clone(), state, heading, from: us, to: them, facts: facts.into_iter().filter_map(|(k, v)| Some((k, v?))).collect(), title: text(&doc["title"]), intro: text(&doc["intro"]), before, after, lines, sums, notes, code, annexes, images, footer }, brand))
 }
 /// The client's own order number: as it was when this went out. Always shown, because clients pay by it.
 pub async fn order_number(tx: &mut Tx, doc: Uuid) -> Result<Option<String>> { Ok(sqlx::query_scalar("select coalesce(d.kept_order, o.number) from documents d join client_orders o on o.id = d.client_order_id where d.id = $1").bind(doc).fetch_optional(&mut *tx.c).await?.flatten()) }

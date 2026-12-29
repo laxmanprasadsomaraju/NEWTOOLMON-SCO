@@ -94,6 +94,7 @@ blockquote,.note{{margin:12px 0;padding:8px 14px;border-inline-start:3px solid v
     o += &h.blocks(&before); o += &grid(&b.lines);
     let _ = write!(o, "<dl class=\"sums\">{}</dl>", b.sums.iter().map(|s| format!("<div{}><dt>{}</dt><dd>{}</dd></div>", if s.strong { " class=\"strong\"" } else { "" }, esc(&s.label), esc(&s.value))).collect::<String>());
     o += &h.blocks(&after);
+    if let Some((t, p)) = &b.code { let _ = write!(o, "<section class=\"notes\"><p><img alt=\"{0}\" width=\"130\" src=\"data:image/png;base64,{1}\"><br>{0}</p></section>", esc(t), STANDARD.encode(p)); }
     for (k, v) in &b.notes { let _ = write!(o, "<section class=\"notes\"><h3>{}</h3><p>{}</p></section>", esc(k), lines(v)); }
     for a in &b.annexes { let _ = write!(o, "<section class=\"annex\">{}{}</section>", a.title.as_ref().map(|t| format!("<h2>{}</h2>", esc(t))).unwrap_or_default(), grid(a)); }
     if let Some(f) = &b.footer { let _ = write!(o, "<footer><small>{}</small></footer>", esc(f)); }
@@ -234,6 +235,7 @@ pub fn bill_word(b: &Bill, brand: &Brand) -> Result<Vec<u8>> {
         body += &Word::para(&format!("{}<w:tabs><w:tab w:val=\"right\" w:pos=\"{at}\"/></w:tabs><w:spacing w:before=\"{}\" w:after=\"40\"/><w:ind w:left=\"{from}\"/>", if s.strong { format!("<w:pBdr><w:top w:val=\"single\" w:sz=\"8\" w:space=\"3\" w:color=\"{}\"/></w:pBdr>", color.trim_start_matches('#')) } else { String::new() }, if i == 0 { 160 } else { 40 }), &format!("{}<w:r><w:tab/></w:r>{}", Word::run(&s.label, l), Word::run(&s.value, l)));
     }
     body += &w.blocks(&after, "");
+    if let Some((t, p)) = &b.code { let picture = w.picture(p, t, 130.0); body += &Word::para("<w:keepNext/><w:spacing w:before=\"280\" w:after=\"0\"/>", &picture); body += &Word::para("", &Word::run(t, Look { color: Some("5B6270"), ..Default::default() })); }
     for (k, v) in &b.notes { body += &Word::para("<w:spacing w:before=\"280\" w:after=\"40\"/>", &format!("{}{}", Word::run(&format!("{k}\n"), Look { bold: true, ..Default::default() }), Word::run(v, Look { color: Some("5B6270"), ..Default::default() }))); }
     for a in &b.annexes { body += "<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>"; if let Some(t) = &a.title { body += &Word::para("<w:pStyle w:val=\"Heading1\"/>", &Word::run(t, Look::default())); } body += &w.grid(a, &color); }
     const NS: &str = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\"";

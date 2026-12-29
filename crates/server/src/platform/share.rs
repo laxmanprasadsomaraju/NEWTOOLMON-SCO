@@ -3,8 +3,9 @@
 use super::limits::Client;
 use crate::{business, auth, insight::stand::{self, NOT_HERE, Way, What}, ctx::{App, Ctx, Tx, Who, new_token}, error::{Error, Result, field, not_found}, events::{self, Ev}};
 use axum::{Json, Router, extract::{Path, Query, State}, http::StatusCode, routing::{delete, get, post}};
+use base64::Engine as _;
 use chrono::{DateTime, Utc};
-use keystead_core::{filter::Filter, filter_eval};
+use keystead_core::{bank::{iban, scan}, filter::Filter, filter_eval};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
@@ -213,12 +214,22 @@ fn only_shown(out: &mut Value) {
 
 /// The customer's copy of a quote or invoice: no unit costs, margins, hours, owners or internal references.
 pub async fn document(tx: &mut Tx, id: Uuid) -> Result<Value> {
-    Ok(sqlx::query_scalar("select jsonb_build_object(
+    let mut v: Value = sqlx::query_scalar("select jsonb_build_object(
         'document', jsonb_build_object('id', d.id, 'kind', d.kind, 'number', d.number, 'title', d.title, 'status', d.status, 'issue_date', d.issue_date, 'due_date', d.due_date, 'currency', d.currency, 'discount_pct', d.discount_pct, 'subtotal', d.subtotal, 'tax_total', d.tax_total, 'total', d.total, 'paid_total', d.paid_total, 'balance', d.balance, 'intro', d.intro, 'terms', d.terms, 'reference', d.reference, 'client_order', coalesce(d.kept_order, (select o.number from client_orders o where o.id = d.client_order_id)), 'accepted_at', d.accepted_at, 'accepted_by_name', d.accepted_by_name),
         'lines', coalesce((select jsonb_agg(jsonb_build_object('id', l.id, 'section', l.section, 'name', l.name, 'description', l.description, 'quantity', l.quantity, 'unit', l.unit, 'unit_price', l.unit_price, 'discount_pct', l.discount_pct, 'tax_rate', l.tax_rate, 'amount', l.amount, 'tax_amount', l.tax_amount, 'optional', l.optional, 'selected', l.selected) order by l.position, l.created_at) from document_lines l where l.document_id = d.id and l.deleted_at is null), '[]'),
         'company', (select jsonb_build_object('name', c.name, 'address', c.address, 'vat_number', c.vat_number) || jsonb_strip_nulls(jsonb_build_object('name', d.kept_company->'name', 'address', d.kept_company->'address')) || case when d.kept_company is null then '{}' else jsonb_build_object('vat_number', d.kept_company->'vat_number') end from companies c where c.id = d.company_id),
         'contact', (select jsonb_build_object('name', c.name, 'email', c.email) from contacts c where c.id = d.contact_id),
-        'org', (select jsonb_build_object('name', o.name, 'address', o.settings->'branding'->'address', 'vat_number', o.settings->'branding'->'vat_number', 'bank_details', o.settings->'branding'->'bank_details') from orgs o where o.id = d.org_id)) from documents d where d.id = $1").bind(id).fetch_one(&mut *tx.c).await?)
+        'org', (select jsonb_build_object('name', o.name, 'address', o.settings->'branding'->'address', 'vat_number', o.settings->'branding'->'vat_number', 'bank_details', o.settings->'branding'->'bank_details') from orgs o where o.id = d.org_id), 'pay', case when d.kind in ('invoice', 'prepayment_invoice') and d.number is not null and d.status <> 'void' and d.balance > 0 then (select to_jsonb(p) from pay_into(d.currency) p) end) from documents d where d.id = $1").bind(id).fetch_one(&mut *tx.c).await?;
+    let pay = pay(&v); v["pay"] = pay.unwrap_or_default(); Ok(v)
+}
+/// The transfer that settles an invoice, filled in, with the code a banking app reads. Nothing when the payment details
+/// somebody wrote name another account: the paper and the code must never disagree.
+fn pay(v: &Value) -> Option<Value> {
+    let (p, d) = (&v["pay"], &v["document"]); let text = |v: &Value| v.as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string); let account = text(&p["iban"])?;
+    if text(&v["org"]["bank_details"]).is_some_and(|t| scan::contradicts(&t, &account)) { return None; }
+    let (to, bic, about, amount) = (text(&p["holder"]).or_else(|| text(&v["org"]["name"]))?, text(&p["bic"]), text(&d["number"])?, d["balance"].to_string().trim_matches('"').parse::<rust_decimal::Decimal>().ok()?);
+    let code = scan::pay(&to, &account, bic.as_deref(), amount, d["currency"].as_str()?, &about).and_then(|c| keystead_paper::code_png(&c).ok()).map(|png| base64::engine::general_purpose::STANDARD.encode(png));
+    Some(json!({"to": to, "iban": iban::grouped(&account), "bic": bic, "amount": d["balance"], "currency": d["currency"], "about": about, "code": code}))
 }
 
 /// Types whose value is computed from, or points at, things outside this board.

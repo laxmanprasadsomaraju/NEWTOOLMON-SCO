@@ -340,6 +340,8 @@ pub struct Bill {
     pub sums: Vec<Sum>,
     /// Headed texts under the total, such as terms and payment details.
     pub notes: Vec<(String, String)>,
+    /// What the code to scan is for, and the code as a picture.
+    pub code: Option<(String, Vec<u8>)>,
     /// Tables on pages of their own at the end, such as the hours behind the invoice.
     pub annexes: Vec<Table>,
     pub images: BTreeMap<String, Vec<u8>>,

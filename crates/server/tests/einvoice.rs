@@ -1,4 +1,4 @@
-//! Electronic invoices through the routes: what is missing, what goes out, what comes in.
+//! Electronic invoices through the routes: what is missing, what goes out, what comes in. And the code that pays one.
 mod common; mod kit;
 #[path = "common/biz.rs"] mod biz;
 use axum::http::{Method, StatusCode};
@@ -56,4 +56,20 @@ async fn a_suppliers_file_becomes_a_draft_bill_once() {
     let other = t.post("/r/companies", json!({"name": "Other", "kind": "supplier"})).await["id"].as_str().unwrap().to_string(); t.post("/r/documents", json!({"kind": "bill", "company_id": other, "number": "F-1"})).await;
     let twice = t.req(Method::POST, "/r/documents", json!({"kind": "bill", "company_id": c, "number": " f-1"})).await; assert_eq!((twice.0, twice.1["error"]["field"].clone()), (StatusCode::UNPROCESSABLE_ENTITY, json!("number")));
     for (data, why) in [("aGVsbG8=", "text"), ("JVBERi0xLjc=", "a PDF without one"), ("%%%", "not base64"), ("", "nothing")] { let r = t.req(Method::POST, "/bills/from-e-invoice", json!({"data": data})).await; assert!(r.0.is_client_error(), "{why}: {}", r.1); }
+}
+
+#[tokio::test]
+async fn an_invoice_can_be_paid_by_scanning_it() {
+    let mut t = boot().await; let (c, d) = setup(&mut t).await; let link = async |t: &T, d: &str| { let l = t.post("/share-links", json!({"object_type": "document", "object_id": d})).await; let token = l["url"].as_str().unwrap().rsplit('/').next().unwrap().to_string(); t.post(&format!("/public/share/{token}"), json!({})).await["object"]["pay"].clone() };
+    t.post("/r/bank_accounts", json!({"name": "Old", "iban": "DE89370400440532013000", "currency": "EUR", "active": true})).await; t.post("/r/bank_accounts", json!({"name": "Main", "iban": "BE68539007547034", "currency": "EUR", "is_default": true, "active": true, "holder": "Harbour Consulting"})).await;
+    t.post(&format!("/documents/{d}/send"), json!({"silent": true})).await; let p = link(&t, &d).await; let doc = t.get(&format!("/r/documents/{d}")).await;
+    assert_eq!((p["iban"].clone(), p["to"].clone(), p["about"].clone(), p["amount"].clone()), (json!("BE68 5390 0754 7034"), json!("Harbour Consulting"), doc["number"].clone(), doc["balance"].clone())); assert!(STANDARD.decode(p["code"].as_str().unwrap()).unwrap().starts_with(b"\x89PNG"));
+    // Someone who only reaches their own clients sends the same invoice, and still can't look at the bank.
+    let low = kit::join(&t, "low@example.com", "custom").await; let b = t.post("/org/bundles", json!({"name": "Own clients", "reach": "assigned", "grants": ["finance:write"]})).await; t.put(&format!("/org/members/{}/bundles", low.user), json!({"bundle_ids": [b["id"]]})).await; t.patch(&format!("/r/companies/{c}"), json!({"owner_id": low.user})).await;
+    let n = low.post("/r/documents", json!({"kind": "invoice", "company_id": c, "currency": "EUR"})).await["id"].as_str().unwrap().to_string(); low.put(&format!("/documents/{n}/lines"), json!([{"name": "More", "quantity": 1, "unit_price": 90}])).await; low.post(&format!("/documents/{n}/send"), json!({"silent": true})).await; assert_eq!(link(&low, &n).await["iban"], "BE68 5390 0754 7034"); assert_eq!(low.get("/r/bank_accounts").await["data"], json!([]));
+    // Payment details that name another account win: no code that says something else.
+    t.patch("/org", json!({"settings": {"branding": {"bank_details": "IBAN DE89 3704 0044 0532 0130 00"}}})).await; assert_eq!(link(&t, &d).await, Value::Null); t.patch("/org", json!({"settings": {"branding": {"bank_details": "IBAN BE68 5390 0754 7034"}}})).await; assert!(link(&t, &d).await["code"].is_string());
+    // Nothing left to pay, nothing to scan; another currency has no account here.
+    t.post(&format!("/documents/{d}/payments"), json!({"amount": doc["balance"], "method": "bank"})).await; assert_eq!(link(&t, &d).await, Value::Null);
+    let q = t.post("/r/documents", json!({"kind": "quote", "company_id": c})).await["id"].as_str().unwrap().to_string(); t.put(&format!("/documents/{q}/lines"), json!([{"name": "Work", "quantity": 1, "unit_price": 90}])).await; t.post(&format!("/documents/{q}/send"), json!({"silent": true})).await; assert_eq!(link(&t, &q).await, Value::Null);
 }

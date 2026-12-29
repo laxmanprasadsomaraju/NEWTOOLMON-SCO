@@ -271,6 +271,7 @@
       stroke: (_, y) => if b.sums.at(y).strong { (top: 1pt + title-tone) },
       ..b.sums.map(s => if s.strong { (text(size: 1.15em, weight: "bold", s.label), text(size: 1.15em, weight: "bold", fill: title-tone, s.value)) } else { (text(fill: muted, s.label), s.value) }).flatten())))
     blocks(b.after)
+    if b.code != none { block(above: 1.4em, below: 0pt, breakable: false, grid(columns: (auto, 1fr), column-gutter: 8pt, align: horizon, picture(b.code.key, width: 30mm, alt: b.code.text), text(fill: muted, b.code.text))) }
     for n in b.notes { block(above: 1.4em, below: 0pt, breakable: false, { strong(n.at(0)); linebreak(); text(fill: muted, plain-lines(n.at(1))) }) }
     for a in b.annexes { pagebreak(weak: true); if a.title != none { heading(level: 1, a.title) }; bill-table(a, look) }
   })

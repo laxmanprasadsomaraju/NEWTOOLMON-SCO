@@ -33,7 +33,7 @@ const run = async () => {
 }
 
 step('the checklist says what is open and leads there', 'owner', async (p) => {
-  await p.goto(`${d.url}/settings/protection`); await p.locator('[data-item="two_factor"]').waitFor(); is((await p.locator('[data-action="settings.protection.point"]').count()) === 13, 'points are missing'); await fits(p)
+  await p.goto(`${d.url}/settings/protection`); await p.locator('[data-item="two_factor"]').waitFor(); is((await p.locator('[data-action="settings.protection.point"]').count()) === 14, 'points are missing'); await fits(p)
   await p.locator('[data-item="sessions"] button').click(); await p.getByText('What people may hand out').waitFor()
 })
 step('tabs work with the keyboard', 'owner', async (p) => { await open(p, 'overview'); await p.getByRole('tab', { name: 'Checklist' }).focus(); await p.keyboard.press('ArrowRight'); await p.getByText('1. Your email domains').waitFor() })

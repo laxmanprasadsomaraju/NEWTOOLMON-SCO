@@ -474,3 +474,6 @@ Stored, so lists, reports, alerts and agents have it like any number. Worked out
 
 ## [2026-12-29] files | Recordings are ordinary files
 A voice note or screen recording is made in the browser and uploaded like any attachment, so access, export, erasure and limits need nothing new. Pages of our own site may ask for the microphone and the screen; pages shown inside others may not. Safari writes m4a, others weba (sound only, so the type is not taken for video).
+
+## [2027-01-01] dashboards | A changed metric waits like a changed formula
+Somebody with fewer rights could change a named metric, and a link or mail made by somebody with more showed the new figure outside. Metrics now have authors and versions in `formula_authors`, written by a trigger, so imports and undo count too. Metrics from before have none until their next change, so nothing that is shared today starts to wait.

@@ -11,7 +11,7 @@ There are two branches. `main` has everything that passed every check: use that 
 
 | What | State |
 |---|---|
-| Finish the security checks | [Five left](SECURITY-CHECKS.md#still-to-do-in-this-order) |
+| Finish the security checks | [Four left](SECURITY-CHECKS.md#still-to-do-in-this-order) |
 | Connect accounting software; card payments; chat messages out; meeting notes from a recording | Not started, on purpose: waits for a decision |
 | Move from Node 22 to the next long-term version | Before April 2027 |
 
@@ -77,6 +77,6 @@ These work against stand-ins or samples only. Try each one before relying on it.
 
 1. Read this page, then [WORK-IN-PROGRESS.md](WORK-IN-PROGRESS.md) and `CLAUDE.md`.
 2. Take the first open step from [PLAN-REPORTING.md](PLAN-REPORTING.md).
-3. Never change a migration that is on `main`. A test compares each with `crates/server/migrations.sums`. The next free number is 0052.
+3. Never change a migration that is on `main`. A test compares each with `crates/server/migrations.sums`. The next free number is 0053.
 4. Run one full test run at a time: several at once overload a small machine and make browser walks fail.
 5. Merge to `main` only when everything passes, then update this page.

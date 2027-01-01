@@ -130,3 +130,20 @@ async fn a_changed_formula_waits_like_a_changed_page() {
     // Another formula under the key of a deleted one is somebody's change as well.
     assert!(t.req(Method::DELETE, &format!("/formulas/{}?anyway=true", id(&top)), Value::Null).await.0.is_success()); bob.post("/formulas", json!({"source": "deals", "name": "Shown", "key": "shown", "formula": "{value} * 7"})).await; let s = k.seen(&l).await; assert!(s.iter().all(|x| x.1), "{s:?}");
 }
+
+/// So does a metric, whoever changes it and wherever.
+#[tokio::test]
+async fn a_changed_metric_waits_like_a_changed_page() {
+    let k = desk().await; let (t, bob) = (&k.t, &k.bob); t.sql(&format!("update memberships set grants = '{{crm:write,work:write,ontology:write}}' where user_id = '{}'", bob.user)).await;
+    let big = |v: i32| json!({"field": "value", "op": "gt", "value": v}); let m = t.post("/r/metrics", json!({"key": "large", "name": "Large deals", "source": "deals", "measure": {"agg": "sum", "field": "value"}, "filter": big(1000)})).await; let at = format!("/r/metrics/{}", id(&m));
+    let s = json!({"metric": "large"}); t.patch(&format!("/r/widgets/{}", k.own), json!({"settings": s})).await; t.patch(&format!("/r/saved_reports/{}", k.r), json!({"settings": s})).await;
+    let (l, single) = (k.share("dashboard", &k.d).await, k.share("saved_report", &k.r).await); let all = |s: &[(Value, bool)], x: f64| s.iter().all(|y| n(&y.0) == x && !y.1); let v = k.seen(&l).await; assert!(all(&v, 1200.0), "{v:?}");
+    // What it means in words is no figure.
+    bob.patch(&at, json!({"description": "Over a thousand", "synonyms": ["big"]})).await; assert!(all(&k.seen(&l).await, 1200.0)); assert_eq!(k.told().await, 0);
+    // Bob sees less than the maker, so what Bob makes of it waits.
+    bob.patch(&at, json!({"filter": big(100)})).await;
+    let v = k.seen(&l).await; assert!(v.iter().all(|x| x.1 && x.0.is_null()), "{v:?}"); assert!(k.seen(&single).await[0].1); assert!(k.told().await >= 1);
+    k.yes(&l).await; assert!(all(&k.seen(&l).await, 1500.0)); assert!(k.seen(&single).await[0].1, "each page has its own yes");
+    // Changing it oneself is standing by it.
+    t.patch(&at, json!({"filter": big(1100)})).await; assert!(all(&k.seen(&l).await, 1200.0)); assert!(all(&k.seen(&single).await, 1200.0));
+}

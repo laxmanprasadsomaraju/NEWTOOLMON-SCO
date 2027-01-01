@@ -80,14 +80,14 @@ Last updated: 28 December 2026. How the protection works is in [SECURITY.md](../
 - Scripts on fields, links and bookmarks of uploaded PDFs weren't noticed
 - Slow connections were kept without end
 - Backups had no lock of their own
+- A named metric changed by somebody with fewer rights showed its new figure on public links without the maker's yes
 
 ## Still to do, in this order
 
-1. Security review of the dashboard builder (formula fields, report builder, public links and mails to people outside: done). Still to decide: named metrics keep no history, so a link doesn't notice when somebody else changes one.
-2. **Overload** from many addresses at once. It needs a server like the real one, and a service in front of it that filters traffic.
-3. Look through what the **automatic search for weak code** finds. It runs on GitHub on every change to `main` and every Monday.
-4. The long OWASP standard for web applications (about 350 points), line by line.
-5. A test by an **outside specialist** before real client data goes in.
+1. **Overload** from many addresses at once. It needs a server like the real one, and a service in front of it that filters traffic.
+2. Look through what the **automatic search for weak code** finds. It runs on GitHub on every change to `main` and every Monday.
+3. The long OWASP standard for web applications (about 350 points), line by line.
+4. A test by an **outside specialist** before real client data goes in.
 
 ## Run it yourself
 

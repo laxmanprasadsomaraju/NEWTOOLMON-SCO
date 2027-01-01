@@ -29,11 +29,11 @@ impl Way {
 /// One link or mail, and what whoever made it stands by.
 pub struct Stand { way: Way, id: Uuid, kind: String, page: Uuid, by: Option<Uuid>, agent: Option<Uuid>, stood: Value, held: Option<Value> }
 /// Who changed each page since, and up to which version.
-#[derive(Default)] pub struct Since { of: BTreeMap<Uuid, BTreeSet<Author>>, up_to: Value, links: HashMap<Uuid, Uuid>, /** Kept formulas each part is worked out with. */ formulas: HashMap<Uuid, Vec<Uuid>> }
+#[derive(Default)] pub struct Since { of: BTreeMap<Uuid, BTreeSet<Author>>, up_to: Value, links: HashMap<Uuid, Uuid>, /** The metric and kept formulas each part is worked out with. */ formulas: HashMap<Uuid, Vec<Uuid>> }
 impl Since {
     pub fn nobody(&self) -> bool { self.of.is_empty() }
     fn all(&self) -> BTreeSet<Author> { self.of.values().flatten().copied().collect() }
-    /// Those whose changes a part may come from: everyone on the page, on the report it follows, and on the formulas behind it.
+    /// Those whose changes a part may come from: everyone on the page, on the report it follows, and on the metric and formulas behind it.
     fn on(&self, page: Uuid, part: Uuid) -> BTreeSet<Author> { [Some(&page), self.links.get(&part)].into_iter().flatten().chain(self.formulas.get(&part).into_iter().flatten()).filter_map(|p| self.of.get(p)).flatten().copied().collect() }
 }
 
@@ -47,7 +47,7 @@ async fn follows(tx: &mut Tx, kind: &str, page: Uuid) -> Result<Vec<(Uuid, Uuid)
     if kind != "dashboard" { return Ok(vec![]); }
     Ok(sqlx::query_as("select id, (settings->>'report_id')::uuid from widgets where dashboard_id = $1 and deleted_at is null and pg_input_is_valid(settings->>'report_id', 'uuid')").bind(page).fetch_all(&mut *tx.c).await?)
 }
-/// Kept formulas behind each part of a page, with their version: named by it, by the report it follows, by a metric or by the page's filters, and those they read in turn.
+/// The metric and the kept formulas behind each part of a page, with their version. Formulas are named by it, by the report it follows, by the metric or by the page's filters, and some read others in turn.
 /// Only as far as `tx` may look, so whoever has to know all of them asks as the system.
 async fn formulas(tx: &mut Tx, kind: &str, page: Uuid) -> Result<HashMap<Uuid, Vec<(Uuid, i32)>>> {
     let sql = match kind {
@@ -57,11 +57,12 @@ async fn formulas(tx: &mut Tx, kind: &str, page: Uuid) -> Result<HashMap<Uuid, V
     for (id, own, around, report) in parts {
         let said = report.unwrap_or(own); let metric: Option<Value> = match said["metric"].as_str() { Some(m) => sqlx::query_scalar("select to_jsonb(m) from metrics m where key = $1 and deleted_at is null").bind(m).fetch_optional(&mut *tx.c).await?, None => None };
         let Some(source) = [&said["query"]["source"], &said["source"]].into_iter().chain(metric.as_ref().map(|m| &m["source"])).find_map(|s| s.as_str()).map(String::from) else { continue };
-        let l = kept::behind(tx, &source, &json!([said, around, metric])).await?; all.extend(l.iter().copied()); if !l.is_empty() { out.insert(id, l); }
+        let mut l = kept::behind(tx, &source, &json!([said, around, metric])).await?;
+        if let Some(m) = metric.as_ref().and_then(|m| uid(&m["id"])) { l.push((m, sqlx::query_scalar("select coalesce(max(n), 0) from formula_authors where formula_id = $1").bind(m).fetch_one(&mut *tx.c).await?)); } all.extend(l.iter().copied()); if !l.is_empty() { out.insert(id, l); }
     }
     if kind == "dashboard" && !all.is_empty() { all.sort(); all.dedup(); out.insert(HEAD, all); } Ok(out)
 }
-/// The latest version of the page and of each report and kept formula on it that the caller may open: what somebody stands by who makes a link now.
+/// The latest version of the page and of each report, metric and kept formula on it that the caller may open: what somebody stands by who makes a link now.
 pub async fn now(tx: &mut Tx, kind: &str, page: Uuid) -> Result<Value> {
     if !matches!(kind, "dashboard" | "saved_report") { return Ok(json!({})); }
     let l: Vec<Uuid> = follows(tx, kind, page).await?.into_iter().map(|x| x.1).collect();
@@ -74,7 +75,7 @@ pub async fn of(tx: &mut Tx, way: Way, id: Uuid) -> Result<Stand> {
     let (kind, page, by, stood, held): R = sqlx::query_as(sql).bind(id).fetch_optional(&mut *tx.c).await?.ok_or_else(|| not_found("Link"))?; let agent = later::of(tx, way.mark(), id).await?.map(|a| a.0);
     Ok(Stand { way, id, kind, page, by, agent, stood, held })
 }
-/// Others who changed the page, a report on it or a formula behind it since. The one cost of a page nobody else changed.
+/// Others who changed the page, a report on it, or a metric or formula behind it since. The one cost of a page nobody else changed.
 pub async fn since(tx: &mut Tx, s: &Stand) -> Result<Since> {
     let links: HashMap<Uuid, Uuid> = follows(tx, &s.kind, s.page).await?.into_iter().collect(); let reports: Vec<Uuid> = links.values().copied().collect();
     let mut l: Vec<(Uuid, Option<Uuid>, Option<Uuid>, i32)> = sqlx::query_as("select object_id, user_id, agent_id, n from report_authors where object_type = $1 and object_id = $2 or object_type = 'saved_report' and object_id = any($3)").bind(&s.kind).bind(s.page).bind(reports).fetch_all(&mut *tx.c).await?;

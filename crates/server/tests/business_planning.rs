@@ -59,7 +59,8 @@ async fn recurring_documents_run_once_per_date() {
     assert_eq!(t.get("/r/documents").await["total"], 0); // checking the template leaves nothing behind
     let (a, b) = tokio::join!(run_due(&t.app), run_due(&t.app)); assert_eq!(a.unwrap().documents + b.unwrap().documents, 3);
     let docs = t.get("/r/documents?sort=number").await; assert_eq!(docs["total"], 3);
-    let ns: Vec<_> = docs["data"].as_array().unwrap().iter().map(|d| d["number"].as_str().unwrap()[9..].to_string()).collect(); assert_eq!(ns, ["0001", "0002", "0003"]);
+    // Numbers run on within a year and begin again in the next.
+    let (mut year, mut k) = (String::new(), 0); for d in docs["data"].as_array().unwrap() { let (y, no) = (&d["issue_date"].as_str().unwrap()[..4], d["number"].as_str().unwrap()); if y != year { (year, k) = (y.into(), 0); } k += 1; assert!(no.ends_with(&format!("{y}-{k:04}")), "{docs}"); }
     assert_eq!(t.reload("recurring_rules", &r).await["next_run"], json!(today + Days::new(1)));
     // A rule that can't work any more is paused, not retried forever.
     t.sql(&format!("update recurring_rules set next_run = org_today(), template = template || '{{\"currency\":\"SEK\"}}' where id = '{}'", id(&r))).await;

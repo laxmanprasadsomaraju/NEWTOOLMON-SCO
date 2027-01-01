@@ -142,7 +142,9 @@ async fn for_good_goes_to_several_and_logged_time_stays() {
 #[tokio::test]
 async fn meetings_repeating_work_and_approvals_come_along() {
     let Shop { t, ann, bob, board, .. } = shop().await; let today = Utc::now().date_naive(); let noon = |d: NaiveDate| format!("{d}T12:00:00Z"); let z = today + Days::new(6);
-    let m = t.post("/r/activities", json!({"kind": "meeting", "subject": "Weekly", "owner_id": ann.user, "starts_at": noon(today + Days::new(2)), "ends_at": format!("{}T13:00:00Z", today + Days::new(2))})).await;
+    // Nobody takes over a meeting on a day they don't work.
+    let met = (1..).map(|n| today + Days::new(n)).find(|d| d.weekday().num_days_from_monday() < 5).unwrap();
+    let m = t.post("/r/activities", json!({"kind": "meeting", "subject": "Weekly", "owner_id": ann.user, "starts_at": noon(met), "ends_at": format!("{met}T13:00:00Z")})).await;
     let r = t.post("/r/recurring_rules", json!({"name": "Backup", "kind": "item", "rrule": {"freq": "daily"}, "next_run": today + Days::new(1), "template": {"board_id": board.id, "name": "Backup", "cells": {"owner": [{"id": ann.user}]}}})).await;
     let w = t.get(&format!("/cover/work?user_id={}&from={today}&to={z}", ann.user)).await; let pieces: Vec<Value> = ["meeting", "recurring"].iter().map(|k| json!({"key": key(piece(&w, k)), "choice": "give", "to": [{"user_id": bob.user}]})).collect(); let plan = t.post("/cover", json!({"user_id": ann.user, "start_date": today, "end_date": z, "pieces": pieces})).await;
     let of = async |k: &str, v: &Value| t.get(&format!("/r/{k}/{}", v["id"].as_str().unwrap())).await; assert_eq!(of("activities", &m).await["owner_id"], bob.user); assert_eq!(of("recurring_rules", &r).await["template"]["cells"]["owner"][0]["id"], bob.user);

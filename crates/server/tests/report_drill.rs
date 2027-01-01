@@ -76,8 +76,10 @@ async fn every_figure_of_every_report_opens_to_records_that_add_up() {
 async fn a_level_can_be_opened_grouped_filtered_and_exported() {
     let t = boot().await; let (site, _, _) = world(&t).await; let ask = |b: Value| { let t = &t; async move { t.post("/reports/profitability/drill", b).await } };
     // Client, then project, then person, then the entries themselves. Each level adds up to the one above.
-    let r = t.get("/reports/profitability?group_by=company").await; let globex = r["rows"].as_array().unwrap().iter().find(|r| r["name"] == "Globex").unwrap().clone();
-    let one = json!({"report": {"group_by": "company"}, "column": "labor_cost", "path": [{"field": "company", "value": globex["id"]}]});
+    // Said with its dates: on its own a report shows this year, which in January holds hardly anything.
+    let today = t.today().await; let from = today.checked_sub_months(Months::new(3)).unwrap();
+    let r = t.get(&format!("/reports/profitability?group_by=company&from={from}&to={today}")).await; let globex = r["rows"].as_array().unwrap().iter().find(|r| r["name"] == "Globex").unwrap().clone();
+    let one = json!({"report": {"group_by": "company", "from": from, "to": today}, "column": "labor_cost", "path": [{"field": "company", "value": globex["id"]}]});
     let mut by = one.clone(); by["group_by"] = json!("project"); let p = ask(by).await; assert_eq!(p["trail"][0]["value_label"], "Globex"); num!(p["rows"].as_array().unwrap().iter().map(|r| n(&r["value"])).sum::<f64>().into_v(), n(&globex["labor_cost"]));
     let mut deeper = one.clone(); deeper["path"].as_array_mut().unwrap().push(json!({"field": "project", "value": site["id"]})); let mut users = deeper.clone(); users["group_by"] = json!("user");
     let u = ask(users).await; assert_eq!(u["rows"].as_array().unwrap().len(), 2); assert_eq!(u["trail"][1]["value_label"], "Site"); assert!(u["groups"].as_array().unwrap().iter().all(|g| g["key"] != "company"));

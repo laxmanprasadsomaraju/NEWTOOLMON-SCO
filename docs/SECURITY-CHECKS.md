@@ -66,6 +66,7 @@ Last updated: 28 December 2026. How the protection works is in [SECURITY.md](../
 | Code in emails: in names, titles, messages and subjects | Passed: arrives as text, only web addresses can be links, a subject can't add receivers |
 | Connections that say nothing, send half a request or a letter at a time | The engine waited without end. Now it hangs up, and there is a most for connections at once. In the standard installation it isn't reachable from outside anyway |
 | Who can read a backup | On the server only the account that makes it. Copies elsewhere could be read by whoever has them. Now a backup can be locked with a public key, so that the server itself can't open older ones. Tried on GitHub with a real installation: made, not openable without the key, put back with it |
+| The OWASP list for applications, levels 1 and 2 (253 points) | Most were met. Five things were improved, and what is met only in part is written down in [ASVS.md](ASVS.md) |
 | The OWASP lists for APIs and for AI, line by line | Written down in [THREAT-MODEL.md](THREAT-MODEL.md), each answer looked up in the code. Two things came out of it: the 50,000 most used passwords are refused now, and people get an email when somebody signs in as them with a new device or from a new network |
 
 ## Found and closed in this pass
@@ -90,9 +91,8 @@ Last updated: 28 December 2026. How the protection works is in [SECURITY.md](../
 
 1. **Overload** from many addresses at once. It needs a server like the real one, and a service in front of it that filters traffic.
 2. Look through what the **automatic search for weak code** finds. It runs on GitHub on every change to `main` and every Monday.
-3. The long OWASP standard for web applications (about 350 points), line by line.
-4. Questions from the OWASP application list that need a decision or your installation: [ASVS.md](ASVS.md).
-5. A test by an **outside specialist** before real client data goes in.
+3. What the OWASP list for applications leaves open: a virus check for uploads is the largest part ([ASVS.md](ASVS.md)).
+4. A test by an **outside specialist** before real client data goes in.
 
 ## Run it yourself
 

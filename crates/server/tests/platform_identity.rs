@@ -129,3 +129,12 @@ async fn a_stranger_cannot_lock_someone_out() {
     // Many addresses together still run into the account's own stop.
     for i in 0..60 { from(&format!("7.7.{}.7", i / 7), "guess").await; } assert_eq!(from("6.6.6.6", "correct horse battery").await, StatusCode::TOO_MANY_REQUESTS);
 }
+
+#[tokio::test]
+async fn a_found_session_cant_set_up_the_second_step() {
+    let t = boot().await; let away = raw(&t, Method::POST, "/auth/login", &[], json!({"email": t.get("/auth/me").await["user"]["email"], "password": PASSWORD})).await.1["set-cookie"].to_str().unwrap().split(';').next().unwrap().to_string();
+    sql(&t, "update sessions set created_at = now() - interval '11 minutes'").await;
+    let (s, v) = t.req(Method::POST, "/auth/2fa/setup", json!({})).await; assert_eq!((s, v["error"]["field"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("password"))); assert_eq!(t.req(Method::POST, "/auth/2fa/setup", json!({"password": "not my password"})).await.0, StatusCode::UNPROCESSABLE_ENTITY);
+    let sec = t.post("/auth/2fa/setup", json!({"password": PASSWORD})).await; let there = async || raw(&t, Method::GET, "/auth/me", &[("cookie", &away)], Value::Null).await.0; assert_eq!(there().await, StatusCode::OK);
+    t.post("/auth/2fa/enable", json!({"code": code(sec["secret"].as_str().unwrap(), 0)})).await; assert_eq!(there().await, StatusCode::UNAUTHORIZED, "it came in without the second step"); t.get("/auth/me").await;
+}

@@ -26,6 +26,13 @@ pub fn good_password(p: &str, min: i32) -> Result<()> {
     if low.chars().all(|c| Some(c) == first) || COMMON.split(' ').any(|c| c == bare) || leaked(bare) { return field("password", "That password is one of the first anyone would guess. Choose another."); }
     Ok(())
 }
+/// The first thing somebody tries who knows the person: their name, address or company with a year behind it. What counts is how much is left without them, so a long sentence may hold a name.
+pub fn not_about(p: &str, about: &[&str]) -> Result<()> {
+    let mut left = p.to_lowercase(); let about = about.join(" ").to_lowercase(); let mut words: Vec<&str> = about.split(|c: char| !c.is_alphanumeric()).filter(|w| w.chars().count() > 2).chain(["keystead"]).collect();
+    words.sort_by_key(|w| std::cmp::Reverse(w.len())); let all = left.len(); for w in words { left = left.replace(w, ""); }
+    if left.len() < all && left.chars().count() < 6 { return field("password", "That password is mostly a name anyone who knows you would try. Choose another."); }
+    Ok(())
+}
 /// Hashing without the length rules for account passwords.
 pub async fn hash_secret(p: String) -> Result<String> {
     tokio::task::spawn_blocking(move || Argon2::default().hash_password(p.as_bytes(), &SaltString::generate(&mut OsRng)).map(|h| h.to_string()).map_err(|e| anyhow::anyhow!("hash: {e}")))
@@ -41,7 +48,7 @@ pub async fn verify_password(p: String, hash: Option<String>) -> Result<bool> {
 }
 
 pub fn session_cookie(app: &App, token: &str, max_age: i64) -> String {
-    format!("ks_session={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}{}", if app.cfg.secure_cookies { "; Secure" } else { "" })
+    format!("{}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}{}", app.cfg.cookie("ks_session", true), if app.cfg.secure_cookies { "; Secure" } else { "" })
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)] pub enum Method { Password, Passkey, Sso }
 impl Method { pub fn key(self) -> &'static str { match self { Self::Password => "password", Self::Passkey => "passkey", Self::Sso => "sso" } } }
@@ -50,7 +57,7 @@ impl Method { pub fn key(self) -> &'static str { match self { Self::Password => 
 pub async fn land(app: &App, user: Uuid, org: Uuid, client: &Client, how: Method) -> Result<std::result::Result<(), Error>> {
     let (role, slug): (String, String) = sqlx::query_as("select m.role, o.slug from memberships m join orgs o on o.id = m.org_id where m.user_id = $1 and m.org_id = $2").bind(user).bind(org).fetch_one(&app.pool).await?;
     let p = security::policy(&mut *app.pool.acquire().await?, org, Some(user)).await?;
-    if !p.admits(&client.ip, &role) { security::refused(app, &org, user, client, "network"); return Ok(Err(Error::Forbidden(security::NETWORK.into()))); }
+    if !p.admits(&client.ip, &role) { security::refused(app, &org, user, client, "network", None); return Ok(Err(Error::Forbidden(security::NETWORK.into()))); }
     if let Err(e) = p.halts(&role, Via::Password) { return Ok(Err(e)); }
     Ok(if p.must_sso && how != Method::Sso && role != "owner" { Err(Error::Sso(slug)) } else { Ok(()) })
 }
@@ -98,7 +105,7 @@ async fn register(State(app): State<App>, client: Client, Json(b): Json<Register
     if currency.len() != 3 || !currency.chars().all(|c| c.is_ascii_uppercase()) { return field("currency", "Use a 3-letter currency code"); }
     let timezone = b.timezone.unwrap_or_else(|| "UTC".into());
     if timezone.parse::<chrono_tz::Tz>().is_err() { return field("timezone", "Use a time zone name such as Europe/Berlin"); }
-    let hash = hash_password(b.password).await?;
+    not_about(&b.password, &[&b.name, &email, &b.org_name])?; let hash = hash_password(b.password).await?;
     let mut c = app.pool.begin().await?;
     // Serialises first-run registration so two callers can't both become the first organisation.
     sqlx::query("select pg_advisory_xact_lock(7201)").execute(&mut *c).await?;

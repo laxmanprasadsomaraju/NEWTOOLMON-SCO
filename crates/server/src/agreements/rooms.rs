@@ -60,7 +60,7 @@ async fn enter(app: &App, client: &Client, h: &HeaderMap, token: &str) -> Result
     let mut room: Room = sqlx::query_as("select * from rooms where id = $1 and deleted_at is null").bind(id).fetch_optional(&mut *tx.c).await?.ok_or_else(|| not_found("room"))?;
     room.expires_at = [room.expires_at, until].into_iter().flatten().min();
     if room.status == "closed" || room.expires_at.is_some_and(|t| t <= Utc::now()) { return Err(Error::Conflict("This room is closed. Ask the sender for a new link.".into())); }
-    let given = h.get("x-room-grant").and_then(|v| v.to_str().ok()).map(str::to_string).or_else(|| public::cookie(h, &jar(id)));
+    let given = h.get("x-room-grant").and_then(|v| v.to_str().ok()).map(str::to_string).or_else(|| public::cookie(h, &app.cfg.cookie(&jar(id), false)));
     let unlocked = pass.is_none() || (given.is_some_and(|g| grant.as_deref() == Some(&hash_token(&g))) && grant_until.is_some_and(|t| t > Utc::now()));
     let keep = settings::load(&mut tx).await?.keep_ip; Ok(Visit { tx, room, unlocked, hash: pass, ip: settings::keep_ip(&keep, &client.ip) })
 }
@@ -99,7 +99,7 @@ pub async fn unlock_h(State(app): State<App>, client: Client, h: HeaderMap, Path
     let fixed = grant_for(&app, v.room.id, v.hash.as_deref().unwrap_or(""));
     sqlx::query("update room_links set attempts = 0, grant_hash = $2, grant_expires_at = now() + interval '12 hours' where room_id = $1").bind(v.room.id).bind(hash_token(&fixed)).execute(&mut *v.tx.c).await?;
     v.unlocked = true; let mut out = show(&mut v).await?; out["grant"] = fixed.clone().into(); let id = v.room.id; v.tx.commit().await?;
-    let set = format!("{}={fixed}; Path=/api/v1/public/rooms; HttpOnly; SameSite=Strict; Max-Age=43200{}", jar(id), if app.cfg.secure_cookies { "; Secure" } else { "" });
+    let set = format!("{}={fixed}; Path=/api/v1/public/rooms; HttpOnly; SameSite=Strict; Max-Age=43200{}", app.cfg.cookie(&jar(id), false), if app.cfg.secure_cookies { "; Secure" } else { "" });
     let mut r = Json(out).into_response(); r.headers_mut().insert(header::SET_COOKIE, HeaderValue::from_str(&set).map_err(|e| Error::Internal(e.into()))?); Ok(r)
 }
 /// The same for everyone who knows the password, and different as soon as it changes.

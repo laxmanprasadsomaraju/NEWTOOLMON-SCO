@@ -81,13 +81,18 @@ Last updated: 28 December 2026. How the protection works is in [SECURITY.md](../
 - Slow connections were kept without end
 - Backups had no lock of their own
 - A named metric changed by somebody with fewer rights showed its new figure on public links without the maker's yes
+- Passwords could be one's own name or company with a year behind it
+- Setting up the second step didn't ask for the password, and left older sign-ins open
+- Refused attempts of people who are signed in weren't in the security log
+- Another address under the same domain could plant a cookie
 
 ## Still to do, in this order
 
 1. **Overload** from many addresses at once. It needs a server like the real one, and a service in front of it that filters traffic.
 2. Look through what the **automatic search for weak code** finds. It runs on GitHub on every change to `main` and every Monday.
 3. The long OWASP standard for web applications (about 350 points), line by line.
-4. A test by an **outside specialist** before real client data goes in.
+4. Questions from the OWASP application list that need a decision or your installation: [ASVS.md](ASVS.md).
+5. A test by an **outside specialist** before real client data goes in.
 
 ## Run it yourself
 

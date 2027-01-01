@@ -8,3 +8,5 @@ Report vulnerabilities privately through GitHub's "Report a vulnerability" on th
 **Identity providers.** What an organisation's provider says counts in that organisation only, for addresses in domains it has proven by DNS, opens no other organisation, and never brings in an account from outside whose owner hasn't shown that the address is theirs. Client secrets are encrypted at rest. There is no SAML code here; the optional sign-in server translates it.
 
 **Your part.** Serve over HTTPS and set `PUBLIC_URL` to the `https://` address, so cookies are marked Secure. Back up the database and both volumes with `deploy/backup.sh`, and see [Running Keystead yourself](docs/SELF-HOSTING.md).
+
+**Packages.** Every one is pinned with its checksum and checked weekly and at each change. Our aim for a known weakness that can be reached in Keystead: critical within 3 days, high within 14, everything else with the next release. One that can't be reached is written down with the reason.

@@ -39,7 +39,7 @@ impl Door {
         let link: Link = sqlx::query_as(find).bind(&hash).fetch_one(&mut *tx.c).await?;
         if link.revoked_at.is_some() || link.expires_at.is_some_and(|t| t <= Utc::now()) { return Err(not_found("link")); }
         let rs = access::recipients(&mut tx, a.id).await?; let r = access::recipient(&rs, link.recipient_id)?.clone(); let settings = settings::load(&mut tx).await?;
-        let given = headers.get("x-sign-grant").and_then(|h| h.to_str().ok()).map(str::to_string).or_else(|| cookie(headers, &link.cookie()));
+        let given = headers.get("x-sign-grant").and_then(|h| h.to_str().ok()).map(str::to_string).or_else(|| cookie(headers, &app.cfg.cookie(&link.cookie(), false)));
         let unlocked = r.auth == "link" || (given.is_some_and(|g| link.grant_hash.as_deref() == Some(&hash_token(&g))) && link.grant_expires_at.is_some_and(|t| t > Utc::now()));
         Ok(Door { tx, link, a, rs, r, settings, client, unlocked })
     }
@@ -178,7 +178,7 @@ pub async fn unlock_h(State(app): State<App>, client: Client, Maybe(ctx): Maybe,
     sqlx::query("update agreement_links set attempts = 0, code_hash = null, code_expires_at = null, grant_hash = $2, grant_method = $3, grant_expires_at = now() + make_interval(mins => $4) where id = $1").bind(d.link.id).bind(hash_token(&grant)).bind(&d.r.auth).bind(minutes).execute(&mut *d.tx.c).await?;
     d.unlocked = true; let method = d.r.auth.clone(); d.log("unlocked", json!({"by": method}), None).await?;
     let mut v = payload(&app, &mut d, ctx.as_ref()).await?; v["grant"] = grant.clone().into();
-    let set = format!("{}={grant}; Path=/api/v1/public/sign; HttpOnly; SameSite=Strict; Max-Age={}{}", d.link.cookie(), minutes * 60, if app.cfg.secure_cookies { "; Secure" } else { "" });
+    let set = format!("{}={grant}; Path=/api/v1/public/sign; HttpOnly; SameSite=Strict; Max-Age={}{}", app.cfg.cookie(&d.link.cookie(), false), minutes * 60, if app.cfg.secure_cookies { "; Secure" } else { "" });
     d.tx.commit().await?;
     let mut res = Json(v).into_response(); res.headers_mut().insert(header::SET_COOKIE, HeaderValue::from_str(&set).map_err(|e| Error::Internal(e.into()))?); Ok(res)
 }

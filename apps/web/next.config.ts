@@ -24,7 +24,7 @@ const config: NextConfig = {
     { source: '/((?!f/|e/).*)', headers: [{ key: 'X-Frame-Options', value: 'SAMEORIGIN' }] },
     { source: '/:path*', headers: [{ key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' }, { key: 'X-Content-Type-Options', value: 'nosniff' }, { key: 'Permissions-Policy', value: 'camera=(), microphone=(self), display-capture=(self), geolocation=()' }] },
     // Behind a proxy that handles TLS: browsers don't try the open connection again for half a year.
-    { source: '/:path*', has: [{ type: 'header', key: 'x-forwarded-proto', value: 'https' }], headers: [{ key: 'Strict-Transport-Security', value: 'max-age=15552000' }] },
+    { source: '/:path*', has: [{ type: 'header', key: 'x-forwarded-proto', value: 'https' }], headers: [{ key: 'Strict-Transport-Security', value: 'max-age=31536000' }] },
   ],
 }
 export default withPayload(config)

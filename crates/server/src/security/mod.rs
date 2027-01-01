@@ -94,10 +94,10 @@ pub fn inside(ranges: &[String], ip: &str) -> bool {
 }
 
 /// Notes that a rule kept somebody out, at most once in ten minutes for each person, address and reason.
-pub fn refused(app: &App, org: &Uuid, user: Uuid, client: &Client, why: &'static str) {
+pub fn refused(app: &App, org: &Uuid, user: Uuid, client: &Client, why: &'static str, tried: Option<String>) {
     if app.limits.take("refused", &format!("{org}{user}{}{why}", client.ip), 1, 600).is_err() { return; }
     let (app, org, client) = (app.clone(), *org, client.clone());
-    tokio::spawn(async move { if let Err(e) = log::one(&app, org, Some(user), &client, "refused", false, json!({"reason": why})).await { tracing::error!(error = ?e, "security log"); } });
+    tokio::spawn(async move { if let Err(e) = log::one(&app, org, Some(user), &client, "refused", false, json!({"reason": why, "tried": tried})).await { tracing::error!(error = ?e, "security log"); } });
 }
 
 pub fn owner(ctx: &Ctx) -> Result<()> { if ctx.who.role == "owner" && ctx.session.is_some() { Ok(()) } else if ctx.who.role == "owner" { Err(Error::Forbidden("Sign in to change this; an access token can't".into())) } else { Err(Error::Forbidden("Only owners can change how people sign in".into())) } }

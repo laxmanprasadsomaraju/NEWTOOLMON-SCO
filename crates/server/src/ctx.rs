@@ -197,7 +197,7 @@ pub(crate) async fn resolve<S>(parts: &mut Parts, state: &S) -> Result<Ctx> wher
             if s.kind == "read" && !reads { return Err(Error::Forbidden("This token is read-only".into())); }
             (s, None, Via::Token)
         } else {
-            let t = cookie(parts, "ks_session").ok_or(Error::Unauthorized)?;
+            let t = cookie(parts, &app.cfg.cookie("ks_session", true)).ok_or(Error::Unauthorized)?;
             // CSRF: browsers cannot set this header cross-origin without a CORS preflight, which we never grant.
             if !safe && !parts.headers.contains_key("x-keystead") { return Err(Error::Forbidden("Missing x-keystead header".into())); }
             let h = hash_token(&t);
@@ -217,7 +217,7 @@ pub(crate) async fn resolve<S>(parts: &mut Parts, state: &S) -> Result<Ctx> wher
         };
         let leaving = path == "/auth/logout" || path == "/auth/switch-org";
         if !leaving && !seat.gate.admits(&client.ip, &seat.role) {
-            crate::security::refused(&app, &seat.org_id, seat.user_id, &client, "network");
+            crate::security::refused(&app, &seat.org_id, seat.user_id, &client, "network", None);
             return Err(Error::Forbidden(crate::security::NETWORK.into()));
         }
         if !leaving { seat.gate.halts(&seat.role, via)?; }

@@ -169,7 +169,15 @@ async fn note(app: &App, who: &Who, n: Note<'_>) -> Result<()> {
 /// Everything an agent asks of the API passes here first, whichever way it comes in.
 pub async fn gate(State(app): State<App>, req: Request, next: Next) -> Response {
     let agent = req.extensions().get::<ActAs>().is_some() || req.headers().get(header::AUTHORIZATION).and_then(|h| h.to_str().ok()).is_some_and(|h| h.starts_with("Bearer ks_agt_"));
-    if !agent { return next.run(req).await; }
+    if !agent {
+        let (parts, body) = req.into_parts(); let mut again = parts.clone(); let res = next.run(Request::from_parts(parts, body)).await;
+        // Somebody signed in who reaches for what isn't theirs is worth knowing about. Long parts of an address can be a secret link.
+        if res.status() == StatusCode::FORBIDDEN && let Ok(ctx) = resolve(&mut again, &app).await {
+            let path: Vec<&str> = again.uri.path().split('/').map(|p| if p.len() > 36 { "…" } else { p }).collect();
+            crate::security::refused(&app, &ctx.who.org, ctx.user, &ctx.client, "rights", Some(format!("{} {}", again.method, path.join("/"))));
+        }
+        return res;
+    }
     match pass(&app, req, next).await {
         Ok(r) => r,
         Err(e) => {

@@ -1,6 +1,6 @@
 # HTTP API contract — base `/api/v1`
 
-Auth: `Authorization: Bearer ks_pat_…`, or the `ks_session` cookie (cookie writes also need header `x-keystead: 1`).
+Auth: `Authorization: Bearer ks_pat_…`, or the `ks_session` cookie, called `__Host-ks_session` over https (cookie writes also need header `x-keystead: 1`).
 Errors: `{"error":{"code","message","field"}}`; `message` says what to do, `field` which value is meant. Codes: `bad_request` 400, `unauthorized` 401, `forbidden restricted sso_required` 403, `not_found` 404, `conflict in_use in_progress unsettled` 409, `version_mismatch` 412, `invalid_field` 422, `rate_limited` 429, `internal` 500. Dates `YYYY-MM-DD`, timestamps RFC 3339, money as JSON numbers. Lists: `{data,total}`.
 Filter AST: `{"and":[{"field","op","value"},{"or":[…]}]}`; ops `eq ne gt gte lt lte contains not_contains starts_with in not_in empty not_empty between within`. A list alone means all of them.
 
@@ -92,7 +92,7 @@ Settings → API shows any call in these languages with your own records, and le
 ## Auth & organisation (module `platform`)
 `POST /auth/register {name,email,password,org_name,currency?,timezone?}` · `POST /auth/login {email,password,code?}` (422 field `code` = 2FA needed) · `POST /auth/logout` · `GET /auth/me` → `{user,org,role,grants,orgs,modules,must_setup_2fa,signed_in_with,policy}` · `PATCH /auth/me {name,title,phone,timezone,color,avatar_url,settings}`
 `POST /auth/password {current,next}` · `POST /auth/forgot {email}` (always 204) · `POST /auth/reset {token,password}` (ends every session and revokes the person's API tokens; changing a known password with `/auth/password` keeps the tokens) · `POST /auth/switch-org {org_id}`
-`POST /auth/2fa/setup` → `{secret,otpauth_url}` · `POST /auth/2fa/enable {code}` → `{recovery_codes}` once (8, each usable once in place of a code) · `POST /auth/2fa/disable {password}`
+`POST /auth/2fa/setup {password?}` → `{secret,otpauth_url}`; more than ten minutes after signing in it needs the password (422 on `password`) · `POST /auth/2fa/enable {code}` → `{recovery_codes}` once (8, each usable once in place of a code); the person's other sessions opened with a password end · `POST /auth/2fa/disable {password}`
 `GET /auth/sessions` · `DELETE /auth/sessions/{id}` · `GET|POST /auth/tokens {name,scope:read|write|backup,expires_in_days?}` → `{id,token}` once · `DELETE /auth/tokens/{id}`
 `GET /auth/invite/{token}` → `{email,role,org_name,existing}` · `POST /auth/invite/{token} {name?,password?,code?,passkey?:{token,credential}}` accepts and signs in; for `existing` accounts `password` (and 2FA `code`) or a `passkey` prove who they are
 `GET|PATCH /org` (`settings.branding {logo,color,address:{street,postal_code,city,region,country},vat_number,reg_number,e_address,email,phone,bank_details}` is what invoices, quotes and contracts say about the company; keys change one by one, null removes one; the other admins are told when `bank_details` change) · `GET /org/members` → `[{user_id,name,email,color,avatar_url,title,role,grants,active,team_ids,status:{kind,note,until}|null,away_until}]` · `PATCH|DELETE /org/members/{user_id} {role,grants,active}` · `GET|POST /org/invites {email,role}` → `{id,url}` · `DELETE /org/invites/{id}` · `PUT /teams/{id}/members {user_ids,lead_ids}`

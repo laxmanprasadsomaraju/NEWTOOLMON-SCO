@@ -62,14 +62,14 @@ pub async fn begin(app: &App, mut d: Door, token: &str, signed: Signed) -> Resul
     let s = Session { link: d.link.id, signed, content_hash: d.a.content_hash.clone(), service, verifier, step: Step::Login };
     wait(&mut d.tx, app, d.a.id, d.r.id, &state, &s).await?; d.log("provider_started", json!({"provider": p.name}), None).await?; d.tx.commit().await?;
     // Lax, because the browser arrives from the provider's site.
-    let c = format!("{COOKIE}={token}; Path=/api/v1/public/signing-callback; HttpOnly; SameSite=Lax; Max-Age={}{}", MINUTES * 60, if app.cfg.secure_cookies { "; Secure" } else { "" });
+    let c = format!("{}={token}; Path=/api/v1/public/signing-callback; HttpOnly; SameSite=Lax; Max-Age={}{}", app.cfg.cookie(COOKIE, false), MINUTES * 60, if app.cfg.secure_cookies { "; Secure" } else { "" });
     let mut r = Json(json!({"state": "provider", "provider_url": url})).into_response(); r.headers_mut().insert(header::SET_COOKIE, HeaderValue::from_str(&c).map_err(|e| Error::Internal(e.into()))?); Ok(r)
 }
 
 #[derive(Default, Deserialize)] #[serde(default)] pub struct Back { code: Option<String>, state: Option<String>, error: Option<String> }
 pub async fn callback_h(State(app): State<App>, client: Client, h: HeaderMap, Query(q): Query<Back>) -> Result<Response> {
     app.limits.take("sign_callback", &client.ip, 60, 900)?;
-    let Some(token) = cookie(&h, COOKIE).filter(|t| t.len() < 200 && t.chars().all(|c| c.is_ascii_alphanumeric() || "_-".contains(c))) else { return bad("Open your signing link again and start over") };
+    let Some(token) = cookie(&h, &app.cfg.cookie(COOKIE, false)).filter(|t| t.len() < 200 && t.chars().all(|c| c.is_ascii_alphanumeric() || "_-".contains(c))) else { return bad("Open your signing link again and start over") };
     let home = format!("{}/sign/{token}", app.cfg.public_url.trim_end_matches('/'));
     Ok(match back(&app, &token, client, q).await {
         Ok(Some(next)) => Redirect::to(&next).into_response(), Ok(None) => Redirect::to(&format!("{home}?provider=done")).into_response(),

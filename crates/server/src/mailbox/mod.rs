@@ -57,7 +57,8 @@ async fn list(ctx: Ctx) -> Result<Json<Value>> {
     let v: Vec<Value> = sqlx::query_scalar("select jsonb_build_object('id', id, 'provider', provider, 'email', email, 'name', name, 'created_at', created_at, 'used_at', used_at, 'last_error', last_error) from mailboxes where user_id = cur_user() order by created_at, id").fetch_all(&mut *tx.c).await?;
     let can: Vec<String> = sqlx::query_scalar("select provider from mail_apps order by 1").fetch_all(&mut *tx.c).await?; Ok(Json(json!({"data": v, "available": can})))
 }
-fn slip(app: &App, state: &str, value: &str, secs: i64) -> String { format!("ks_mail_{}={value}; Path=/api/v1/mailboxes; HttpOnly; SameSite=Lax; Max-Age={secs}{}", &hash_token(state)[..12], if app.cfg.secure_cookies { "; Secure" } else { "" }) }
+fn jar(state: &str) -> String { format!("ks_mail_{}", &hash_token(state)[..12]) }
+fn slip(app: &App, state: &str, value: &str, secs: i64) -> String { format!("{}={value}; Path=/api/v1/mailboxes; HttpOnly; SameSite=Lax; Max-Age={secs}{}", app.cfg.cookie(&jar(state), false), if app.cfg.secure_cookies { "; Secure" } else { "" }) }
 #[derive(Deserialize)] struct Go { provider: String, /** Where to go on afterwards. */ next: Option<String> }
 async fn connect(ctx: Ctx, Json(b): Json<Go>) -> Result<Response> {
     person(&ctx)?; ctx.app.limits.take("mail-connect", &ctx.user.to_string(), 20, 600)?; let p = Provider::parse(&b.provider)?; let k = keys(&ctx.app, &mut ctx.tx().await?, p).await?;
@@ -77,7 +78,7 @@ use No::*;
 impl<E: Into<Error>> From<E> for No { fn from(e: E) -> Self { Broken(e.into()) } }
 async fn arrive(app: &App, parts: &mut axum::http::request::Parts, state: &str, code: Option<String>) -> std::result::Result<String, No> {
     let Some(b) = finish(app, &["mailbox"], state).await? else { return Err(Why("expired")) }; let s = |k: &str| b.data[k].as_str().unwrap_or("").to_string();
-    let same = cookie(parts, &format!("ks_mail_{}", &hash_token(state)[..12])).is_some_and(|c| hash_token(&c) == s("browser"));
+    let same = cookie(parts, &app.cfg.cookie(&jar(state), false)).is_some_and(|c| hash_token(&c) == s("browser"));
     let ctx = Ctx::from_request_parts(parts, app).await.ok().filter(|c| same && Some(c.user) == b.user && Some(c.who.org) == b.org); let Some(ctx) = ctx else { return Err(Why("browser")) }; person(&ctx)?;
     let Some(code) = code.filter(|c| c.len() < 4000) else { return Err(Why("refused")) }; let p = Provider::parse(&s("provider"))?; let k = keys(app, &mut ctx.tx().await?, p).await?; if k.client_id != s("client_id") { return Err(Why("expired")); }
     let Some(t) = provider::trade(app, &k, &code, &redirect(app), &s("verifier")).await? else { return Err(Why("expired")) }; let Some(refresh) = &t.refresh_token else { return Err(Why("incomplete")) };

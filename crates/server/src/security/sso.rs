@@ -64,7 +64,7 @@ async fn test(ctx: Ctx, Json(b): Json<Next>) -> Result<Response> {
     go(&ctx.app, &c, "sso_test", Some(ctx.user), page(b.next), None).await
 }
 fn bound(state: &str) -> String { format!("ks_sso_{}", &hash_token(state)[..12]) }
-fn slip(app: &App, name: &str, value: &str, secs: i64) -> String { format!("{name}={value}; Path=/api/v1/auth/sso; HttpOnly; SameSite=Lax; Max-Age={secs}{}", if app.cfg.secure_cookies { "; Secure" } else { "" }) }
+fn slip(app: &App, name: &str, value: &str, secs: i64) -> String { format!("{}={value}; Path=/api/v1/auth/sso; HttpOnly; SameSite=Lax; Max-Age={secs}{}", app.cfg.cookie(name, false), if app.cfg.secure_cookies { "; Secure" } else { "" }) }
 async fn go(app: &App, c: &Connection, kind: &str, user: Option<Uuid>, next: String, hint: Option<&str>) -> Result<Response> {
     let p = oidc::discover(app, &c.issuer, false).await?;
     let (nonce, verifier, browser) = (new_token(""), new_token(""), new_token(""));
@@ -85,7 +85,7 @@ async fn callback(State(app): State<App>, client: Client, Query(q): Query<Back>,
     let failed = |why: &str| away(format!("/login?sso_error={why}"), vec![]);
     let Some(b) = finish(&app, &["sso", "sso_test", "sso_link"], &state).await? else { return Ok(failed("expired")) };
     let s = |k: &str| b.data[k].as_str().unwrap_or("").to_string();
-    if !cookie(&parts, &bound(&state)).is_some_and(|c| hash_token(&c) == s("browser")) { return Ok(failed("browser")); }
+    if !cookie(&parts, &app.cfg.cookie(&bound(&state), false)).is_some_and(|c| hash_token(&c) == s("browser")) { return Ok(failed("browser")); }
     let Some(org) = b.org else { return Ok(failed("expired")) };
     let next = s("next"); let onward = |k: &str, v: &str| format!("{next}{}{k}={v}", if next.contains('?') { '&' } else { '?' });
     // The connection may have been changed or removed while the person was away.

@@ -137,7 +137,7 @@ async fn the_log_shows_what_happened_and_whether_it_was_touched() {
     // The database itself refuses changes; somebody who gets around that is found out.
     let mut x = kit::tx(&t).await; assert!(sqlx::query("update security_log set action = 'x'").execute(&mut *x.c).await.is_err()); drop(x);
     let tamper = async |q: &str, at: i64| { let mut x = t.app.pool.begin().await.unwrap(); for s in ["set local app.system = 'on'", "alter table security_log disable trigger user", q, "alter table security_log enable trigger user"] { sqlx::query(s).execute(&mut *x).await.unwrap(); } x.commit().await.unwrap(); let v = t.get("/org/audit-log/verify").await; assert_eq!((v["ok"].as_bool(), v["broken_at"].as_i64()), (Some(false), Some(at)), "{q}: {v}"); };
-    tamper("update security_log set ok = true where not ok", f[0]["id"].as_i64().unwrap()).await;
+    tamper("update security_log set ok = true where action = 'sign_in_failed'", f[0]["id"].as_i64().unwrap()).await;
 }
 #[tokio::test]
 async fn missing_entries_erasure_and_keeping_time() {
@@ -178,4 +178,25 @@ fn passwords_everybody_knows_are_refused() {
     use keystead_server::auth::good_password as good;
     for p in ["liverpool1", "1234567890", "Qwertyuiop", "motherfucker", "manchester1!", "charlotte1"] { assert!(good(p, 10).is_err(), "{p}"); }
     for p in ["violet-harbour-41", "correct horse battery", "Tq8!vv0pLm2x"] { assert!(good(p, 10).is_ok(), "{p}"); }
+}
+#[tokio::test]
+async fn a_password_isnt_ones_own_name_or_company() {
+    let t = boot().await; let email = format!("maren.holt@{}.example", &t.org[..8]); let who = |p: &str| json!({"name": "Maren Holt", "email": email, "password": p, "org_name": "Blue Anchor Partners"});
+    for p in ["MarenHolt2027!", "blueanchor2027", "Keystead2027!", "holt-maren-99"] { let (s, _, v) = raw(&t, M::POST, "/auth/register", &[], who(p)).await; assert_eq!(s, S::UNPROCESSABLE_ENTITY, "{p}: {v}"); assert_eq!(v["error"]["field"], "password"); }
+    // One word of it in a long sentence is fine.
+    let (s, h, v) = raw(&t, M::POST, "/auth/register", &[], who("maren likes cold lakes")).await; assert_eq!(s, S::CREATED, "{v}"); let c = h["set-cookie"].to_str().unwrap().split(';').next().unwrap().to_string();
+    let next = async |p: &str| raw(&t, M::POST, "/auth/password", &[("cookie", &c), ("x-keystead", "1")], json!({"current": "maren likes cold lakes", "next": p})).await; let (s, _, v) = next("Anchor-Partners-1").await; assert_eq!((s, v["error"]["field"].as_str()), (S::UNPROCESSABLE_ENTITY, Some("next"))); assert!(next("seven grey herons").await.0.is_success());
+}
+#[tokio::test]
+async fn over_https_the_cookie_cant_be_planted() {
+    let t = boot().await; join(&t, "mia@client.example", "member").await; let t = with(&t, |c| c.secure_cookies = true);
+    let (_, h, _) = raw(&t, M::POST, "/auth/login", &[], json!({"email": "mia@client.example", "password": PASSWORD})).await; let c = h["set-cookie"].to_str().unwrap(); assert!(c.starts_with("__Host-ks_session=") && c.contains("; Secure") && c.contains("Path=/;") && !c.contains("Domain"), "{c}");
+    let own = c.split(';').next().unwrap(); assert_eq!(raw(&t, M::GET, "/auth/me", &[("cookie", own)], Value::Null).await.0, S::OK); assert_eq!(raw(&t, M::GET, "/auth/me", &[("cookie", own.trim_start_matches("__Host-"))], Value::Null).await.0, S::UNAUTHORIZED);
+}
+#[tokio::test]
+async fn reaching_for_what_isnt_theirs_is_logged_once() {
+    let t = boot().await; let m = join(&t, "mia@client.example", "member").await;
+    for _ in 0..3 { assert_eq!(m.req(M::PATCH, "/org", json!({"name": "Mine"})).await.0, S::FORBIDDEN); }
+    let seen = async || t.get("/org/audit-log?action=refused").await["data"].as_array().unwrap().clone(); for _ in 0..50 { if !seen().await.is_empty() { break; } tokio::time::sleep(std::time::Duration::from_millis(50)).await; }
+    let l = seen().await; assert_eq!(l.len(), 1, "{l:?}"); assert_eq!((&l[0]["actor_id"], &l[0]["data"]["reason"], &l[0]["data"]["tried"]), (&json!(m.user), &json!("rights"), &json!("PATCH /org")), "{l:?}");
 }

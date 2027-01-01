@@ -11,7 +11,7 @@ There are two branches. `main` has everything that passed every check: use that 
 
 | What | State |
 |---|---|
-| Finish the security checks | [Four left](SECURITY-CHECKS.md#still-to-do-in-this-order) |
+| Finish the security checks | [Five left](SECURITY-CHECKS.md#still-to-do-in-this-order) |
 | Connect accounting software; card payments; chat messages out; meeting notes from a recording | Not started, on purpose: waits for a decision |
 | Move from Node 22 to the next long-term version | Before April 2027 |
 

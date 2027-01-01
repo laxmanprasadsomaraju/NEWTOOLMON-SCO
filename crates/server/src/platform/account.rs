@@ -1,6 +1,6 @@
 //! Your own account: profile, password, second factor, sessions, API tokens, accepting an invitation.
 use super::{limits::Client, mail::{self, Mail}};
-use crate::{auth::{Method, good_password, hash_secret, land, record_failure, start_session, valid_email, verify_password}, ctx::{App, Ctx, Tx, Via, Who, hash_token, new_token}, error::{Error, Result, bad, field, not_found}, sealed, security::{self, log}};
+use crate::{auth::{Method, good_password, not_about, hash_secret, land, record_failure, start_session, valid_email, verify_password}, ctx::{App, Ctx, Tx, Via, Who, hash_token, new_token}, error::{Error, Result, bad, field, not_found}, sealed, security::{self, log}};
 use axum::{Json, Router, extract::{Path, State}, http::{StatusCode, header}, response::{AppendHeaders, IntoResponse}, routing::{delete, get, patch, post}};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -107,7 +107,9 @@ async fn password(ctx: Ctx, Json(b): Json<Password>) -> Result<StatusCode> {
     Ok(StatusCode::NO_CONTENT)
 }
 /// A new password, good enough for every organisation the person belongs to.
-async fn strong(app: &App, user: Uuid, p: String) -> Result<String> { let min: i32 = sqlx::query_scalar("select password_floor($1)").bind(user).fetch_one(&app.pool).await?; good_password(&p, min)?; hash_secret(p).await }
+async fn strong(app: &App, user: Uuid, p: String) -> Result<String> {
+    let (min, about): (i32, String) = sqlx::query_as("select password_floor(u.id), concat_ws(' ', u.name, u.email, (select string_agg(o.name, ' ') from memberships m join orgs o on o.id = m.org_id where m.user_id = u.id and m.active)) from users u where u.id = $1").bind(user).fetch_one(&app.pool).await?;
+    good_password(&p, min)?; not_about(&p, &[&about])?; hash_secret(p).await }
 
 #[derive(Deserialize)] struct Forgot { email: String }
 /// Always 204, and answers before doing the work, so neither the status nor the timing reveals who has an account.
@@ -185,8 +187,11 @@ pub async fn second_factor(app: &App, user: Uuid, code: &str) -> Result<bool> {
     Ok(q.execute(&app.pool).await?.rows_affected() == 1)
 }
 
-async fn setup_2fa(ctx: Ctx) -> Result<Json<Value>> {
+#[derive(Default, Deserialize)] #[serde(default)] struct Again { password: Option<String> }
+/// Right after signing in nothing more is asked. Later the password is, or whoever finds an open computer could lock its owner out.
+async fn setup_2fa(ctx: Ctx, b: Option<Json<Again>>) -> Result<Json<Value>> {
     own_account(&ctx)?;
+    if ways(&ctx).await?["fresh"] != true { confirm(&ctx, b.and_then(|b| b.0.password), None).await?; }
     let secret = totp_rs::Secret::generate_secret().to_encoded().to_string();
     let email: Option<String> = sqlx::query_scalar("update users set totp_secret = $2 where id = $1 and not totp_enabled returning email").bind(ctx.user).bind(sealed::seal(&ctx.app, &secret)?).fetch_optional(&ctx.app.pool).await?;
     let Some(email) = email else { return bad("Two-factor authentication is already on") };
@@ -195,7 +200,7 @@ async fn setup_2fa(ctx: Ctx) -> Result<Json<Value>> {
 }
 #[derive(Deserialize)] struct Code { code: String }
 async fn enable_2fa(ctx: Ctx, Json(b): Json<Code>) -> Result<Json<Value>> {
-    own_account(&ctx)?;
+    let session = own_account(&ctx)?.to_string();
     ctx.app.limits.take("confirm", &ctx.user.to_string(), 10, 900)?;
     let (on, secret): (bool, Option<String>) = sqlx::query_as("select totp_enabled, totp_secret from users where id = $1").bind(ctx.user).fetch_one(&ctx.app.pool).await?;
     if on { return bad("Two-factor authentication is already on"); }
@@ -203,6 +208,8 @@ async fn enable_2fa(ctx: Ctx, Json(b): Json<Code>) -> Result<Json<Value>> {
     if !second_factor(&ctx.app, ctx.user, &b.code).await? { return field("code", "That code is incorrect or expired"); }
     let (codes, hashes) = recovery_codes();
     sqlx::query("update users set totp_enabled = true, recovery_codes = $2 where id = $1").bind(ctx.user).bind(hashes).execute(&ctx.app.pool).await?;
+    // The others came in without it. A provider looks after its own.
+    sqlx::query("delete from sessions where user_id = $1 and token_hash <> $2 and method = 'password'").bind(ctx.user).bind(session).execute(&ctx.app.pool).await?;
     noted(&ctx, "two_factor_on").await?;
     Ok(Json(json!({"recovery_codes": codes})))
 }
@@ -281,7 +288,7 @@ async fn invite(State(app): State<App>, client: Client, Path(token): Path<String
 /// enough to act as an existing user.
 async fn accept(State(app): State<App>, client: Client, Path(token): Path<String>, Json(b): Json<Accept>) -> Result<impl IntoResponse> {
     app.limits.take("login", &client.ip, 30, 300)?;
-    let (id, org, email, role, _, existing) = find_invite(&app, &token).await?;
+    let (id, org, email, role, company, existing) = find_invite(&app, &token).await?;
     let new_hash = match existing {
         Some(user) if b.passkey.is_some() => { if security::passkeys::whose(&app, b.passkey).await? != user { return field("password", "That passkey belongs to another account"); } None }
         Some(user) => {
@@ -294,7 +301,7 @@ async fn accept(State(app): State<App>, client: Client, Path(token): Path<String
             }
             None
         }
-        None => { if b.name.trim().is_empty() { return field("name", "Enter your name"); } let min: Option<i32> = { let mut tx = Tx::begin(&app.pool, Who::system(org, "system")).await?; sqlx::query_scalar("select password_min from org_security").fetch_optional(&mut *tx.c).await? }; good_password(&b.password, min.unwrap_or(10))?; Some(hash_secret(b.password).await?) }
+        None => { if b.name.trim().is_empty() { return field("name", "Enter your name"); } let min: Option<i32> = { let mut tx = Tx::begin(&app.pool, Who::system(org, "system")).await?; sqlx::query_scalar("select password_min from org_security").fetch_optional(&mut *tx.c).await? }; good_password(&b.password, min.unwrap_or(10))?; not_about(&b.password, &[&b.name, &email, &company])?; Some(hash_secret(b.password).await?) }
     };
     let mut c = app.pool.begin().await?;
     let claimed = sqlx::query("update invites set accepted_at = now() where id = $1 and accepted_at is null").bind(id).execute(&mut *c).await?.rows_affected();

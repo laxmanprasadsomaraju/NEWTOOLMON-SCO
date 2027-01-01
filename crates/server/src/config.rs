@@ -29,6 +29,8 @@ pub struct Config {
     pub releases_url: Option<String>,
 }
 impl Config {
+    /// What a cookie is called. Over https the name says so, and browsers then refuse one that another address under the same domain tries to plant.
+    pub fn cookie(&self, name: &str, whole_site: bool) -> String { if self.secure_cookies { format!("{}{name}", if whole_site { "__Host-" } else { "__Secure-" }) } else { name.into() } }
     pub fn from_env() -> Result<Self> {
         let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
         let flag = |k: &str, d: bool| var(k).map(|v| v == "1" || v == "true").unwrap_or(d);

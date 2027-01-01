@@ -14,13 +14,14 @@ pub struct Finish { consent: bool, disclosure_version: Option<i32>, language: Op
 
 /// A signature ready to store: typed text, or the bytes of a picture that really is one.
 enum Mark { Typed(String), Picture { method: String, bytes: Vec<u8>, mime: &'static str } }
-async fn mark(d: Option<Drawn>, what: &str) -> Result<Mark> {
+async fn mark(app: &App, door: &Door, d: Option<Drawn>, what: &str) -> Result<Mark> {
     let Some(d) = d else { return field(what, format!("Add your {what}")) };
     match d.method.as_str() {
         "typed" => { let t = d.text.unwrap_or_default().trim().to_string(); if t.is_empty() || t.chars().count() > 200 || t.chars().any(char::is_control) { return field(what, format!("Type your {what}")); } Ok(Mark::Typed(t)) }
         "drawn" | "uploaded" => {
             let i = d.image.unwrap_or_default(); if i.len() > 3_000_000 { return field(what, "That picture is too large"); }
             let Some(bytes) = i.split_once(";base64,").and_then(|(_, b)| STANDARD.decode(b).ok()) else { return field(what, "Send the picture as a PNG or JPEG") };
+            crate::scan::tell(app, door.link.org_id, &door.client, crate::scan::look(app, &bytes[..], what).await).await?;
             match public::sniff(&bytes).await { Ok(mime) if mime != "application/pdf" => Ok(Mark::Picture { method: d.method, bytes, mime }), _ => field(what, "Send the picture as a PNG or JPEG") }
         }
         _ => field(what, "Sign by typing, drawing or uploading"),
@@ -58,8 +59,8 @@ pub async fn finish_h(State(app): State<App>, client: Client, Maybe(ctx): Maybe,
     let all = answers(&mut d, b.values.as_ref(), &own).await?;
     let shown: Vec<&Field> = own.iter().filter(|f| fields::applies(f, &own, &all)).collect();
     let has = |k: &str| shown.iter().any(|f| f.kind == k);
-    let signature = if d.r.role == "signer" || has("signature") { Some(mark(b.signature, "signature").await?) } else { None };
-    let initials = if has("initials") { Some(mark(b.initials, "initials").await?) } else { None };
+    let signature = if d.r.role == "signer" || has("signature") { Some(mark(&app, &d, b.signature, "signature").await?) } else { None };
+    let initials = if has("initials") { Some(mark(&app, &d, b.initials, "initials").await?) } else { None };
     let mut fill: Vec<(Uuid, Value)> = vec![];
     for f in &shown {
         if matches!(f.kind.as_str(), "signature" | "initials") { continue; }

@@ -23,6 +23,8 @@ pub enum Error {
     #[error("A request with this Idempotency-Key is still running, or ended without an answer. Look whether it took effect before you send it with a new key.")] Busy,
     /// Carries the short name of the organisation whose provider the person has to use.
     #[error("Your organisation asks you to sign in with single sign-on")] Sso(String),
+    #[error("“{}” seems to carry a virus ({}), so it wasn't taken", .0.file, .0.found)] Virus(crate::scan::Virus),
+    #[error("Files can't be checked for viruses right now, so this one wasn't taken. Try again in a few minutes.")] Unchecked,
     #[error(transparent)] Db(#[from] sqlx::Error),
     #[error(transparent)] Internal(#[from] anyhow::Error),
 }
@@ -49,6 +51,8 @@ impl Error {
             Error::Unsettled(_) => (S::CONFLICT, "unsettled", self.to_string(), None),
             Error::Sso(org) => (S::FORBIDDEN, "sso_required", self.to_string(), Some(org.clone())),
             Error::Stale => (S::PRECONDITION_FAILED, "version_mismatch", self.to_string(), None),
+            Error::Virus(_) => (S::UNPROCESSABLE_ENTITY, "virus_found", self.to_string(), Some("file".into())),
+            Error::Unchecked => (S::SERVICE_UNAVAILABLE, "not_checked", self.to_string(), None),
             Error::Busy => (S::CONFLICT, "in_progress", self.to_string(), None),
             Error::TooMany(_) => (S::TOO_MANY_REQUESTS, "rate_limited", self.to_string(), None),
             Error::Db(sqlx::Error::RowNotFound) => (S::NOT_FOUND, "not_found", "Not found".into(), None),
@@ -72,11 +76,12 @@ impl Error {
 impl IntoResponse for Error {
     fn into_response(self) -> Response {
         let (status, code, message, field) = self.parts();
-        if status.is_server_error() { tracing::error!(error = ?self, "request failed"); }
+        if status.is_server_error() && !matches!(self, Error::Unchecked) { tracing::error!(error = ?self, "request failed"); }
         let mut body = json!({"error": {"code": code, "message": message, "field": field}});
-        let wait = match &self { Error::TooMany(s) => Some((*s).max(1)), Error::Busy => Some(2), _ => None };
-        if let Error::Unsettled(list) = self { body["error"]["issues"] = list; }
+        let wait = match &self { Error::TooMany(s) => Some((*s).max(1)), Error::Busy => Some(2), Error::Unchecked => Some(120), _ => None };
+        let virus = match self { Error::Unsettled(list) => { body["error"]["issues"] = list; None } Error::Virus(v) => Some(v), _ => None };
         let mut r = (status, Json(body)).into_response();
+        if let Some(v) = virus { r.extensions_mut().insert(v); }
         if let Some(s) = wait { r.headers_mut().insert(axum::http::header::RETRY_AFTER, s.into()); }
         r
     }

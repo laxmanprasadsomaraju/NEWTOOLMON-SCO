@@ -1,4 +1,5 @@
-import type { Access, AuthStrategy, CollectionConfig } from 'payload'
+import { APIError, type Access, type AuthStrategy, type CollectionConfig } from 'payload'
+import { virusIn } from '../lib/scan'
 
 const API = process.env.API_URL ?? 'http://127.0.0.1:8080'
 
@@ -68,6 +69,13 @@ const mediaRead: Access = async (args) => {
 export const Media: CollectionConfig = {
   slug: 'media',
   access: { ...contentAccess, read: mediaRead, create: ({ req }) => !!req.user },
+  hooks: { beforeOperation: [async ({ args, operation, req }) => {
+    if ((operation === 'create' || operation === 'update') && req.file?.data) {
+      const found = await virusIn(req.file.data).catch((e: unknown) => { req.payload.logger.error({ err: e, msg: 'the virus scanner gives no answer' }); throw new APIError("Files can't be checked for viruses right now. Try again in a few minutes.", 503, null, true) })
+      if (found) throw new APIError(`This file seems to carry a virus (${found}), so it wasn't taken.`, 422, null, true)
+    }
+    return args
+  }] },
   // SVG is excluded: it can carry script and is served from our own origin.
   upload: { staticDir: process.env.MEDIA_DIR ?? 'data/media', mimeTypes: ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/avif'], imageSizes: [{ name: 'thumb', width: 320 }, { name: 'cover', width: 1600 }] },
   fields: [{ name: 'alt', type: 'text', required: true }, orgField],

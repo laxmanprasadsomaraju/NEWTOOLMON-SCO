@@ -131,7 +131,7 @@ async fn show(ctx: Ctx) -> Result<Json<Value>> {
         item("two_factor", is(&counts["require_2fa"]) || n("without_2fa") == 0, n("without_2fa")), item("owners_two_factor", n("owners_without_2fa") == 0, n("owners_without_2fa")), item("second_owner", n("owners") > 1, n("owners")),
         item("domains", n("domains") > 0, n("domains")), item("sso", is(&counts["sso"]["enabled"]), 0), item("sso_required", counts["sso"]["required"].as_str().is_some_and(|r| r != "off"), n("outside_domains")), item("provisioning", is(&counts["scim"]), 0),
         item("tokens", n("tokens_forever") == 0 || !policy["token_max_days"].is_null(), n("tokens_forever")), item("links", n("links") + n("rooms") == 0, n("links") + n("rooms")), item("guests", n("guests") == 0, n("guests")),
-        item("sessions", !policy["idle_minutes"].is_null() || !policy["session_hours"].is_null(), 0), item("backups", !late, 0), item("log_copy", !policy["log_url"].is_null() && counts["log"]["error"].is_null(), 0)]);
+        item("sessions", !policy["idle_minutes"].is_null() || !policy["session_hours"].is_null(), 0), item("backups", !late, 0), item("viruses", crate::scan::works(&ctx.app).await, 0), item("log_copy", !policy["log_url"].is_null() && counts["log"]["error"].is_null(), 0)]);
     Ok(Json(json!({"policy": policy, "counts": counts, "checklist": checklist, "your_ip": ctx.client.ip, "knows_addresses": knows_addresses(&ctx.client), "can_change": ctx.who.role == "owner"})))
 }
 

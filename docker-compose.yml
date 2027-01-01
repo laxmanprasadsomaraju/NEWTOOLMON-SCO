@@ -25,6 +25,7 @@ services:
       AI_PRIVATE_HOSTS: ${AI_PRIVATE_HOSTS:-}
       MAIL_PROVIDERS_URL: ${MAIL_PROVIDERS_URL:-}
       METRICS_TOKEN: ${METRICS_TOKEN:-}
+      VIRUS_SCANNER: ${VIRUS_SCANNER:-}
       BACKUP_EVERY_HOURS: ${BACKUP_EVERY_HOURS:-}
       RELEASES_URL: ${RELEASES_URL:-}
       IMPORT_SPACE_GB: ${IMPORT_SPACE_GB:-}
@@ -45,9 +46,25 @@ services:
       PAYLOAD_SECRET: ${PAYLOAD_SECRET:?set PAYLOAD_SECRET in .env}
       PROXY_SECRET: ${PROXY_SECRET}
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-0}
+      VIRUS_SCANNER: ${VIRUS_SCANNER:-}
       OPEN_SIGNUP: ${OPEN_SIGNUP:-false}
     ports: ["${PORT:-3000}:3000"]
     volumes: [media:/data]
+
+  # Optional: checks uploads for viruses. Needs about 2 GB of memory of its own. See "Checking uploads for viruses" in docs/SELF-HOSTING.md.
+  clamav:
+    profiles: [antivirus]
+    image: clamav/clamav:1.5 # Comes with virus lists, so it works from the first start. It fetches newer ones itself.
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      # A little more than the largest upload, which is 100 MB
+      CLAMD_CONF_StreamMaxLength: 110M
+      CLAMD_CONF_MaxFileSize: 110M
+      # Loads new lists in place of the old ones, not beside them, which would take twice the memory. Uploads wait for it.
+      CLAMD_CONF_ConcurrentDatabaseReload: "no"
+      FRESHCLAM_CHECKS: "4"
+    volumes: [viruses:/var/lib/clamav]
 
   # Optional: a sign-in server of your own, started with `docker compose --profile sso up -d`. See docs/SELF-HOSTING.md.
   # Nothing above depends on it. It is one OpenID Connect provider like any other, and speaks SAML and LDAP for you.
@@ -86,4 +103,4 @@ services:
     ports: ["127.0.0.1:${KEYCLOAK_PORT:-8180}:${KEYCLOAK_PORT:-8180}"]
     healthcheck: { test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q 200 <&3"], interval: 10s, timeout: 5s, retries: 30, start_period: 60s }
 # `erased` is apart on purpose: a restore replaces the others, and this one says who has to be erased again.
-volumes: { db: {}, files: {}, media: {}, erased: {} }
+volumes: { db: {}, files: {}, media: {}, erased: {}, viruses: {} }

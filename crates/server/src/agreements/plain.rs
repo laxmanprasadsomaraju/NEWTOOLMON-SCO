@@ -87,6 +87,7 @@ pub async fn one_file(form: &mut Multipart, max: usize) -> Result<(Option<(Strin
 pub async fn upload_h(ctx: Ctx, mut form: Multipart) -> Result<(StatusCode, Json<Value>)> {
     ctx.who.need(Module::Agreements, Access::Write)?;
     let (Some((name, bytes)), rest) = one_file(&mut form, MAX_FILE).await? else { return field("file", "Attach a PDF") };
+    crate::scan::look(&ctx.app, &bytes[..], &name).await?;
     let info = paper::inspect(bytes.clone()).await.map_err(|e| Error::Field { field: "file".into(), message: e.to_string() })?;
     let mut tx = ctx.tx().await?;
     let title = rest.get("title").map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).unwrap_or_else(|| name.trim_end_matches(".pdf").trim_end_matches(".PDF").to_string());

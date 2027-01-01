@@ -29,24 +29,25 @@ pub fn disposition(download: bool, name: &str) -> String {
 /// An upload on disk that no row points at yet. Dropped unkept, it removes itself.
 pub struct Staged { tmp: PathBuf, pub name: String, mime: String, size: i64, sha: String }
 impl Drop for Staged { fn drop(&mut self) { let _ = std::fs::remove_file(&self.tmp); } }
-/// Writes an upload to disk piece by piece, counting and hashing on the way.
-struct Writer { s: Staged, out: tokio::fs::File, h: Sha256, max: usize }
-impl Writer {
-    async fn new(app: &App, name: &str, max: usize) -> Result<Writer> {
+/// Writes an upload to disk piece by piece, counting and hashing on the way, and has it checked for viruses.
+struct Writer<'a> { app: &'a App, s: Staged, out: tokio::fs::File, h: Sha256, max: usize }
+impl<'a> Writer<'a> {
+    async fn new(app: &'a App, name: &str, max: usize) -> Result<Writer<'a>> {
         let name = clean_name(name);
         // The extension decides the type; what the uploader claims is not trusted.
         let mime = mime_guess::from_path(&name).first_raw().unwrap_or("application/octet-stream").to_string();
         let dir = FsPath::new(&app.cfg.data_dir).join("files").join("tmp"); tokio::fs::create_dir_all(&dir).await.map_err(io)?;
         let s = Staged { tmp: dir.join(Uuid::new_v4().simple().to_string()), name, mime, size: 0, sha: String::new() };
-        let out = tokio::fs::File::create(&s.tmp).await.map_err(io)?; Ok(Writer { s, out, h: Sha256::new(), max })
+        let out = tokio::fs::File::create(&s.tmp).await.map_err(io)?; Ok(Writer { app, s, out, h: Sha256::new(), max })
     }
     async fn add(&mut self, c: &[u8]) -> Result<()> {
         self.s.size += c.len() as i64; if self.s.size > self.max as i64 { return too_big(self.max); }
         self.h.update(c); self.out.write_all(c).await.map_err(io)
     }
     async fn done(self) -> Result<Staged> {
-        let Writer { mut s, out, h, .. } = self;
+        let Writer { app, mut s, out, h, .. } = self;
         out.sync_all().await.map_err(io)?; if s.size == 0 { return field("file", "This file is empty"); }
+        if app.cfg.virus_scanner.is_some() { crate::scan::look(app, tokio::fs::File::open(&s.tmp).await.map_err(io)?, &s.name).await?; }
         s.sha = hex::encode(h.finalize()); Ok(s)
     }
 }
@@ -100,7 +101,7 @@ pub async fn access(tx: &mut Tx, ty: &str, id: Uuid, column: Option<&str>, write
         _ => { let r = registry::REGISTRY.iter().find(|r| r.singular == ty || r.key == ty).ok_or_else(gone)?; let t = titles(tx, r.key, &[id]).await?.remove(&id).ok_or_else(gone)?; if write { tx.who.need_on(r, Access::Write)?; } Ok((None, t)) }
     }
 }
-/// Stores bytes made or already checked by the server. Access must already be checked.
+/// Stores bytes made by the server, or already checked by it: for viruses too, see `scan::look`. Access must already be checked.
 pub async fn store(tx: &mut Tx, app: &App, bytes: &[u8], name: &str, mime: &str, on: On<'_>) -> Result<Uuid> {
     let sha = hex::encode(Sha256::digest(bytes)); let dir = FsPath::new(&app.cfg.data_dir).join("files").join("tmp"); tokio::fs::create_dir_all(&dir).await.map_err(io)?;
     let s = Staged { tmp: dir.join(Uuid::new_v4().simple().to_string()), name: clean_name(name), mime: mime.into(), size: bytes.len() as i64, sha };

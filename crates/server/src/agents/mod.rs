@@ -172,7 +172,9 @@ pub async fn gate(State(app): State<App>, req: Request, next: Next) -> Response 
     if !agent {
         let (parts, body) = req.into_parts(); let mut again = parts.clone(); let res = next.run(Request::from_parts(parts, body)).await;
         // Somebody signed in who reaches for what isn't theirs is worth knowing about. Long parts of an address can be a secret link.
-        if res.status() == StatusCode::FORBIDDEN && let Ok(ctx) = resolve(&mut again, &app).await {
+        let virus = res.extensions().get::<crate::scan::Virus>().cloned().filter(|_| !again.uri.path().contains("/public/"));
+        if (virus.is_some() || res.status() == StatusCode::FORBIDDEN) && let Ok(ctx) = resolve(&mut again, &app).await {
+            if let Some(v) = virus { if let Err(e) = crate::scan::note(&app, ctx.who.org, Some(ctx.user), &ctx.client, &v).await { tracing::error!(error = ?e, "security log"); } return res; }
             let path: Vec<&str> = again.uri.path().split('/').map(|p| if p.len() > 36 { "…" } else { p }).collect();
             crate::security::refused(&app, &ctx.who.org, ctx.user, &ctx.client, "rights", Some(format!("{} {}", again.method, path.join("/"))));
         }

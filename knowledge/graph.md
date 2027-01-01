@@ -137,6 +137,7 @@ graph LR
   file-cleanup["Removing stored bytes nobody refers to"]
   emergency-stop["Emergency stop: public pages, agents and tokens, automations and outgoing messages, everybody but owners, or one project"]
   security-policy["Security policy, checklist, everyone's sessions, tokens and links"]
+  virus-check["Virus check of everything uploaded, with ClamAV beside the engine"]
   security-log["Security log: hash chain, export, copy to a webhook, retention"]
   domains["Verified email domains"]
   sso["Single sign-on with OpenID Connect"]
@@ -567,6 +568,9 @@ graph LR
   security-policy --> tenancy
   security-policy --> organisation
   security-policy --> rate-limits
+  virus-check --> files
+  virus-check --> security-log
+  virus-check --> security-policy
   security-log --> events
   security-log --> webhooks
   security-log --> security-policy
@@ -795,7 +799,7 @@ graph LR
 | **Timelines, dependencies & baselines** (`schedule`) | boards, column_types | items | `crates/core/src/schedule.rs`<br>`crates/server/src/boards/schedule.rs` |
 | **Sprints & flow reports** (`agile`) | items, boards, events, registry | — | `crates/server/src/boards/agile.rs` |
 | **Board export** (`board_export`) | items, files | — | `crates/server/src/boards/export.rs` |
-| **Files** (`files`) | items, boards, registry, events | agreements, rooms, board_export, forms, search, onboarding | `crates/server/src/boards/files.rs` |
+| **Files** (`files`) | items, boards, registry, events | agreements, rooms, board_export, forms, search, onboarding, virus-check | `crates/server/src/boards/files.rs` |
 | **Public forms** (`forms`) | items, boards, files, column_types | — | `crates/server/src/boards/forms.rs` |
 | **Search, my work & trash** (`search`) | items, boards, files, registry | calendar-feed | `crates/server/src/boards/search.rs`<br>`crates/server/src/boards/quick.rs` |
 | **Exact money maths & exchange rates** (`money`) | tenancy | crm, projects, rates, documents, expenses, bank-statements, ui-documents | `crates/core/src/money.rs`<br>`crates/server/src/business/util.rs`<br>`crates/server/migrations/0003_business.sql` |
@@ -910,8 +914,9 @@ graph LR
 | **Secrets at rest** (`sealed-secrets`) | tenancy | — | `crates/server/src/sealed.rs` |
 | **Removing stored bytes nobody refers to** (`file-cleanup`) | legal-holds | — | `crates/server/src/privacy/files.rs` |
 | **Emergency stop: public pages, agents and tokens, automations and outgoing messages, everybody but owners, or one project** (`emergency-stop`) | security-policy, tenancy, agents, automations, webhooks, email | — | `crates/server/src/security/stops.rs`<br>`crates/server/migrations/0040_safety.sql`<br>`apps/web/src/components/settings/emergency.tsx`<br>`apps/web/src/components/shell/stopped.tsx` |
-| **Security policy, checklist, everyone's sessions, tokens and links** (`security-policy`) | auth, tenancy, organisation, rate-limits | server-state, emergency-stop, security-log, sso, ui-security | `crates/server/src/security/mod.rs`<br>`crates/server/migrations/0018_enterprise.sql` |
-| **Security log: hash chain, export, copy to a webhook, retention** (`security-log`) | events, webhooks, security-policy | exports, domains, scim, ui-security | `crates/server/src/security/log.rs` |
+| **Security policy, checklist, everyone's sessions, tokens and links** (`security-policy`) | auth, tenancy, organisation, rate-limits | server-state, emergency-stop, virus-check, security-log, sso, ui-security | `crates/server/src/security/mod.rs`<br>`crates/server/migrations/0018_enterprise.sql` |
+| **Virus check of everything uploaded, with ClamAV beside the engine** (`virus-check`) | files, security-log, security-policy | — | `crates/server/src/scan.rs`<br>`apps/web/src/lib/scan.ts` |
+| **Security log: hash chain, export, copy to a webhook, retention** (`security-log`) | events, webhooks, security-policy | exports, virus-check, domains, scim, ui-security | `crates/server/src/security/log.rs` |
 | **Verified email domains** (`domains`) | organisation, security-log | sso, scim, ui-security | `crates/server/src/security/domains.rs` |
 | **Single sign-on with OpenID Connect** (`sso`) | domains, account, security-policy, directory-groups | mailbox, leaving, ui-security | `crates/server/src/security/sso.rs`<br>`crates/server/src/security/oidc.rs`<br>`deploy/keycloak-realm.json`<br>`deploy/keycloak-db.sh`<br>`deploy/keycloak-start.sh` |
 | **Groups from the provider give teams and bundles** (`directory-groups`) | access-bundles, organisation | sso, scim, ui-security | `crates/server/src/security/directory.rs` |

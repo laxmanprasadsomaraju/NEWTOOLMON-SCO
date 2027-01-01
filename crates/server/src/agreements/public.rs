@@ -255,8 +255,9 @@ pub async fn sniff(b: &[u8]) -> Result<&'static str> {
     paper::image_info(b.to_vec()).await.map_err(wrong)?; Ok(mime)
 }
 pub async fn files_h(State(app): State<App>, client: Client, h: HeaderMap, Path(token): Path<String>, mut form: Multipart) -> Result<(StatusCode, Json<Value>)> {
-    { let d = Door::open(&app, &token, client.clone(), &h).await?; d.need_open()?; app.limits.take("sign_files", &d.r.id.to_string(), 40, 3600)?; }
+    let org = { let d = Door::open(&app, &token, client.clone(), &h).await?; d.need_open()?; app.limits.take("sign_files", &d.r.id.to_string(), 40, 3600)?; d.link.org_id };
     let (Some((name, bytes)), rest) = plain::one_file(&mut form, plain::MAX_FILE).await? else { return field("file", "Attach a file") };
+    crate::scan::tell(&app, org, &client, crate::scan::look(&app, &bytes[..], &name).await).await?;
     let mime = sniff(&bytes).await?;
     let mut d = Door::open(&app, &token, client, &h).await?; d.need_open()?;
     let fs = fields::of(&mut d.tx, d.a.id).await?;

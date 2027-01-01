@@ -177,7 +177,7 @@ pub async fn execute(app: App, who: Who, job: Uuid, source: String, m: Mapping, 
 /// Downloads a file, trying again when that may help.
 async fn fetch(app: App, url: String, name: String) -> std::result::Result<boards::files::Staged, String> {
     for wait in [1, 4, 0] {
-        match boards::files::stage_url(&app, &url, &name, boards::files::MAX_BYTES).await { Ok(s) => return Ok(s), Err(Error::Bad(_)) if wait > 0 => tokio::time::sleep(std::time::Duration::from_secs(wait)).await, Err(e) => return Err(message(&e)) }
+        match boards::files::stage_url(&app, &url, &name, boards::files::MAX_BYTES).await { Ok(s) => return Ok(s), Err(Error::Bad(_) | Error::Unchecked) if wait > 0 => tokio::time::sleep(std::time::Duration::from_secs(wait)).await, Err(e) => return Err(message(&e)) }
     }
     unreachable!("the last try returns")
 }

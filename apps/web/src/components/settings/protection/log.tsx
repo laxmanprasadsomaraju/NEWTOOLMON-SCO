@@ -24,6 +24,7 @@ export function say(e: Entry) {
   if (e.action === 'signed_in') return `signed in${m ? ` with ${m}` : ''}`
   if (e.action === 'sign_in_failed') return `couldn't sign in${why ? `: ${why}` : ''}`
   if (e.action === 'sign_in_refused' || e.action === 'refused') return `was refused${why ? `: ${why}` : ''}${typeof e.data.tried === 'string' ? ` (${e.data.tried})` : ''}`
+  if (e.action === 'virus_found') return `tried to upload ${typeof e.data.file === 'string' ? `“${e.data.file}”` : 'a file'} with a virus${typeof e.data.found === 'string' ? ` (${e.data.found})` : ''}`
   if (e.object_type === 'session') return human(e.action).toLowerCase()
   return `${DID[e.action] ?? human(e.action).toLowerCase()} ${what}${name ? ` ${name}` : ''}`
 }

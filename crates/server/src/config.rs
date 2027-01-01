@@ -27,6 +27,8 @@ pub struct Config {
     pub backup_every_hours: u32,
     /// Where the list of releases is. `None` switches looking for updates off for everybody.
     pub releases_url: Option<String>,
+    /// A ClamAV server as host:port. What people upload is checked there first; see `scan.rs`.
+    pub virus_scanner: Option<String>,
 }
 impl Config {
     /// What a cookie is called. Over https the name says so, and browsers then refuse one that another address under the same domain tries to plant.
@@ -51,6 +53,7 @@ impl Config {
             sso_private_hosts: hosts("SSO_PRIVATE_HOSTS"), ai_private_hosts: hosts("AI_PRIVATE_HOSTS"),
             mail_providers_url: var("MAIL_PROVIDERS_URL"),
             metrics_token: var("METRICS_TOKEN"),
+            virus_scanner: var("VIRUS_SCANNER"),
             allow_private_egress: flag("ALLOW_PRIVATE_EGRESS", false),
             import_space: var("IMPORT_SPACE_GB").map(|v| v.parse::<u64>().context("IMPORT_SPACE_GB is a whole number of gigabytes")).transpose()?.unwrap_or(20).saturating_mul(1 << 30),
             public_url,

@@ -66,8 +66,9 @@ pub async fn wanted(tx: &mut Tx, d: &Doc) -> Result<bool> { Ok(statutory(&d.kind
 // ── a supplier's file ──
 #[derive(Deserialize)] #[serde(deny_unknown_fields)] struct Upload { #[serde(default)] name: String, /** The file as base64: XML, or a PDF with the invoice inside. */ data: String }
 async fn take_h(ctx: Ctx, Json(b): Json<Upload>) -> Result<(StatusCode, Json<Value>)> {
-    ctx.app.limits.take("bank_file", &ctx.user.to_string(), 60, 60)?; let mut tx = ctx.tx().await?; banking::writes(&tx)?;
+    ctx.app.limits.take("bank_file", &ctx.user.to_string(), 60, 60)?; banking::writes(&ctx.tx().await?)?;
     let raw = STANDARD.decode(b.data.trim()).map_err(|_| Error::Bad("The file didn't arrive whole. Try again.".into()))?; if raw.len() > MAX { return bad("This file is too large"); } let pdf = raw.starts_with(b"%PDF"); let copy = raw.clone();
+    crate::scan::look(&ctx.app, &copy[..], &b.name).await?; let mut tx = ctx.tx().await?;
     let v = tokio::task::spawn_blocking(move || -> std::result::Result<read::Bill, String> { let x = if pdf { read::in_pdf(&raw).ok_or("This PDF is only a picture of an invoice: there is no electronic one inside. Add the bill by hand.")? } else { String::from_utf8(raw).map_err(|_| "This is not an electronic invoice")? }; read::parse(&x) }).await.map_err(|e| Error::Internal(e.into()))?.or_else(|e| field("data", e))?;
     if v.credit || v.total.is_sign_negative() { return field("data", "This is a credit note. Book it on the supplier’s bill by hand."); }
     let mut notes: Vec<String> = vec![]; let (company, fresh) = supplier(&mut tx, &v.seller).await?;

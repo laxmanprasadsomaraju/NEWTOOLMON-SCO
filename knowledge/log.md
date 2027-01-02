@@ -483,3 +483,6 @@ Went through levels 1 and 2 of ASVS 5.0 ([ASVS.md](../docs/ASVS.md)). A new pass
 
 ## [2027-01-01] platform | Uploads are checked for viruses
 ClamAV beside the engine, over its own protocol (`scan.rs`), behind an optional part of the installation. Checked before keeping, in the writer all uploads share; the few that arrive as bytes call `scan::look` themselves. A silent scanner refuses uploads: a check that is skipped when inconvenient protects nobody. Not a job afterwards, as others could open the file meanwhile. What the server makes itself isn't checked. `scan-files` lists what is found in older files and deletes nothing, as scanners are wrong at times.
+
+## [2027-01-02] tests | The suite passes on other dates too
+Tests that take today for a working day or the middle of a year fail on some mornings. The whole suite ran with the clock of the tests and of Postgres moved (libfaketime) to a Saturday, a Sunday at a month's end, a quarter's end and New Year's Eve. `no_question_holds_the_database_for_ever` can't pass that way: with a moved clock Postgres doesn't keep its own time limits. It brought up one fault in the app: a week's hours in the cost calculator were an average over 365 days, which has a weekday or a weekend day too many.

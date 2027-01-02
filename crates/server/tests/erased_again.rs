@@ -60,7 +60,9 @@ async fn whoever_was_erased_stays_erased() {
 async fn a_list_that_cant_be_written_is_tried_again() {
     let mut t = boot().await; t.post("/r/contacts", json!({"first_name": "Ann", "last_name": "Lee", "email": "ann@client.test"})).await; let good = t.app.cfg.erased_list.clone();
     let mut cfg = (*t.app.cfg).clone(); cfg.erased_list = "/proc/nowhere/erased.list".into(); t.app.cfg = cfg.clone().into(); t.router = keystead_server::router(App { api: Default::default(), ..t.app.clone() });
-    t.post("/privacy/erase", json!({"email": "ann@client.test", "confirm": true})).await; assert_eq!(one(&t, "select count(*)::int as n from erasures where written_at is null").await["n"], 1); assert!(again::flush(&t.app).await.is_err());
+    t.post("/privacy/erase", json!({"email": "ann@client.test", "confirm": true})).await; assert_eq!(one(&t, "select count(*)::int as n from erasures where written_at is null").await["n"], 1);
+    // The erasure tries it on its own as well. While that holds the line, there is nothing left to do here.
+    let mut told = false; for _ in 0..100 { told = again::flush(&t.app).await.is_err(); if told { break; } tokio::time::sleep(std::time::Duration::from_millis(20)).await; } assert!(told);
     sql(&t, "update erasures set at = now() - interval '5 minutes'").await; assert_eq!(t.get("/org/server").await["erased_waiting"], 1, "owners see that something waits");
     cfg.erased_list = good; t.app.cfg = cfg.into(); assert_eq!(again::flush(&t.app).await.unwrap(), 1); assert_eq!(list(&t).lines().count(), 1); assert_eq!(again::flush(&t.app).await.unwrap(), 0);
 }

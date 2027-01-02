@@ -24,6 +24,9 @@ async fn shop() -> Shop {
     let project = t.post("/r/projects", json!({"name": "Site", "board_id": board.id})).await; Shop { t, ann, bob, cat, project, board }
 }
 
+/// For what has to begin today, which may be a Saturday.
+async fn every_day(t: &T, who: &[&T]) { for u in who { t.post("/r/work_schedules", json!({"user_id": u.user, "starts_on": "2020-01-01", "hours": [8, 8, 8, 8, 8, 8, 8]})).await; } }
+
 #[tokio::test]
 async fn a_booking_is_cut_shared_and_comes_back_whole() {
     let Shop { t, ann, bob, cat, project, .. } = shop().await;
@@ -64,7 +67,7 @@ async fn tasks_change_hands_on_the_first_day_and_come_back_after_the_last() {
 
 #[tokio::test]
 async fn cover_of_the_cover_goes_back_to_whom_it_belongs() {
-    let Shop { t, ann, bob, cat, board, .. } = shop().await; let today = Utc::now().date_naive(); let i = kit::item(&t, &board, json!({"name": "One", "cells": {"owner": [{"id": ann.user}], "span": {"start": today, "end": today}}})).await;
+    let Shop { t, ann, bob, cat, board, .. } = shop().await; every_day(&t, &[&ann, &bob, &cat]).await; let today = Utc::now().date_naive(); let i = kit::item(&t, &board, json!({"name": "One", "cells": {"owner": [{"id": ann.user}], "span": {"start": today, "end": today}}})).await;
     let plan = async |who: &T, to: &T, z: u64| t.post("/cover", json!({"user_id": who.user, "start_date": today, "end_date": today + Days::new(z), "pieces": [{"key": format!("task:{i}"), "choice": "give", "to": [{"user_id": to.user}]}]})).await;
     let first = plan(&ann, &bob, 9).await; assert_eq!((first["status"].as_str(), owners(&t, i).await), (Some("active"), vec![bob.user.clone()]), "it begins today");
     // Ann is away, so Bob can't hand it to her when he goes too.
@@ -116,7 +119,7 @@ async fn who_may_and_who_is_asked() {
 
 #[tokio::test]
 async fn private_boards_are_counted_and_doors_close_again() {
-    let Shop { t, ann, bob, .. } = shop().await; let today = Utc::now().date_naive(); let b = kit::board(&t, "private").await; t.sql(&format!("insert into board_members (board_id, user_id, access) values ('{}', '{}', 'editor')", b.id, ann.user)).await;
+    let Shop { t, ann, bob, .. } = shop().await; every_day(&t, &[&bob]).await; let today = Utc::now().date_naive(); let b = kit::board(&t, "private").await; t.sql(&format!("insert into board_members (board_id, user_id, access) values ('{}', '{}', 'editor')", b.id, ann.user)).await;
     let i = kit::item(&t, &b, json!({"name": "Secret plan", "cells": {"owner": [{"id": ann.user}], "span": {"start": today, "end": today}}})).await; let adm = t.member("ada", "admin", &[]).await; let look = format!("/cover/work?user_id={}&from={today}&to={}", ann.user, today + Days::new(3)); let v = adm.get(&look).await; assert_eq!((&v["summary"]["tasks"], &v["hidden"]), (&json!(0), &json!(1)), "{v}"); assert!(!v.to_string().contains("Secret"));
     let mut ask = json!({"user_id": ann.user, "start_date": today, "end_date": today + Days::new(3), "pieces": [{"key": format!("task:{i}"), "choice": "give", "to": [{"user_id": bob.user}]}]}); let p = t.post("/cover/preview", ask.clone()).await; assert_eq!((&p["needs_access"][0]["may_add"], &p["ok"]), (&json!(true), &json!(true)), "{p}");
     let s = t.post("/cover/suggest", json!({"user_id": ann.user, "start_date": today, "end_date": today + Days::new(3)})).await; assert!(!s["pieces"].to_string().contains(&bob.user), "never somebody who can't open it: {s}");
@@ -155,7 +158,7 @@ async fn meetings_repeating_work_and_approvals_come_along() {
 
 #[tokio::test]
 async fn agents_keep_their_limits_and_workflows_hear_of_it() {
-    let Shop { t, ann, bob, board, .. } = shop().await; let today = Utc::now().date_naive(); let i = kit::item(&t, &board, json!({"name": "One", "cells": {"owner": [{"id": ann.user}], "span": {"start": today, "end": today}}})).await;
+    let Shop { t, ann, bob, board, .. } = shop().await; every_day(&t, &[&bob]).await; let today = Utc::now().date_naive(); let i = kit::item(&t, &board, json!({"name": "One", "cells": {"owner": [{"id": ann.user}], "span": {"start": today, "end": today}}})).await;
     let key = async |rules: Value| { let a = t.post("/agents", json!({"name": "Helper", "rules": rules})).await; t.post(&format!("/agents/{}/key", a["id"].as_str().unwrap()), json!({})).await["key"].as_str().unwrap().to_string() };
     let call = async |k: &str, m: Method, p: &str, b: Value| { let a = format!("Bearer {k}"); let (s, _, v) = kit::raw(&t, m, p, &[("authorization", a.as_str())], b).await; (s.as_u16(), v) };
     let days = json!({"user_id": ann.user, "start_date": today, "end_date": today + Days::new(2)}); let mut ask = days.clone(); ask["pieces"] = json!([{"key": format!("task:{i}"), "choice": "give", "to": [{"user_id": bob.user}]}]);

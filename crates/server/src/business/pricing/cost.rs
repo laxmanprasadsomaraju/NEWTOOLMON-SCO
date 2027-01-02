@@ -42,9 +42,10 @@ async fn work_out(tx: &mut Tx, b: &Ask) -> Result<Value> {
     if let Some(u) = b.user_id {
         // A year with an end in it says nothing about a year, and neither does one before somebody started.
         let start: NaiveDate = sqlx::query_scalar("select greatest($2, (select start_date from people_profiles where user_id = $1 and deleted_at is null))").bind(u).bind(from).fetch_one(&mut *tx.c).await?; let end = start.checked_add_months(Months::new(12)).and_then(|d| d.pred_opt()).unwrap_or(start);
-        let y: Year = sqlx::query_as("select coalesce(sum(contract), 0), count(*) filter (where contract > 0)::numeric, coalesce(sum(holiday), 0), (select days from leave_allowances where user_id = $1 and kind = 'vacation' and year = extract(year from $2) and deleted_at is null), (select days from leave_policies where kind = 'vacation' and from_year <= extract(year from $2) and deleted_at is null order by from_year desc limit 1), (select pct from target_on($1, $2))
+        let y: Year = sqlx::query_as("select coalesce(sum(contract) filter (where day < $2 + 364), 0), count(*) filter (where contract > 0 and day < $2 + 364)::numeric, coalesce(sum(holiday), 0), (select days from leave_allowances where user_id = $1 and kind = 'vacation' and year = extract(year from $2) and deleted_at is null), (select days from leave_policies where kind = 'vacation' and from_year <= extract(year from $2) and deleted_at is null order by from_year desc limit 1), (select pct from target_on($1, $2))
             from people_days($2, $3) where user_id = $1").bind(u).bind(start).bind(end).fetch_one(&mut *tx.c).await?;
-        let span = Decimal::from((end - start).num_days() + 1) / Decimal::from(7); target = y.5;
+        // The week is taken from 52 whole ones: a year's odd day would make it a little longer or shorter, depending on the weekday it falls on.
+        let span = Decimal::from(52); target = y.5;
         if y.1 > zero { weekly = (y.0 / span).round_dp(1); per_day = y.0 / y.1; let days = y.1 / span; share = days / whole; holiday = y.2 / per_day; sources["weekly_hours"] = "schedule".into(); sources["holiday_days"] = "calendar".into(); }
         if let Some(d) = y.3 { leave = Some(d); sources["vacation_days"] = "own_leave".into(); } else if let Some(d) = y.4 { leave = Some(d * share); sources["vacation_days"] = "leave_rules".into(); }
     } else {

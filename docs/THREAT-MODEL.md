@@ -52,4 +52,4 @@ Clients' records and documents, money (invoices, bank details, payment files), p
 
 ## What stays your job
 
-HTTPS and `PUBLIC_URL`; the second step for everybody; few owners; updates; locked backups in another place, and a restore tried now and then; a service against floods if you are open to the internet; ending access when somebody leaves (one action); a test by an outside specialist before real client data goes in.
+HTTPS and `PUBLIC_URL`; the [virus check](SELF-HOSTING.md#checking-uploads-for-viruses) for uploads; the second step for everybody; few owners; updates; locked backups in another place, and a restore tried now and then; a service against floods if you are open to the internet; ending access when somebody leaves (one action); a test by an outside specialist before real client data goes in.

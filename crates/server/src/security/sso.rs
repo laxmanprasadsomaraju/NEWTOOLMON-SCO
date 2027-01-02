@@ -129,7 +129,7 @@ async fn collect(app: &App, c: &Connection, q: &Back, verifier: &str, nonce: &st
     if match &q.iss { Some(i) => *i != p.issuer, None => p.authorization_response_iss_parameter_supported } { return Err(("provider", "The answer came from another provider".into())); }
     if let Some(e) = &q.error { return Err((if e == "access_denied" { "declined" } else { "provider" }, format!("The provider reported {}", e.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_').take(60).collect::<String>()))); }
     let Some(code) = &q.code else { return Err(("provider", "The provider sent no code".into())) };
-    let secret = sealed::open(app, &c.client_secret).map_err(&provider)?;
+    let secret = sealed::open(app, &c.client_secret).map_err(provider)?;
     oidc::collect(app, &p, &c.client_id, &secret, &redirect(app), code, verifier, nonce).await.map_err(provider)
 }
 

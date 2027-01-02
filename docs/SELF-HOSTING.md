@@ -93,6 +93,7 @@ With a proxy on the same machine, publish the port to that machine only: `PORT=1
 | `SSO_PRIVATE_HOSTS` | api | Sign-in servers on private addresses that may be used, as `host` or `host:port` with commas between. |
 | `MAIL_PROVIDERS_URL` | api | Only for testing: a stand-in asked instead of Google and Microsoft. Leave it empty. |
 | `AI_PRIVATE_HOSTS` | api | Model servers of your own on private addresses that the assistant may use, as `host` or `host:port` with commas between. |
+| `VIRUS_SCANNER` | api, web | A ClamAV server as `host:port` that checks every upload. See [below](#checking-uploads-for-viruses). |
 | `METRICS_TOKEN` | api | Opens `/api/v1/metrics`. |
 | `LOG_FORMAT`, `RUST_LOG` | api | `json` for one JSON object a line. `RUST_LOG=debug` says more. |
 | `SECURE_COOKIES` | api | Follows `PUBLIC_URL`. |
@@ -166,6 +167,24 @@ deploy/backup.sh && git pull && docker compose build && docker compose up -d
 ```
 
 The database is migrated when the engine starts; people see an error page for the few seconds that takes. Migrations only go forward: to go back, check out the old version and restore the backup from before.
+
+## Checking uploads for viruses
+
+Off until you switch it on. It uses [ClamAV](https://www.clamav.net), which is free, runs beside Keystead and needs about 2 GB of memory of its own. Put these two lines into `.env`:
+
+```
+COMPOSE_PROFILES=antivirus
+VIRUS_SCANNER=clamav:3310
+```
+
+Then run `docker compose up -d`. It takes a minute or two until the scanner is ready. Settings → Security shows when it answers. If you have a ClamAV server already, leave the first line out and put its address into the second. Its `StreamMaxLength` and `MaxFileSize` have to be above 100 MB.
+
+- **What is checked:** everything people hand in, before it is kept: files and pictures anywhere in the app, in forms, by clients and signers, brought over from other tools, suppliers' electronic invoices, and pictures in the website's editor. Your files stay on your server.
+- **When something is found:** the file is refused, and the security log says who sent it and what was found.
+- **When the scanner doesn't answer:** uploads are refused with a note to try again in a few minutes. Everything else goes on working.
+- **Files from before:** `docker compose exec api keystead-server scan-files` looks through all that is kept and lists what it finds. It deletes nothing. Run it now and then, as the lists of viruses grow.
+
+No scanner knows every virus, and none can look into a file locked with a password. It adds to the protection on people's devices and doesn't replace it.
 
 ## Watching it
 

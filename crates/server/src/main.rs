@@ -17,9 +17,10 @@ async fn serve() -> anyhow::Result<()> {
         (Some("unlock"), org) => { let org = org.unwrap_or_default(); println!("{}", keystead_server::security::unlock(&app, &org).await?); return Ok(()); }
         // What `deploy/restore.sh` ends with. On failure nothing is to be started.
         (Some("erase-again"), None) => { println!("{}", keystead_server::privacy::again::run(&app).await?); return Ok(()); }
+        (Some("scan-files"), None) => { println!("{}", keystead_server::scan::all(&app).await?); return Ok(()); }
         // A database can come back in other ways than with our script, so every start goes through the list as well.
         (None, _) => match keystead_server::privacy::again::run(&app).await { Ok(s) => tracing::info!("{s}"), Err(e) => tracing::error!(error = ?e, "people who were erased may be back: run `keystead-server erase-again`") },
-        _ => anyhow::bail!("Usage: keystead-server [unlock <short name of the organisation> | erase-again]"),
+        _ => anyhow::bail!("Usage: keystead-server [unlock <short name of the organisation> | erase-again | scan-files]"),
     }
     spawn_workers(&app);
     let l = tokio::net::TcpListener::bind(&bind).await?;

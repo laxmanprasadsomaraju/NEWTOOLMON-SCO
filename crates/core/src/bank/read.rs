@@ -245,7 +245,7 @@ fn csv(t: &str, given: Option<&Columns>) -> Result<Statement, String> {
     if c.amount.is_none() && c.money_in.is_none() && c.money_out.is_none() { missing.push("amount"); }
     // Day or month first: what the values prove, else the order in which the statement covers the shorter time.
     let month_first = c.month_first.unwrap_or_else(|| {
-        let v = c.date.map(&col).unwrap_or_default(); let read = |m: bool| v.iter().map(|s| day(s, Format { month_first: m, decimal: None }).map(|d| d.0)).collect::<Vec<_>>(); let (d, m) = (read(false), read(true)); let (bad_d, bad_m) = (d.iter().filter(|x| x.is_none()).count(), m.iter().filter(|x| x.is_none()).count());
+        let v = c.date.map(col).unwrap_or_default(); let read = |m: bool| v.iter().map(|s| day(s, Format { month_first: m, decimal: None }).map(|d| d.0)).collect::<Vec<_>>(); let (d, m) = (read(false), read(true)); let (bad_d, bad_m) = (d.iter().filter(|x| x.is_none()).count(), m.iter().filter(|x| x.is_none()).count());
         if d == m || v.iter().all(|s| s.contains('.')) { return false; }
         let proof = infer::infer("date", &v, false, &|_| false); let span = |x: &[Option<NaiveDate>]| x.iter().flatten().max().zip(x.iter().flatten().min()).map_or(0, |(a, b)| (*a - *b).num_days()); if proof.format.month_first { return true; }
         if v.iter().any(|s| s.split(['/', '-']).next().and_then(|x| x.parse::<u32>().ok()).is_some_and(|x| (13..=31).contains(&x))) { return false; }

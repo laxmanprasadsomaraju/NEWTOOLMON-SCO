@@ -11,7 +11,7 @@ We did this ourselves, from the code and from the tests in [SECURITY-CHECKS.md](
 | 3.4.1 Browsers stay on HTTPS | Said for a year for Keystead's own address, not for everything under it: we can't know what else runs there | Say it in your proxy if all of it uses HTTPS |
 | 3.5.4 Separate applications, separate addresses | The website's editor shares the address of the application | |
 | 5.2.2 A file is what its name says | The name decides how a file is treated, and its content isn't compared with it for every kind. Only pictures, PDFs, films, sound and plain text open in the browser, where nothing in them may run; all others are downloads | |
-| 5.4.3 Files are checked for viruses | **Not done** | Rely on the protection on people's devices, or check the files volume |
+| 5.4.3 Files are checked for viruses | Built in, with ClamAV beside Keystead. Off until you switch it on, as it needs 2 GB of memory | [Switch it on](SELF-HOSTING.md#checking-uploads-for-viruses) |
 | 6.3.3 A second step for everybody | Offered, and can be required for a whole organisation. Not on by itself | Settings → Security |
 | 7.3.1 Signing out after a while without use | Can be set. Without it a sign-in ends after 30 days | Settings → Security |
 | 12.1, 12.2 HTTPS with good settings | Done by the proxy in front | [SELF-HOSTING.md](SELF-HOSTING.md) |
@@ -32,3 +32,4 @@ Calls by sound or picture (17), GraphQL (4.3, switched off), LDAP, XPath, LaTeX,
 - When somebody who is signed in reaches for something they have no right to, the security log says so
 - Over HTTPS, cookies carry names that only this address can set
 - Browsers keep to HTTPS for a year instead of half of one
+- Uploads can be checked for viruses

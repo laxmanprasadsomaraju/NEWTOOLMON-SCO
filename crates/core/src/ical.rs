@@ -194,7 +194,7 @@ pub fn read(text: &str, w: &Window) -> Result<Feed, String> {
     let changed: HashSet<(String, String)> = events.iter().filter_map(|e| Some((e.uid.clone(), mark(e.rid.as_ref()?)))).collect();
     let mut seen = HashSet::new(); let mut found = vec![];
     for e in &events {
-        let own = e.rid.as_ref().map(&mark);
+        let own = e.rid.as_ref().map(mark);
         if !seen.insert((e.uid.clone(), own.clone())) || e.raw.text("STATUS").eq_ignore_ascii_case("CANCELLED") { continue; }
         let z = e.start.zone; let mut starts = vec![e.start.at];
         if own.is_none() {

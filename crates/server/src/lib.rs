@@ -23,6 +23,7 @@ pub mod ops;
 pub mod platform;
 pub mod portal;
 pub mod privacy;
+pub mod scan;
 pub mod sealed;
 pub mod security;
 pub mod seed;

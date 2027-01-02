@@ -480,3 +480,6 @@ Somebody with fewer rights could change a named metric, and a link or mail made 
 
 ## [2027-01-01] platform | What the OWASP list for applications brought out
 Went through levels 1 and 2 of ASVS 5.0 ([ASVS.md](../docs/ASVS.md)). A new password can't be mostly the person's own name, address or company. Over https cookies are called `__Host-` or `__Secure-`, so an address beside ours can't plant one; updating signs everybody out once. Setting up the second step needs a sign-in of the last ten minutes or the password, and ends the person's other password sessions. Somebody signed in who is refused for want of rights is logged, once in ten minutes per person and address. Long parts of the path are left out, as they can be secret links.
+
+## [2027-01-01] platform | Uploads are checked for viruses
+ClamAV beside the engine, over its own protocol (`scan.rs`), behind an optional part of the installation. Checked before keeping, in the writer all uploads share; the few that arrive as bytes call `scan::look` themselves. A silent scanner refuses uploads: a check that is skipped when inconvenient protects nobody. Not a job afterwards, as others could open the file meanwhile. What the server makes itself isn't checked. `scan-files` lists what is found in older files and deletes nothing, as scanners are wrong at times.

@@ -85,7 +85,7 @@ pub async fn public_h(State(app): State<App>, Path(token): Path<String>, h: Head
     let s: Map<String, Value> = ["button", "success_message", "accent", "redirect_url"].iter().filter_map(|k| f.settings.get(*k).map(|v| (k.to_string(), v.clone()))).collect();
     Ok(Json(json!({"title": f.title, "description": f.description, "settings": s, "columns": cols, "org_name": f.org})))
 }
-pub async fn submit_h(State(app): State<App>, Path(token): Path<String>, req: Request) -> Result<(StatusCode, Json<Value>)> {
+pub async fn submit_h(State(app): State<App>, client: crate::platform::limits::Client, Path(token): Path<String>, req: Request) -> Result<(StatusCode, Json<Value>)> {
     let ip = visitor(&app, req.headers()); limit(format!("post:{token}"), 120, Duration::from_secs(60))?; if let Some(ip) = ip { limit(format!("post:{token}:{ip}"), 10, Duration::from_secs(60))?; }
     let (mut tx, form) = find(&app, &token).await?; let asks = form.asks();
     let mut uploads: Vec<(String, files::Staged)> = vec![];
@@ -95,7 +95,7 @@ pub async fn submit_h(State(app): State<App>, Path(token): Path<String>, req: Re
             let k = p.name().unwrap_or("").to_string();
             if p.file_name().is_some() { // only for questions that ask for files
                 if p.file_name() == Some("") { continue; } if !asks.iter().any(|a| a.c.is_some_and(|c| c.key == k && c.ty == T::File)) { return bad("This form doesn't ask for that file"); } if uploads.len() >= 10 { return bad("Attach at most 10 files"); }
-                uploads.push((k, files::stage(&app, p, MAX_FILE).await?));
+                uploads.push((k, crate::scan::tell(&app, tx.who.org, &client, files::stage(&app, p, MAX_FILE).await).await?));
             } else if k == "answers" { parsed = serde_json::from_str(&p.text().await.map_err(|e| Error::Bad(e.body_text()))?).map_err(|_| Error::Bad("`answers` must be JSON".into()))?; }
         }
         json!({"answers": parsed})

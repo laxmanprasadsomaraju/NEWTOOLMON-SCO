@@ -86,13 +86,13 @@ Last updated: 28 December 2026. How the protection works is in [SECURITY.md](../
 - Setting up the second step didn't ask for the password, and left older sign-ins open
 - Refused attempts of people who are signed in weren't in the security log
 - Another address under the same domain could plant a cookie
+- Uploads weren't checked for viruses. Now they can be
 
 ## Still to do, in this order
 
 1. **Overload** from many addresses at once. It needs a server like the real one, and a service in front of it that filters traffic.
 2. Look through what the **automatic search for weak code** finds. It runs on GitHub on every change to `main` and every Monday.
-3. What the OWASP list for applications leaves open: a virus check for uploads is the largest part ([ASVS.md](ASVS.md)).
-4. A test by an **outside specialist** before real client data goes in.
+3. A test by an **outside specialist** before real client data goes in.
 
 ## Run it yourself
 

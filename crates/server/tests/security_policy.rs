@@ -126,7 +126,7 @@ async fn what_may_be_handed_out() {
 #[tokio::test]
 async fn the_log_shows_what_happened_and_whether_it_was_touched() {
     let t = boot().await; let a = join(&t, "ann@example.com", "admin").await; let m = join(&t, "mia@example.com", "member").await; assert_eq!(m.req(M::GET, "/org/audit-log", Value::Null).await.0, S::FORBIDDEN);
-    raw(&t, M::POST, "/auth/login", &[("user-agent", "Bot/1")], json!({"email": "mia@example.com", "password": "wrong wrong"})).await; let fails = async || t.get("/org/audit-log?ok=false").await["data"].as_array().unwrap().clone(); for _ in 0..100 { if !fails().await.is_empty() { break; } tokio::time::sleep(std::time::Duration::from_millis(30)).await; }
+    raw(&t, M::POST, "/auth/login", &[("user-agent", "Bot/1")], json!({"email": "mia@example.com", "password": "wrong wrong"})).await; let fails = async || t.get("/org/audit-log?ok=false&action=sign_in_failed").await["data"].as_array().unwrap().clone(); for _ in 0..100 { if !fails().await.is_empty() { break; } tokio::time::sleep(std::time::Duration::from_millis(30)).await; }
     let f = fails().await; assert_eq!((f[0]["action"].as_str(), f[0]["actor_id"].as_str(), f[0]["agent"].as_str()), (Some("sign_in_failed"), Some(m.user.as_str()), Some("Bot/1")));
     let tok = a.post("/auth/tokens", json!({"name": "=cmd()"})).await["token"].as_str().unwrap().to_string(); raw(&t, M::PATCH, "/org", &[("authorization", &format!("Bearer {tok}"))], json!({"name": "Acme 2"})).await;
     let v = t.get("/org/audit-log?object_type=org").await; assert_eq!((v["data"][0]["token"].as_str(), v["data"][0]["source"].as_str(), v["data"][0]["title"].as_str()), (Some("=cmd()"), Some("api"), Some("Acme 2"))); assert!(v["actions"].as_array().unwrap().contains(&json!("signed_in")));
